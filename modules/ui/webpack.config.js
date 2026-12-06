@@ -1,12 +1,12 @@
-// Builds the default New interface and its next.html compatibility entry.
-// Classic has explicit HTML entries and shares the same site and storage.
-// Run after the Classic build, which empties dist first.
+// Every app entry loads the same bundle. The old URLs also serve installed apps
+// and extensions with an explicitly configured app document.
 const path = require('path');
 const fs = require('fs');
 const { execSync } = require('child_process');
 const webpack = require('webpack');
 const MiniCssExtractPlugin = require('mini-css-extract-plugin');
 const HtmlWebpackPlugin = require('html-webpack-plugin');
+const CopyWebpackPlugin = require('copy-webpack-plugin');
 
 const rootDir = __dirname;
 const offlineEnabled = !process.env.KEEWEBX_STORAGE_NAMESPACE;
@@ -25,12 +25,13 @@ module.exports = (env, argv) => {
     return {
         mode,
         entry: { next: path.join(rootDir, 'src/index.tsx'),
+            ...(offlineEnabled ? { 'service-worker': path.join(rootDir, 'sw/service-worker.ts') } : {}),
             'connect-port/relay': path.join(rootDir, 'connect-port/relay.js'),
             'connect-port/worker': path.join(rootDir, 'connect-port/worker.js') },
         output: {
             path: path.resolve(rootDir, '../../dist'),
-            filename: data => data.chunk.name.startsWith('connect-port/') ? '[name].js' : 'js/[name].js',
-            clean: false
+            filename: ({ chunk }) => chunk.name === 'service-worker' || chunk.name.startsWith('connect-port/') ? '[name].js' : 'js/[name].js',
+            clean: true
         },
         target: 'web',
         devServer: {
@@ -111,14 +112,30 @@ module.exports = (env, argv) => {
                 __KEEWEBX_BUILD_TIME__: JSON.stringify(buildTime)
             }),
             new MiniCssExtractPlugin({ filename: 'css/[name].css' }),
-            ...['index.html', 'next.html'].map(filename => new HtmlWebpackPlugin({
+            ...['index.html', 'next.html', 'classic.html', 'classic/index.html'].map(filename => new HtmlWebpackPlugin({
                 template: path.join(rootDir, 'src/next.html'),
-                templateParameters: { offlineEnabled, localHtmlPolicy: fs.readFileSync(path.join(vaultDir, 'resources/local-html-policy.js'), 'utf8'), manifest: filename === 'index.html' ? 'manifest.json' : 'manifest-new.json' },
+                templateParameters: {
+                    offlineEnabled,
+                    localHtmlPolicy: fs.readFileSync(path.join(vaultDir, 'resources/local-html-policy.js'), 'utf8'),
+                    manifest: filename === 'next.html' ? 'manifest-new.json' : 'manifest.json',
+                    nested: filename === 'classic/index.html'
+                },
                 filename,
                 chunks: ['next'],
                 inject: 'body',
                 publicPath: ''
             })),
+            new CopyWebpackPlugin({ patterns: [
+                { from: path.join(rootDir, 'assets/icons'), to: 'icons' },
+                { from: path.join(rootDir, 'assets/manifest/browserconfig.xml'), to: 'browserconfig.xml' },
+                ...(offlineEnabled ? [
+                    { from: path.join(rootDir, 'assets/manifest/manifest.json'), to: 'manifest.json' },
+                    { from: path.join(rootDir, 'assets/manifest/manifest.json'), to: 'manifest-new.json',
+                        transform: content => JSON.stringify({ ...JSON.parse(content.toString()), id: './next.html', start_url: './next.html' }) }
+                ] : []),
+                { from: path.join(rootDir, '../../LICENSE'), to: 'LICENSE', toType: 'file' },
+                { from: path.join(rootDir, '../../THIRD-PARTY-LICENSES.md'), to: 'THIRD-PARTY-LICENSES.md' }
+            ] }),
             new HtmlWebpackPlugin({
                 template: path.join(rootDir, 'connect.html'),
                 filename: 'connect.html',

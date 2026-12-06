@@ -1,5 +1,4 @@
-/** Settings: interface choice and security. Classic keeps its own full settings. */
-import { hasInterface } from 'comp/browser/ui-entry';
+/** App appearance, security and vault settings. */
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { AppSettingsModel } from 'models/app-settings-model';
 import { Icon } from 'ui-kit/mark';
@@ -13,7 +12,6 @@ import { DatabaseSettingsEditor } from './database-settings';
 import { ExtensionSessions, type ExtensionSessionsApi } from './extension-sessions';
 import { discardPendingDrafts } from './pending-drafts';
 import { GeneralPreferences } from './general-preferences';
-import { ClassicSwitch } from './classic-switch';
 import { StoragePreferences } from './storage-preferences';
 import { IdlePreference, AppearancePreferences, SaveVerificationPreference, AuditPreferences, PreferencesHelp } from './app-preferences';
 import { LanguagePreference } from './language-preference';
@@ -113,18 +111,6 @@ export function Settings({ onBack, model, extensionSessions, initialSection = 'a
                     <section id="settings-panel-appearance" role="tabpanel" aria-labelledby="settings-tab-appearance" hidden={section !== 'appearance'}>
                     <h2 class="group-title">{t('Appearance')}</h2>
                     <section class="cardlist">
-                        {hasInterface('classic') && <><div class="cardlist__row">
-                            <span title={t('Classic is the original layout. Your vaults and settings stay the same.')}>
-                                {t('Interface')}
-                            </span>
-                            <div class="segmented" role="radiogroup" aria-label={t('Interface')}>
-                                <button class="segmented--on" role="radio" aria-checked="true">
-                                    {t('New')}
-                                </button>
-                                <ClassicSwitch model={model} />
-                            </div>
-                        </div>
-                        <p class="general-preferences__help">{t('Classic is deprecated and remains available for compatibility.')}</p></>}
                         <div class="cardlist__row">
                             <span>{t('Theme')}</span>
                             <ThemeSelect />

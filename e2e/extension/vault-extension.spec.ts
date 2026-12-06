@@ -205,8 +205,8 @@ async function openDemoVault(): Promise<{ page: Page; problems: string[] }> {
         }
     });
     await page.goto(appUrl());
-    await page.click('#open__icon-demo');
-    await expect(page.locator('.list__item').first()).toBeVisible({ timeout: 30000 });
+    await page.click('#open-demo');
+    await expect(page.locator('.entry-row').first()).toBeVisible({ timeout: 30000 });
     return { page, problems };
 }
 
@@ -229,8 +229,8 @@ async function clickToolbarButton(urlPrefix: string): Promise<void> {
 
 test('the app runs inside the extension and opens a vault', async () => {
     const { page, problems } = await openDemoVault();
-    expect(await page.locator('.list__item').count()).toBeGreaterThan(5);
-    expect(await page.textContent('.footer__db-item')).toContain('Demo');
+    expect(await page.locator('.entry-row').count()).toBeGreaterThan(5);
+    expect(await page.textContent('.side__vault-name')).toContain('Demo');
     await shot(page, '01-full-mode-vault-in-extension');
     expect(problems).toEqual([]);
 });
@@ -297,23 +297,17 @@ test('the web app service worker is not registered from the extension page', asy
 });
 
 async function unlockWithPassword(page: Page): Promise<void> {
-    const input = page.locator('.open__pass-input');
+    const input = page.locator('#password');
     await expect(input).not.toHaveAttribute('readonly', '', { timeout: 15000 });
     await input.fill(FIXTURE_PASSWORD);
     await input.press('Enter');
-    await expect(page.locator('.list__item').first()).toBeVisible({ timeout: 60000 });
+    await expect(page.locator('.entry-row').first()).toBeVisible({ timeout: 60000 });
 }
 
 test('full mode opens a local file with default KeePass Argon2 settings', async () => {
     const page = await context.newPage();
     await page.goto(appUrl());
-    const [chooser] = await Promise.all([
-        page.waitForEvent('filechooser'),
-        page.locator('#open__icon-open').click()
-    ]);
-    await chooser.setFiles(FIXTURE);
-    const ok = page.locator('.modal__buttons button[data-result="ok"]');
-    await ok.click({ timeout: 10000 });
+    await page.locator('#open-file-input').setInputFiles(FIXTURE);
     await unlockWithPassword(page);
     await shot(page, '03-full-mode-local-file');
 });
@@ -321,13 +315,12 @@ test('full mode opens a local file with default KeePass Argon2 settings', async 
 async function openFromWebDav(): Promise<Page> {
     const page = await context.newPage();
     await page.goto(appUrl());
-    await page.click('#open__icon-more');
-    await page.click('#open__icon-storage--webdav');
-    await page.fill('#open__config-field-path', davUrl);
-    await page.fill('#open__config-field-user', 'alice');
-    await page.fill('#open__config-field-password', 'secret');
+    await page.click('#open-webdav');
+    await page.fill('#webdav-url', davUrl);
+    await page.fill('#webdav-user', 'alice');
+    await page.fill('#webdav-pass', 'secret');
     await shot(page, '04-webdav-connect-form');
-    await page.click('.open__config-btn-ok');
+    await page.click('#webdav-next');
     await unlockWithPassword(page);
     return page;
 }
@@ -355,8 +348,8 @@ test('connect mode fills from an app already open in a tab', async () => {
 
     const app = await context.newPage();
     await app.goto(serverUrl);
-    await app.click('#open__icon-demo');
-    await expect(app.locator('.list__item').first()).toBeVisible({ timeout: 30000 });
+    await app.click('#open-demo');
+    await expect(app.locator('.entry-row').first()).toBeVisible({ timeout: 30000 });
 
     const site = await context.newPage();
     await site.goto('https://github.com/login');
@@ -373,7 +366,7 @@ test('connect mode fills from an app already open in a tab', async () => {
     await site.focus('#login_field');
     await clickToolbarButton('https://github.com/login');
 
-    await app.locator("button[data-result='yes']").click({ timeout: 15000 });
+    await app.getByRole('button', { name: 'Allow', exact: true }).click({ timeout: 15000 });
     await expect(site.locator('#login_field')).toHaveValue('demouser', { timeout: 15000 });
     await expect(site.locator('#password')).not.toHaveValue('');
     expect(context.pages().some((p) => p.url().startsWith(appUrl()))).toBe(false);
@@ -401,11 +394,9 @@ test('the settings page switches between the two modes', async () => {
 });
 
 async function addEntry(page: Page, title: string): Promise<void> {
-    await page.locator('.list__search-btn-new').click();
-    await page.locator('.dropdown__item[data-value="entry"]').click();
-    const titleInput = page.locator('.details__header-title-input');
-    await titleInput.fill(title);
-    await titleInput.press('Enter');
+    await page.getByRole('button', { name: 'New entry', exact: true }).click();
+    await page.locator('.entry-editor').getByLabel('Title', { exact: true }).fill(title);
+    await page.locator('.entry-editor').getByRole('button', { name: 'Save', exact: true }).click();
 }
 
 /** Decrypts a stored file independently of the app. */
@@ -424,7 +415,7 @@ async function storedTitles(): Promise<string[]> {
 
 const moves = () => davRequests.filter((r) => r.method === 'MOVE').length;
 const badge = () => sw.evaluate(() => chrome.action.getBadgeText({}));
-const unsavedSign = (page: Page) => page.locator('.footer__db-sign');
+const syncState = (page: Page) => page.locator('#sync-state');
 
 test('full mode saves each change to WebDAV on its own', async () => {
     const page = await openFromWebDav();
@@ -436,7 +427,7 @@ test('full mode saves each change to WebDAV on its own', async () => {
 
     // No save button: the change is saved shortly after it is made.
     await expect.poll(moves, { timeout: 30000 }).toBe(1);
-    await expect(unsavedSign(page)).toHaveCount(0, { timeout: 30000 });
+    await expect(syncState(page)).toHaveText('Up to date', { timeout: 30000 });
     await shot(page, '06-webdav-saved');
 
     // Written to a temporary file, then moved over the original.
@@ -464,7 +455,7 @@ test('full mode keeps changes while offline and saves them when back online', as
     await context.setOffline(true);
     await addEntry(page, title);
     await expect.poll(badge, { timeout: 30000 }).toBe('!');
-    await expect(unsavedSign(page)).toHaveCount(1);
+    await expect(syncState(page)).toHaveText(/offline|pending|unsaved/i);
     expect(await sw.evaluate(() => chrome.action.getTitle({}))).toMatch(/Offline/);
     expect(
         await sw.evaluate(() => chrome.storage.session.get('syncState').then((r) => r.syncState.state))
@@ -475,7 +466,7 @@ test('full mode keeps changes while offline and saves them when back online', as
     await context.setOffline(false);
     await expect.poll(moves, { timeout: 30000 }).toBe(1);
     await expect.poll(badge, { timeout: 15000 }).toBe('');
-    await expect(unsavedSign(page)).toHaveCount(0, { timeout: 15000 });
+    await expect(syncState(page)).toHaveText('Up to date', { timeout: 15000 });
     expect(await storedTitles()).toContain(title);
     await shot(page, '11-back-online-saved');
 });
@@ -492,13 +483,13 @@ test('full mode merges a change saved from another device', async () => {
     const title = `Added here ${Date.now()}`;
     await addEntry(page, title);
     await expect.poll(moves, { timeout: 30000 }).toBe(1);
-    await expect(unsavedSign(page)).toHaveCount(0, { timeout: 15000 });
+    await expect(syncState(page)).toHaveText('Up to date', { timeout: 15000 });
 
     const titles = await storedTitles();
     expect(titles).toContain(title);
     expect(titles).toContain('Added on another device');
     // The merged entry shows up in the app too.
-    await expect(page.locator('.list__item', { hasText: 'Added on another device' })).toBeVisible();
+    await expect(page.locator('.entry-row', { hasText: 'Added on another device' })).toBeVisible();
     await shot(page, '12-merged-remote-change');
 });
 
@@ -513,7 +504,7 @@ test('full mode saves an edit made while a save is in flight', async () => {
     await addEntry(page, 'Second');
 
     await expect.poll(moves, { timeout: 60000 }).toBe(2);
-    await expect(unsavedSign(page)).toHaveCount(0, { timeout: 15000 });
+    await expect(syncState(page)).toHaveText('Up to date', { timeout: 15000 });
     const titles = await storedTitles();
     expect(titles).toContain('First');
     expect(titles).toContain('Second');
@@ -764,12 +755,8 @@ test('New embedded vault shares popup access and preserves a draft when locked f
 async function openWebApp(): Promise<Page> {
     const app = await context.newPage();
     await app.goto(serverUrl);
-    // After the first time, the app moves the demo into the More menu.
-    if (!(await app.locator('#open__icon-demo').isVisible())) {
-        await app.click('#open__icon-more');
-    }
-    await app.click('#open__icon-demo');
-    await expect(app.locator('.list__item').first()).toBeVisible({ timeout: 30000 });
+    await app.click('#open-demo');
+    await expect(app.locator('.entry-row').first()).toBeVisible({ timeout: 30000 });
     return app;
 }
 
@@ -792,11 +779,11 @@ test('web mode popup: one approval, then list, details, copy and fill', async ()
 
     // First list request: the app asks once, with listing offered.
     const popup = await openPopup(site);
-    const canList = app.locator('#extension-connect__can-list');
+    const canList = app.getByRole('checkbox', { name: 'Allow listing and searching entries', exact: true });
     await expect(canList).toBeChecked({ timeout: 20000 });
     await app.bringToFront();
     await shot(app, '41-web-app-approval');
-    await app.locator("button[data-result='yes']").click();
+    await app.getByRole('button', { name: 'Allow', exact: true }).click();
 
     await popup.bringToFront();
     await expect(popup.locator('.section').first()).toHaveText('Suggested for github.com', { timeout: 20000 });
@@ -826,7 +813,7 @@ test('web mode popup: the approval is kept for this extension in a new app sessi
     const app = await openWebApp();
     const site = await openSite();
     const first = await openPopup(site);
-    await app.locator("button[data-result='yes']").click({ timeout: 20000 });
+    await app.getByRole('button', { name: 'Allow', exact: true }).click({ timeout: 20000 });
     await expect(first.locator('.row--selected')).toBeVisible({ timeout: 20000 });
 
     // A new app session and a new connection: no second question.
@@ -842,13 +829,13 @@ test('web mode popup: locking shows how to unlock in the tab', async () => {
     const app = await openWebApp();
     const site = await openSite();
     const popup = await openPopup(site);
-    await app.locator("button[data-result='yes']").click({ timeout: 20000 });
+    await app.getByRole('button', { name: 'Allow', exact: true }).click({ timeout: 20000 });
     await expect(popup.locator('.row--selected')).toBeVisible({ timeout: 20000 });
 
     await popup.click('#lock');
     await expect(popup.locator('#web-title')).toHaveText('KeeWebX is locked', { timeout: 15000 });
     await expect(popup.locator('#web-unlock')).toHaveText('Unlock in KeeWebX');
-    await expect(app.locator('#open__icon-open')).toBeVisible({ timeout: 15000 });
+    await expect(app.locator('#open-file')).toBeVisible({ timeout: 15000 });
     await shot(popup, '44-web-locked');
 });
 
@@ -1037,9 +1024,9 @@ test('acceptance video', async () => {
     scene.address = new URL(serverUrl).host;
     await say('12  Web 模式：数据库在 KeeWebX 标签页里打开', 1800);
     popup = await popupFor();
-    await expect(app.locator('#extension-connect__can-list')).toBeChecked({ timeout: 20000 });
+    await expect(app.getByRole('checkbox', { name: 'Allow listing and searching entries', exact: true })).toBeChecked({ timeout: 20000 });
     await say('13  第一次列出登录项时，KeeWebX 只问这一次', 2600);
-    await app.locator("button[data-result='yes']").click();
+    await app.getByRole('button', { name: 'Allow', exact: true }).click();
     scene.main = site;
     scene.address = 'github.com/login';
     scene.overlay = popup;

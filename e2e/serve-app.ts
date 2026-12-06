@@ -18,9 +18,6 @@ Bun.serve({
             return Response.redirect(new URL('/preview/', request.url), 302);
         }
         if (previewRoot && pathname.startsWith('/preview/')) {
-            if (pathname === '/preview/index.html') {
-                return Response.redirect(new URL('/app?ui=classic', request.url), 302);
-            }
             directory = previewRoot;
             pathname = pathname === '/preview/' ? '/next.html' : pathname.slice('/preview'.length);
         } else if (pathname === '/app') {

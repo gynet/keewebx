@@ -4,7 +4,7 @@ import type { AppModel } from '../src/models/app-model';
 import type { FileModel } from '../src/models/file-model';
 import { Events } from '../src/framework/events';
 import { getSessionAccess } from '../src/comp/app/session-access';
-import { createClassicProtocolAccess, createSessionProtocolAccess } from '../src/comp/extension/protocol-access';
+import { createSessionProtocolAccess } from '../src/comp/extension/protocol-access';
 
 async function fixture() {
     const credentials = new Credentials(ProtectedValue.fromString('master'));
@@ -39,15 +39,14 @@ describe('required protocol access policy', () => {
         expect(snapshots).toHaveLength(3);
     });
 
-    test('Classic explicitly uses physical file access and file lifecycle events invalidate epochs', async () => {
+    test('File lifecycle events invalidate epochs while a session is open', async () => {
         const { model, file } = await fixture();
-        const access = createClassicProtocolAccess(model);
+        const access = createSessionProtocolAccess(model);
         let count = 0;
         const before = Events.listenerCount('one-file-closed');
         const first = access.subscribeInvalidation(() => count++);
         const second = access.subscribeInvalidation(() => count++);
         expect(Events.listenerCount('one-file-closed')).toBe(before + 1);
-        getSessionAccess(model).beginSecuring();
         access.assertOpen();
         const epoch = access.snapshot().epoch;
         Events.emit('lock-workspace');

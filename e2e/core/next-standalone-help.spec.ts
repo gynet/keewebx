@@ -16,7 +16,7 @@ for (const width of [1280, 320]) test.describe(`standalone help ${width}`, () =>
         expect(await page.getByLabel('License text', { exact: true }).textContent()).toBe(readFileSync('LICENSE', 'utf8'));
         await page.getByText('Credits and dependency notices', { exact: true }).click();
         expect(await page.getByLabel('Credits and dependency notices', { exact: true }).textContent()).toBe(readFileSync('THIRD-PARTY-LICENSES.md', 'utf8'));
-        await expect(page.getByLabel('Credits and dependency notices', { exact: true })).toContainText('| 0.1.3 | Apache-2.0 | ui-classic, ui |');
+        await expect(page.getByLabel('Credits and dependency notices', { exact: true })).toContainText('| 0.1.3 | Apache-2.0 | ui |');
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
         await page.screenshot({ path: test.info().outputPath('credits.png'), fullPage: true });
     });

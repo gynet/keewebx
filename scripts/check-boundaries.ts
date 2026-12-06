@@ -6,10 +6,9 @@ import path from 'node:path';
 const require = createRequire(new URL('../modules/ui/package.json', import.meta.url));
 const ts: typeof import('../modules/ui/node_modules/typescript') = require('typescript');
 const root = path.resolve(import.meta.dir, '..');
-const packages = ['ui-classic', 'ui', 'vault', 'ui-kit', 'db', 'diagnostics'] as const;
+const packages = ['ui', 'vault', 'ui-kit', 'db', 'diagnostics'] as const;
 type Package = typeof packages[number];
 const allowed: Record<Package, readonly Package[]> = {
-    'ui-classic': ['ui-classic', 'vault', 'ui-kit', 'db'],
     ui: ['ui', 'vault', 'ui-kit', 'db'],
     vault: ['vault', 'db'],
     'ui-kit': ['ui-kit'],
@@ -40,13 +39,9 @@ function literal(node: import('../modules/ui/node_modules/typescript').Node): st
 }
 
 function assetTarget(specifier: string): Package | undefined {
-    const candidate = specifier.startsWith('templates/')
-        ? path.resolve(root, 'modules/ui-classic/app', specifier)
-        : specifier === 'hbs-helpers'
-            ? path.join(root, 'modules/ui-classic/app/scripts/hbs-helpers/index.ts')
-            : specifier.startsWith('ui-kit/')
-                ? path.resolve(root, 'modules/ui-kit/src', specifier.slice('ui-kit/'.length))
-                : undefined;
+    const candidate = specifier.startsWith('ui-kit/')
+        ? path.resolve(root, 'modules/ui-kit/src', specifier.slice('ui-kit/'.length))
+        : undefined;
     return candidate && existsSync(candidate) ? owner(realpathSync(candidate)) : undefined;
 }
 
@@ -54,7 +49,7 @@ let errors = 0;
 let checked = 0;
 for (const name of packages) {
     const directory = path.join(root, 'modules', name);
-    const source = path.join(directory, name === 'ui-classic' ? 'app/scripts' : name === 'db' ? 'lib' : 'src');
+    const source = path.join(directory, name === 'db' ? 'lib' : 'src');
     let options: import('../modules/ui/node_modules/typescript').CompilerOptions = {};
     if (name !== 'ui-kit' && name !== 'diagnostics') {
         const configPath = path.join(directory, 'tsconfig.json');

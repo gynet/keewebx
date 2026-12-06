@@ -2,11 +2,6 @@ import { activateVaultUtility } from './vault-utilities';
 import { test, expect, Page } from '@playwright/test';
 import path from 'path';
 
-/**
- * The new interface (next.html) and the switch between it and Classic
- * (index.html). Both use the same vaults and settings in one browser.
- */
-
 const KDBX4_FILE = path.resolve(__dirname, '../../modules/db/resources/KDBX4.1.kdbx');
 const KDBX4_PASSWORD = 'test';
 
@@ -86,35 +81,16 @@ test.describe('New interface', () => {
     });
 });
 
-test.describe('Switching between Classic and New', () => {
-    test('Classic settings open New, and a safe switch returns to the explicit Classic entry', async ({ page }) => {
-        await page.goto('/classic.html');
-        await page.click('#open__icon-demo');
-        await expect(page.locator('.list__item').first()).toBeVisible({ timeout: 30000 });
-        await page.locator('.footer__btn-settings').click();
-        await page.selectOption('#settings__general-ui', 'new');
-        await page.waitForURL(/index\.html/);
-        await page.click('#open-demo');
+
+for (const entry of ['/?ui=classic', '/classic.html', '/classic/index.html']) {
+    test(`an existing bookmark at ${entry} opens the current app`, async ({ page }) => {
+        await page.goto(entry);
+        await page.locator('#open-demo').click();
+        await expect(page.locator('.entry-row').first()).toBeVisible();
+        const url = new URL(page.url());
+        expect(url.pathname + url.search).toBe(entry);
         await activateVaultUtility(page, 'Settings');
         await page.getByRole('tab', { name: 'Appearance', exact: true }).click();
-        await page.click('#use-classic');
-        await page.getByRole('dialog', { name: 'Switch to Classic' })
-            .getByRole('button', { name: 'Save and switch' }).click();
-        await page.waitForURL(/classic\.html/);
-        await expect(page.locator('#open__icon-open')).toBeVisible({ timeout: 15000 });
-        await page.reload();
-        await expect(page.locator('#open__icon-open')).toBeVisible();
-        await page.goto('/');
-        await expect(page.locator('#open-demo')).toBeVisible();
+        await expect(page.getByRole('radiogroup', { name: 'Interface', exact: true })).toHaveCount(0);
     });
-
-    test('legacy Classic selector works while root remains New', async ({ page }) => {
-        await page.goto('/?ui=classic');
-        await expect(page.locator('#open__icon-open')).toBeVisible({ timeout: 15000 });
-        await expect(page).toHaveURL(/classic\.html\?ui=classic/);
-        await page.goto('/');
-        await expect(page.locator('#open-demo')).toBeVisible();
-        await page.goto('/classic/index.html');
-        await expect(page.locator('#open__icon-open')).toBeVisible();
-    });
-});
+}

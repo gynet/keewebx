@@ -1,4 +1,4 @@
-# <img src="modules/ui-classic/graphics/keewebx-logo.svg" width="36" height="36" alt="" align="top"> KeeWebX
+# <img src="modules/ui/assets/keewebx-logo.svg" width="36" height="36" alt="" align="top"> KeeWebX
 
 KeeWebX is an open-source KeePass client for the browser. It opens, edits, and saves encrypted KDBX 4 databases locally. **No backend is required.**
 
@@ -16,21 +16,13 @@ Download and extract a release, then open `index.html` to run KeeWebX offline. Y
   <img src="screenshots/phone-demo.png" alt="KeeWebX New interface showing the same demo entry on a phone" width="22%">
 </p>
 
-The current interface is the default for the app, demo, downloads and development server. [Classic is deprecated](https://keewebx.app/classic) and retained for compatibility. Both interfaces use the same vault, encryption and synchronization implementations. KeeWebX is a web-only fork of [KeeWeb](https://github.com/keeweb/keeweb), built with TypeScript, Preact and Bun.
+KeeWebX is a web-only fork of [KeeWeb](https://github.com/keeweb/keeweb), built with TypeScript, Preact and Bun. The Theme menu includes the Classic palettes. The original layout is available in the archived [Legacy Classic v0.4.12 release](https://github.com/gynet/keewebx/releases/tag/v0.4.12).
 
 [Switching from KeeWeb?](https://keewebx.app/keeweb-alternative) Check which databases you can open directly and how to move a copy of your vault.
 
 ## Use it locally
 
-Download the recommended `keewebx-new-<version>.zip` or `.tar.gz` from [Releases](https://github.com/gynet/keewebx/releases/latest), verify its accompanying SHA-256 checksum, and extract the complete archive.
-
-| Package | Homepage | Other entry points |
-| --- | --- | --- |
-| `keewebx-new-<version>` (recommended) | New | `next.html` |
-| `keewebx-classic-<version>` (deprecated) | Classic | `classic.html`, `classic/index.html` |
-| `keewebx-web-<version>` (combined compatibility bundle) | New | Both interfaces and in-app switching |
-
-Each package includes its own assets and offline service worker. Standalone packages hide switching to the other interface. The combined bundle keeps `?ui=classic` compatibility routes.
+Download `keewebx-new-<version>.zip` or `.tar.gz` from [Releases](https://github.com/gynet/keewebx/releases/latest), verify its accompanying SHA-256 checksum, and extract the complete archive.
 
 Double-click `index.html`, or serve the extracted directory with any static HTTP server:
 
@@ -44,7 +36,7 @@ KDBX encryption and decryption run in your browser. A browser-cache save does no
 
 See [the self-host guide](docs/self-host.md) for deployment details.
 
-## New interface
+## Features
 
 - Open local KDBX files, use password and key-file combinations, configure supported passkeys, and work with multiple vaults.
 - Edit entries, protected and multiline fields, groups, tags, expiry dates, icons and templates. Inspect and restore history; preview and manage attachments.
@@ -54,8 +46,6 @@ See [the self-host guide](docs/self-host.md) for deployment details.
 - Use browser autofill with KeeWebX Connect, with explicit access approval and session controls.
 
 Use the sidebar’s database menu to save or close a vault. The key icon in the bottom toolbar opens the password generator. Entry details keep Edit and More actions together; copy, reveal and website actions stay beside their fields. Use a group’s `⋯` menu to manage it, and click an entry’s icon or choose Change icon and color from More to set a color flag. On a phone, the panel button opens the same navigation and tools.
-
-Switching interfaces checks pending edits and saves before navigating. A failed save keeps the vault available for recovery.
 
 The current web interface keeps one main App per site and browser storage partition.
 Opening it again shows **KeeWebX is already open** with **Close this tab** as the
@@ -89,18 +79,17 @@ bun run test
 bun run build
 ```
 
-The build writes both interfaces into `dist/`. Serve that directory to open the current interface by default. `bun run dev` starts the current interface at `http://localhost:8085`; `bun run dev:classic` explicitly starts the deprecated Classic development server.
+The build writes the app to `dist/`. Serve that directory or run `bun run dev` to start the development server at `http://localhost:8085`.
 
 | Package | Purpose |
 | --- | --- |
-| `modules/ui` | New interface, built with Preact |
-| `modules/ui-classic` | Deprecated Classic compatibility interface |
+| `modules/ui` | App interface, built with Preact |
 | `modules/ui-kit` | Shared presentation helpers |
 | `modules/vault` | Vault models, storage, synchronization and application services |
 | `modules/db` | KDBX database library |
 | `modules/extension` | Browser autofill extension |
 
-Shared vault code does not import either interface. Browser acceptance covers New and Classic in Chromium and Firefox; individual tests identify browser-specific capability limits.
+The vault package is independent of the app interface. Browser acceptance covers Chromium and Firefox; individual tests identify browser-specific capability limits.
 
 ## License and credits
 

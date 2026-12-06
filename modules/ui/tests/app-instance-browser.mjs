@@ -516,22 +516,17 @@ const cases = {
         await second.screenshot({ path: resolve(dir, 'manual-fallback.png'), fullPage: true });
     },
 
-    async 'classic-and-embedded-scope'(context, result) {
+    async 'legacy-entry-and-embedded-scope'(context, result) {
         const first = await open(context);
         await primary(first);
         const second = await open(context);
         await secondary(second);
-        const classic = await open(context, new URL('classic.html', appUrl).href);
-        const insecure = classic.getByText('I understand the risks, continue', { exact: true });
-        if (await insecure.isVisible()) await insecure.click();
-        await expect(classic.locator('#open__icon-demo')).toBeAttached();
-        if (!await classic.locator('#open__icon-demo').isVisible()) await classic.locator('#open__icon-more').click();
-        await classic.locator('#open__icon-demo').click();
-        await expect(classic.locator('.list__item').first()).toBeVisible();
+        const legacy = await open(context, new URL('classic.html', appUrl).href);
+        await secondary(legacy);
         await primary(first);
         await secondary(second);
         await locks(second, 1);
-        result.classicDemo = 'usable alongside primary and secondary';
+        result.legacyEntry = 'shares the app scope and does not create a second vault session';
         // A real subframe must skip the standalone top-level gate. The App's
         // existing frame policy is explicitly enabled in this disposable context.
         await first.evaluate(() => {

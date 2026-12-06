@@ -1,7 +1,6 @@
 import { getRegisteredSettings } from 'hooks/data-registry';
 
 interface AppSettings {
-    ui: string;
     theme: string | null;
     autoSwitchTheme: boolean;
     locale: string | null;
@@ -86,7 +85,6 @@ interface AppSettings {
 
 const DefaultAppSettings: AppSettings = {
     theme: null, // UI theme
-    ui: 'new', // interface: "new" (index.html) or "classic" (classic.html)
     autoSwitchTheme: false, // automatically switch between light and dark theme
     locale: null, // user interface language
     expandGroups: true, // show entries from all subgroups

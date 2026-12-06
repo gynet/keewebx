@@ -30,7 +30,7 @@ jobs:
       - name: Build the packaged vault extension
         run: cd modules/extension && bun run build-chrome-vault
       - run: bunx playwright install chromium --with-deps
-      - name: Verify embedded New, Classic and Connect workflows
+      - name: Verify embedded app and Connect workflows
         run: bunx playwright test --config e2e/extension/vault.playwright.config.ts
       - uses: actions/upload-artifact@v7
         if: failure()
@@ -82,45 +82,18 @@ jobs:
       - run: bun run build
 
   typecheck:
-    # Hard type-check gate. As of commit 599485d9 (2026-04-09) the
-    # TS strict-mode baseline for modules/ui-classic is 0 AND
-    # `transpileOnly: true` has been dropped from webpack.config.js,
-    # so webpack's ts-loader now does real type-checking at bundle
-    # time. This job is the explicit standalone gate: `tsc --noEmit`
-    # must exit 0. Any error — even one — fails CI.
-    #
-    # The .typescript-baseline file is retained at 0 as a visible
-    # assertion / documentation anchor; the job verifies the file
-    # says 0 and that tsc agrees.
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v6
       - uses: oven-sh/setup-bun@v2.2.0
-      - run: bun install
-      - name: Build modules/db (for kdbxweb type resolution)
-        # modules/ui-classic imports 'kdbxweb' (symlinked to modules/db).
-        # Without dist/types/, tsc can't find the module. Locally the
-        # types are present from prior builds but CI starts clean.
-        run: cd modules/db && bun run build
-      - name: Run tsc --noEmit on modules/ui-classic (hard fail on any error)
-        run: cd modules/ui-classic && bunx tsc --noEmit
-      - name: Type-check New UI and shared vault
+      - run: bun install --frozen-lockfile
+      - run: bun run --filter @keewebx/db build
+      - name: Type-check the app, vault and offline worker
+        working-directory: modules/ui
         run: |
-          cd modules/ui
           bunx tsc --noEmit
           bunx tsc --noEmit -p ../vault/tsconfig.json
-      - name: Type-check webpack loaders (JSDoc, checkJs)
-        run: cd modules/ui-classic && bunx tsc -p tsconfig.build.json
-      - name: Type-check the service worker (WebWorker lib)
-        run: cd modules/ui-classic && bunx tsc -p app/sw/tsconfig.json
-      - name: Enforce baseline sentinel is still 0
-        run: |
-          cd modules/ui-classic
-          BASELINE=$(cat .typescript-baseline | tr -d '[:space:]')
-          if [ "$BASELINE" != "0" ]; then
-            echo "::error title=TS baseline sentinel drifted::modules/ui-classic/.typescript-baseline must remain at 0. Got: $BASELINE. See Phase 1 TS migration closeout in 599485d9."
-            exit 1
-          fi
+          bunx tsc -p sw/tsconfig.json
 
   e2e-extension:
     runs-on: ubuntu-24.04
@@ -154,7 +127,7 @@ jobs:
       - uses: oven-sh/setup-bun@v2.2.0
       - run: bun install
       - name: Build modules/db (webpack dev server needs kdbxweb dist)
-        # modules/ui-classic webpack aliases `kdbxweb` → modules/db/dist.
+        # The app build resolves `kdbxweb` → modules/db/dist.
         # Without this build step the dev server fails to compile with
         # "Can't resolve 'kdbxweb'" across ~20 files. Same root cause as
         # the typecheck job's missing-types issue, different layer.
@@ -193,7 +166,7 @@ jobs:
       - uses: oven-sh/setup-bun@v2.2.0
       - run: bun install
       - name: Build modules/db (webpack dev server needs kdbxweb dist)
-        # modules/ui-classic webpack aliases `kdbxweb` → modules/db/dist.
+        # The app build resolves `kdbxweb` → modules/db/dist.
         # Without this the dev server fails with "Can't resolve 'kdbxweb'".
         run: cd modules/db && bun run build
       - run: cd modules/extension && bun run build-firefox
@@ -221,7 +194,7 @@ jobs:
           sudo apt-get install -y libdbus-glib-1-2 libgtk-3-0 libasound2t64
       - name: Start KeeWebX dev server
         run: |
-          bun run --filter @keewebx/ui-classic dev > /tmp/dev-server.log 2>&1 &
+          bun run --filter @keewebx/ui dev > /tmp/dev-server.log 2>&1 &
           for i in $(seq 1 30); do
             if curl -fs http://localhost:8085 > /dev/null; then
               echo "dev server ready after ${i}s"
@@ -279,7 +252,7 @@ jobs:
           git diff --exit-code -- modules/extension/userscript/keewebx-connect.user.js
       - name: Install full headless Chromium
         run: bunx playwright install chromium --with-deps
-      - name: Test real New and Classic extension connections
+      - name: Test current and legacy app URLs with Connect
         run: |
           set -euo pipefail
           mkdir -p .cache
@@ -371,7 +344,7 @@ jobs:
           node-version: '22'
       - uses: oven-sh/setup-bun@v2.2.0
       - run: bun install --frozen-lockfile
-      - name: Build both app interfaces once
+      - name: Build the app once
         run: bun run build
       - name: Install headless browser dependencies
         run: bunx playwright install ${{ matrix.browser }} --with-deps
@@ -413,42 +386,34 @@ jobs:
             .cache/startup-update/${{ matrix.browser }}/
           retention-days: 7
 
-  e2e-classic-interface-core:
-    # Full Classic core coverage, including database/CRUD/save regressions.
-    # The matching config serves built files only and remains fully headless.
+  e2e-classic-upgrade:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    permissions:
-      contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        browser: [chromium, firefox]
-    env:
-      KEEWEBX_NEW_EXTENSION: '1'
-      KEEWEBX_E2E_PORT: '8112'
-      PLAYWRIGHT_HTML_OPEN: never
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v6
-      - uses: actions/setup-node@v6
-        with:
-          node-version: '22'
       - uses: oven-sh/setup-bun@v2.2.0
       - run: bun install --frozen-lockfile
-      - name: Build both app interfaces once
-        run: bun run build
-      - name: Install headless browser dependencies
-        run: bunx playwright install ${{ matrix.browser }} --with-deps
-      - name: Run Classic core suite
-        run: bunx playwright test --config e2e/core-ci.playwright.config.ts --project=classic-${{ matrix.browser }}
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: e2e-classic-core-${{ matrix.browser }}
-          path: |
-            e2e/test-results-core-ci/
-            playwright-report/core-ci/
-          retention-days: 7
+      - run: bun run build
+      - run: bunx playwright install chromium --with-deps
+      - name: Verify in-place upgrade from the archived Classic release
+        run: |
+          archive="$RUNNER_TEMP/keewebx-classic-v0.4.12.zip"
+          curl --fail --silent --show-error --location --retry 3 \
+            https://github.com/gynet/keewebx/releases/download/v0.4.12/keewebx-classic-v0.4.12.zip --output "$archive"
+          printf '%s  %s\n' 79a2ebb54c6a23f82f50d53444f8033801cf24ae903358db3b3eb34974912617 "$archive" | sha256sum --check
+          unzip -q "$archive" -d "$RUNNER_TEMP"
+          KEEWEBX_CLASSIC_UPGRADE_DIST="$RUNNER_TEMP/keewebx-classic-v0.4.12" \
+            bunx playwright test -c e2e/offline/playwright.config.ts --project=chromium
+      - name: Verify an existing Classic pairing after the upgrade
+        run: |
+          bun run --filter @keewebx/extension build-chrome
+          bun run --filter @keewebx/extension build-chrome-vault
+          KEEWEBX_E2E_PORT=8097 bun e2e/serve-app.ts > "$RUNNER_TEMP/upgrade-app.log" 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          curl --fail --silent --show-error --retry 10 --retry-connrefused http://localhost:8097/next.html -o /dev/null
+          KEEWEBX_CLASSIC_UPGRADE_DIST="$RUNNER_TEMP/keewebx-classic-v0.4.12" \
+            bunx playwright test -c e2e/extension/new-interface.playwright.config.ts --grep 'pairing survives'
 
   e2e-messageport-webkit:
     runs-on: ubuntu-24.04

@@ -46,7 +46,7 @@ try {
     for (const name of engines) {
         const browser = await ({ chromium, firefox, webkit })[name].launch();
         try {
-            for (const classic of [false, true]) {
+            for (const entry of ['index.html', 'classic/index.html']) {
                 received.length = 0;
                 const context = await browser.newContext({ ignoreHTTPSErrors: true });
                 try {
@@ -84,15 +84,15 @@ try {
                     const page = await context.newPage();
                     const errors = [], requests = [];
                     page.on('pageerror', error => errors.push(error.message));
-                    page.on('requestfailed', request => console.error(`${name} ${classic ? 'classic' : 'new'} request failed: ${request.url()}: ${request.failure()?.errorText}`));
+                    page.on('requestfailed', request => console.error(`${name} ${entry} request failed: ${request.url()}: ${request.failure()?.errorText}`));
                     page.on('console', message => { if (message.type() === 'error') console.error(message.text()); });
                     page.on('request', request => { if (/^https?:/.test(request.url())) requests.push(request.url()); });
-                    const url = pathToFileURL(path.join(root, classic ? 'classic.html' : 'index.html'));
+                    const url = pathToFileURL(path.join(root, entry));
                     url.searchParams.set('config', `${origin}/api/config`);
                     await page.goto(url.href);
                     await expect(page.locator('html')).toHaveAttribute('data-local-html', 'true');
-                    await page.locator(classic ? '#open__icon-demo' : '#open-demo').click();
-                    await expect(page.locator(classic ? '.list__item' : '.entry-row').first()).toBeVisible({ timeout: 30000 });
+                    await page.locator('#open-demo').click();
+                    await expect(page.locator('.entry-row').first()).toBeVisible({ timeout: 30000 });
                     await expect(page.locator('[aria-label="App update"]')).toHaveCount(0);
                     assert.deepEqual(requests, [], 'Local startup must skip server/version checks and startup configuration');
                     assert.deepEqual(await page.evaluate(() => window.serviceWorkerRegistrations), [], 'Local startup must not register a service worker');
@@ -158,10 +158,10 @@ try {
                     assert.deepEqual(unexpectedRequests, [], 'All real HTTP(S) requests must be limited to the fixture');
                     assert.deepEqual(await page.evaluate(() => window.policyViolations), [], 'Allowed services and official-domain guards must not rely on CSP rejection');
                     assert.deepEqual(errors, []);
-                    results.push({ browser: name, interface: classic ? 'classic' : 'new', startupRequests: 0,
+                    results.push({ browser: name, entry, startupRequests: 0,
                         serviceWorkerRegistrations: 0, configuredGetAllowed: true, webDavPropfindAndPutAllowed: true,
                         officialDomainsBlockedBeforeTransport: true, officialSafetyInterceptions: officialInterceptions.length });
-                    console.error(`PASS ${name} ${classic ? 'classic' : 'new'}: configured services allowed; official domains blocked before transport`);
+                    console.error(`PASS ${name} ${entry}: configured services allowed; official domains blocked before transport`);
                 } finally { await context.close(); }
             }
         } finally { await browser.close(); }

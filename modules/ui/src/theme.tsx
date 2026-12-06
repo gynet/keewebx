@@ -5,7 +5,7 @@ import { createPaletteController, palettes, palettePairs, type PaletteChoice, ty
 import { t } from './i18n';
 import './theme.css';
 
-export const theme = createPaletteController(storageKey('uiTheme'), storageKey('uiPalettePair'));
+export const theme = createPaletteController(storageKey('uiTheme'), storageKey('uiPalettePair'), storageKey('appSettings'));
 function useTheme() {
     const [state, setState] = useState(theme.state);
     useEffect(() => theme.subscribe(() => setState(theme.state())), []);

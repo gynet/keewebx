@@ -45,8 +45,8 @@ for (const width of [1280, 390, 320]) test(`New default and essential actions at
     expect(errors).toEqual([]);
 });
 
-test('explicit Classic still opens the bundled demo', async ({ page }) => {
+test('an old Classic bookmark opens the current demo', async ({ page }) => {
     await page.goto('/classic.html');
-    await page.locator('#open__icon-demo').click();
-    await expect(page.locator('.list__item').first()).toBeVisible();
+    await page.locator('#open-demo').click();
+    await expect(page.locator('.entry-row').first()).toBeVisible();
 });

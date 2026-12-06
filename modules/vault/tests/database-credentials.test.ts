@@ -370,7 +370,7 @@ describe('explicit database credential apply', () => {
     test('unsupported additional authentication factor fails closed', async () => {
         const file = await model();
         file.chalResp = (() => Promise.resolve(new ArrayBuffer(32))) as typeof file.chalResp;
-        await expect(applyInTest(file, captureDatabaseCredentials(file), passwordDraft())).rejects.toThrow('Classic');
+        await expect(applyInTest(file, captureDatabaseCredentials(file), passwordDraft())).rejects.toThrow('additional authentication factors');
     });
     for (const factor of ['credential callback', 'custom shape']) {
         test(`${factor} fails closed even when file.chalResp is empty`, async () => {
@@ -379,7 +379,7 @@ describe('explicit database credential apply', () => {
                 file.db.credentials = new Credentials(pw('original'), undefined, async () => new ArrayBuffer(32));
                 await file.db.credentials.ready;
             } else Object.defineProperty(file.db.credentials, 'extraFactor', { value: true });
-            await expect(applyInTest(file, captureDatabaseCredentials(file), passwordDraft())).rejects.toThrow('Classic');
+            await expect(applyInTest(file, captureDatabaseCredentials(file), passwordDraft())).rejects.toThrow('additional authentication factors');
             expect(file.passwordChanged).toBe(false);
         });
     }

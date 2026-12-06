@@ -8,20 +8,18 @@ import { chromium, expect } from '@playwright/test';
 assert(process.argv[2], 'Usage: node scripts/smoke-standalone-artifact.mjs <extracted-web-directory>');
 const root = path.resolve(process.argv[2]);
 const metadata = JSON.parse(readFileSync(path.join(root, 'WEB-PACKAGE.json'), 'utf8'));
-const ui = metadata.interface;
-assert(ui === 'new' || ui === 'classic', 'Expected a standalone package');
-const classic = ui === 'classic';
-const required = ['index.html', 'DEPLOY.md', 'service-worker.js', 'manifest.json', 'LICENSE', 'THIRD-PARTY-LICENSES.md',
-    ...(classic ? ['classic.html', 'classic/index.html', 'manifest-classic.json', 'js/app.js', 'css/app.css']
-        : ['next.html', 'manifest-new.json', 'js/next.js', 'css/next.css'])];
+assert(metadata.interface === 'new', 'Expected the current KeeWebX package');
+const required = ['index.html', 'next.html', 'classic.html', 'classic/index.html', 'DEPLOY.md',
+    'service-worker.js', 'manifest.json', 'manifest-new.json', 'LICENSE', 'THIRD-PARTY-LICENSES.md',
+    'js/next.js', 'css/next.css'];
 for (const file of required) {
     const stat = statSync(path.join(root, file));
     assert(stat.isFile() && stat.size > 0, `Missing or empty packaged file: ${file}`);
 }
-for (const file of classic ? ['next.html', 'js/next.js', 'css/next.css', 'manifest-new.json']
-    : ['classic.html', 'classic', 'js/app.js', 'css/app.css', 'manifest-classic.json']) {
-    assert(!existsSync(path.join(root, file)), `Other interface leaked into ${ui}: ${file}`);
+for (const file of ['js/app.js', 'css/app.css', 'manifest-classic.json']) {
+    assert(!existsSync(path.join(root, file)), `Obsolete asset in package: ${file}`);
 }
+
 const mime = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css',
     '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml', '.xml': 'application/xml' };
 let blocked = false;
@@ -42,10 +40,10 @@ const server = createServer((req, res) => {
 });
 await new Promise(resolve => server.listen(Number(process.env.KEEWEBX_E2E_PORT || 0), '127.0.0.1', resolve));
 const origin = `http://localhost:${server.address().port}`;
-const entries = classic ? ['', 'index.html', 'classic.html', 'classic/index.html', 'classic/', 'index.html?ui=new']
-    : ['', 'index.html', 'next.html', 'index.html?ui=classic', 'next.html?ui=classic', 'index.html?demo=1'];
-const demo = classic ? '#open__icon-demo' : '#open-demo';
-const rows = classic ? '.list__item' : '.entry-row';
+const entries = ['', 'index.html', 'next.html', 'classic.html', 'classic/index.html', 'classic/',
+    'index.html?ui=classic', 'index.html?demo=1'];
+const demo = '#open-demo';
+const rows = '.entry-row';
 const checked = [];
 let browser;
 try {
@@ -54,15 +52,14 @@ try {
         if (entry === 'classic/' && mode === 'file') continue;
         const context = await browser.newContext();
         try {
-            // Exercise profiles migrated from the other UI, including Classic's
-            // homepage with the default New preference already persisted.
+            // Keep the last interface preference to exercise old browser profiles.
             await context.addInitScript(preference => {
                 localStorage.setItem('appSettings', JSON.stringify({ ui: preference }));
                 window.artifactCspErrors = [];
                 document.addEventListener('securitypolicyviolation', event => {
                     window.artifactCspErrors.push(`${event.violatedDirective}: ${event.blockedURI}`);
                 });
-            }, classic ? 'new' : 'classic');
+            }, 'classic');
             let page = await context.newPage();
             const errors = [];
             const observe = page => {
@@ -80,7 +77,6 @@ try {
             await page.goto(url);
             const autoDemo = entry.endsWith('?demo=1');
             await expect(page.locator(autoDemo ? rows : demo).first()).toBeVisible({ timeout: 30000 });
-            if (!classic) await expect(page.locator('a[href="classic.html"]')).toHaveCount(0);
             let offline = false;
             if (mode !== 'file') {
                 // Ready must resolve and the actual page must have been cached.
@@ -90,7 +86,7 @@ try {
                     if (registration?.active?.state !== 'activated') return false;
                     const target = new URL(location.href); target.search = ''; target.hash = '';
                     return !!await caches.match(target.href);
-                }), { timeout: 20000, message: `Installed offline shell: ${ui} ${entry} ${mode}` }).toBe(true);
+                }), { timeout: 20000, message: `Installed offline shell: ${entry} ${mode}` }).toBe(true);
                 const scope = await page.evaluate(() => navigator.serviceWorker.ready.then(r => r.scope));
                 expect(scope).toBe(`${origin}/${mode === 'nested' ? 'nested/' : ''}`);
                 await page.close();
@@ -107,20 +103,14 @@ try {
             await expect(page.locator(rows).first()).toBeVisible({ timeout: 30000 });
             // Open the real settings surface: there must be no action pointing
             // at the absent interface after a vault has been opened either.
-            if (classic) {
-                await page.locator('.footer__btn-settings').click();
-                await expect(page.locator('#appearance')).toBeVisible();
-                await expect(page.locator('#settings__general-ui')).toHaveCount(0);
-            } else {
-                const settings = page.getByRole('button', { name: 'Settings', exact: true }).filter({ visible: true });
-                if (!await settings.isVisible()) await page.getByRole('button', { name: 'Browse vault', exact: true }).click();
-                await settings.click();
-                await page.getByRole('tab', { name: 'Appearance', exact: true }).click();
-                await expect(page.getByRole('radiogroup', { name: 'Interface', exact: true })).toHaveCount(0);
-                await expect(page.getByRole('button', { name: 'Classic', exact: true })).toHaveCount(0);
-                await expect(page.locator('a[href="classic.html"]')).toHaveCount(0);
-            }
-            expect(errors, `${ui} ${entry} ${mode}`).toEqual([]);
+            const settings = page.getByRole('button', { name: 'Settings', exact: true }).filter({ visible: true });
+            if (!await settings.isVisible()) await page.getByRole('button', { name: 'Browse vault', exact: true }).click();
+            await settings.click();
+            await page.getByRole('tab', { name: 'Appearance', exact: true }).click();
+            await expect(page.getByRole('radiogroup', { name: 'Interface', exact: true })).toHaveCount(0);
+            await expect(page.getByRole('button', { name: 'Classic', exact: true })).toHaveCount(0);
+            await expect(page.locator('a[href="classic.html"]')).toHaveCount(0);
+            expect(errors, `${entry} ${mode}`).toEqual([]);
             expect(await page.evaluate(() => window.artifactCspErrors)).toEqual([]);
             await expect(page.locator('body')).toHaveCSS('margin-top', '0px');
             checked.push({ entry, mode, offline, oppositePreference: true, switchSafe: true });
@@ -133,4 +123,4 @@ try {
     await browser?.close();
     await new Promise(resolve => server.close(resolve));
 }
-console.log(JSON.stringify({ interface: ui, checked, requiredFiles: required.length, passed: true }, null, 2));
+console.log(JSON.stringify({ interface: 'new', checked, requiredFiles: required.length, passed: true }, null, 2));

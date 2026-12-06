@@ -3,8 +3,7 @@ import { resolve } from 'node:path';
 
 // Build once before this config: KEEWEBX_NEW_EXTENSION=1 bun run build.
 // This server only reads dist; it never starts webpack or opens a browser window.
-// Examples: --project=new-chromium, --project=new-firefox,
-//           --project=classic-chromium, --project=classic-firefox.
+// Examples: --project=new-chromium or --project=new-firefox.
 const port = Number(process.env.KEEWEBX_E2E_PORT || 8112);
 if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Invalid KEEWEBX_E2E_PORT');
 const baseURL = `http://localhost:${port}`;
@@ -41,16 +40,6 @@ export default defineConfig({
             testMatch: '**/next-*.spec.ts',
             use: { ...devices['Desktop Firefox'] }
         },
-        {
-            name: 'classic-chromium',
-            testIgnore: '**/next-*.spec.ts',
-            use: { ...devices['Desktop Chrome'], channel: 'chromium', permissions: ['clipboard-read', 'clipboard-write'] }
-        },
-        {
-            name: 'classic-firefox',
-            testIgnore: '**/next-*.spec.ts',
-            use: { ...devices['Desktop Firefox'] }
-        }
     ],
     // Keep browser-API limitations at the individual test, with their reason.
     // WebAuthn virtual authenticators and native touch injection use Chromium CDP;

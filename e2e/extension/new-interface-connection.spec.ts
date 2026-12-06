@@ -68,7 +68,7 @@ test.beforeEach(async ({}, info) => {
     context = await chromium.launchPersistentContext(profile, {
         channel: 'chromium',
         headless: true,
-        serviceWorkers: info.title.includes('hosted default') ? 'block' : 'allow',
+        serviceWorkers: /hosted default|pairing survives/.test(info.title) ? 'block' : 'allow',
         viewport: { width: 1280, height: 800 },
         args: [`--disable-extensions-except=${packages}`, `--load-extension=${packages}`]
     });
@@ -159,18 +159,11 @@ async function configure(url: string) {
     await expect(settings.locator('#server-url')).toHaveValue(url);
     await settings.close();
 }
-async function appDemo(url: string, classic = false) {
+async function appDemo(url: string) {
     const app = await context.newPage();
     await app.goto(url);
-    if (classic) {
-        if (!(await app.locator('#open__icon-demo').isVisible()))
-            await app.locator('#open__icon-more').click();
-        await app.locator('#open__icon-demo').click();
-        await expect(app.locator('.list__item').first()).toBeVisible();
-    } else {
-        await app.locator('#open-demo').click();
-        await expect(app.locator('.entry-row').first()).toBeVisible();
-    }
+    await app.locator('#open-demo').click();
+    await expect(app.locator('.entry-row').first()).toBeVisible();
     return app;
 }
 async function sitePage() {
@@ -189,54 +182,81 @@ async function popup(site: Page) {
     await p.goto(`chrome-extension://${id}/pages/popup.html?tab=${tab}`);
     return p;
 }
-async function approve(app: Page, classic = false) {
-    if (classic) {
-        await expect(app.locator('#extension-connect__can-list')).toBeChecked();
-        await app.locator('button[data-result="yes"]').click();
-    } else {
-        const dialog = app.getByRole('dialog', {
-            name: 'Allow browser extension access',
+async function approve(app: Page) {
+    const dialog = app.getByRole('dialog', {
+        name: 'Allow browser extension access',
+        exact: true
+    });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole('button', { name: 'Cancel', exact: true })).toBeFocused();
+    await expect(
+        dialog.getByRole('checkbox', {
+            name: 'Allow listing and searching entries',
             exact: true
-        });
-        await expect(dialog).toBeVisible();
-        await expect(dialog.getByRole('button', { name: 'Cancel', exact: true })).toBeFocused();
-        await expect(
-            dialog.getByRole('checkbox', {
-                name: 'Allow listing and searching entries',
-                exact: true
-            })
-        ).toBeChecked();
-        await dialog.getByRole('button', { name: 'Allow', exact: true }).click();
-    }
+        })
+    ).toBeChecked();
+    await dialog.getByRole('button', { name: 'Allow', exact: true }).click();
 }
 async function connected(p: Page) {
     await expect(p.locator('.row--selected .row__title')).toHaveText('GitHub');
     await expect(p.locator('#web-state')).toHaveText('Connected');
 }
+
+test('Existing Classic pairing survives an upgrade at the same address', async () => {
+    const archive = process.env.KEEWEBX_CLASSIC_UPGRADE_DIST;
+    test.skip(!archive, 'Set KEEWEBX_CLASSIC_UPGRADE_DIST to the extracted Classic release archive.');
+    const url = ORIGIN + '/classic.html';
+    const routePattern = ORIGIN + '/**';
+    const root = path.resolve(archive!);
+    await context.route(routePattern, async route => {
+        const pathname = decodeURIComponent(new URL(route.request().url()).pathname);
+        const file = path.resolve(root, '.' + pathname);
+        if (!file.startsWith(root + path.sep) || !fs.existsSync(file)) return route.fulfill({ status: 404 });
+        return route.fulfill({ path: file });
+    });
+    await configure(url);
+    const oldApp = await context.newPage();
+    await oldApp.goto(url);
+    await oldApp.locator('#open__icon-demo').click();
+    await expect(oldApp.locator('.list__item').first()).toBeVisible();
+    const site = await sitePage();
+    const first = await popup(site);
+    await oldApp.locator('button[data-result="yes"]').click();
+    await connected(first);
+    await first.close();
+    await oldApp.close();
+    await context.unroute(routePattern);
+
+    const upgraded = await appDemo(url);
+    const picker = await popup(site);
+    await connected(picker);
+    await expect(upgraded.getByRole('dialog', { name: 'Allow browser extension access' })).toHaveCount(0);
+    await picker.locator('.row--selected .fill-btn').click();
+    await expect(site.locator('#login_field')).toHaveValue('demouser');
+    await expect(site.locator('#password')).not.toHaveValue('');
+});
 for (const variant of [
-    { name: 'New canonical', route: '/next.html', classic: false },
+    { name: 'New canonical', route: '/next.html' },
     {
         name: 'New explicit query',
         route: '/next.html?extensionGate=paired',
-        classic: false
     },
     {
-        name: 'Classic explicit query',
+        name: 'Existing Classic query',
         route: '/index.html?ui=classic',
-        classic: true
     }
 ])
     test(`${variant.name}: UI configuration, paired approval, list/search/details/copy/fill and reconnect`, async ({}, info) => {
         const url = ORIGIN + variant.route;
         await configure(url);
-        const app = await appDemo(url, variant.classic);
+        const app = await appDemo(url);
         const canonicalUrl = app.url();
         expect(new URL(canonicalUrl).search).toBe(new URL(url).search);
         const other = await context.newPage();
-        await other.goto(ORIGIN + (variant.classic ? '/next.html' : '/index.html?ui=classic'));
+        await other.goto(ORIGIN + (variant.route.startsWith('/next.html') ? '/index.html?ui=classic' : '/next.html'));
         const site = await sitePage();
         const p = await popup(site);
-        await approve(app, variant.classic);
+        await approve(app);
         await connected(p);
         expect(context.pages().filter((p) => p.url() === canonicalUrl)).toHaveLength(1);
         expect(await other.locator('dialog[open],.modal:visible').count()).toBe(0);
@@ -253,8 +273,10 @@ for (const variant of [
         await expect(site.locator('#login_field')).toHaveValue('demouser');
         await expect(site.locator('#password')).not.toHaveValue('');
         expect(await site.evaluate(() => (window as any).submitted)).toBe(false);
+        await other.close();
+        await p.close();
         await app.close();
-        const reopened = await appDemo(url, variant.classic);
+        const reopened = await appDemo(url);
         const again = await popup(site);
         await connected(again);
         await expect(reopened.locator('dialog[open],.modal:visible')).toHaveCount(0);
@@ -506,13 +528,13 @@ test('New second paired identity cannot inherit the first identity approval', as
     expect(new Set(identities).size).toBe(2);
     expect(identities).toContain(firstIdentity);
 });
-for (const classic of [false, true])
-    test(`Legacy ${classic ? 'Classic' : 'New'} full encrypted protocol toolbar fill`, async () => {
-        const url = ORIGIN + (classic ? '/index.html?ui=classic' : '/next.html');
+for (const path of ['/next.html', '/classic.html'])
+    test(`Legacy extension fills from the app at ${path}`, async () => {
+        const url = ORIGIN + path;
         // Legacy package uses its existing configured-target setting. The paired tests
         // above exercise default/custom configuration through the actual settings UI.
         await sw.evaluate((url) => chrome.storage.local.set({ keeWebUrl: url }), url);
-        const app = await appDemo(url, classic);
+        const app = await appDemo(url);
         const site = await sitePage();
         await site.locator('#login_field').focus();
         await expect
@@ -523,21 +545,18 @@ for (const classic of [false, true])
             if (!tab) throw new Error('Missing disposable site tab');
             (chrome.action.onClicked as any).dispatch(tab);
         }, site.url());
-        if (classic) await app.locator('button[data-result="yes"]').click();
-        else {
-            const dialog = app.getByRole('dialog', {
-                name: 'Allow browser extension access',
+        const dialog = app.getByRole('dialog', {
+            name: 'Allow browser extension access',
+            exact: true
+        });
+        await expect(dialog.getByRole('button', { name: 'Cancel', exact: true })).toBeFocused();
+        await expect(
+            dialog.getByRole('checkbox', {
+                name: 'Allow listing and searching entries',
                 exact: true
-            });
-            await expect(dialog.getByRole('button', { name: 'Cancel', exact: true })).toBeFocused();
-            await expect(
-                dialog.getByRole('checkbox', {
-                    name: 'Allow listing and searching entries',
-                    exact: true
-                })
-            ).not.toBeChecked();
-            await dialog.getByRole('button', { name: 'Allow', exact: true }).click();
-        }
+            })
+        ).not.toBeChecked();
+        await dialog.getByRole('button', { name: 'Allow', exact: true }).click();
         await expect(site.locator('#login_field')).toHaveValue('demouser');
         await expect(site.locator('#password')).not.toHaveValue('');
     });

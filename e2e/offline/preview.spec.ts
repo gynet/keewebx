@@ -32,7 +32,7 @@ test.beforeAll(() => {
     }));
 });
 test.afterAll(() => new Promise<void>(resolve => server.close(() => resolve())));
-test('namespaced New/Classic omit manifests and workers, isolate vaults, and stay outside the normal offline cache', async ({ page, context }) => {
+test('namespaced builds omit manifests and workers, isolate vaults, and stay outside the normal offline cache', async ({ page, context }) => {
     blocked = false;
     async function open(label: string) {
         const db = kdbx.Kdbx.create(new kdbx.Credentials(kdbx.ProtectedValue.fromString(password)), label);
@@ -50,7 +50,7 @@ test('namespaced New/Classic omit manifests and workers, isolate vaults, and sta
     expect(await page.evaluate(() => navigator.serviceWorker.getRegistrations().then(r => r.length))).toBe(0);
     expect(await page.evaluate(() => caches.keys())).toEqual([]);
     await page.goto(origin + '/preview/index.html?ui=classic');
-    await expect(page.locator('.open__pass-input')).toBeVisible();
+    await expect(page.locator('#password')).toBeVisible();
     await expect(page.locator('link[rel=manifest]')).toHaveCount(0);
     expect(await page.evaluate(() => navigator.serviceWorker.getRegistrations().then(r => r.length))).toBe(0);
     await page.goto(origin + '/next.html');

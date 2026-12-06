@@ -165,7 +165,7 @@ export function DatabaseCredentialsEditor({ file, onBusyChange, onDraftChange, c
                 <button type="button" class="pill" disabled={!dirty} onClick={discard}>{t('Discard credential edits')}</button>
             </div>
         </fieldset>
-        {file.chalResp && <p>{t('Manage additional authentication factors in Classic.')}</p>}
+        {file.chalResp && <p>{t('Manage additional authentication factors in a compatible KeePass client.')}</p>}
         {message && <p role="status">{message}</p>}
     </section>;
 }

@@ -125,9 +125,9 @@ test.describe('Extension full-chain autofill (chromium)', () => {
             await neowebPage.goto(NEOWEB_URL, { waitUntil: 'networkidle', timeout: 60_000 });
             // CI runner is slow on cold webpack dev server — give
             // generous timeouts (Chromium flakiness under xvfb).
-            await neowebPage.waitForSelector('#open__icon-demo', { timeout: 60_000 });
-            await neowebPage.click('#open__icon-demo');
-            await neowebPage.waitForSelector('.list__item', { timeout: 60_000 });
+            await neowebPage.waitForSelector('#open-demo', { timeout: 60_000 });
+            await neowebPage.click('#open-demo');
+            await neowebPage.waitForSelector('.entry-row', { timeout: 60_000 });
 
             // 2. Open github.com/login + focus username input
             const githubPage = await context.newPage();
@@ -203,10 +203,7 @@ test.describe('Extension full-chain autofill (chromium)', () => {
             //    Wait briefly for the modal then click.
             await neowebPage.waitForTimeout(800);
             try {
-                const allowBtn = await neowebPage.waitForSelector(
-                    "button[data-result='yes']",
-                    { timeout: 5_000 }
-                );
+                const allowBtn = await neowebPage.getByRole('button', { name: 'Allow', exact: true });
                 await allowBtn.click();
             } catch {
                 // Permission may have been auto-granted from a previous

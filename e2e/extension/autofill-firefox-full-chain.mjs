@@ -10,7 +10,7 @@
  *
  * Prerequisites: geckodriver 0.36+, Firefox 149+, the built Firefox zip at
  * modules/extension/web-ext-artifacts/keewebx_connect-<manifest-version>.zip, and the
- * classic UI dev server (bun run --filter @keewebx/ui-classic dev).
+ * app dev server (bun run --filter @keewebx/ui dev).
  *
  * Run: bun run e2e/extension/autofill-firefox-full-chain.mjs
  * FIREFOX_BINARY overrides browser discovery on every platform.
@@ -149,9 +149,9 @@ try {
     await driver.switchTo().newWindow('tab');
     await driver.get(KEEWEBX_URL);
     const keewebxHandle = await driver.getWindowHandle();
-    await driver.wait(until.elementLocated(By.css('#open__icon-demo')), 60_000);
-    await driver.findElement(By.css('#open__icon-demo')).click();
-    await driver.wait(until.elementLocated(By.css('.list__item')), 60_000);
+    await driver.wait(until.elementLocated(By.css('#open-demo')), 60_000);
+    await driver.findElement(By.css('#open-demo')).click();
+    await driver.wait(until.elementLocated(By.css('.entry-row')), 60_000);
     ok('KeeWebX demo database loaded');
 
     await driver.switchTo().newWindow('tab');
@@ -209,7 +209,7 @@ try {
 
     await driver.switchTo().window(keewebxHandle);
     const allowBtn = await driver.wait(
-        until.elementLocated(By.css("button[data-result='yes']")),
+        until.elementLocated(By.xpath("//button[normalize-space(.)='Allow']")),
         20_000,
         'Fresh Firefox profile must show the KeeWebX permission modal'
     );

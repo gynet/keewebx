@@ -3,7 +3,6 @@ import { SettingsStore } from 'comp/settings/settings-store';
 import { DefaultAppSettings, type AppSettings } from 'const/default-app-settings';
 
 class AppSettingsModel extends Model {
-    declare ui: AppSettings['ui'];
     declare theme: AppSettings['theme'];
     declare autoSwitchTheme: AppSettings['autoSwitchTheme'];
     declare locale: AppSettings['locale'];
@@ -92,6 +91,7 @@ class AppSettingsModel extends Model {
     }
 
     upgrade(data: Record<string, unknown>): void {
+        delete data.ui;
         if (data.rememberKeyFiles === true) {
             data.rememberKeyFiles = 'data';
         }

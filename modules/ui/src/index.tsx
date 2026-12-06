@@ -32,7 +32,6 @@ import { CloseVault } from './close-vault';
 import type { FileModel } from 'models/file-model';
 import { MultiVaultOpen } from './multi-vault-open';
 import { useVaultCommands } from './vault-commands';
-import { hasInterface, legacyClassicEntry } from 'comp/browser/ui-entry';
 import { KeyChangeReminder } from './key-change-reminder';
 import { getStorageNamespace } from 'comp/settings/storage-namespace';
 import { AppInstance, appInstanceLock } from './app-instance';
@@ -279,131 +278,126 @@ function App({ model }: { model: AppModel }) {
     );
 }
 
-const classicEntry = hasInterface('classic') && legacyClassicEntry(location.href, document.baseURI);
-if (classicEntry) location.replace(classicEntry);
-else {
-    const root = document.getElementById('root')!;
-    let started: Promise<AppModel> | undefined;
-    let checked: Promise<'continue' | 'reloading'> | undefined;
-    const startup = new AbortController();
-    let instance: AppInstance | undefined;
-    let returnWorker: ReturnType<typeof prepareInstanceReturn> | undefined;
-    let returning = false;
-    let returnOperation: AbortController | undefined;
-    let returnMessage = '';
-    let autoCloseAttempted = false;
-    let closeTimer: ReturnType<typeof setTimeout> | undefined;
-    const showApp = () => {
-        if (!checked) {
-            const enabled = window.top === window && /^https?:$/.test(location.protocol) && window.isSecureContext &&
-                'serviceWorker' in navigator && !RuntimeInfo.devMode && !getStorageNamespace();
-            if (enabled) {
-                document.documentElement.dataset.appStartup = 'checking';
-                render(<><PreferenceEffects /><AppInstanceNotice state="checking" message={t('Checking for updates…')}
-                    onClose={() => {}} onReturn={() => {}} onRetry={() => {}} /></>, root);
-                checked = checkStartupUpdate({ container: navigator.serviceWorker,
-                    scriptURL: new URL('service-worker.js', document.baseURI).href,
-                    reload: () => location.reload(), canReload: () => !started && (!instance || instance.primary),
-                    onRegistration: registration => { ServiceWorkerClient.registration = registration; }, signal: startup.signal });
-            } else checked = Promise.resolve('continue');
-        }
-        void checked.then(async result => {
-            if (result === 'reloading' || startup.signal.aborted || instance && !instance.primary) return;
-            started ??= startVault();
-            const model = await started;
-            if (startup.signal.aborted || instance && !instance.primary) return;
-            document.documentElement.dataset.appStartup = 'ready';
-            render(<App model={model} />, root);
-            ServiceWorkerClient.init();
-        }).catch(() => {
-            if (startup.signal.aborted || instance && !instance.primary) return;
-            render(
-        <main class="start__main">
-            <div class="card" role="alert">
-                <h1>{t('Unable to open the vault')}</h1>
-                <p>{t(hasInterface('classic') ? 'Try opening the app directly or return to Classic.' : 'Try opening the app directly.')}</p>
-                {hasInterface('classic') && <a href="classic.html">{t('Open Classic')}</a>}
-            </div>
-        </main>,
-        root
-        ); });
-    };
-    window.addEventListener('pagehide', event => { clearTimeout(closeTimer); if (!event.persisted) startup.abort(); });
-    const notice = () => {
-        if (!instance || instance.state === 'primary') return;
-        render(<><PreferenceEffects /><AppInstanceNotice state={instance.state} returning={returning} message={returnMessage}
-            onClose={() => closeDuplicate()}
-            onRetry={() => instance?.start()} onReturn={() => {
-                if (!instance || instance.state !== 'secondary' || returning) return;
-                clearTimeout(closeTimer);
-                const operation = returnOperation = new AbortController();
-                returning = true; returnMessage = ''; notice();
-                void returnToInstance(returnWorker ??= prepareInstanceReturn(document.baseURI), instance.name, operation.signal).then(focused => {
-                    if (returnOperation !== operation) return;
-                    returnOperation = undefined;
-                    returning = false;
-                    if (operation.signal.aborted) { notice(); return; }
-                    returnMessage = focused
-                        ? t('Your KeeWebX tab is open. If your browser did not switch, select it from your tabs.')
-                        : t('Your browser may not switch tabs automatically. Select your existing KeeWebX tab to continue.');
-                    notice();
-                });
-            }} /></>, root);
-    };
-    const closeDuplicate = () => {
-        // Only an unused duplicate may close itself. Never close or navigate the
-        // original App, including a duplicate promoted while this was queued.
-        if (instance?.state !== 'secondary' || started) return;
-        returnOperation?.abort(); returnOperation = undefined; returning = false;
-        try { window.close(); } catch { /* The browser can require manual closure. */ }
-        clearTimeout(closeTimer);
-        closeTimer = setTimeout(() => {
-            if (instance?.state !== 'secondary' || started || window.closed) return;
-            returnMessage = t('Your browser kept this tab open. Close it from the tab overview, then select your original KeeWebX tab.');
-            notice();
-        }, 250);
-    };
-    // File downloads, extension documents and embedded frames keep their own
-    // startup policy. Only top-level browser Apps share this origin's lock.
-    const locks = 'locks' in navigator ? navigator.locks : undefined;
-    if (window.top === window && /^https?:$/.test(location.protocol) && locks) {
-        instance = new AppInstance(appInstanceLock(document.baseURI, getStorageNamespace()), locks, state => {
-            root.dataset.appInstance = state;
-            document.documentElement.dataset.appInstance = state;
-            if (state === 'primary') {
-                clearTimeout(closeTimer);
-                returnOperation?.abort();
-                showApp();
-                void identifyInstance(returnWorker ??= prepareInstanceReturn(document.baseURI)).then(id => {
-                    if (id) instance?.attachClient(id);
-                });
-            }
-            else {
-                if (state === 'secondary') returnWorker ??= prepareInstanceReturn(document.baseURI);
+const root = document.getElementById('root')!;
+let started: Promise<AppModel> | undefined;
+let checked: Promise<'continue' | 'reloading'> | undefined;
+const startup = new AbortController();
+let instance: AppInstance | undefined;
+let returnWorker: ReturnType<typeof prepareInstanceReturn> | undefined;
+let returning = false;
+let returnOperation: AbortController | undefined;
+let returnMessage = '';
+let autoCloseAttempted = false;
+let closeTimer: ReturnType<typeof setTimeout> | undefined;
+const showApp = () => {
+    if (!checked) {
+        const enabled = window.top === window && /^https?:$/.test(location.protocol) && window.isSecureContext &&
+            'serviceWorker' in navigator && !RuntimeInfo.devMode && !getStorageNamespace();
+        if (enabled) {
+            document.documentElement.dataset.appStartup = 'checking';
+            render(<><PreferenceEffects /><AppInstanceNotice state="checking" message={t('Checking for updates…')}
+                onClose={() => {}} onReturn={() => {}} onRetry={() => {}} /></>, root);
+            checked = checkStartupUpdate({ container: navigator.serviceWorker,
+                scriptURL: new URL('service-worker.js', document.baseURI).href,
+                reload: () => location.reload(), canReload: () => !started && (!instance || instance.primary),
+                onRegistration: registration => { ServiceWorkerClient.registration = registration; }, signal: startup.signal });
+        } else checked = Promise.resolve('continue');
+    }
+    void checked.then(async result => {
+        if (result === 'reloading' || startup.signal.aborted || instance && !instance.primary) return;
+        started ??= startVault();
+        const model = await started;
+        if (startup.signal.aborted || instance && !instance.primary) return;
+        document.documentElement.dataset.appStartup = 'ready';
+        render(<App model={model} />, root);
+        ServiceWorkerClient.init();
+    }).catch(() => {
+        if (startup.signal.aborted || instance && !instance.primary) return;
+        render(
+    <main class="start__main">
+        <div class="card" role="alert">
+            <h1>{t('Unable to open the vault')}</h1>
+            <p>{t('Try opening the app directly.')}</p>
+        </div>
+    </main>,
+    root
+    ); });
+};
+window.addEventListener('pagehide', event => { clearTimeout(closeTimer); if (!event.persisted) startup.abort(); });
+const notice = () => {
+    if (!instance || instance.state === 'primary') return;
+    render(<><PreferenceEffects /><AppInstanceNotice state={instance.state} returning={returning} message={returnMessage}
+        onClose={() => closeDuplicate()}
+        onRetry={() => instance?.start()} onReturn={() => {
+            if (!instance || instance.state !== 'secondary' || returning) return;
+            clearTimeout(closeTimer);
+            const operation = returnOperation = new AbortController();
+            returning = true; returnMessage = ''; notice();
+            void returnToInstance(returnWorker ??= prepareInstanceReturn(document.baseURI), instance.name, operation.signal).then(focused => {
+                if (returnOperation !== operation) return;
+                returnOperation = undefined;
+                returning = false;
+                if (operation.signal.aborted) { notice(); return; }
+                returnMessage = focused
+                    ? t('Your KeeWebX tab is open. If your browser did not switch, select it from your tabs.')
+                    : t('Your browser may not switch tabs automatically. Select your existing KeeWebX tab to continue.');
                 notice();
-                // An opener and a fresh history identify a disposable web-opened
-                // tab. Manually opened or navigated tabs require a user action.
-                if (state === 'secondary' && !started && !autoCloseAttempted && window.opener && history.length === 1) {
-                    autoCloseAttempted = true;
-                    queueMicrotask(closeDuplicate);
-                }
-                if (state === 'secondary' && document.hidden) queueMicrotask(() => {
-                    if (document.hidden) instance?.visibility(false);
-                });
+            });
+        }} /></>, root);
+};
+const closeDuplicate = () => {
+    // Only an unused duplicate may close itself. Never close or navigate the
+    // original App, including a duplicate promoted while this was queued.
+    if (instance?.state !== 'secondary' || started) return;
+    returnOperation?.abort(); returnOperation = undefined; returning = false;
+    try { window.close(); } catch { /* The browser can require manual closure. */ }
+    clearTimeout(closeTimer);
+    closeTimer = setTimeout(() => {
+        if (instance?.state !== 'secondary' || started || window.closed) return;
+        returnMessage = t('Your browser kept this tab open. Close it from the tab overview, then select your original KeeWebX tab.');
+        notice();
+    }, 250);
+};
+// File downloads, extension documents and embedded frames keep their own
+// startup policy. Only top-level browser Apps share this origin's lock.
+const locks = 'locks' in navigator ? navigator.locks : undefined;
+if (window.top === window && /^https?:$/.test(location.protocol) && locks) {
+    instance = new AppInstance(appInstanceLock(document.baseURI, getStorageNamespace()), locks, state => {
+        root.dataset.appInstance = state;
+        document.documentElement.dataset.appInstance = state;
+        if (state === 'primary') {
+            clearTimeout(closeTimer);
+            returnOperation?.abort();
+            showApp();
+            void identifyInstance(returnWorker ??= prepareInstanceReturn(document.baseURI)).then(id => {
+                if (id) instance?.attachClient(id);
+            });
+        }
+        else {
+            if (state === 'secondary') returnWorker ??= prepareInstanceReturn(document.baseURI);
+            notice();
+            // An opener and a fresh history identify a disposable web-opened
+            // tab. Manually opened or navigated tabs require a user action.
+            if (state === 'secondary' && !started && !autoCloseAttempted && window.opener && history.length === 1) {
+                autoCloseAttempted = true;
+                queueMicrotask(closeDuplicate);
             }
-        });
-        window.addEventListener('pagehide', event => {
-            if (!event.persisted && instance?.primary) {
-                root.dataset.appInstance = 'departed';
-                document.documentElement.dataset.appInstance = 'departed';
-            }
-            returnOperation?.abort(); instance?.pageHide(event.persisted);
-        });
-        window.addEventListener('pageshow', event => { if (event.persisted) instance?.start(); });
-        document.addEventListener('visibilitychange', () => {
-            if (document.hidden) returnOperation?.abort();
-            instance?.visibility(!document.hidden);
-        });
-        instance.start();
-    } else showApp();
-}
+            if (state === 'secondary' && document.hidden) queueMicrotask(() => {
+                if (document.hidden) instance?.visibility(false);
+            });
+        }
+    });
+    window.addEventListener('pagehide', event => {
+        if (!event.persisted && instance?.primary) {
+            root.dataset.appInstance = 'departed';
+            document.documentElement.dataset.appInstance = 'departed';
+        }
+        returnOperation?.abort(); instance?.pageHide(event.persisted);
+    });
+    window.addEventListener('pageshow', event => { if (event.persisted) instance?.start(); });
+    document.addEventListener('visibilitychange', () => {
+        if (document.hidden) returnOperation?.abort();
+        instance?.visibility(!document.hidden);
+    });
+    instance.start();
+} else showApp();

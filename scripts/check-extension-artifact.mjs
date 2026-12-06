@@ -29,8 +29,8 @@ for (const item of manifest.content_scripts || []) {
 }
 if (manifest.default_locale) paths.add(`_locales/${manifest.default_locale}/messages.json`);
 if (manifest.side_panel) {
-    ['js/popup.js', 'js/settings.js', 'app/index.html', 'app/js/app.js',
-        'app/js/argon2-worker.js', 'app/css/app.css'].forEach((file) => paths.add(file));
+    ['js/popup.js', 'js/settings.js', 'app/index.html', 'app/js/next.js',
+        'app/js/argon2-worker.js', 'app/css/next.css'].forEach((file) => paths.add(file));
 }
 function files(directory, prefix = '') {
     return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {

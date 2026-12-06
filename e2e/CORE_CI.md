@@ -1,20 +1,16 @@
-# New and Classic core CI
+# App core CI
 
-The `e2e-new-interface-core` and `e2e-classic-interface-core` jobs each run Chromium
-and Firefox. They build both interfaces once per job with `KEEWEBX_NEW_EXTENSION=1`,
-then serve those files without rebuilding. All `core/next-*.spec.ts` cases belong
-to New; every other core spec, including shared offline coverage, runs in the
-Classic projects. New core specs are included
-by naming convention, without maintaining an allowlist.
+The `e2e-new-interface-core` job runs `core/next-*.spec.ts` in Chromium and Firefox
+against one production build. The `e2e-classic-upgrade` job checks the offline
+shell and verifies an in-place upgrade from the pinned Classic release.
 
-After preparing the build and installing the browsers, run any of the four
-projects (`new-chromium`, `new-firefox`, `classic-chromium`, `classic-firefox`):
+Run either project after building:
 
 ```bash
 bunx playwright test --config e2e/core-ci.playwright.config.ts --project=new-chromium
 ```
 
-Omit `--project` to run all four. The static server owns port 8112 (override with
+Omit `--project` to run both browsers. The static server owns port 8112 (override with
 `KEEWEBX_E2E_PORT`); an occupied port fails rather than reusing an unknown server.
 The runner is headless, uses one worker and zero retries, and never opens a report.
 CI uploads HTML and JSON results from `playwright-report/core-ci/` plus failure

@@ -784,26 +784,6 @@ button {
 .cardlist__row:last-child {
     border-bottom: 0;
 }
-.segmented {
-    display: flex;
-    padding: 3px;
-    border-radius: var(--kx-radius-control);
-    background: var(--kx-sub);
-}
-.segmented button {
-    border: 0;
-    background: transparent;
-    padding: 6px 16px;
-    border-radius: var(--kx-radius-control);
-    font-size: 13px;
-    font-weight: 600;
-    color: var(--kx-muted);
-}
-.segmented .segmented--on {
-    background: var(--kx-bg);
-    color: var(--kx-text);
-    box-shadow: none;
-}
 .plain-select {
     border: 0;
     background: transparent;
@@ -946,12 +926,11 @@ button {
 .settings .cardlist__row { flex-wrap: wrap; }
 .settings .cardlist__row > * { min-width: 0; max-width: 100%; }
 .settings .cardlist__row > span { flex: 1 1 120px; overflow-wrap: anywhere; }
-.settings .cardlist__row > :is(input, svg, .segmented) { flex-shrink: 0; }
+.settings .cardlist__row > :is(input, svg) { flex-shrink: 0; }
 .settings .cardlist__row > input[type="checkbox"] {
     width: 20px; height: 20px; margin: 0; accent-color: var(--kx-acc);
 }
 .settings .plain-select { min-height: 44px; max-width: 100%; }
-.settings .segmented button { min-height: 44px; }
 .settings :is(.pill, .vault-form__field, h2, h3, p, summary) { overflow-wrap: anywhere; }
 .settings .pill { min-width: 0; max-width: 100%; }
 .settings summary { min-height: 44px; }
@@ -965,8 +944,8 @@ button {
     .settings .cardlist__row { padding-inline: 12px; gap: 8px; }
     .settings .cardlist__row > span { flex-basis: 100px; }
     .settings .cardlist__row > .plain-select { flex: 1 1 140px; width: 100%; }
-    .settings .cardlist__row > div:not(.segmented) { flex: 1 1 160px; }
-    .settings .cardlist__row > div:not(.segmented) .plain-select { width: 100%; }
+    .settings .cardlist__row > div { flex: 1 1 160px; }
+    .settings .cardlist__row > div .plain-select { width: 100%; }
     .settings .database-settings { padding: 16px; }
 }
 

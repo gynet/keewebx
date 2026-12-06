@@ -33,7 +33,7 @@ export async function applyDatabaseCredentials(
     const assertCurrent = () => {
         if (!canApply() || !file.active) throw new Error('The vault is no longer available for this change.');
         if (file.syncing) throw new Error('A save is in progress. Wait for it to finish, then retry.');
-        if (file.chalResp || !isSupportedCredentialShape(file.db.credentials)) throw new Error('Manage additional authentication factors in Classic.');
+        if (file.chalResp || !isSupportedCredentialShape(file.db.credentials)) throw new Error('Manage additional authentication factors in a compatible KeePass client.');
         const live = captureDatabaseCredentials(file);
         if (Object.keys(baseline).some((key) => live[key as keyof typeof live] !== baseline[key as keyof typeof baseline])) {
             throw new Error('Credentials changed while editing. Discard this draft and try again.');

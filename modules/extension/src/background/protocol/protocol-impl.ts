@@ -239,7 +239,7 @@ class ProtocolImpl {
             action: 'change-public-keys',
             // On-the-wire identifier: MUST remain 'KeeWeb Connect' for
             // protocol compat with the app-side whitelist in
-            // modules/ui-classic/app/scripts/comp/extension/protocol-impl.ts
+            // modules/vault/src/comp/extension/protocol-impl.ts
             // (isKeeWebConnect() and UI extension-names registry).
             // Renaming this breaks the change-public-keys handshake.
             extensionName: 'KeeWeb Connect',

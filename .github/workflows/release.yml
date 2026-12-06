@@ -3,8 +3,7 @@ name: Release self-host bundle
 # Produces a static-site tarball + zip users can drop onto any HTTP server
 # (nginx, Caddy, S3+CF, GitHub Pages, `python3 -m http.server`, ...). This is
 # the "I don't want to use keewebx.app, I want to host it myself"
-# artifacts. New is recommended; Classic is deprecated. The combined bundle
-# remains available for existing deployments. All contain static assets only.
+# archive. The release contains static assets only.
 #
 # Triggers:
 #   - push of a tag `v*`   -> attach archives to the matching GitHub Release
@@ -66,7 +65,7 @@ jobs:
       - name: Check build source resolution
         run: bun test scripts/tests/build-entries.test.ts
 
-      - name: Build database and both interfaces
+      - name: Build the app
         run: env -u GITHUB_SHA GIT_SHA="$SOURCE_SHA" bun run build
         env:
           # Pin the build's embedded commit SHA to the CI commit so the
@@ -81,10 +80,7 @@ jobs:
           test -f index.html
           test -f classic.html
           test -f classic/index.html
-          test -f manifest-classic.json
           test -f manifest-new.json
-          test -f js/app.js
-          test -f css/app.css
           test -f next.html
           test -f js/next.js
           test -f css/next.css
@@ -101,10 +97,9 @@ jobs:
         run: |
           set -e
           cd dist
-          for bundle in js/app.js js/next.js; do
-            grep -q "${SOURCE_SHA}" "$bundle" \
-              || { echo "::error::build SHA missing from $bundle"; exit 1; }
-          done
+          grep -Fq "${SOURCE_SHA}" js/next.js
+          test -s service-worker.js
+          test ! -e js/app.js
         env:
           SOURCE_SHA: ${{ steps.source.outputs.sha }}
 
@@ -125,13 +120,12 @@ jobs:
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
           echo "Release version label: ${VERSION}"
 
-      - name: Package New, Classic and compatibility bundles
+      - name: Package the app
         id: pack
         run: |
           set -euo pipefail
           VERSION="${{ steps.version.outputs.version }}"
           node scripts/package-web.mjs "$VERSION" artifacts
-          echo "base=keewebx-web-${VERSION}" >> "$GITHUB_OUTPUT"
 
       - name: Verify and smoke the actual extracted archive
         run: |
@@ -140,26 +134,20 @@ jobs:
           KW_LOCAL_HTML_BROWSERS=chromium node scripts/smoke-local-html-network.mjs > artifacts/smoke-local-html-network.json
           VERSION="${{ steps.version.outputs.version }}"
           mkdir -p unpacked/zip unpacked/tar
-          for UI in new classic web; do
-            BASE="keewebx-${UI}-${VERSION}"
-            (cd artifacts && sha256sum -c "${BASE}.zip.sha256" && sha256sum -c "${BASE}.tar.gz.sha256")
-            unzip -tq "artifacts/${BASE}.zip"
-            unzip -q "artifacts/${BASE}.zip" -d unpacked/zip
-            tar -xzf "artifacts/${BASE}.tar.gz" -C unpacked/tar
-            diff -qr "unpacked/zip/${BASE}" "unpacked/tar/${BASE}"
-            if [ "$UI" = web ]; then
-              SMOKE=scripts/smoke-artifact.mjs
-            else
-              SMOKE=scripts/smoke-standalone-artifact.mjs
-            fi
-            node "$SMOKE" "unpacked/zip/${BASE}" > "artifacts/smoke-${UI}-zip.json"
-            node "$SMOKE" "unpacked/tar/${BASE}" > "artifacts/smoke-${UI}-tar.json"
+          BASE="keewebx-new-${VERSION}"
+          (cd artifacts && sha256sum -c "${BASE}.zip.sha256" && sha256sum -c "${BASE}.tar.gz.sha256")
+          unzip -tq "artifacts/${BASE}.zip"
+          unzip -q "artifacts/${BASE}.zip" -d unpacked/zip
+          tar -xzf "artifacts/${BASE}.tar.gz" -C unpacked/tar
+          diff -qr "unpacked/zip/${BASE}" "unpacked/tar/${BASE}"
+          for TYPE in zip tar; do
+            node scripts/smoke-standalone-artifact.mjs "unpacked/${TYPE}/${BASE}" > "artifacts/smoke-${TYPE}.json"
           done
 
       - name: Upload as workflow artifact (always)
         uses: actions/upload-artifact@v7
         with:
-          name: keewebx-web-${{ steps.version.outputs.version }}
+          name: keewebx-new-${{ steps.version.outputs.version }}
           path: |
             artifacts/*.zip
             artifacts/*.tar.gz
@@ -230,8 +218,7 @@ jobs:
             echo ""
             echo "Recommended: [New ZIP](https://github.com/${GITHUB_REPOSITORY}/releases/download/${NEW_TAG}/keewebx-new-${VERSION}.zip) or [New TAR](https://github.com/${GITHUB_REPOSITORY}/releases/download/${NEW_TAG}/keewebx-new-${VERSION}.tar.gz)."
             echo ""
-            echo "Deprecated Classic: \`keewebx-classic-${VERSION}.zip\` or \`.tar.gz\`."
-            echo "The combined compatibility bundle remains \`keewebx-web-${VERSION}.zip\` or \`.tar.gz\`."
+            echo "Legacy Classic is available in the [v0.4.12 release](https://github.com/${GITHUB_REPOSITORY}/releases/tag/v0.4.12)."
             echo "Extract and open \`index.html\`, or serve the folder from a static HTTP server."
             echo "Each archive has an attached \`.sha256\` checksum."
             echo "See the bundled \`DEPLOY.md\` for the full self-host guide."

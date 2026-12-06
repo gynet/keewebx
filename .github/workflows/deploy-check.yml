@@ -25,7 +25,7 @@ jobs:
           node-version: '22'
       - uses: oven-sh/setup-bun@v2.2.0
       - run: bun install --frozen-lockfile
-      - name: Build both interfaces
+      - name: Build the app
         run: bun run build
       - name: Type-check New interface
         run: ./modules/ui/node_modules/.bin/tsc --noEmit -p modules/ui/tsconfig.json
