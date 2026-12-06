@@ -60,9 +60,9 @@ condition changes.
 
 This feature coordinates top-level HTTP(S) pages in a browser that supports Web
 Locks. Downloaded file pages, extension documents and embedded frames retain
-their existing startup behavior. Classic remains a separate compatibility
-interface. Different browsers, private profiles and storage partitions do not
-share locks. Safari tabs and installed PWAs may occupy separate partitions.
+their existing startup behavior. Different browsers, private profiles and
+storage partitions do not share locks. Safari tabs and installed PWAs may
+occupy separate partitions.
 
 Already open pages must load this version to participate. Save pending database
 edits and refresh the original App after updating; an older document cannot be

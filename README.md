@@ -11,12 +11,12 @@ KeeWebX is an open-source KeePass client for the browser. It opens, edits, and s
 Download and extract a release, then open `index.html` to run KeeWebX offline. You can also serve the same files from any static host. Your vault is a standard `.kdbx` file you can back up, move between devices, and open in another compatible KeePass client. WebDAV sync is optional and uses a server you choose.
 
 <p align="center">
-  <img src="screenshots/colorful-tags.png" alt="KeeWebX New interface with the demo vault open on desktop" width="72%">
+  <img src="screenshots/colorful-tags.png" alt="KeeWebX with the demo vault open on desktop" width="72%">
   &nbsp;
-  <img src="screenshots/phone-demo.png" alt="KeeWebX New interface showing the same demo entry on a phone" width="22%">
+  <img src="screenshots/phone-demo.png" alt="KeeWebX showing the same demo entry on a phone" width="22%">
 </p>
 
-KeeWebX is a web-only fork of [KeeWeb](https://github.com/keeweb/keeweb), built with TypeScript, Preact and Bun. The Theme menu includes the Classic palettes. The original layout is available in the archived [Legacy Classic v0.4.12 release](https://github.com/gynet/keewebx/releases/tag/v0.4.12).
+KeeWebX is a web-only fork of [KeeWeb](https://github.com/keeweb/keeweb), built with TypeScript, Preact and Bun. The Theme menu includes the original color palettes.
 
 [Switching from KeeWeb?](https://keewebx.app/keeweb-alternative) Check which databases you can open directly and how to move a copy of your vault.
 
@@ -35,6 +35,8 @@ Keep the HTML files and bundled assets together. HTTPS or localhost enables feat
 KDBX encryption and decryption run in your browser. A browser-cache save does not update the external file you originally selected: download KDBX to save an external copy. Keep an independent encrypted backup. WebDAV synchronization and optional network features make requests only when configured or used, including in local HTML.
 
 See [the self-host guide](docs/self-host.md) for deployment details.
+
+The original interface is available in the [Classic v0.4.12 archive](https://github.com/gynet/keewebx/releases/tag/v0.4.12).
 
 ## Features
 
