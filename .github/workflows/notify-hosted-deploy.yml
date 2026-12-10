@@ -1,0 +1,27 @@
+name: Notify hosted deployment
+
+on:
+  push:
+    branches: [master]
+  workflow_run:
+    workflows: [Release self-host bundle]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  notify:
+    if: github.repository == 'gynet/keewebx' && (github.event_name == 'push' || github.event.workflow_run.conclusion == 'success')
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.HOSTED_DEPLOY_TOKEN }}
+      HOSTED_DEPLOY_ENDPOINT: ${{ secrets.HOSTED_DEPLOY_ENDPOINT }}
+    steps:
+      - name: Request deployment reconciliation
+        run: |
+          set -euo pipefail
+          if [[ -z "$GH_TOKEN" || -z "$HOSTED_DEPLOY_ENDPOINT" ]]; then
+            echo '::notice::Hosted deployment will reconcile on its own schedule.'
+            exit 0
+          fi
+          gh api --method POST "$HOSTED_DEPLOY_ENDPOINT" --silent -f ref=master
