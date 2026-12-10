@@ -52,17 +52,6 @@ The original interface is available in the [Classic v0.4.12 archive](https://git
 - Save to WebDAV, see per-vault synchronization state, recover from offline or failed saves, and explicitly save or discard when closing a vault.
 - Use browser autofill with KeeWebX Connect, with explicit access approval and session controls.
 
-Use the sidebar’s database menu to save or close a vault. The key icon in the bottom toolbar opens the password generator. Entry details keep Edit and More actions together; copy, reveal and website actions stay beside their fields. Use a group’s `⋯` menu to manage it, and click an entry’s icon or choose Change icon and color from More to set a color flag. On a phone, the panel button opens the same navigation and tools.
-
-The current web interface keeps one main App per site and browser storage partition.
-Opening it again shows **KeeWebX is already open** with **Close this tab** as the
-main action and **Try switching to KeeWebX** as an alternative. A fresh duplicate
-opened by another page attempts to close automatically. If the browser keeps it
-open, the page explains how to close it manually. The original App keeps its vault;
-the duplicate does not start another database session. A visible waiting page
-can continue after the main App closes. See
-[single-instance behavior and limits](modules/ui/docs/single-app.md).
-
 The official app at `https://keewebx.app` checks for updates on startup and applies a ready update before unlock. The check waits up to 2.5 seconds. An unlocked vault keeps its current version until it is safe to reload.
 
 Local HTML and self-hosted releases have no app update checker or automatic app updates. Download a new archive when you choose to update. Self-hosted copies can still cache their own assets for offline use.
