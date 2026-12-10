@@ -27,7 +27,7 @@ import { StartTools } from './start-tools';
 import { removeRecent } from './recent-removal';
 import { webDavAddress } from 'comp/app/webdav-address';
 import { webDavError } from './webdav-error';
-import { localVaultLocation } from './vault-location';
+import { localVaultLocation, vaultLocationIcon } from './vault-location';
 import './start-flows.css';
 import './unlock.css';
 
@@ -257,7 +257,7 @@ export function Unlock({ model, extensionRequest = false, onCancelExtensionReque
                             sidebar.toggle();
                             if (linkAvailable) void chooseLinked();
                             else fileInput.current?.click();
-                        }}><Icon name={linkAvailable ? 'file' : 'copy'} size={18} /></button>}
+                        }}><Icon name={linkAvailable ? 'link' : 'copy'} size={18} /></button>}
                     <ThemeToggle />
                 </div>
                 <div id="start-sidebar-content" class="start-sidebar-content">
@@ -290,7 +290,7 @@ export function Unlock({ model, extensionRequest = false, onCancelExtensionReque
                             }}
                         >
                             <span class="vault-row__icon">
-                                <Icon name={file.storage === 'webdav' ? 'cloud' : 'file'} size={18} />
+                                <Icon name={vaultLocationIcon(file.storage)} size={18} />
                             </span>
                             <span class="vault-row__text">
                                 <span class="vault-row__name">{kdbxName(file.name)}</span>
@@ -421,7 +421,7 @@ function LocalFileActions({ linkAvailable, busy, readingFile, link, importCopy }
             <button type="button" class="add-row" id="link-local-file" disabled={busy || readingFile}
                 aria-label={t('Link a local file')} aria-describedby={linkHelpId}
                 onClick={() => { setExpanded(false); link(); }}>
-                <span class="add-row__icon"><Icon name="file" /></span>
+                <span class="add-row__icon"><Icon name="link" /></span>
                 <span>{t('Link a local file')}<small class="local-file-actions__description" id={linkHelpId}>{t('Changes are saved to the selected file.')}</small></span>
             </button>
             <button ref={toggle} type="button" class="local-file-actions__toggle" disabled={busy}

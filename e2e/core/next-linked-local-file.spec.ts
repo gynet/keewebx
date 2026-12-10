@@ -186,6 +186,10 @@ test('the copy action keeps the same file independent of an existing link', asyn
     await expect(copy).toBeHidden();
     await options.click();
     await expect(copy).toBeVisible();
+    const link = page.getByRole('button', { name: 'Link a local file', exact: true });
+    expect((await link.locator('.add-row__icon').boundingBox())?.x)
+        .toBe((await copy.locator('.add-row__icon').boundingBox())?.x);
+    expect((await link.boundingBox())?.height).toBe((await options.boundingBox())?.height);
     await copy.focus();
     await page.keyboard.press('Escape');
     await expect(options).toBeFocused();
@@ -196,12 +200,12 @@ test('the copy action keeps the same file independent of an existing link', asyn
     await (await chooser).setFiles({ name, mimeType: 'application/octet-stream', buffer: Buffer.from(initial, 'base64') });
     await expect(page.locator('.unlock-card .card__sub')).toHaveText('Browser copy');
     await unlock(page);
-    await expect(page.locator('.side__vault-location')).toHaveText('In this browser');
+    await expect(page.locator('.side__vault-location')).toHaveText('Browser storage');
     await editTitle(page, 'Edited only in the browser');
     await expect(page.locator('#sync-state')).toHaveText('Up to date');
     expect(await readDisk(page)).toBe(initial);
     await activateVaultUtility(page, 'Lock');
-    await expect(page.locator('.vault-row__where')).toHaveText(['In this browser', 'Linked local file']);
+    await expect(page.locator('.vault-row__where')).toHaveText(['Browser storage', 'Linked local file']);
 });
 
 test('a browser without writable file handles offers direct import', async ({ page, browserName }) => {
