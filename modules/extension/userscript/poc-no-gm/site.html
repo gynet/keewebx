@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>No-GM test login</title>
+<style>
+body { font: 1rem system-ui; margin: 2rem auto; padding: 0 1rem; max-width: 40rem }
+label { display: block; margin: .8rem 0 }
+input, button { font: inherit; padding: .45rem }
+pre { white-space: pre-wrap }
+</style>
+<main id="no-gm-test-login">
+    <h1>No-GM test login</h1>
+    <p>Use the demo fields only. This page has no submit action.</p>
+    <p>Open the <a href="__APP_ORIGIN__/" target="_blank" rel="noopener">test App</a> in a separate tab and leave it open.</p>
+    <label>Username <input id="demo-user" autocomplete="off" readonly></label>
+    <label>Password <input id="demo-password" type="password" autocomplete="off" readonly></label>
+    <p id="install-hint">Install <a href="/no-gm-connect.user.js">the PoC userscript</a>, then reload this page.</p>
+    <button id="fill" hidden>Fill demo account</button>
+    <pre id="events" role="log"></pre>
+</main>
+</html>

@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>No-GM test App</title>
+<style>
+body { font: 1rem system-ui; margin: 2rem auto; padding: 0 1rem; max-width: 40rem }
+button { font: inherit; padding: .45rem }
+pre { white-space: pre-wrap }
+</style>
+<h1>No-GM test App</h1>
+<p>Keep this tab open. Enable demo autofill once. The App returns a demo account only when its entry URL matches.</p>
+<p><button id="allow" hidden>Enable demo autofill</button> <button id="forget" disabled>Forget approval</button></p>
+<p id="status" role="status">Opening IndexedDB…</p>
+<pre id="events" role="log"></pre>
+<script src="/app.js"></script>
+</html>

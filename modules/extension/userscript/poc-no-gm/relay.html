@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Temporary connection</title>
+<p id="status" role="status">Starting the local handoff…</p>
+<p>If this page stays open, return to the login tab using Safari’s tab switcher.</p>
+<button id="close">Close temporary page</button>
+<script>
+(async () => {
+    document.querySelector('#close').onclick = () => window.close();
+    const sites = JSON.parse('__SITE_ORIGINS__');
+    const [id, index] = location.hash.slice(1).split('/');
+    const site = sites[Number(index)];
+    const opener = window.opener;
+    const status = document.querySelector('#status');
+    if (!opener || !site || !/^[0-9a-f-]{36}$/.test(id)) {
+        status.textContent = 'Start from the test login tab.';
+        return;
+    }
+
+    function fail(message) {
+        status.textContent = message;
+        opener.postMessage({ kind: 'helper-error', id, message }, site);
+    }
+
+    try {
+        await navigator.serviceWorker.register('/worker.js');
+        const worker = (await navigator.serviceWorker.ready).active;
+        const ready = new BroadcastChannel(`no-gm-poc:${id}`);
+        const timer = setTimeout(() => ready.close(), 60000);
+        ready.onmessage = ({ data }) => {
+            if (data?.kind === 'error') { status.textContent = data.message; return; }
+            if (data !== 'app-ready') return;
+            clearTimeout(timer);
+            ready.close();
+            status.textContent = 'Port delivered. Return to the login tab.';
+            window.close();
+        };
+        function forward(event) {
+            if (event.source !== opener || event.origin !== site || event.data?.kind !== 'handoff' ||
+                event.data.id !== id || event.ports.length !== 1) return;
+            removeEventListener('message', forward);
+            worker.postMessage({ kind: 'handoff', id, site: event.origin }, [event.ports[0]]);
+            status.textContent = 'Port handed to the local worker. Waiting for the test App…';
+        }
+        addEventListener('message', forward);
+        opener.postMessage({ kind: 'relay-ready', id }, site);
+    } catch (error) {
+        fail(`Could not start the local worker: ${error.message}`);
+    }
+})();
+</script>
+</html>
