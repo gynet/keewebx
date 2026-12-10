@@ -1,4 +1,5 @@
 self.addEventListener('install', () => self.skipWaiting());
+self.addEventListener('activate', event => event.waitUntil(self.clients.claim()));
 const sites = JSON.parse('__SITE_ORIGINS__');
 
 self.addEventListener('message', event => {
@@ -10,8 +11,12 @@ self.addEventListener('message', event => {
 
     event.waitUntil((async () => {
         const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-        const apps = clients.filter(client => client.url === `${location.origin}/` && client.frameType === 'top-level');
-        if (apps.length !== 1) throw new Error('Open exactly one test App tab, then try again.');
+        const apps = clients.filter(client => {
+            const url = new URL(client.url);
+            return client.frameType !== 'nested' && url.origin === location.origin && url.pathname === '/';
+        });
+        if (apps.length === 0) throw new Error('No test App tab found. Open or reload the test App in the same Safari window and browsing mode, then retry.');
+        if (apps.length > 1) throw new Error('More than one test App tab found. Close the extra App tabs and retry.');
         apps[0].postMessage({ kind: 'handoff', id: data.id, site: data.site }, [port]);
     })().catch(error => {
         const message = { kind: 'error', id: data.id, message: error.message };

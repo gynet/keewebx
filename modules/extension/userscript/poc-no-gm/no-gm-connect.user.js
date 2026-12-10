@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         KeeWebX No-GM Connect PoC (test fixture only)
 // @namespace    keewebx-no-gm-local-poc
-// @version      0.1.1
+// @version      0.1.2
 // @match        __MATCH_HOST__/*
 // @noframes
 // @run-at       document-idle

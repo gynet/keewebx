@@ -126,3 +126,8 @@ navigator.serviceWorker?.addEventListener('message', event => {
 });
 
 addEventListener('pagehide', () => { if (pending) close(pending); });
+
+void navigator.serviceWorker?.register('/worker.js')
+    .then(() => navigator.serviceWorker.ready)
+    .then(() => log('Local connection worker ready'))
+    .catch(error => log(`Could not start the local worker: ${error.message}`));
