@@ -43,10 +43,11 @@ test.beforeAll(async () => {
             res.writeHead(302, { location: prefix + '/app?demo=1' }).end(); return;
         }
         if (relative === '/landing') {
-            res.writeHead(200, { 'content-type': 'text/html' }).end(`<a href="${prefix}/demo">Try demo</a>`); return;
+            res.writeHead(200, { 'content-type': 'text/html' }).end(`<a href="${prefix}/app">Open app</a> <a href="${prefix}/demo">Try demo</a>`); return;
         }
         if (failUpdate && relative === '/js/next.js') { res.writeHead(503).end(); return; }
-        const target = relative === '/app' || relative === '/' ? '/index.html' : relative;
+        const target = relative === '/app' || relative === '/' || classicBuild && relative === '/old-app.html'
+            ? '/index.html' : relative;
         const directory = classicBuild && CLASSIC_DIST ? path.resolve(CLASSIC_DIST) : DIST;
         const file = path.resolve(directory, '.' + target);
         if (!file.startsWith(directory + path.sep) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
@@ -216,7 +217,8 @@ test('a Classic release upgrades in place and reopens its encrypted browser copy
     classicBuild = false;
     workerRevision++;
     await page.evaluate(() => navigator.serviceWorker.getRegistration().then(registration => registration!.update()));
-    await expect.poll(() => page.evaluate(() => navigator.serviceWorker.getRegistration().then(r => r?.waiting?.state))).toBe('installed');
+    await expect.poll(() => page.evaluate(async () => (await caches.keys())
+        .some(name => name.startsWith('keewebx-shell-classic-')))).toBe(false);
     await page.close();
     const upgraded = await context.newPage();
     await upgraded.emulateMedia({ colorScheme: 'dark' });
@@ -232,6 +234,45 @@ test('a Classic release upgrades in place and reopens its encrypted browser copy
     await context.setOffline(true);
     await upgraded.reload();
     await unlock(upgraded);
+});
+
+test('the default app and demo recover while a Classic vault is still open', async ({ page, context }) => {
+    test.skip(!CLASSIC_DIST, 'Set KEEWEBX_CLASSIC_UPGRADE_DIST to the extracted Classic release archive.');
+    classicBuild = true;
+    await page.goto(origin + '/old-app.html');
+    await shell(page, '/old-app.html');
+    await page.goto(origin + '/app');
+    await shell(page, '/app');
+    await openFile(page, true);
+    await expect.poll(() => encryptedRecords(page)).toHaveLength(1);
+    const encrypted = await encryptedRecords(page);
+
+    classicBuild = false;
+    workerRevision++;
+    const update = page.evaluate(async () => {
+        const registration = (await navigator.serviceWorker.getRegistration())!;
+        const changed = new Promise<boolean>(resolve => registration.addEventListener('updatefound', () => {
+            const worker = registration.installing!;
+            worker.addEventListener('statechange', () => {
+                if (worker.state === 'activated' || worker.state === 'redundant') resolve(worker.state === 'activated');
+            });
+        }, { once: true }));
+        await registration.update();
+        return changed;
+    });
+    expect(await update).toBe(true);
+    await expect(page.locator('.list__item').filter({ hasText: title })).toBeVisible();
+    expect(await encryptedRecords(page)).toEqual(encrypted);
+
+    for (const [link, selector] of [['Open app', '#password'], ['Try demo', '.entry-row']] as const) {
+        const visitor = await context.newPage();
+        await visitor.goto(origin + '/landing');
+        await visitor.getByRole('link', { name: link }).click();
+        await expect(visitor.locator(selector).first()).toBeVisible();
+        await expect(visitor.locator('meta[name=offline-test-revision]')).toHaveAttribute('content', '1');
+        await expect(visitor.locator('script[src$="js/app.js"]')).toHaveCount(0);
+        await visitor.close();
+    }
 });
 
 test('an app update retains encrypted data and unlocks offline', async ({ page, context }) => {

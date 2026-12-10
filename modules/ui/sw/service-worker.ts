@@ -18,7 +18,11 @@ function deps(): ShellDeps {
 }
 
 self.addEventListener('install', (event) => {
-    event.waitUntil(install(deps(), VERSION));
+    event.waitUntil(install(deps(), VERSION).then(async replacesClassic => {
+        // The retired shell can keep loading itself on navigation while an
+        // old vault tab is open. Replace it after precaching without reloading tabs.
+        if (replacesClassic) await self.skipWaiting();
+    }));
 });
 
 self.addEventListener('activate', (event) => {

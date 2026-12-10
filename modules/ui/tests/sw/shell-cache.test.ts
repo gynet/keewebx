@@ -90,7 +90,7 @@ const req = (url: string, init?: RequestInit & { mode?: RequestMode }) => {
 describe('install', () => {
     it('precaches every shell asset, bypassing the HTTP cache', async () => {
         const { caches, deps, fetched } = setup();
-        await install(deps, 'v1');
+        expect(await install(deps, 'v1')).toBe(false);
         const cache = await caches.open(cacheName('v1', SCOPE));
         expect((await cache.keys()).map((r) => r.url).sort()).toEqual(
             SHELL_ASSETS.map((a) => new URL(a, SCOPE).href).sort()
@@ -105,13 +105,36 @@ describe('install', () => {
         const old = await caches.open(legacy);
         await old.put(SCOPE + 'app', new Response('old page'));
         await old.put(SCOPE + 'js/app.js', new Response('old js'));
-        await install(deps, 'v2');
+        expect(await install(deps, 'v2')).toBe(true);
         const cache = await caches.open(cacheName('v2', SCOPE));
         expect(await text(await cache.match(SCOPE + 'app'))).toBe(`net:${SCOPE}app`);
         expect(fetched.some(request => request.url.endsWith('/js/app.js'))).toBe(false);
         expect(await cache.match(SCOPE + 'js/app.js')).toBeUndefined();
         await activate(deps, 'v2');
         expect(await caches.keys()).toEqual([cacheName('v2', SCOPE)]);
+    });
+
+    it('skips retired cached pages while requiring the current shell assets', async () => {
+        const { caches, deps } = setup(url => {
+            if (url.endsWith('/removed')) return new Response(null, { status: 404 });
+            if (url.endsWith('/gone')) return new Response(null, { status: 410 });
+            if (url.endsWith('/next.html?removed=1')) return new Response(null, { status: 404 });
+            return new Response(`net:${url}`);
+        });
+        const old = await caches.open(cacheName('v1', SCOPE));
+        for (const url of ['removed', 'gone', 'next.html?removed=1', 'app']) {
+            await old.put(SCOPE + url, new Response('old page'));
+        }
+        expect(await install(deps, 'v2')).toBe(false);
+        const cache = await caches.open(cacheName('v2', SCOPE));
+        expect(await cache.match(SCOPE + 'removed')).toBeUndefined();
+        expect(await cache.match(SCOPE + 'gone')).toBeUndefined();
+        expect(await cache.match(SCOPE + 'next.html?removed=1')).toBeUndefined();
+        expect(await text(await cache.match(SCOPE + 'next.html'))).toBe(`net:${SCOPE}next.html`);
+        expect(await text(await cache.match(SCOPE + 'app'))).toBe(`net:${SCOPE}app`);
+
+        const required = setup(url => new Response(null, { status: url.endsWith('/next.html') ? 404 : 200 }));
+        await expect(install(required.deps, 'v2')).rejects.toThrow('next.html: 404');
     });
 
     it('fails when an asset cannot be fetched, so the old version stays active', async () => {
