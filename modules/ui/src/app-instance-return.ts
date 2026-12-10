@@ -1,4 +1,5 @@
 import { APP_INSTANCE_MARK } from './app-instance';
+import { canUseAppUpdates } from 'comp/browser/app-update-policy';
 
 /** This helper only focuses a browser-owned client; it never opens or navigates one. */
 export function prepareInstanceReturn(base: string): Promise<ServiceWorkerRegistration | undefined> {
@@ -18,7 +19,11 @@ export function prepareInstanceReturn(base: string): Promise<ServiceWorkerRegist
             // getRegistration also returns a broader root/offline worker. Only
             // the narrowly scoped Connect worker implements this message.
             const existing = found?.scope === scope && found.active?.scriptURL === url.href ? found : undefined;
-            if (existing?.active) { void existing.update().catch(() => {}); finish(existing); return; }
+            if (existing?.active) {
+                if (canUseAppUpdates()) void existing.update().catch(() => {});
+                finish(existing);
+                return;
+            }
             const registration = await navigator.serviceWorker.register(url.href, {
                 scope, updateViaCache: 'none'
             });

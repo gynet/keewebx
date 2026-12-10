@@ -345,6 +345,8 @@ jobs:
       - uses: oven-sh/setup-bun@v2.2.0
       - run: bun install --frozen-lockfile
       - name: Build the app once
+        env:
+          KEEWEBX_TEST_APP_UPDATES: ${{ matrix.shard == 1 && '1' || '0' }}
         run: bun run build
       - name: Install headless browser dependencies
         run: bunx playwright install ${{ matrix.browser }} --with-deps
@@ -394,6 +396,8 @@ jobs:
       - uses: oven-sh/setup-bun@v2.2.0
       - run: bun install --frozen-lockfile
       - run: bun run build
+        env:
+          KEEWEBX_TEST_APP_UPDATES: '1'
       - run: bunx playwright install chromium --with-deps
       - name: Verify in-place upgrade from the archived Classic release
         run: |
@@ -430,6 +434,8 @@ jobs:
           bun-version: 1.3.11
       - run: bun install --frozen-lockfile
       - name: Build the complete client assets for production WebKit acceptance
+        env:
+          KEEWEBX_TEST_APP_UPDATES: '1'
         run: bun run build
       - run: bunx playwright install webkit --with-deps
       - name: Test isolated WebKit handoff with delayed extension storage

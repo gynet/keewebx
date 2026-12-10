@@ -7,6 +7,7 @@ import { Events } from 'framework/events';
 import type { AppModel } from 'models/app-model';
 import { saveAndLock, startVault } from 'boot';
 import { ServiceWorkerClient } from 'comp/browser/service-worker-client';
+import { canUseAppUpdates } from 'comp/browser/app-update-policy';
 import { UpdateNotice } from './update-notice';
 import { Unlock } from './unlock';
 import { Vault } from './vault';
@@ -39,7 +40,6 @@ import { AppInstance, appInstanceLock } from './app-instance';
 import { AppInstanceNotice } from './app-instance-notice';
 import { identifyInstance, prepareInstanceReturn, returnToInstance } from './app-instance-return';
 import { checkStartupUpdate } from './startup-update';
-import { RuntimeInfo } from 'const/runtime-info';
 import { startConnectReceiverObserver } from './connect-receiver-observer';
 
 declare const __KW_NEW_EXTENSION__: boolean;
@@ -232,7 +232,7 @@ function App({ model }: { model: AppModel }) {
         <PreferenceEffects />
         <NewProtocolUiHost controller={protocolUi} />
         <SaveVerificationWarning model={model} version={version} suspended={!!gate} />
-        <UpdateNotice canReload={!model.files.hasOpenFiles() && !gate} />
+        {canUseAppUpdates() && <UpdateNotice canReload={!model.files.hasOpenFiles() && !gate} />}
         {!model.files.hasOpenFiles() && !gate ? settingsOpen && model.settings.canOpenSettings ? <Settings model={model} onBack={() => setSettingsOpen(false)} /> :
         <div class="app-workspace"><WebDavSyncAlert notices={lockedSyncNotices} /><div class="app-workspace__body"><Unlock model={model}
             onSettings={() => { if (model.settings.canOpenSettings) setSettingsOpen(true); }}
@@ -311,9 +311,7 @@ let autoCloseAttempted = false;
 let closeTimer: ReturnType<typeof setTimeout> | undefined;
 const showApp = () => {
     if (!checked) {
-        const enabled = window.top === window && /^https?:$/.test(location.protocol) && window.isSecureContext &&
-            'serviceWorker' in navigator && !RuntimeInfo.devMode && !getStorageNamespace();
-        if (enabled) {
+        if (canUseAppUpdates()) {
             document.documentElement.dataset.appStartup = 'checking';
             render(<><PreferenceEffects /><AppInstanceNotice state="checking" message={t('Checking for updates…')}
                 onClose={() => {}} onReturn={() => {}} onRetry={() => {}} /></>, root);

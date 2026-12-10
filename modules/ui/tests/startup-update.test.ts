@@ -1,8 +1,18 @@
-import { afterEach, expect, jest, test } from 'bun:test';
-import { checkStartupUpdate } from '../src/startup-update';
+import { afterEach, expect, jest, mock, test } from 'bun:test';
+
+mock.module('const/runtime-info', () => ({ RuntimeInfo: { devMode: false } }));
+const { checkStartupUpdate } = await import('../src/startup-update');
 
 const scriptURL = 'https://keewebx.app/service-worker.js';
-afterEach(() => { jest.useRealTimers(); jest.restoreAllMocks(); });
+const globals = new Map(['navigator', 'window', 'location', '__KEEWEBX_HOSTED_APP_UPDATES__']
+    .map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
+afterEach(() => {
+    jest.useRealTimers(); jest.restoreAllMocks();
+    for (const [key, descriptor] of globals) {
+        if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+        else Reflect.deleteProperty(globalThis, key);
+    }
+});
 async function settle() { for (let n = 0; n < 20; n++) await Promise.resolve(); }
 
 function fixture() {
@@ -23,6 +33,13 @@ function fixture() {
             registrations++; expect(url).toBe(scriptURL); expect(options.updateViaCache).toBe('none');
             return registration as unknown as ServiceWorkerRegistration;
         } });
+    const window = { isSecureContext: true, get top() { return window; } };
+    Object.defineProperties(globalThis, {
+        window: { configurable: true, value: window },
+        location: { configurable: true, value: new URL(scriptURL) },
+        navigator: { configurable: true, value: { serviceWorker: container } },
+        __KEEWEBX_HOSTED_APP_UPDATES__: { configurable: true, value: true }
+    });
     const options = { container: container as unknown as ServiceWorkerContainer, scriptURL,
         reload: () => { reloads++; }, canReload: () => allowed, timeoutMs: 2500 };
     const activate = () => {
@@ -159,4 +176,20 @@ test('direct startup checks in local HTML never access service workers', async (
         if (original) Object.defineProperty(globalThis, 'location', original);
         else Reflect.deleteProperty(globalThis, 'location');
     }
+});
+
+test('the official build cannot check from another origin and the standalone build cannot check on any origin', async () => {
+    const f = fixture();
+    f.registration.waiting = f.waiting;
+    for (const host of ['https://example.test', 'https://keewebx.app.example.test', 'https://keewebx.app:8443']) {
+        Object.defineProperty(globalThis, 'location', { configurable: true, value: new URL(host) });
+        expect(await checkStartupUpdate(f.options)).toBe('continue');
+    }
+    Object.defineProperties(globalThis, {
+        location: { configurable: true, value: new URL(scriptURL) },
+        __KEEWEBX_HOSTED_APP_UPDATES__: { configurable: true, value: false }
+    });
+    expect(await checkStartupUpdate(f.options)).toBe('continue');
+    expect(f.waiting.posts).toEqual([]);
+    expect(f.updates()).toBe(0);
 });

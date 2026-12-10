@@ -1,4 +1,5 @@
 import { activate, cachePage, handleFetch, install, ShellDeps } from './shell-cache';
+import { isAppUpdateOrigin } from '../../vault/src/comp/browser/app-update-origin';
 
 declare const self: ServiceWorkerGlobalScope;
 declare const __KEEWEBX_BUILD_SHA_SHORT__: string;
@@ -38,7 +39,7 @@ self.addEventListener('fetch', (event) => {
 
 self.addEventListener('message', (event) => {
     const data = event.data as { type?: string; url?: unknown } | null;
-    if (data?.type === 'skip-waiting') {
+    if (data?.type === 'skip-waiting' && isAppUpdateOrigin(self.location.origin)) {
         void self.skipWaiting();
     } else if (data?.type === 'cache-page' && typeof data.url === 'string') {
         event.waitUntil(cachePage(deps(), VERSION, data.url));

@@ -1,6 +1,6 @@
 # <img src="modules/ui/assets/keewebx-logo.svg" width="36" height="36" alt="" align="top"> KeeWebX
 
-KeeWebX is an open-source KeePass client for the browser. It opens, edits, and saves encrypted KDBX 4 databases locally. **No backend is required.**
+**Your data, your control.** KeeWebX is a web-centric, local-first password manager for KeePass KDBX 4 vaults. Unlock, edit, and save your vault in your browser, with no account or backend required.
 
 [![Try the demo](https://img.shields.io/badge/demo-keewebx.app%2Fdemo-f5b324?style=flat-square)](https://keewebx.app/demo)
 [![Latest release](https://img.shields.io/github/v/release/gynet/keewebx?style=flat-square)](https://github.com/gynet/keewebx/releases/latest)
@@ -16,9 +16,10 @@ Download and extract a release, then open `index.html` to run KeeWebX offline. Y
   <img src="screenshots/phone-demo.png" alt="KeeWebX showing the same demo entry on a phone" width="22%">
 </p>
 
-KeeWebX is a web-only fork of [KeeWeb](https://github.com/keeweb/keeweb), built with TypeScript, Preact and Bun. The Theme menu includes the original color palettes.
-
-[Switching from KeeWeb?](https://keewebx.app/keeweb-alternative) Check which databases you can open directly and how to move a copy of your vault.
+- **Web-centric by design.** The app was rewritten in TypeScript and Preact. The same editor runs on desktop and mobile, from the official site, your static host, or a downloaded copy.
+- **Private by default.** KeeWebX decrypts and encrypts the vault in your browser. Opening a local file does not upload it. When you configure WebDAV, the browser sends encrypted vault bytes to the server you selected.
+- **Local-first.** Keep an encrypted copy on your device so you can unlock and edit it offline. Sync is optional.
+- **Safety and control.** Keep an encrypted KDBX backup wherever you choose. You can verify it opens and restore it in any compatible KeePass client.
 
 ## Use it locally
 
@@ -30,7 +31,7 @@ Double-click `index.html`, or serve the extracted directory with any static HTTP
 python3 -m http.server 8080
 ```
 
-Keep the HTML files and bundled assets together. HTTPS or localhost enables features that require a secure context; passkeys also depend on browser and authenticator support. Direct `file://` use does not register a service worker or check an update server. Local HTML blocks communication with `keewebx.app` and its subdomains. Your configured WebDAV synchronization and other external services remain available. Website icons are downloaded directly instead of through an app server. Download a newer release separately to update.
+Keep the HTML files and bundled assets together. HTTPS or localhost enables features that require a secure context. Passkeys also depend on browser and authenticator support. Direct `file://` use reads the bundled assets without a service worker and blocks communication with `keewebx.app` and its subdomains. Your configured WebDAV synchronization and other external services remain available. Website icons are downloaded directly instead of through an app server.
 
 KDBX encryption and decryption run in your browser. A browser-cache save does not update the external file you originally selected: download KDBX to save an external copy. Keep an independent encrypted backup. WebDAV synchronization and optional network features make requests only when configured or used, including in local HTML.
 
@@ -38,10 +39,12 @@ See [the self-host guide](docs/self-host.md) for deployment details.
 
 The original interface is available in the [Classic v0.4.12 archive](https://github.com/gynet/keewebx/releases/tag/v0.4.12).
 
+[Move a vault from KeeWeb](https://keewebx.app/keeweb-alternative)
+
 ## Features
 
 - Open local KDBX files, use password and key-file combinations, configure supported passkeys, and work with multiple vaults.
-- Edit entries, protected and multiline fields, groups, tags, expiry dates, icons and templates. Inspect and restore history; preview and manage attachments.
+- Edit entries, protected and multiline fields, groups, tags, expiry dates, icons and templates. Restore entry history, manage attachments, and choose from themes including the original color palettes.
 - Search selected fields, protected values and history with explicit options; use keyboard shortcuts, sorting, color filters and mobile navigation.
 - Generate passwords, manage OTP credentials, review password warnings, and import or export supported formats.
 - Save to WebDAV, see per-vault synchronization state, recover from offline or failed saves, and explicitly save or discard when closing a vault.
@@ -58,10 +61,9 @@ the duplicate does not start another database session. A visible waiting page
 can continue after the main App closes. See
 [single-instance behavior and limits](modules/ui/docs/single-app.md).
 
-On startup, the web App checks for updates before showing the unlock screen.
-A ready update is applied first. The check waits at most 2.5 seconds so offline
-or slow connections can still open the App. Updates discovered during an active
-session wait silently until the next startup; no update notice interrupts an unlocked vault.
+The official app at `https://keewebx.app` checks for updates on startup and applies a ready update before unlock. The check waits up to 2.5 seconds. An unlocked vault keeps its current version until it is safe to reload.
+
+Local HTML and self-hosted releases have no app update checker or automatic app updates. Download a new archive when you choose to update. Self-hosted copies can still cache their own assets for offline use.
 
 ## Browser extension
 
@@ -95,4 +97,4 @@ The vault package is independent of the app interface. Browser acceptance covers
 
 ## License and credits
 
-[MIT](LICENSE). Built on [KeeWeb](https://github.com/keeweb/keeweb) by Antelle and [kdbxweb](https://github.com/keeweb/kdbxweb). See [third-party notices](THIRD-PARTY-LICENSES.md) for bundled dependencies.
+[MIT](LICENSE). Project origins and acknowledgments include Antelle’s [KeeWeb](https://github.com/keeweb/keeweb) and [kdbxweb](https://github.com/keeweb/kdbxweb). See [third-party notices](THIRD-PARTY-LICENSES.md) for bundled dependencies.
