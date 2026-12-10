@@ -37,6 +37,8 @@ Keep the HTML files and bundled assets together. HTTPS or localhost enables feat
 
 KDBX encryption and decryption run in your browser. A browser-cache save does not update the external file you originally selected: download KDBX to save an external copy. Keep an independent encrypted backup. WebDAV synchronization and optional network features make requests only when configured or used, including in local HTML.
 
+Only the official app checks for and applies updates. To update a local or self-hosted copy, replace the extracted files with a newer release.
+
 See [the self-host guide](docs/self-host.md) for deployment details.
 
 The original interface is available in the [Classic v0.4.12 archive](https://github.com/gynet/keewebx/releases/tag/v0.4.12).
@@ -51,10 +53,6 @@ The original interface is available in the [Classic v0.4.12 archive](https://git
 - Generate passwords, manage OTP credentials, review password warnings, and import or export supported formats.
 - Save to WebDAV, see per-vault synchronization state, recover from offline or failed saves, and explicitly save or discard when closing a vault.
 - Use browser autofill with KeeWebX Connect, with explicit access approval and session controls.
-
-The official app at `https://keewebx.app` checks for updates on startup and applies a ready update before unlock. The check waits up to 2.5 seconds. An unlocked vault keeps its current version until it is safe to reload.
-
-Local HTML and self-hosted releases have no app update checker or automatic app updates. Download a new archive when you choose to update. Self-hosted copies can still cache their own assets for offline use.
 
 ## Browser extension
 
