@@ -8,7 +8,6 @@ const allow = document.querySelector('#allow');
 const forget = document.querySelector('#forget');
 const status = document.querySelector('#status');
 const events = document.querySelector('#events');
-let pending;
 const log = text => { events.textContent += `${new Date().toISOString()} ${text}\n`; };
 
 const database = new Promise((resolve, reject) => {
@@ -28,24 +27,6 @@ async function grant(mode, operation) {
     });
 }
 const isApproved = () => grant('readonly', store => store.get(grantKey));
-
-function close(session) {
-    clearTimeout(session.timer);
-    session.port.close();
-    if (pending === session) pending = undefined;
-}
-
-function reply(session, data) {
-    session.port.postMessage({ ...data, id: session.id });
-}
-
-function sendDemo(session) {
-    if (pending !== session) return;
-    const { user, password } = session.entry;
-    reply(session, { kind: 'demo-account', user, password });
-    log('Matched demo entry sent');
-    close(session);
-}
 
 async function refresh() {
     const approved = await isApproved();
@@ -81,53 +62,54 @@ forget.addEventListener('click', async event => {
     }
 });
 
-navigator.serviceWorker?.addEventListener('message', event => {
+navigator.serviceWorker?.addEventListener('message', async event => {
     const { data, source } = event;
-    if (source?.scriptURL !== `${location.origin}/worker.js` ||
-        data?.kind !== 'handoff' || !sites.includes(data.site) || event.ports.length !== 1) return;
-    if (pending) {
-        reply(pending, { kind: 'error', message: 'A newer attempt replaced this connection.' });
-        close(pending);
+    if (source?.scriptURL !== `${location.origin}/worker.js` || event.ports.length !== 1) return;
+
+    const port = event.ports[0];
+    if (data?.kind === 'check-app') {
+        port.postMessage({ kind: 'app-present', id: data.id });
+        port.close();
+        return;
     }
-    const session = { id: data.id, site: data.site, port: event.ports[0], lookedUp: false };
-    pending = session;
-    session.timer = setTimeout(() => close(session), 60000);
-    log(`Received port from worker (${document.visibilityState})`);
-
-    session.port.onmessage = async ({ data: request }) => {
-        if (pending !== session || request?.id !== session.id || request.kind !== 'lookup' || session.lookedUp) return;
-        session.lookedUp = true;
-        log(`Received demo lookup (${document.visibilityState})`);
-        session.entry = entries.find(entry => new URL(entry.url).origin === session.site);
-        if (!session.entry) {
-            reply(session, { kind: 'no-match' });
-            log('No entry matches the requesting origin');
-            close(session);
-            return;
-        }
-        try {
-            const approved = await isApproved();
-            if (pending !== session) return;
-            if (approved) sendDemo(session);
-            else {
-                reply(session, { kind: 'error', message: 'Enable demo autofill in the test App first, then come back and tap Fill demo account again.' });
-                close(session);
-            }
-        } catch (error) {
-            reply(session, { kind: 'error', message: `App IndexedDB failed: ${error.message}` });
-            close(session);
-        }
+    if (data?.kind !== 'handoff' || !sites.includes(data.site)) { port.close(); return; }
+    const reply = message => {
+        if (Date.now() < data.expiresAt) port.postMessage({ ...message, id: data.id });
     };
+    try {
+        if (Date.now() >= data.expiresAt) return;
+        log(`Accepted port and lookup (${document.visibilityState})`);
+        reply({ kind: 'app-ready' });
+        const channel = new BroadcastChannel(`no-gm-poc:${data.id}`);
+        channel.postMessage('app-ready');
+        channel.close();
 
-    reply(session, { kind: 'app-ready' });
-    const channel = new BroadcastChannel(`no-gm-poc:${session.id}`);
-    channel.postMessage('app-ready');
-    channel.close();
+        const entry = entries.find(entry => new URL(entry.url).origin === data.site);
+        if (!entry) {
+            reply({ kind: 'no-match' });
+            log('No entry matches the requesting origin');
+        } else if (await isApproved()) {
+            reply({ kind: 'demo-account', user: entry.user, password: entry.password });
+            log('Matched demo entry sent');
+        } else {
+            reply({ kind: 'error', message: 'Enable demo autofill in the test App first, then come back and tap Fill demo account again.' });
+        }
+    } catch (error) {
+        reply({ kind: 'error', message: `App could not process the request: ${error.message}` });
+    } finally {
+        port.close();
+    }
 });
 
-addEventListener('pagehide', () => { if (pending) close(pending); });
-
-void navigator.serviceWorker?.register('/worker.js')
-    .then(() => navigator.serviceWorker.ready)
-    .then(() => log('Local connection worker ready'))
-    .catch(error => log(`Could not start the local worker: ${error.message}`));
+let preparingWorker;
+function prepareWorker() {
+    if (preparingWorker || document.hidden || !navigator.serviceWorker) return;
+    preparingWorker = navigator.serviceWorker.register('/worker.js')
+        .then(() => navigator.serviceWorker.ready)
+        .then(() => log('Local connection worker ready'))
+        .catch(error => log(`Could not start the local worker: ${error.message}`))
+        .finally(() => { preparingWorker = undefined; });
+}
+addEventListener('pageshow', prepareWorker);
+document.addEventListener('visibilitychange', prepareWorker);
+prepareWorker();

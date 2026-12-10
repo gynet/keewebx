@@ -29,7 +29,8 @@ POC_HOST=192.168.0.145 POC_CERT=/path/to/server.pem POC_KEY=/path/to/server.key 
 1. 先在测试 App 点 **Enable demo autofill**，等页面显示已启用，再保持此标签页打开。
 2. 在登录页点 **Fill demo account**。如果 Safari 把你带到其他标签页，手动回到原来的登录页。两个字段应出现假凭据。
 3. 刷新测试 App，在站点 B 填充。一次授权应同时适用于 A 和 B，各自只填自己的假账号。无匹配站点应显示 **No demo entry matches this origin**。在测试 App 点 **Forget approval** 后再试，应重新要求授权。
-4. 如果超时，比较两页上的时间戳。登录页记录端口交出和 lookup 发送，App 记录端口到达、收到 lookup 时的可见状态和回包。
+4. 退出 Safari 再打开后，在登录页点填充。PoC 会尝试自动唤醒已打开的测试 App，并等待它处理本次请求。Safari 若拒绝切页，可以点临时页的 **Open Test App**，或手动切到已有 App 再回登录页，无需重新点填充。授权开关保留，连接从头建立。
+5. 如果超时，看临时页最后一条提示。它会区分 Worker 没有确认、找不到 App 标签页、App 标签页没有响应，以及已找到 App 但没有完成端口接收。两页的日志也会记录带时间戳的端口和查询事件。
 
 本地跑法用不同端口区分来源。PoC 按条目 URL 的 scheme、hostname 和 port 精确匹配。接入正式 KeeWebX 时，可以复用保险库已有的 URL 匹配逻辑。
 

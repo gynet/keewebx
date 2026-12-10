@@ -5,6 +5,7 @@
 <title>Temporary connection</title>
 <p id="status" role="status">Starting the local handoff…</p>
 <p>If this page stays open, return to the login tab using Safari’s tab switcher.</p>
+<button id="focus" hidden>Open Test App</button>
 <button id="close">Close temporary page</button>
 <script>
 (async () => {
@@ -14,40 +15,76 @@
     const site = sites[Number(index)];
     const opener = window.opener;
     const status = document.querySelector('#status');
+    const focus = document.querySelector('#focus');
     if (!opener || !site || !/^[0-9a-f-]{36}$/.test(id)) {
         status.textContent = 'Start from the test login tab.';
         return;
     }
 
-    function fail(message) {
+    let worker, ready, done = false;
+    focus.addEventListener('click', event => {
+        if (event.isTrusted && !done) worker.postMessage({ kind: 'focus-app', id, site });
+    });
+    let timeoutMessage = 'The local worker did not start. Reload the test App and retry from the login page.';
+    let timer = setTimeout(() => finish(timeoutMessage, true), 17000);
+
+    function finish(message, failed) {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        ready?.close();
+        removeEventListener('message', forward);
+        navigator.serviceWorker?.removeEventListener('message', workerProgress);
+        focus.hidden = true;
         status.textContent = message;
-        opener.postMessage({ kind: 'helper-error', id, message }, site);
+        if (failed) opener.postMessage({ kind: 'helper-error', id, message }, site);
+        else {
+            opener.focus();
+            window.close();
+        }
+    }
+
+    function workerProgress(event) {
+        if (done || event.source?.scriptURL !== `${location.origin}/worker.js` || event.data?.id !== id) return;
+        const { kind, message } = event.data;
+        if (kind === 'error') { finish(message, true); return; }
+        if (kind === 'focus-denied') { status.textContent = message; return; }
+        if (kind === 'worker-received' || kind === 'app-found' || kind === 'port-sent') {
+            status.textContent = message;
+            timeoutMessage = 'The test App did not accept the port. Open the existing App tab, then retry from the login page.';
+            if (kind === 'app-found') {
+                focus.hidden = false;
+                clearTimeout(timer);
+                timer = setTimeout(() => finish(timeoutMessage, true), 45000);
+            }
+        }
+    }
+
+    function forward(event) {
+        if (done || event.source !== opener || event.origin !== site || event.data?.kind !== 'handoff' ||
+            event.data.id !== id || event.ports.length !== 1) return;
+        removeEventListener('message', forward);
+        try {
+            worker.postMessage({ kind: 'handoff', id, site: event.origin }, [event.ports[0]]);
+            status.textContent = 'Sent the port. Waiting for the local worker to acknowledge it…';
+            timeoutMessage = 'The local worker did not acknowledge the port. Reload the test App and retry from the login page.';
+        } catch (error) { finish(`Could not send the port: ${error.message}`, true); }
     }
 
     try {
         await navigator.serviceWorker.register('/worker.js');
-        const worker = (await navigator.serviceWorker.ready).active;
-        const ready = new BroadcastChannel(`no-gm-poc:${id}`);
-        const timer = setTimeout(() => ready.close(), 60000);
+        worker = (await navigator.serviceWorker.ready).active;
+        if (done) return;
+        ready = new BroadcastChannel(`no-gm-poc:${id}`);
         ready.onmessage = ({ data }) => {
-            if (data?.kind === 'error') { status.textContent = data.message; return; }
-            if (data !== 'app-ready') return;
-            clearTimeout(timer);
-            ready.close();
-            status.textContent = 'Port delivered. Return to the login tab.';
-            window.close();
+            if (data === 'app-ready') finish('Port delivered. Return to the login tab.', false);
         };
-        function forward(event) {
-            if (event.source !== opener || event.origin !== site || event.data?.kind !== 'handoff' ||
-                event.data.id !== id || event.ports.length !== 1) return;
-            removeEventListener('message', forward);
-            worker.postMessage({ kind: 'handoff', id, site: event.origin }, [event.ports[0]]);
-            status.textContent = 'Port handed to the local worker. Waiting for the test App…';
-        }
+        navigator.serviceWorker.addEventListener('message', workerProgress);
         addEventListener('message', forward);
         opener.postMessage({ kind: 'relay-ready', id }, site);
+        timeoutMessage = 'The login page did not hand over a port. Return to the login tab and retry.';
     } catch (error) {
-        fail(`Could not start the local worker: ${error.message}`);
+        finish(`Could not start the local worker: ${error.message}`, true);
     }
 })();
 </script>

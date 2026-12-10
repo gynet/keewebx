@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         KeeWebX No-GM Connect PoC (test fixture only)
 // @namespace    keewebx-no-gm-local-poc
-// @version      0.1.2
+// @version      0.1.3
 // @match        __MATCH_HOST__/*
 // @noframes
 // @run-at       document-idle
@@ -32,7 +32,7 @@
         document.querySelector('#demo-password').value = '';
         const channel = new MessageChannel();
         const deadline = Date.now() + 60000;
-        let transferred = false, ready = false, requested = false, finished = false;
+        let transferred = false, ready = false, finished = false;
         let account;
         log('Temporary page opened');
 
@@ -60,10 +60,6 @@
                 finish('Filled fixture credentials over MessagePort.');
                 return;
             }
-            if (!ready || requested) return;
-            requested = true;
-            log('Sending demo lookup');
-            channel.port1.postMessage({ kind: 'lookup', id });
         }
 
         function fromHelper(message) {
@@ -85,9 +81,9 @@
                 ready = true;
                 log('App received the port. Return to this tab if Safari left the helper open.');
                 continueWhenVisible();
-            } else if (requested && data.kind === 'no-match') {
+            } else if (ready && data.kind === 'no-match') {
                 finish('No demo entry matches this origin. No credentials returned.');
-            } else if (requested && data.kind === 'demo-account') {
+            } else if (ready && data.kind === 'demo-account') {
                 account = data;
                 continueWhenVisible();
             }
