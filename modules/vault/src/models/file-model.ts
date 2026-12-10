@@ -11,6 +11,7 @@ import { Logger } from 'util/logger';
 import { Locale } from 'util/locale';
 import { StringFormat } from 'util/formatting/string-format';
 import { FileInfoCollection } from 'collections/file-info-collection';
+import { linkedFileIdentity, linkedFileStorage } from 'storage/linked-local-file';
 import { changeCredential, credentialChangeVersion, isSupportedCredentialShape, publishCredentialHashes, resetCredentialHash, waitForCredentialChanges, withCredentialChanges } from 'util/kdbxweb/credential-changes';
 import { captureSaveCredentials, releaseSaveCredentials, verifySavedData } from 'util/kdbxweb/save-verification';
 
@@ -524,6 +525,10 @@ class FileModel extends Model {
             loadRemote()
                 .then((remoteDb) => {
                     if (!canMerge()) throw new Error('The database changed before merging. Retry syncing.');
+                    if (this.storage === linkedFileStorage &&
+                        originalDb.getDefaultGroup().uuid.id !== remoteDb.getDefaultGroup().uuid.id) {
+                        throw new Error(linkedFileIdentity);
+                    }
                     const adoptRemoteKey = remoteKey && (!this.modified ||
                         // A verified remote key must survive a slower remote clock unless this
                         // device also has an intentional, unsaved credential change.

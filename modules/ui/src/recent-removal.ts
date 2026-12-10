@@ -1,6 +1,7 @@
 import type { AppModel } from 'models/app-model';
 import { Storage } from 'storage';
 import { getSessionAccess } from 'comp/app/session-access';
+import { linkedFileStorage } from 'storage/linked-local-file';
 
 /** Keep the recent record until the encrypted cache deletion commits. */
 export async function removeRecent(model: AppModel, id: string): Promise<void> {
@@ -17,6 +18,10 @@ export async function removeRecent(model: AppModel, id: string): Promise<void> {
         }, current);
     });
     if (!current()) throw new Error('The vault changed during removal. Check its local copy before retrying.');
+    if (info?.storage === linkedFileStorage && info.path) {
+        await Storage[linkedFileStorage].forget(info.path, current);
+        if (!current()) throw new Error('The vault changed. Select it again before removing it.');
+    }
     model.fileInfos.remove(id);
     model.fileInfos.save();
 }

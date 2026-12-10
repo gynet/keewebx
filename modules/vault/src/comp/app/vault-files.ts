@@ -28,9 +28,9 @@ export async function waitForSync(file: FileModel, signal?: AbortSignal): Promis
     });
 }
 
-export async function saveVault(model: AppModel, file: FileModel): Promise<void> {
+export async function saveVault(model: AppModel, file: FileModel, options?: Parameters<AppModel['syncFile']>[1]): Promise<void> {
     await waitForSync(file);
-    await new Promise<void>((resolve, reject) => model.syncFile(file, undefined,
+    await new Promise<void>((resolve, reject) => model.syncFile(file, options,
         (error) => error ? reject(new Error(String(error))) : resolve()));
 }
 

@@ -4,6 +4,8 @@ import { ByteUtils, Consts } from 'kdbxweb';
 import type { AppModel } from 'models/app-model';
 import { canOpenProvider } from 'comp/app/vault-policy';
 import { VaultApi } from 'comp/app/vault-api';
+import { Storage } from 'storage';
+import { linkedFileIdentity, linkedFileMissing, linkedFilePermission, linkedFileStorage } from 'storage/linked-local-file';
 import { Locale } from 'util/locale';
 import { Icon, Mark } from 'ui-kit/mark';
 import { t } from './i18n';
@@ -49,6 +51,7 @@ type Pane =
 const kdbxName = (name: string) => (/\.kdbx$/i.test(name) ? name : `${name}.kdbx`);
 
 function where(file: RecentFile): string {
+    if (file.storage === linkedFileStorage) return t('Linked local file');
     if (file.storage === 'webdav') {
         try {
             return `${t('WebDAV')} · ${new URL(String(file.path)).hostname}`;
@@ -82,6 +85,8 @@ export function Unlock({ model, extensionRequest = false, onCancelExtensionReque
     const admitted = () => getSessionAccess(model).state === 'open' && canOpen?.() !== false;
     const localAllowed = () => admitted() && model.settings.canOpen;
     const remoteAllowed = () => admitted() && canOpenProvider('webdav');
+    const linkAvailable = canOpenProvider(linkedFileStorage);
+    const openFileLabel = t(linkAvailable ? 'Open a copy' : 'Open a file');
     const recent: RecentFile[] = model.fileInfos.filter(fi => (!additional || !model.files.get(fi.id)?.active) && (!fi.storage || canOpenProvider(fi.storage))).map((fi) => ({
         id: fi.id,
         name: fi.name,
@@ -107,10 +112,15 @@ export function Unlock({ model, extensionRequest = false, onCancelExtensionReque
     const setupIntent = useRef(0);
     const demoStarting = useRef(false);
     const [readingFile, setReadingFile] = useState(false);
-    const [fileError, setFileError] = useState<{ message: string; retry?: { file: File; key?: File } } | null>(() =>
+    const [fileError, setFileError] = useState<{ message: string; linked?: boolean; retry?: { file: File; key?: File } } | null>(() =>
         startup?.kind === 'error' ? { message: t(startup.message) } : startup?.kind === 'webdav' && !remoteAllowed()
             ? { message: t('Opening remote databases is disabled.') } : null);
     useEffect(() => () => { ++readVersion.current; }, []);
+    useEffect(() => {
+        if (pane.kind === 'provider-unlock' && pane.provider === linkedFileStorage) {
+            return () => Storage[linkedFileStorage].abandon(pane.item.path);
+        }
+    }, [pane]);
 
     const cancelFileRead = () => {
         ++setupIntent.current;
@@ -172,6 +182,35 @@ export function Unlock({ model, extensionRequest = false, onCancelExtensionReque
             if (input && input.files?.[0] === file) input.value = '';
         }
     };
+    const chooseLinked = async () => {
+        if (!localAllowed() || busy || !canOpenProvider(linkedFileStorage)) return;
+        const access = getSessionAccess(model), epoch = access.epoch;
+        const version = ++readVersion.current;
+        const current = () => version === readVersion.current && localAllowed() &&
+            access.isCurrent(epoch) && canOpenProvider(linkedFileStorage);
+        setReadingFile(true);
+        setFileError(null);
+        try {
+            const links = model.fileInfos.filter(file => file.storage === linkedFileStorage && !!file.path);
+            const picked = await Storage[linkedFileStorage].choose(links.map(file => file.path!), current);
+            if (!current()) { Storage[linkedFileStorage].abandon(picked.id); return; }
+            const existing = links.find(file => file.path === picked.id);
+            if (existing && model.files.get(existing.id)?.active) {
+                setFileError({ linked: true, message: t('This linked file is already open.') });
+                return;
+            }
+            ++setupIntent.current;
+            setPane(existing ? { kind: 'recent', file: existing } : {
+                kind: 'provider-unlock', provider: linkedFileStorage, item: { name: picked.name, path: picked.id }
+            });
+        } catch (error) {
+            if (current() && !(error instanceof DOMException && error.name === 'AbortError')) {
+                setFileError({ linked: true, message: t(error instanceof Error ? error.message : 'Could not link the local file.') });
+            }
+        } finally {
+            if (version === readVersion.current) setReadingFile(false);
+        }
+    };
 
     const openDemo = () => {
         if (busy || demoStarting.current || !admitted() || !model.settings.canOpenDemo) return;
@@ -212,7 +251,7 @@ export function Unlock({ model, extensionRequest = false, onCancelExtensionReque
             <aside class="start__side" aria-label={t('Your vaults')}>
                 <SidebarToggle collapsed={sidebar.collapsed} toggle={sidebar.toggle} controls="start-sidebar-content" label={t('Your vaults')} />
                 <div class="sidebar-rail">
-                    {model.settings.canOpen && <button type="button" class="round" disabled={busy} aria-label={t('Open a file')} title={t('Open a file')} onClick={() => { if (localAllowed()) { sidebar.toggle(); fileInput.current?.click(); } }}><Icon name="file" size={18} /></button>}
+                    {model.settings.canOpen && <button type="button" class="round" disabled={busy} aria-label={openFileLabel} title={openFileLabel} onClick={() => { if (localAllowed()) { sidebar.toggle(); fileInput.current?.click(); } }}><Icon name="file" size={18} /></button>}
                     <ThemeToggle />
                 </div>
                 <div id="start-sidebar-content" class="start-sidebar-content">
@@ -257,7 +296,9 @@ export function Unlock({ model, extensionRequest = false, onCancelExtensionReque
                             title={t(file.storage ? 'Forget this vault' : 'Remove local copy')}
                             disabled={busy} onClick={async () => {
                                 if (!model.settings.canRemoveLatest || busy || removal.current) return;
-                                const message = file.storage
+                                const message = file.storage === linkedFileStorage
+                                    ? 'Forget the link to {} and its browser copy? The original file will stay on disk.'
+                                    : file.storage
                                     ? 'Forget {} on this browser? Its cached copy and saved connection details will be removed. The remote database will not be deleted.'
                                     : 'Remove {} from this browser? Its encrypted local copy and recent entry will be deleted. Download a backup first if this is your only copy. Original files on disk are not deleted.';
                                 if (!window.confirm(t(message, kdbxName(file.name)))) return;
@@ -284,13 +325,18 @@ export function Unlock({ model, extensionRequest = false, onCancelExtensionReque
                     <span class="add-row__icon">
                         <Icon name="file" />
                     </span>
-                    {t('Open a file')}
-                </button><p class="start-flow-drop">{t('Drop a database here, optionally with its key file. You can also use the file pickers.')}</p></>}
+                    {openFileLabel}
+                </button>
+                {linkAvailable && <button class="add-row" id="link-local-file" disabled={busy || readingFile} onClick={() => void chooseLinked()}>
+                    <span class="add-row__icon"><Icon name="file" /></span>{t('Link local file')}
+                </button>}
+                <p class="start-flow-drop">{t('Drop a database here, optionally with its key file. You can also use the file pickers.')}</p></>}
                 {readingFile && <p role="status">{t('Reading file…')}</p>}
                 {fileError && <div role="alert" id="open-file-error">
                     <p class="error">{fileError.message}</p>
                     <button type="button" class="link" onClick={() => {
                         if (fileError.retry) void readFile(fileError.retry.file, fileError.retry.key);
+                        else if (fileError.linked) void chooseLinked();
                         else fileInput.current?.click();
                     }}>{fileError.retry ? t('Retry reading file') : t('Choose another file')}</button>
                 </div>}
@@ -396,8 +442,11 @@ function UnlockCard({ model, pane, onUnlock, onCancel, capturePasskeySetup, canO
             : pane.kind === 'file'
             ? pane.name
             : pane.kind === 'provider-unlock' ? pane.item.name : pane.url.split('/').pop()?.split('?')[0] || 'vault';
+    const linkedPath = pane.kind === 'recent' && pane.file.storage === linkedFileStorage ? pane.file.path
+        : pane.kind === 'provider-unlock' && pane.provider === linkedFileStorage ? pane.item.path : undefined;
+    const linkedRecovery = !!(linkedPath && info?.modified && !info.cacheInvalid);
     const sub =
-        pane.kind === 'recent' ? where(pane.file) : pane.kind === 'file' ? t('File on this device') : pane.kind === 'provider-unlock' ? t((Locale as Record<string, string>)[pane.provider] || pane.provider) : t('WebDAV');
+        linkedPath ? t('Linked local file') : pane.kind === 'recent' ? where(pane.file) : pane.kind === 'file' ? t('File on this device') : pane.kind === 'provider-unlock' ? t((Locale as Record<string, string>)[pane.provider] || pane.provider) : t('WebDAV');
 
     const unlock = async (e: Event) => {
         e.preventDefault();
@@ -407,6 +456,11 @@ function UnlockCard({ model, pane, onUnlock, onCancel, capturePasskeySetup, canO
         setBusy(true);
         setMessage('');
         try {
+            if (linkedPath && !linkedRecovery && !await Storage[linkedFileStorage].requestAccess(linkedPath)) {
+                throw new Error(linkedFilePermission);
+            }
+            access.assertOpen(epoch);
+            if (!admission()) throw new Error('Open canceled');
             const navigateToSetup = capturePasskeySetup();
             let result: unknown;
             const key = keyFile ? { keyFileData: keyFile.data, keyFileName: keyFile.name } : {};
@@ -432,6 +486,9 @@ function UnlockCard({ model, pane, onUnlock, onCancel, capturePasskeySetup, canO
             if (!mounted.current) return;
             const msg = err instanceof Error ? err.message : String(err);
             if (msg === 'invalid-password') setMessage(t('Wrong password'));
+            else if (linkedPath && [linkedFilePermission, linkedFileMissing, linkedFileIdentity].some(message => msg.includes(message))) {
+                setMessage(t([linkedFilePermission, linkedFileMissing, linkedFileIdentity].find(message => msg.includes(message))!));
+            }
             else {
                 const remote = pane.kind === 'webdav-unlock' || (pane.kind === 'recent' && pane.file.storage === 'webdav');
                 setMessage(remote ? webDavError(msg) : `${t(Locale.openErrorDescription)}. ${t('Try again or choose another file.')}`);
@@ -471,6 +528,9 @@ function UnlockCard({ model, pane, onUnlock, onCancel, capturePasskeySetup, canO
             <Mark size={76} />
             <h1 class="card__title">{kdbxName(name)}</h1>
             <p class="card__sub">{sub}</p>
+            {linkedPath && <p class="unlock-card__help">{t(linkedRecovery
+                ? 'Unlock to recover changes waiting to be saved to the linked file.'
+                : 'Changes are saved to the selected file.')}</p>}
             <div class="unlock-card__password" id="unlock-password-fields" hidden={!passwordVisible}>
                 <label class="sr-only" for="password">{t('Master password')}</label>
                 <input

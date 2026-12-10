@@ -8,6 +8,10 @@
  * window.postMessage({ kwSyncState }), which the browser extension shows.
  */
 import type { FileModel } from 'models/file-model';
+import {
+    linkedFileChangedDuringSave, linkedFileConflict, linkedFileIdentity,
+    linkedFileMissing, linkedFilePermission, linkedFileStorage
+} from 'storage/linked-local-file';
 
 export type SyncState = 'saved' | 'pending' | 'syncing' | 'offline' | 'error';
 
@@ -27,13 +31,16 @@ const PRIORITY: SyncState[] = ['saved', 'pending', 'syncing', 'offline', 'error'
  * A CORS error is retried, because an unreachable server reports the same.
  */
 function needsUser(error: string): boolean {
-    return /HTTP status 40[13]\b|InvalidKey|Invalid key/i.test(error);
+    return /HTTP status 40[13]\b|InvalidKey|Invalid key/i.test(error) ||
+        [linkedFileConflict, linkedFileIdentity, linkedFileMissing, linkedFilePermission, linkedFileChangedDuringSave]
+            .some(message => error.includes(message));
 }
 
 export function fileSyncState(file: FileModel): SyncState {
     if (file.syncing) {
         return 'syncing';
     }
+    if (file.storage === linkedFileStorage && file.syncError) return 'error';
     if (!file.modified && !file.dirty) {
         return 'saved';
     }
@@ -108,7 +115,7 @@ class SyncScheduler {
         const files = [...this.tracked.values()].map(({ file }) => ({
             name: file.name,
             state: fileSyncState(file),
-            error: file.modified || file.dirty ? file.syncError : null
+            error: file.modified || file.dirty || file.storage === linkedFileStorage ? file.syncError : null
         }));
         const state = files.reduce<SyncState>(
             (worst, f) => (PRIORITY.indexOf(f.state) > PRIORITY.indexOf(worst) ? f.state : worst),

@@ -2,6 +2,7 @@ import * as kdbxweb from 'kdbxweb';
 import { isLocalHtml } from 'comp/browser/local-html';
 import { Events } from 'framework/events';
 import { Storage } from 'storage';
+import { linkedFileConflict, linkedFileStorage } from 'storage/linked-local-file';
 import { SearchResultCollection } from 'collections/search-result-collection';
 import { FileCollection } from 'collections/file-collection';
 import { FileInfoCollection } from 'collections/file-info-collection';
@@ -75,7 +76,8 @@ interface StorageProvider {
         opts: Record<string, unknown> | null | undefined,
         data: ArrayBuffer,
         callback: StorageSaveCallback | null,
-        rev?: string
+        rev?: string,
+        canWrite?: () => boolean
     ): void;
     remove?(id: string, opts?: unknown, callback?: (err?: unknown) => void): void;
     stat?(
@@ -180,6 +182,7 @@ interface SyncOptions {
     remoteKey?: RemoteKey | null;
     /** Explicit local-to-WebDAV migration; never use remote merge on a destination conflict. */
     saveAs?: { etag: string | null; signal: AbortSignal };
+    mergeLinkedFile?: boolean;
 }
 
 interface ConfigFileEntry {
@@ -799,6 +802,7 @@ class AppModel {
             fileInfo &&
             fileInfo.openDate &&
             fileInfo.rev === params.rev &&
+            params.storage !== linkedFileStorage &&
             fileInfo.storage !== 'file' &&
             !fileInfo.cacheInvalid && !this.settings.disableOfflineStorage
         ) {
@@ -825,6 +829,7 @@ class AppModel {
         } else if (
             !fileInfo ||
             !fileInfo.openDate ||
+            params.storage === linkedFileStorage ||
             params.storage === 'file' ||
             fileInfo.cacheInvalid || this.settings.disableOfflineStorage
         ) {
@@ -921,7 +926,8 @@ class AppModel {
             logger.info('Load from storage');
             storage.load(params.path, params.opts, (err, data, stat) => {
                 if (err) {
-                    if (fileInfo && fileInfo.openDate && !fileInfo.cacheInvalid && !this.settings.disableOfflineStorage) {
+                    if (params.storage !== linkedFileStorage && fileInfo && fileInfo.openDate &&
+                        !fileInfo.cacheInvalid && !this.settings.disableOfflineStorage) {
                         logger.info('Open file from cache because of storage load error', err);
                         this.openFileFromCache(params, callback, fileInfo);
                     } else {
@@ -944,7 +950,7 @@ class AppModel {
             });
         };
         const cacheRev = (fileInfo && fileInfo.rev) || null;
-        if (cacheRev && storage.stat) {
+        if (params.storage !== linkedFileStorage && cacheRev && storage.stat) {
             logger.info('Stat file');
             storage.stat(params.path, params.opts, (err, stat) => {
                 if (
@@ -1036,7 +1042,13 @@ class AppModel {
                 file.syncDate = fileInfo.syncDate;
             }
             const rev = params.rev || (fileInfo && fileInfo.rev) || null;
-            this.setFileOpts(file, params.opts).then(() => {
+            const confirmStorage = this.setFileOpts(file, params.opts).then(() => {
+                if (file.storage === linkedFileStorage && !fileInfo?.modified) {
+                    return Storage[linkedFileStorage].confirmVault(file.path ?? '', file.db.getDefaultGroup().uuid.id,
+                        () => access.state === 'open' && access.isCurrent(epoch) && params.canOpen?.() !== false);
+                }
+            });
+            confirmStorage.then(() => {
                 try { access.assertOpen(epoch); } catch (error) { file.close(); callback(error); return; }
                 if (params.canOpen && !params.canOpen()) { file.close(); callback(new Error('Open canceled')); return; }
                 const localData = updateCacheOnSuccess && !file.storage ? data : undefined;
@@ -1319,6 +1331,7 @@ class AppModel {
         const logger = new Logger('sync', file.name);
         const storageName = syncOptions.storage || file.storage || null;
         const storageProvider = getStorageProvider(storageName);
+        const linked = storageName === linkedFileStorage;
         runBeforeSync(storageName, this.getFileInfo(file));
         let path = syncOptions.path || file.path;
         const opts = (syncOptions.opts || file.opts) ?? undefined;
@@ -1411,7 +1424,7 @@ class AppModel {
             };
             const getVerifiedData = (done: (data?: ArrayBuffer, error?: unknown) => void): void => {
                 if (!continueOrFail()) return;
-                const verify = !!syncOptions.saveAs || this.settings.saveVerify;
+                const verify = linked || !!syncOptions.saveAs || this.settings.saveVerify;
                 file.getDataForSync((data, error) => {
                     if (error instanceof SaveVerificationError) {
                         // No unverified bytes were written; retain the recoverable live model.
@@ -1492,8 +1505,30 @@ class AppModel {
             } else {
             const maxLoadLoops = 3;
             let loadLoops = 0;
+            const finishStorageError = (err: unknown): void => {
+                if (!file.dirty || this.settings.disableOfflineStorage) {
+                    return complete(err, true);
+                }
+                getVerifiedData((data, verificationError) => {
+                    if (verificationError || !data) return complete(verificationError || err, true);
+                    const cacheDb = file.db;
+                    Storage.cache.save(resolvedFileInfo.id, null, data, (cacheErr) => {
+                        if (!continueOrFail()) return;
+                        if (file.db !== cacheDb) return complete('The database changed before saving completed.');
+                        if (!cacheErr) {
+                            resolvedFileInfo.cacheInvalid = false;
+                            if (file.editSeq === file.syncStartEditSeq) file.dirty = false;
+                        }
+                        complete(err, true);
+                    });
+                });
+            };
             const loadFromStorageAndMerge = (): void => {
                 if (!continueOrFail()) return;
+                if (linked && file.modified && (!syncOptions.mergeLinkedFile || loadLoops !== 0)) {
+                    return finishStorageError(linkedFileConflict);
+                }
+                const allowsMerge = () => !linked || syncOptions.mergeLinkedFile === true || !file.modified;
                 if (++loadLoops === maxLoadLoops) {
                     return complete('Too many load attempts');
                 }
@@ -1517,6 +1552,7 @@ class AppModel {
                             logger.info('Merge complete', mergeErr || 'no error');
                             this.refresh();
                             if (mergeErr) {
+                                if (canContinue() && !allowsMerge()) return finishStorageError(linkedFileConflict);
                                 if (
                                     (mergeErr as StorageError).code === 'InvalidKey'
                                 ) {
@@ -1572,7 +1608,7 @@ class AppModel {
                                 complete();
                             }
                         },
-                        canContinue
+                        () => canContinue() && allowsMerge()
                     );
                 });
             };
@@ -1580,6 +1616,9 @@ class AppModel {
                 if (!continueOrFail()) return;
                 logger.info('Save data to storage');
                 const dataDb = file.db;
+                if (linked && this.settings.canSaveTo === false) {
+                    return complete('Saving linked local files is disabled by the host.');
+                }
                 const storageRev =
                     resolvedFileInfo.storage === storageName
                         ? resolvedFileInfo.rev ?? undefined
@@ -1617,7 +1656,8 @@ class AppModel {
                             complete();
                         }
                     },
-                    storageRev
+                    storageRev,
+                    linked ? () => canContinue() && file.db === dataDb && this.settings.canSaveTo !== false : undefined
                 );
             };
             const saveToCacheAndStorage = (): void => {
@@ -1677,52 +1717,8 @@ class AppModel {
                     if ((err as StorageError).notFound) {
                         logger.info('File does not exist in storage, creating');
                         saveToCacheAndStorage();
-                    } else if (file.dirty) {
-                        if (this.settings.disableOfflineStorage) {
-                            logger.info(
-                                'Stat error, dirty, cache is disabled',
-                                err || 'no error'
-                            );
-                            return complete(err, true);
-                        }
-                        logger.info(
-                            'Stat error, dirty, save to cache',
-                            err || 'no error'
-                        );
-                        getVerifiedData((data, e) => {
-                            if (e || !data) {
-                                logger.error('Error getting file data', e);
-                                return complete(e || err, true);
-                            }
-                            const cacheDb = file.db;
-                            Storage.cache.save(
-                                resolvedFileInfo.id,
-                                null,
-                                data,
-                                (cacheErr) => {
-                                    if (!continueOrFail()) return;
-                                    if (file.db !== cacheDb) return complete('The database changed before saving completed.');
-                                    if (cacheErr) {
-                                        logger.error(
-                                            'Error saving to cache',
-                                            cacheErr
-                                        );
-                                    }
-                                    if (!cacheErr) {
-                                        resolvedFileInfo.cacheInvalid = false;
-                                        if (file.editSeq === file.syncStartEditSeq) file.dirty = false;
-                                    }
-                                    logger.info(
-                                        'Saved to cache, exit with error',
-                                        err || 'no error'
-                                    );
-                                    complete(err, true);
-                                }
-                            );
-                        });
                     } else {
-                        logger.info('Stat error, not dirty', err || 'no error');
-                        complete(err, true);
+                        finishStorageError(err);
                     }
                 } else if (stat && stat.rev === resolvedFileInfo.rev) {
                     if (file.modified) {

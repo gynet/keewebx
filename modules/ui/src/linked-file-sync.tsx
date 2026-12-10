@@ -1,0 +1,81 @@
+import { useEffect, useRef, useState } from 'preact/hooks';
+import type { AppModel } from 'models/app-model';
+import type { FileModel } from 'models/file-model';
+import { getSessionAccess } from 'comp/app/session-access';
+import { saveVault } from 'comp/app/vault-files';
+import { Storage } from 'storage';
+import {
+    linkedFileChangedDuringSave, linkedFileConflict, linkedFileIdentity, linkedFileMissing,
+    linkedFilePermission, linkedFileStorage
+} from 'storage/linked-local-file';
+import { hasPendingDrafts, savePendingDrafts } from './pending-drafts';
+import { t } from './i18n';
+
+const knownErrors = [
+    linkedFileConflict, linkedFilePermission, linkedFileMissing, linkedFileIdentity, linkedFileChangedDuringSave
+];
+
+export function LinkedFileSync({ model }: { model: AppModel }) {
+    useEffect(() => {
+        const refresh = () => {
+            const access = getSessionAccess(model);
+            if (!model.settings.autoSave || access.state !== 'open' || document.hidden) return;
+            for (const file of model.files) {
+                if (file.storage !== linkedFileStorage || !file.active || file.syncing ||
+                    file.modified || file.dirty || hasPendingDrafts(file.id)) continue;
+                model.syncFile(file, { canContinue: () => !hasPendingDrafts(file.id) });
+            }
+        };
+        window.addEventListener('focus', refresh);
+        document.addEventListener('visibilitychange', refresh);
+        return () => {
+            window.removeEventListener('focus', refresh);
+            document.removeEventListener('visibilitychange', refresh);
+        };
+    }, [model]);
+    return <>{model.files.filter(file => file.storage === linkedFileStorage && file.active && !!file.syncError)
+        .map(file => <LinkedFileError key={file.id} model={model} file={file} />)}</>;
+}
+
+function LinkedFileError({ model, file }: { model: AppModel; file: FileModel }) {
+    const running = useRef(false);
+    const [busy, setBusy] = useState(false);
+    const [message, setMessage] = useState('');
+    const error = knownErrors.find(reason => file.syncError?.includes(reason));
+    const merge = error === linkedFileConflict || error === linkedFileChangedDuringSave;
+    const authorize = error === linkedFilePermission;
+    const retry = async () => {
+        if (running.current || file.syncing) return;
+        const access = getSessionAccess(model), epoch = access.epoch;
+        const current = () => access.state === 'open' && access.isCurrent(epoch) &&
+            file.active && model.files.get(file.id) === file && model.settings.canSaveTo !== false;
+        if (!current()) return;
+        running.current = true;
+        setBusy(true);
+        setMessage('');
+        try {
+            if (authorize && !await Storage[linkedFileStorage].requestAccess(file.path!)) {
+                setMessage(t(linkedFilePermission)); return;
+            }
+            if (!current()) return;
+            savePendingDrafts(file.id);
+            await saveVault(model, file, { mergeLinkedFile: merge, canContinue: current });
+        } catch {
+            if (current()) setMessage(t('Check the file and any pending edits before retrying.'));
+        } finally {
+            running.current = false;
+            setBusy(false);
+        }
+    };
+    return <section class="webdav-sync-alert" role="alert" aria-label={t('Linked file sync failed')}>
+        <strong>{file.name} · {t(error || 'Could not sync the linked local file.')}</strong>
+        <p>{t(merge
+            ? 'Merge combines the file on disk with your edits and saves the result to that file.'
+            : 'You can download an encrypted backup in Database settings.')}</p>
+        {error !== linkedFileIdentity && error !== linkedFileMissing && model.settings.canSaveTo &&
+            <button type="button" class="pill" disabled={busy || file.syncing} onClick={() => void retry()}>
+                {t(merge ? 'Merge file changes' : authorize ? 'Allow file access' : 'Retry sync')}
+            </button>}
+        {message && <p>{message}</p>}
+    </section>;
+}
