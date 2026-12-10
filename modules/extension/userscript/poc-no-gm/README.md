@@ -26,8 +26,8 @@ POC_HOST=192.168.0.145 POC_CERT=/path/to/server.pem POC_KEY=/path/to/server.key 
 
 ## 测试流程
 
-1. 保持测试 App 打开，登录页点 **Fill demo account**。如果临时页没自动关，手动切回登录页。
-2. 首次看到授权提示后，切到测试 App 点 **Enable demo autofill**，然后回登录页。两个字段应出现假凭据。
+1. 先在测试 App 点 **Enable demo autofill**，等页面显示已启用，再保持此标签页打开。
+2. 在登录页点 **Fill demo account**。如果 Safari 把你带到其他标签页，手动回到原来的登录页。两个字段应出现假凭据。
 3. 刷新测试 App，在站点 B 填充。一次授权应同时适用于 A 和 B，各自只填自己的假账号。无匹配站点应显示 **No demo entry matches this origin**。在测试 App 点 **Forget approval** 后再试，应重新要求授权。
 4. 如果超时，比较两页上的时间戳。登录页记录端口交出和 lookup 发送，App 记录端口到达、收到 lookup 时的可见状态和回包。
 

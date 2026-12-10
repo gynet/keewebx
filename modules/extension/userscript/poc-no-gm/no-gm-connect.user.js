@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         KeeWebX No-GM Connect PoC (test fixture only)
 // @namespace    keewebx-no-gm-local-poc
-// @version      0.1.0
+// @version      0.1.1
 // @match        __MATCH_HOST__/*
 // @noframes
 // @run-at       document-idle
@@ -85,8 +85,6 @@
                 ready = true;
                 log('App received the port. Return to this tab if Safari left the helper open.');
                 continueWhenVisible();
-            } else if (requested && data.kind === 'approval-required') {
-                log('Open the test App tab, enable demo autofill, then return here.');
             } else if (requested && data.kind === 'no-match') {
                 finish('No demo entry matches this origin. No credentials returned.');
             } else if (requested && data.kind === 'demo-account') {

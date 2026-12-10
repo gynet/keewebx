@@ -32,11 +32,7 @@ const isApproved = () => grant('readonly', store => store.get(grantKey));
 function close(session) {
     clearTimeout(session.timer);
     session.port.close();
-    if (pending === session) {
-        pending = undefined;
-        allow.hidden = true;
-        if (session.awaitingApproval) void refresh().catch(error => { status.textContent = error.message; });
-    }
+    if (pending === session) pending = undefined;
 }
 
 function reply(session, data) {
@@ -53,22 +49,21 @@ function sendDemo(session) {
 
 async function refresh() {
     const approved = await isApproved();
-    status.textContent = approved ? 'Demo autofill enabled. Connection lives only for one attempt.' : 'Demo autofill is disabled.';
+    status.textContent = approved ? 'Demo autofill enabled. Go to a test login page and tap Fill demo account.' : 'Demo autofill is disabled. Enable it here before testing.';
+    allow.hidden = allow.disabled = Boolean(approved);
+    forget.hidden = !approved;
     forget.disabled = !approved;
 }
 void refresh().catch(error => { status.textContent = `IndexedDB failed: ${error.message}`; });
 
 allow.addEventListener('click', async event => {
-    const session = pending;
-    if (!event.isTrusted || !session?.awaitingApproval || allow.disabled) return;
+    if (!event.isTrusted || allow.disabled) return;
     allow.disabled = true;
     try {
         await grant('readwrite', store => store.put(true, grantKey));
         await refresh();
-        sendDemo(session);
     } catch (error) {
         status.textContent = `Could not save approval: ${error.message}`;
-    } finally {
         allow.disabled = false;
     }
 });
@@ -94,7 +89,7 @@ navigator.serviceWorker?.addEventListener('message', event => {
         reply(pending, { kind: 'error', message: 'A newer attempt replaced this connection.' });
         close(pending);
     }
-    const session = { id: data.id, site: data.site, port: event.ports[0], lookedUp: false, awaitingApproval: false };
+    const session = { id: data.id, site: data.site, port: event.ports[0], lookedUp: false };
     pending = session;
     session.timer = setTimeout(() => close(session), 60000);
     log(`Received port from worker (${document.visibilityState})`);
@@ -115,10 +110,8 @@ navigator.serviceWorker?.addEventListener('message', event => {
             if (pending !== session) return;
             if (approved) sendDemo(session);
             else {
-                session.awaitingApproval = true;
-                allow.hidden = false;
-                status.textContent = `Enable demo autofill for matching entries, then return to ${session.site}.`;
-                reply(session, { kind: 'approval-required' });
+                reply(session, { kind: 'error', message: 'Enable demo autofill in the test App first, then come back and tap Fill demo account again.' });
+                close(session);
             }
         } catch (error) {
             reply(session, { kind: 'error', message: `App IndexedDB failed: ${error.message}` });
