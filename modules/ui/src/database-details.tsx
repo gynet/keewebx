@@ -6,6 +6,7 @@ import { Storage } from 'storage';
 import { linkedFileStorage } from 'storage/linked-local-file';
 import { hasPendingDrafts } from './pending-drafts';
 import { t } from './i18n';
+import { localVaultLocation } from './vault-location';
 
 /** URLs can contain connection secrets; details never reveal userinfo, query or fragment. */
 function displayLocation(value: string): string {
@@ -35,9 +36,9 @@ export function DatabaseDetails({ model, file }: { model: AppModel; file: FileMo
     }, [file.id, file.path, linked]);
     return <section aria-label={t('Database details')} style={{ overflowWrap: 'anywhere' }}>
         <dl>
-            <dt>{t('Source')}</dt><dd>{file.demo ? t('Demo') : linked ? t('Linked local file') : file.storage || t('Local file or new database')}</dd>
+            <dt>{t('Source')}</dt><dd>{file.demo ? t('Demo') : localVaultLocation(file.storage) ?? file.storage}</dd>
             <dt>{t('Location')}</dt><dd>{linked ? linkedName || t('Selected local KDBX file')
-                : file.path ? displayLocation(file.path) : file.storage ? t('Not available') : t('External file managed by you')}</dd>
+                : file.path ? displayLocation(file.path) : file.storage ? t('Not available') : t('Browser storage')}</dd>
             <dt>{t('Save status')}</dt><dd>{hasPendingDrafts(file.id) ? t('Unsaved draft') : t(states[state])}</dd>
             <dt>{t('Last successful synchronization')}</dt><dd>{file.syncDate ? new Date(file.syncDate).toLocaleString() : t('Not recorded')}</dd>
             {file.syncError && <><dt>{t('Last save error')}</dt><dd>{displayLocation(String(file.syncError))}</dd></>}

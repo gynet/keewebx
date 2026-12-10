@@ -1,5 +1,5 @@
 /** No vault open: recent vaults on the left, an unlock card or a way to add one on the right. */
-import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { ByteUtils, Consts } from 'kdbxweb';
 import type { AppModel } from 'models/app-model';
 import { canOpenProvider } from 'comp/app/vault-policy';
@@ -27,6 +27,7 @@ import { StartTools } from './start-tools';
 import { removeRecent } from './recent-removal';
 import { webDavAddress } from 'comp/app/webdav-address';
 import { webDavError } from './webdav-error';
+import { localVaultLocation } from './vault-location';
 import './start-flows.css';
 import './unlock.css';
 
@@ -51,7 +52,6 @@ type Pane =
 const kdbxName = (name: string) => (/\.kdbx$/i.test(name) ? name : `${name}.kdbx`);
 
 function where(file: RecentFile): string {
-    if (file.storage === linkedFileStorage) return t('Linked local file');
     if (file.storage === 'webdav') {
         try {
             return `${t('WebDAV')} · ${new URL(String(file.path)).hostname}`;
@@ -59,7 +59,7 @@ function where(file: RecentFile): string {
             return t('WebDAV');
         }
     }
-    return file.storage ? t(file.storage) : t('File on this device');
+    return localVaultLocation(file.storage) ?? t(file.storage!);
 }
 
 function toBase64(buf: ArrayBuffer): string {
@@ -86,7 +86,7 @@ export function Unlock({ model, extensionRequest = false, onCancelExtensionReque
     const localAllowed = () => admitted() && model.settings.canOpen;
     const remoteAllowed = () => admitted() && canOpenProvider('webdav');
     const linkAvailable = canOpenProvider(linkedFileStorage);
-    const openFileLabel = t(linkAvailable ? 'Open a copy' : 'Open a file');
+    const localFileAction = t(linkAvailable ? 'Link a local file' : 'Import a copy');
     const recent: RecentFile[] = model.fileInfos.filter(fi => (!additional || !model.files.get(fi.id)?.active) && (!fi.storage || canOpenProvider(fi.storage))).map((fi) => ({
         id: fi.id,
         name: fi.name,
@@ -251,7 +251,13 @@ export function Unlock({ model, extensionRequest = false, onCancelExtensionReque
             <aside class="start__side" aria-label={t('Your vaults')}>
                 <SidebarToggle collapsed={sidebar.collapsed} toggle={sidebar.toggle} controls="start-sidebar-content" label={t('Your vaults')} />
                 <div class="sidebar-rail">
-                    {model.settings.canOpen && <button type="button" class="round" disabled={busy} aria-label={openFileLabel} title={openFileLabel} onClick={() => { if (localAllowed()) { sidebar.toggle(); fileInput.current?.click(); } }}><Icon name="file" size={18} /></button>}
+                    {model.settings.canOpen && <button type="button" class="round" disabled={busy || (linkAvailable && readingFile)}
+                        aria-label={localFileAction} title={localFileAction} onClick={() => {
+                            if (!localAllowed()) return;
+                            sidebar.toggle();
+                            if (linkAvailable) void chooseLinked();
+                            else fileInput.current?.click();
+                        }}><Icon name={linkAvailable ? 'file' : 'copy'} size={18} /></button>}
                     <ThemeToggle />
                 </div>
                 <div id="start-sidebar-content" class="start-sidebar-content">
@@ -321,16 +327,9 @@ export function Unlock({ model, extensionRequest = false, onCancelExtensionReque
                 </button>}
                 {(model.settings.canImportXml || model.settings.canImportCsv) && <button class="add-row" disabled={busy} onClick={() => selectPane({ kind: 'import' })}>{t('Import XML or CSV')}</button>}
                 {model.settings.canOpen && <><input ref={fileInput} type="file" accept={databaseFileAccept(navigator)} disabled={busy} hidden onChange={chooseFile} id="open-file-input" />
-                <button class="add-row" id="open-file" disabled={busy} onClick={() => { if (localAllowed()) fileInput.current?.click(); }}>
-                    <span class="add-row__icon">
-                        <Icon name="file" />
-                    </span>
-                    {openFileLabel}
-                </button>
-                {linkAvailable && <button class="add-row" id="link-local-file" disabled={busy || readingFile} onClick={() => void chooseLinked()}>
-                    <span class="add-row__icon"><Icon name="file" /></span>{t('Link local file')}
-                </button>}
-                <p class="start-flow-drop">{t('Drop a database here, optionally with its key file. You can also use the file pickers.')}</p></>}
+                <LocalFileActions linkAvailable={linkAvailable} busy={busy} readingFile={readingFile}
+                    link={() => void chooseLinked()} importCopy={() => { if (localAllowed()) fileInput.current?.click(); }} />
+                <p class="start-flow-drop">{t('Drop a database to import a copy. You can include its key file.')}</p></>}
                 {readingFile && <p role="status">{t('Reading file…')}</p>}
                 {fileError && <div role="alert" id="open-file-error">
                     <p class="error">{fileError.message}</p>
@@ -391,6 +390,50 @@ export function Unlock({ model, extensionRequest = false, onCancelExtensionReque
     );
 }
 
+function LocalFileActions({ linkAvailable, busy, readingFile, link, importCopy }: {
+    linkAvailable: boolean; busy: boolean; readingFile: boolean; link(): void; importCopy(): void;
+}) {
+    const [expanded, setExpanded] = useState(false);
+    const optionsId = useId();
+    const linkHelpId = useId();
+    const copyHelpId = useId();
+    const toggle = useRef<HTMLButtonElement>(null);
+    const copyButton = <button type="button" class="add-row" id="open-file" disabled={busy}
+        aria-label={t('Import a copy')} aria-describedby={copyHelpId} onClick={() => {
+            setExpanded(false);
+            if (linkAvailable) toggle.current?.focus();
+            importCopy();
+        }}>
+        <span class="add-row__icon"><Icon name="copy" /></span>
+        <span>{t('Import a copy')}<small class="local-file-actions__description" id={copyHelpId}>{t('Edit a separate copy in this browser.')}</small></span>
+    </button>;
+    if (!linkAvailable) return copyButton;
+    return <div class="local-file-actions" onFocusOut={event => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setExpanded(false);
+    }} onKeyDown={event => {
+        if (expanded && event.key === 'Escape') {
+            event.stopPropagation();
+            setExpanded(false);
+            toggle.current?.focus();
+        }
+    }}>
+        <div class="local-file-actions__row">
+            <button type="button" class="add-row" id="link-local-file" disabled={busy || readingFile}
+                aria-label={t('Link a local file')} aria-describedby={linkHelpId}
+                onClick={() => { setExpanded(false); link(); }}>
+                <span class="add-row__icon"><Icon name="file" /></span>
+                <span>{t('Link a local file')}<small class="local-file-actions__description" id={linkHelpId}>{t('Changes are saved to the selected file.')}</small></span>
+            </button>
+            <button ref={toggle} type="button" class="local-file-actions__toggle" disabled={busy}
+                aria-label={t('Local file options')} title={t('Local file options')}
+                aria-expanded={expanded} aria-controls={optionsId} onClick={() => setExpanded(!expanded)}>
+                <Icon name="caret-down" />
+            </button>
+        </div>
+        <div class="local-file-actions__options" id={optionsId} hidden={!expanded}>{copyButton}</div>
+    </div>;
+}
+
 function UnlockCard({ model, pane, onUnlock, onCancel, capturePasskeySetup, canOpen, onOpened, onBusyChange, onEditConnection }: {
     model: AppModel;
     pane: Exclude<Pane, { kind: 'webdav' } | { kind: 'none' } | { kind: 'create' } | { kind: 'import'; file?: File } | { kind: 'provider' }>;
@@ -446,7 +489,7 @@ function UnlockCard({ model, pane, onUnlock, onCancel, capturePasskeySetup, canO
         : pane.kind === 'provider-unlock' && pane.provider === linkedFileStorage ? pane.item.path : undefined;
     const linkedRecovery = !!(linkedPath && info?.modified && !info.cacheInvalid);
     const sub =
-        linkedPath ? t('Linked local file') : pane.kind === 'recent' ? where(pane.file) : pane.kind === 'file' ? t('File on this device') : pane.kind === 'provider-unlock' ? t((Locale as Record<string, string>)[pane.provider] || pane.provider) : t('WebDAV');
+        linkedPath ? t('Linked local file') : pane.kind === 'recent' ? where(pane.file) : pane.kind === 'file' ? t('Browser copy') : pane.kind === 'provider-unlock' ? t((Locale as Record<string, string>)[pane.provider] || pane.provider) : t('WebDAV');
 
     const unlock = async (e: Event) => {
         e.preventDefault();
@@ -531,6 +574,7 @@ function UnlockCard({ model, pane, onUnlock, onCancel, capturePasskeySetup, canO
             {linkedPath && <p class="unlock-card__help">{t(linkedRecovery
                 ? 'Unlock to recover changes waiting to be saved to the linked file.'
                 : 'Changes are saved to the selected file.')}</p>}
+            {pane.kind === 'file' && <p class="unlock-card__help">{t('Download KDBX to save your edits to a separate file.')}</p>}
             <div class="unlock-card__password" id="unlock-password-fields" hidden={!passwordVisible}>
                 <label class="sr-only" for="password">{t('Master password')}</label>
                 <input

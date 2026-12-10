@@ -53,8 +53,11 @@ export class StorageLocalFile extends StorageBase {
 
     init(): this {
         super.init();
+        const handle = typeof FileSystemFileHandle === 'function' ? FileSystemFileHandle.prototype as LinkedHandle : undefined;
         this.enabled = IoBrowserCache.enabled && typeof window !== 'undefined' && window.top === window &&
-            window.isSecureContext && typeof (window as PickerWindow).showOpenFilePicker === 'function';
+            window.isSecureContext && typeof (window as PickerWindow).showOpenFilePicker === 'function' &&
+            typeof handle?.createWritable === 'function' && typeof handle.queryPermission === 'function' &&
+            typeof handle.requestPermission === 'function';
         this.io = new IoBrowserCache({ cacheName: 'LinkedLocalFiles', logger: this.logger! });
         return this;
     }

@@ -3,6 +3,21 @@
 .start-tools > summary { cursor: pointer; min-height: 44px; line-height: 44px; font-size: 13px; color: var(--kx-muted); }
 .start-tools__menu { position: absolute; top: 100%; right: 0; z-index: 5; width: max-content; max-width: calc(100vw - 40px); padding: 8px 12px; border: 1px solid var(--kx-line); border-radius: 8px; background: var(--kx-bg); box-shadow: 0 8px 24px #0002; }
 .start-tools__menu > .link { display: inline-flex; align-items: center; min-height: 44px; text-align: left; overflow-wrap: anywhere; max-width: 100%; }
+.local-file-actions__row { display: flex; align-items: stretch; }
+.local-file-actions__row > .add-row { min-width: 0; flex: 1; }
+.local-file-actions__toggle {
+    display: grid;
+    place-items: center;
+    flex: 0 0 44px;
+    border: 0;
+    border-inline-start: 1px solid var(--kx-line);
+    border-radius: var(--kx-radius-control);
+    background: transparent;
+    color: var(--kx-muted);
+}
+.local-file-actions__toggle:hover, .local-file-actions__toggle[aria-expanded="true"] { background: var(--kx-sub); }
+.local-file-actions__options { margin-inline-start: 10px; padding-inline-start: 8px; border-inline-start: 1px solid var(--kx-line); }
+.local-file-actions__description { display: block; margin-top: 3px; color: var(--kx-muted); font-weight: 400; }
 .start-flow-drop { margin: 8px 0 16px; padding: 12px; border: 1px dashed var(--kx-line); border-radius: 10px; overflow-wrap: anywhere; }
 .start--dropping .start-flow-drop { outline: 2px solid var(--kx-accent); }
 @media (max-width: 760px) {

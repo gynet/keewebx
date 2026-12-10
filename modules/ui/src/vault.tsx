@@ -59,6 +59,7 @@ import { AttachmentPreview, attachmentBytes } from './attachment-preview';
 import './vault-switcher.css';
 import './mobile-toolbar.css';
 import { writableCreationGroup } from './creation-target';
+import { localVaultLocation } from './vault-location';
 
 
 const SYNC_LABELS: Record<string, string> = {
@@ -289,6 +290,7 @@ export function Vault(props: { model: AppModel; version: number; onSettings: () 
     const allFiles = model.files.filter(file => file.active);
     const scopeId = vaultId && !allFiles.some(file => file.id === vaultId) ? allFiles[0]?.id ?? '' : vaultId;
     const files = scopeId ? allFiles.filter(file => file.id === scopeId) : allFiles;
+    const location = allFiles.length === 1 && !allFiles[0].demo ? localVaultLocation(allFiles[0].storage) : undefined;
     const vaultLabel = (file: FileModel) => t('{} (vault {})', kdbxName(file.name), String(allFiles.indexOf(file) + 1));
     useEffect(() => {
         if (scopeId !== vaultId) {
@@ -539,6 +541,7 @@ export function Vault(props: { model: AppModel; version: number; onSettings: () 
                     <Mark size={30} />
                     <span class="side__vault-text">
                         <span class="side__vault-name">{files.map((f) => kdbxName(f.name)).join(', ')}</span>
+                        {location && <span class="side__vault-location">{location}</span>}
                         <span class={`sync sync--${sync}`} id="sync-state">
                             <span class="sync__dot" />
                             {t(SYNC_LABELS[sync] ?? sync)}
@@ -551,6 +554,7 @@ export function Vault(props: { model: AppModel; version: number; onSettings: () 
                     {allFiles.map(file => <div class="open-vaults__item" key={file.id} data-vault-id={file.id}>
                         <button type="button" class="open-vaults__select" aria-pressed={scopeId === file.id} onClick={() => switchVault(file.id)}>
                             <span>{vaultLabel(file)}</span>
+                            {!file.demo && <span class="side__vault-location">{localVaultLocation(file.storage)}</span>}
                             <span role="status">{hasPendingDrafts(file.id) ? t('Unsaved draft') : fileSyncState(file) === 'pending' ? t('Unsaved changes') : t(SYNC_LABELS[fileSyncState(file)])}</span>
                         </button>
                         <EntryActions compact label={t('Database actions for {}', vaultLabel(file))} title={t('Database actions for {}', vaultLabel(file))}>

@@ -238,6 +238,10 @@ for (const width of [320, 390]) for (const source of ['local', 'WebDAV'] as cons
             await openPicker(page);
             await expect(picker(page).getByRole('heading', { name: 'Open a vault', exact: true })).toBeInViewport({ ratio: 1 });
             // The mobile layout puts file actions below the selected panel.
+            if (!remote) {
+                const options = picker(page).getByRole('button', { name: 'Local file options' });
+                if (await options.isVisible()) await options.click();
+            }
             const action = picker(page).locator(remote ? '#open-webdav' : '#open-file');
             await action.scrollIntoViewIfNeeded();
             // WebKit can report a fractional edge pixel for a scrolled button.

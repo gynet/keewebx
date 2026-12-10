@@ -44,6 +44,10 @@ function LinkedFileError({ model, file }: { model: AppModel; file: FileModel }) 
     const error = knownErrors.find(reason => file.syncError?.includes(reason));
     const merge = error === linkedFileConflict || error === linkedFileChangedDuringSave;
     const authorize = error === linkedFilePermission;
+    const info = model.getFileInfo(file);
+    const hasDrafts = hasPendingDrafts(file.id);
+    const waiting = file.modified || hasDrafts;
+    const inMemory = file.dirty || hasDrafts;
     const retry = async () => {
         if (running.current || file.syncing) return;
         const access = getSessionAccess(model), epoch = access.epoch;
@@ -69,6 +73,10 @@ function LinkedFileError({ model, file }: { model: AppModel; file: FileModel }) 
     };
     return <section class="webdav-sync-alert" role="alert" aria-label={t('Linked file sync failed')}>
         <strong>{file.name} · {t(error || 'Could not sync the linked local file.')}</strong>
+        {waiting && <p>{t('Waiting to save to the linked file.')}{' '}{inMemory
+            ? t('The latest changes are only in this tab. Keep it open until you save or back up the vault.')
+            : info?.modified && !info.cacheInvalid && !model.settings.disableOfflineStorage
+            ? t('The current vault is saved in this browser as an encrypted copy.') : null}</p>}
         <p>{t(merge
             ? 'Merge combines the file on disk with your edits and saves the result to that file.'
             : 'You can download an encrypted backup in Database settings.')}</p>

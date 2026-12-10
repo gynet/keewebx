@@ -316,6 +316,8 @@ button {
     overflow: hidden;
     text-overflow: ellipsis;
 }
+.side__vault-location { color: var(--kx-muted); font-size: 12px; }
+.side__vault-location:empty { display: none; }
 .sync {
     display: flex;
     align-items: center;
