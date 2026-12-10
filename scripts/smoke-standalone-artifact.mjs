@@ -56,6 +56,14 @@ try {
             await context.addInitScript(preference => {
                 localStorage.setItem('appSettings', JSON.stringify({ ui: preference }));
                 window.artifactCspErrors = [];
+                window.artifactUpdateChecks = [];
+                if (typeof ServiceWorkerRegistration !== 'undefined') {
+                    const update = ServiceWorkerRegistration.prototype.update;
+                    ServiceWorkerRegistration.prototype.update = function () {
+                        window.artifactUpdateChecks.push(this.scope);
+                        return update.call(this);
+                    };
+                }
                 document.addEventListener('securitypolicyviolation', event => {
                     window.artifactCspErrors.push(`${event.violatedDirective}: ${event.blockedURI}`);
                 });
@@ -112,6 +120,8 @@ try {
             await expect(page.locator('a[href="classic.html"]')).toHaveCount(0);
             expect(errors, `${entry} ${mode}`).toEqual([]);
             expect(await page.evaluate(() => window.artifactCspErrors)).toEqual([]);
+            expect(await page.evaluate(() => window.artifactUpdateChecks)).toEqual([]);
+            await expect(page.locator('#apply-app-update')).toHaveCount(0);
             await expect(page.locator('body')).toHaveCSS('margin-top', '0px');
             checked.push({ entry, mode, offline, oppositePreference: true, switchSafe: true });
         } finally {

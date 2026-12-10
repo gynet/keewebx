@@ -27,7 +27,7 @@ jobs:
       - run: bun install --frozen-lockfile
       - name: Build the app
         run: bun run build
-      - name: Type-check New interface
+      - name: Type-check the web app
         run: ./modules/ui/node_modules/.bin/tsc --noEmit -p modules/ui/tsconfig.json
       - name: Check translated interface strings
         run: bun test modules/ui/tests/locale.test.ts

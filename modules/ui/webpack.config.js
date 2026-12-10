@@ -107,6 +107,8 @@ module.exports = (env, argv) => {
             new webpack.DefinePlugin({
                 __KW_STORAGE_NAMESPACE__: JSON.stringify(process.env.KEEWEBX_STORAGE_NAMESPACE || ''),
                 __KW_NEW_EXTENSION__: process.env.KEEWEBX_NEW_EXTENSION !== '0',
+                __KEEWEBX_HOSTED_APP_UPDATES__: process.env.KEEWEBX_HOSTED_APP_UPDATES === '1',
+                __KEEWEBX_TEST_APP_UPDATES__: process.env.KEEWEBX_TEST_APP_UPDATES === '1',
                 __KEEWEBX_BUILD_SHA__: JSON.stringify(gitSha),
                 __KEEWEBX_BUILD_SHA_SHORT__: JSON.stringify(gitSha.slice(0, 7)),
                 __KEEWEBX_BUILD_TIME__: JSON.stringify(buildTime)

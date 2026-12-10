@@ -6,6 +6,7 @@ import { getSessionAccess } from 'comp/app/session-access';
 import { waitForSync } from 'comp/app/vault-files';
 import { beginPendingOperation, waitForPendingOperations } from './pending-operations';
 import { useVaultVersion } from './vault-state';
+import { webDavSyncFailed } from './webdav-sync-alert';
 import { t } from './i18n';
 
 export function StoragePreferences({ model }: { model: AppModel }) {
@@ -66,7 +67,7 @@ export function StoragePreferences({ model }: { model: AppModel }) {
             if (mounted.current) setBusy(false);
         }
     };
-    const unsaved = model.files.filter(file => file.active && !file.demo && file.dirty && !!file.syncError);
+    const unsaved = model.files.filter(file => file.active && !file.demo && file.dirty && !!file.syncError && !webDavSyncFailed(file));
     return <section class="general-preferences" aria-label={t('Browser storage')}>
         <h2 class="group-title">{t('Browser storage')}</h2>
         <div class="cardlist">

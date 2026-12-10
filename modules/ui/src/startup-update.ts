@@ -1,4 +1,4 @@
-import { isLocalHtml } from 'comp/browser/local-html';
+import { canUseAppUpdates } from 'comp/browser/app-update-policy';
 
 export interface StartupUpdateOptions {
     container: ServiceWorkerContainer;
@@ -12,7 +12,7 @@ export interface StartupUpdateOptions {
 
 /** Check the web shell before constructing a vault. Offline startup stays bounded. */
 export function checkStartupUpdate(options: StartupUpdateOptions): Promise<'continue' | 'reloading'> {
-    if (isLocalHtml()) return Promise.resolve('continue');
+    if (!canUseAppUpdates()) return Promise.resolve('continue');
     const { container, signal } = options;
     const url = new URL(options.scriptURL);
     const scope = new URL('.', url).href;

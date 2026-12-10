@@ -35,7 +35,7 @@ Use Node 22 or newer for the installed build tools. These tests use fresh,
 synthetic browser profiles and generated KDBX files; they do not access a live site.
 
 ```sh
-bun run build
+KEEWEBX_TEST_APP_UPDATES=1 bun run build
 bunx playwright test -c e2e/offline/playwright.config.ts
 ```
 
@@ -43,6 +43,7 @@ Both Chromium and Firefox cover a New-only first visit, a browser-process restar
 with browser networking disabled and the origin refusing connections, root and
 nested deployment scopes, upgrade from Classic, explicit updates, encrypted vault
 retention, unsaved New entry drafts, and rollback after a failed asset fetch.
+The test build enables the hosted updater on loopback only. Build without that flag for standalone packaging.
 `KEEWEBX_CHROMIUM_EXECUTABLE` and `KEEWEBX_FIREFOX_EXECUTABLE` can select existing
 Playwright browser binaries. Set `KEEWEBX_CLASSIC_UPGRADE_DIST` to the extracted v0.4.12 Classic archive to run the upgrade case. No clipboard permissions are requested.
 

@@ -1,0 +1,45 @@
+.session-recovery {
+    display: flex;
+    min-height: 100%;
+    min-width: 0;
+    padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
+        max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+}
+.session-recovery__panel {
+    display: grid;
+    width: min(100%, 480px);
+    min-width: 0;
+    grid-template-columns: minmax(0, 1fr);
+    margin: auto;
+    gap: 16px;
+    padding: clamp(14px, 4vw, 24px);
+    border: 1px solid var(--kx-line);
+    border-radius: var(--kx-radius-card);
+    background: var(--kx-bg);
+    overflow-wrap: anywhere;
+}
+.session-recovery__panel h1 { margin: 0 0 6px; font-size: clamp(21px, 5vw, 26px); line-height: 1.2; }
+.session-recovery__panel header p, .session-recovery__panel > p:not(.error) { color: var(--kx-muted); }
+.session-recovery__panel p { margin: 0; }
+.session-recovery__vault {
+    padding: clamp(12px, 3vw, 16px);
+    border: 1px solid var(--kx-line);
+    border-radius: var(--kx-radius-control);
+    min-width: 0;
+}
+.session-recovery__vault h2 { margin: 0 0 12px; font-size: 16px; }
+.session-recovery__vault fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+.session-recovery__vault .input { font-size: 16px; }
+.session-recovery__vault .error { margin-top: 8px; }
+.session-recovery__key-file { width: 100%; min-width: 0; max-width: 100%; }
+.session-recovery__key-file::file-selector-button {
+    min-height: 44px;
+    margin-inline-end: 8px;
+    padding: 8px 10px;
+    border: 1px solid var(--kx-line);
+    border-radius: var(--kx-radius-control);
+    color: var(--kx-text);
+    background: var(--kx-sub);
+}
+.session-recovery__actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.session-recovery__actions .pill { flex: 1 1 auto; min-width: 0; white-space: normal; }

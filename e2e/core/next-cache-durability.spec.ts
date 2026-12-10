@@ -92,10 +92,12 @@ async function fault(page: Page, mode: 'quota' | 'abort' | 'unavailable' | 'remo
         };
     }, mode);
 }
-async function classicDisable(page: Page) {
-    await page.goto('/index.html?ui=classic'); await page.locator('#open__icon-more').click();
-    await page.locator('#open__icon-settings').click();
-    await page.locator('label[for="settings__general-disable-offline-storage"]').click();
+async function disableRemoteCache(page: Page) {
+    await page.goto('/next.html');
+    await activateVaultUtility(page, 'Settings', { start: true });
+    await page.getByRole('tab', { name: 'Saving and content', exact: true }).click();
+    await toggle(page).check();
+    await expect(storageRegion(page).getByRole('status')).toContainText('Remote offline caching is disabled.');
 }
 async function cacheCount(page: Page) {
     return page.evaluate(async () => {
@@ -173,7 +175,7 @@ for (const mode of ['quota', 'abort', 'unavailable'] as const) test(`local ${mod
 });
 
 test('disabled optional cache still persists a newly imported local vault before lock', async ({ page }) => {
-    const source = await fixture(); await classicDisable(page); await open(page, source.bytes);
+    const source = await fixture(); await disableRemoteCache(page); await open(page, source.bytes);
     await expect.poll(() => cacheCount(page), { timeout: 5000 }).toBe(1);
     await activateVaultUtility(page, 'Lock'); await expect(page.locator('#password')).toBeVisible({ timeout }); await page.reload();
     await page.locator('.vault-row').filter({ has: page.getByText(`${name}.kdbx`, { exact: true }) }).click();
@@ -184,9 +186,29 @@ test('disabled optional cache still persists a newly imported local vault before
 test('remote disabled cache plus network failure retains unsaved edits and encrypted recovery', async ({ page }) => {
     const source = await fixture(); const dav = await peer(source.bytes);
     try {
-        await classicDisable(page); await connect(page, dav.url); expect(await cacheCount(page)).toBe(0);
+        await disableRemoteCache(page); await connect(page, dav.url + '?token=sample-private-token'); expect(await cacheCount(page)).toBe(0);
         dav.offline(true); await edit(page); await expect(page.locator('#sync-state')).toHaveText('Sync failed', { timeout });
-        await activateVaultUtility(page, 'Lock'); await recover(page, 'cache'); recoveryContent(await download(page, 'cache'), source.id);
+        const alert = page.getByRole('alert', { name: 'Could not sync with WebDAV', exact: true });
+        await expect(alert).toContainText(dav.url);
+        await expect(alert).not.toContainText('sample-private-token');
+        await expect(alert).toContainText('The latest changes are only in this tab.');
+        await activateVaultUtility(page, 'Lock');
+        const recovery = page.getByRole('main', { name: 'Verify to recover editing', exact: true });
+        await expect(recovery.getByRole('alert', { name: 'Could not sync with WebDAV', exact: true })).toContainText('Download KDBX', { timeout });
+        await expect(alert).toHaveCount(1);
+        await page.setViewportSize({ width: 320, height: 480 });
+        const form = recovery.getByRole('form', { name: 'Verify database: cache', exact: true });
+        const input = form.getByLabel('Master password', { exact: true });
+        await expect(input).toBeVisible();
+        const formRect = (await form.boundingBox())!, inputRect = (await input.boundingBox())!;
+        const alertRect = (await alert.boundingBox())!;
+        expect(Math.abs(formRect.x - alertRect.x)).toBeLessThan(2);
+        expect(Math.abs(formRect.width - alertRect.width)).toBeLessThan(2);
+        expect(inputRect.x + inputRect.width).toBeLessThan(formRect.x + formRect.width);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+        await recover(page, 'cache');
+        await page.setViewportSize({ width: 1280, height: 800 });
+        recoveryContent(await download(page, 'cache'), source.id);
         expect(dav.bytes().equals(source.bytes)).toBe(true); expect(await cacheCount(page)).toBe(0);
     } finally { await dav.close(); }
 });
@@ -234,7 +256,9 @@ test('disabling remote cache keeps the only unsynchronized encrypted copy across
         await settings(page); await toggle(page).check();
         await expect(storageRegion(page).getByRole('status')).toContainText('unsynchronized remote copies are kept');
         expect(await cacheCount(page)).toBe(1); await page.locator('#settings-back').click();
-        await activateVaultUtility(page, 'Lock'); await expect(page.locator('#password')).toBeVisible({ timeout }); await page.reload();
+        await activateVaultUtility(page, 'Lock'); await expect(page.locator('#password')).toBeVisible({ timeout });
+        await expect(page.getByRole('alert', { name: 'Could not sync with WebDAV', exact: true })).toContainText('saved in this browser as an encrypted copy');
+        await page.reload();
         await page.locator('.vault-row').filter({ has: page.getByText('cache.kdbx', { exact: true }) }).click();
         await page.locator('#password').fill(password); await page.locator('#unlock').click();
         await expect(page.locator('.entry-row').first()).toContainText(edited, { timeout });

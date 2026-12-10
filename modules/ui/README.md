@@ -1,10 +1,9 @@
-# New interface
+# KeeWebX web interface
 
-The Preact interface lives in `src/`.
-Both interfaces use the shared models, storage and synchronization in
-`../vault` and KDBX implementation in `../db`. Shared visual components and
-icons live in `../ui-kit`.
+The Preact interface lives in `src/`. Vault models, storage and synchronization
+live in `../vault`, and the KDBX implementation lives in `../db`. Shared visual
+components and icons live in `../ui-kit`.
 
-Run `bun run build` at the repository root. Both interfaces are emitted into
-the root `dist/`, with this interface at `next.html`. The root build runs
+Run `bun run build` at the repository root to build the app at `dist/index.html`.
+The root build runs
 `bun run check:boundaries` to enforce package dependency directions.

@@ -34,6 +34,7 @@ import { SidebarToggle, SidebarPanelIcon, useSidebarCollapse } from './sidebar-c
 import { t } from './i18n';
 import { ThemeToggle } from './theme';
 import { confirmDiscardDrafts, hasPendingDrafts, savePendingDrafts } from './pending-drafts';
+import { webDavSyncFailed } from './webdav-sync-alert';
 import { Notes } from './notes';
 import { safeWebsiteUrl } from './website-url';
 import { prepareOtpDraft } from 'comp/app/entry-otp';
@@ -349,11 +350,15 @@ export function Vault(props: { model: AppModel; version: number; onSettings: () 
         if (saving.includes(file.id) || getSessionAccess(model).state !== 'open') return;
         const finish = beginPendingOperation(model, file.id);
         setSaving(current => [...current, file.id]); setNavigationError('');
+        let startedSave = false;
         try {
             savePendingDrafts(file.id, true);
+            startedSave = true;
             await saveVault(model, file);
             if (file.active && (file.dirty || file.modified)) throw new Error(t('Changes are still pending. Keep this vault open and retry saving.'));
-        } catch (error) { setNavigationError(error instanceof Error ? error.message : t('Could not save this vault.')); }
+        } catch (error) {
+            if (!startedSave || !webDavSyncFailed(file)) setNavigationError(error instanceof Error ? error.message : t('Could not save this vault.'));
+        }
         finally { finish(); setSaving(current => current.filter(id => id !== file.id)); }
     };
     const changeFilter = (next: SearchScope) => {

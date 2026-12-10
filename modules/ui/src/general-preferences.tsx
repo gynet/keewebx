@@ -6,6 +6,7 @@ import { getSessionAccess } from 'comp/app/session-access';
 import { waitForSync } from 'comp/app/vault-files';
 import { beginPendingOperation, waitForPendingOperations } from './pending-operations';
 import { savePendingDrafts } from './pending-drafts';
+import { webDavSyncFailed } from './webdav-sync-alert';
 import { t } from './i18n';
 import './general-preferences.css';
 
@@ -89,12 +90,12 @@ export function GeneralPreferences({ model }: { model: AppModel }) {
                 } catch {
                     check(false);
                     needsRetry = true;
-                    results.push(t('{}: could not synchronize. Your changes remain open; retry when ready.', file.name));
+                    if (!webDavSyncFailed(file)) results.push(t('{}: could not synchronize. Your changes remain open; retry when ready.', file.name));
                 }
             }
             if (current()) {
                 setFailed(needsRetry);
-                setMessage(results.join('\n') || t('No writable vaults are open.'));
+                setMessage(results.join('\n') || (needsRetry ? '' : t('No writable vaults are open.')));
             }
         } catch (error) {
             if (current()) {

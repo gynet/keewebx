@@ -1353,7 +1353,7 @@ class AppModel {
             let completed = false;
             let verified = false;
             let cached = !resolvedFileInfo.cacheInvalid && !file.dirty;
-            const complete = (err?: unknown): void => {
+            const complete = (err?: unknown, remoteError = false): void => {
                 if (completed) return;
                 completed = true;
                 if (!file.active) {
@@ -1371,7 +1371,7 @@ class AppModel {
                     callback?.(err || 'Save destination request expired');
                     return;
                 }
-                if (file.setSyncComplete(path ?? null, storageName, errStr) === false) {
+                if (file.setSyncComplete(path ?? null, storageName, errStr, remoteError) === false) {
                     callback?.('The database changed before saving completed.');
                     return;
                 }
@@ -1505,7 +1505,7 @@ class AppModel {
                         return complete('File is closed');
                     }
                     if (err) {
-                        return complete(err);
+                        return complete(err, true);
                     }
                     if (!data) {
                         return complete('No file data');
@@ -1596,7 +1596,7 @@ class AppModel {
                             loadFromStorageAndMerge();
                         } else if (err) {
                             logger.info('Error saving data to storage');
-                            complete(err);
+                            complete(err, true);
                         } else {
                             if (stat && stat.rev) {
                                 logger.info('Update rev in file info');
@@ -1651,7 +1651,10 @@ class AppModel {
                                 if (!continueOrFail()) return;
                                 if (file.db !== cacheDb) return complete('The database changed before saving completed.');
                                 cached = !cacheErr;
-                                if (!cacheErr && file.editSeq === file.syncStartEditSeq) file.dirty = false;
+                                if (!cacheErr) {
+                                    resolvedFileInfo.cacheInvalid = false;
+                                    if (file.editSeq === file.syncStartEditSeq) file.dirty = false;
+                                }
                                 logger.info(cacheErr ? 'Cache unavailable, trying storage' : 'Saved to cache, saving to storage');
                                 saveToStorage(data);
                             }
@@ -1680,7 +1683,7 @@ class AppModel {
                                 'Stat error, dirty, cache is disabled',
                                 err || 'no error'
                             );
-                            return complete(err);
+                            return complete(err, true);
                         }
                         logger.info(
                             'Stat error, dirty, save to cache',
@@ -1689,7 +1692,7 @@ class AppModel {
                         getVerifiedData((data, e) => {
                             if (e || !data) {
                                 logger.error('Error getting file data', e);
-                                return complete(e || err);
+                                return complete(e || err, true);
                             }
                             const cacheDb = file.db;
                             Storage.cache.save(
@@ -1713,13 +1716,13 @@ class AppModel {
                                         'Saved to cache, exit with error',
                                         err || 'no error'
                                     );
-                                    complete(err);
+                                    complete(err, true);
                                 }
                             );
                         });
                     } else {
                         logger.info('Stat error, not dirty', err || 'no error');
-                        complete(err);
+                        complete(err, true);
                     }
                 } else if (stat && stat.rev === resolvedFileInfo.rev) {
                     if (file.modified) {

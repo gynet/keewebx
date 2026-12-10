@@ -3,6 +3,7 @@ import { RuntimeInfo } from 'const/runtime-info';
 import { Logger } from 'util/logger';
 import { getStorageNamespace } from 'comp/settings/storage-namespace';
 import { isLocalHtml } from 'comp/browser/local-html';
+import { canUseAppUpdates } from 'comp/browser/app-update-policy';
 
 const logger = new Logger('service-worker');
 
@@ -32,15 +33,19 @@ const ServiceWorkerClient = {
         this.initialized = true;
         const scriptURL = new URL('service-worker.js', document.baseURI).href;
         const scope = new URL('.', scriptURL).href;
-        const prepared = this.registration;
-        const registration = prepared?.scope === scope && [prepared.active, prepared.waiting, prepared.installing].some(worker => worker?.scriptURL === scriptURL)
-            ? Promise.resolve(prepared) : navigator.serviceWorker.register(scriptURL, { scope, updateViaCache: 'none' });
-        registration
+        const matches = (candidate?: ServiceWorkerRegistration | null) =>
+            candidate?.scope === scope && [candidate.active, candidate.waiting, candidate.installing]
+                .some(worker => worker?.scriptURL === scriptURL) ? candidate : undefined;
+        const container = navigator.serviceWorker;
+        const register = async () => matches(this.registration) ?? matches(await container.getRegistration(scriptURL)) ??
+            container.register(scriptURL, { scope, updateViaCache: 'none' });
+        register()
             .then((registration) => {
                 this.registration = registration;
                 void navigator.serviceWorker.ready.then((ready) => {
                     if (ready.scope === scope) ready.active?.postMessage({ type: 'cache-page', url: location.href });
                 }).catch(() => {});
+                if (!canUseAppUpdates()) return;
                 const changed = () => this.updateReady();
                 navigator.serviceWorker.addEventListener('controllerchange', changed);
                 this.updateReady();
@@ -65,7 +70,7 @@ const ServiceWorkerClient = {
     },
 
     updateReady(): void {
-        if (isLocalHtml()) { UpdateModel.set({ updateStatus: null }); return; }
+        if (!canUseAppUpdates()) { UpdateModel.set({ updateStatus: null }); return; }
         const waiting = this.registration?.waiting;
         const scriptURL = new URL('service-worker.js', document.baseURI).href;
         const ready = this.registration?.scope === new URL('.', scriptURL).href && waiting?.scriptURL === scriptURL &&
@@ -77,7 +82,7 @@ const ServiceWorkerClient = {
 
     // Consent is valid only while the caller remains safe and mounted.
     applyUpdate(canReload: () => boolean = () => true): () => void {
-        if (isLocalHtml()) { cancelUpdate?.(); return () => {}; }
+        if (!canUseAppUpdates()) { cancelUpdate?.(); return () => {}; }
         if (cancelUpdate) return cancelUpdate;
         if (!canReload()) return () => {};
         const waiting = this.registration?.waiting;
@@ -96,7 +101,7 @@ const ServiceWorkerClient = {
             if (cancelUpdate === cancel) cancelUpdate = undefined;
         };
         const controlled = () => {
-            if (isLocalHtml() || !canReload() || Date.now() >= deadline) { cancel(); return; }
+            if (!canUseAppUpdates() || !canReload() || Date.now() >= deadline) { cancel(); return; }
             if (container.controller !== waiting) return;
             cancel();
             location.reload();

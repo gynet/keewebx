@@ -1,11 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { AppModel } from 'models/app-model';
+import type { FileModel } from 'models/file-model';
 import { getSessionAccess } from 'comp/app/session-access';
 import { saveVault, waitForSync } from 'comp/app/vault-files';
 import { VaultApi } from 'comp/app/vault-api';
 import { IdleTracker } from 'comp/browser/idle-tracker';
 import { beginPendingOperation, waitForPendingOperations } from './pending-operations';
 import { savePendingDrafts } from './pending-drafts';
+import { webDavSyncFailed } from './webdav-sync-alert';
 import { commandKey, editingText, keyboardAvailable } from './keyboard';
 import { PasswordGeneratorPanel } from './password-generator';
 import { PromptDialog } from './extension-prompts';
@@ -30,6 +32,7 @@ export function useVaultCommands(model: AppModel, surface: { current: HTMLElemen
         const controller = new AbortController();
         const timeout = setTimeout(() => controller.abort(), 15_000);
         let finish: (() => void) | undefined;
+        let savingFile: FileModel | undefined;
         setMessage(t('Saving…'));
         try {
             await waitForPendingOperations(model, controller.signal);
@@ -40,12 +43,19 @@ export function useVaultCommands(model: AppModel, surface: { current: HTMLElemen
             finish = beginPendingOperation(model);
             for (const file of [...model.files]) {
                 access.assertOpen(epoch);
-                if (file.active && !file.demo && !(file as typeof file & { readOnly?: boolean }).readOnly) await saveVault(model, file);
+                if (file.active && !file.demo && !(file as typeof file & { readOnly?: boolean }).readOnly) {
+                    savingFile = file;
+                    await saveVault(model, file);
+                    savingFile = undefined;
+                }
             }
             access.assertOpen(epoch);
             setMessage(t('Saved. Check each vault’s sync status for remote changes.'));
         } catch {
-            if (access.state === 'open' && access.isCurrent(epoch)) setMessage(t('Could not save. Resolve invalid fields or storage errors, then try again. Your changes remain open.'));
+            if (access.state === 'open' && access.isCurrent(epoch)) {
+                setMessage(savingFile && webDavSyncFailed(savingFile) ? ''
+                    : t('Could not save. Resolve invalid fields or storage errors, then try again. Your changes remain open.'));
+            }
         } finally { clearTimeout(timeout); finish?.(); saving.current = false; }
     };
     useLayoutEffect(() => {

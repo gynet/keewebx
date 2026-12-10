@@ -9,7 +9,7 @@ mock.module('comp/settings/storage-namespace', () => ({ getStorageNamespace: () 
 mock.module('util/logger', () => ({ Logger: class { warn() {} } }));
 const { ServiceWorkerClient } = await import('comp/browser/service-worker-client');
 
-const originals = new Map(['navigator', 'window', 'document', 'location'].map(key =>
+const originals = new Map(['navigator', 'window', 'document', 'location', '__KEEWEBX_HOSTED_APP_UPDATES__'].map(key =>
     [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
 let cancel: (() => void) | undefined;
 afterEach(() => {
@@ -32,20 +32,23 @@ function fixture() {
         postMessage(data: unknown) { this.posts.push(data); }
     }
     const old = new Worker(), waiting = new Worker();
-    let allowed = true, reloads = 0, registered = 0;
+    let allowed = true, reloads = 0, registered = 0, updates = 0;
     const registration = Object.assign(new EventTarget(), {
         scope: 'https://keewebx.app/', active: old, waiting: waiting as Worker | null, installing: null as Worker | null,
-        update: async () => {}
+        update: async () => { updates++; }
     });
     const container = Object.assign(new EventTarget(), {
         controller: old as Worker | null, ready: Promise.resolve(registration),
+        getRegistration: async () => registration,
         register: async () => { registered++; return registration; }
     });
     const window = Object.assign(new EventTarget(), { isSecureContext: true });
+    Object.defineProperty(window, 'top', { value: window });
     for (const [key, value] of Object.entries({
         navigator: { serviceWorker: container }, window,
         document: { baseURI: 'https://keewebx.app/next.html' },
-        location: { protocol: 'https:', href: 'https://keewebx.app/next.html', reload: () => { reloads++; } }
+        location: { protocol: 'https:', origin: 'https://keewebx.app', reload: () => { reloads++; } },
+        __KEEWEBX_HOSTED_APP_UPDATES__: true
     })) Object.defineProperty(globalThis, key, { configurable: true, value });
     ServiceWorkerClient.registration = registration as unknown as ServiceWorkerRegistration;
     const activate = () => {
@@ -55,7 +58,7 @@ function fixture() {
     };
     const apply = () => { cancel = ServiceWorkerClient.applyUpdate(() => allowed); };
     return { Worker, old, waiting, registration, container, window, activate, apply,
-        deny: () => { allowed = false; }, reloads: () => reloads, registered: () => registered };
+        deny: () => { allowed = false; }, reloads: () => reloads, registered: () => registered, updates: () => updates };
 }
 async function settle() { for (let n = 0; n < 20; n++) await Promise.resolve(); }
 
@@ -73,11 +76,25 @@ test('Classic no-argument calls can still apply a waiting web update', () => {
 
 test('direct updater calls in local HTML never touch service-worker APIs or reload', () => {
     const f = fixture();
-    location.protocol = 'file:';
+    Object.defineProperty(globalThis, 'location', { configurable: true, value: new URL('file:///vault/index.html') });
     Object.defineProperty(navigator, 'serviceWorker', { get: () => { throw new Error('Local HTML accessed service workers'); } });
     ServiceWorkerClient.init(); ServiceWorkerClient.updateReady(); cancel = ServiceWorkerClient.applyUpdate();
     expect(ServiceWorkerClient.initialized).toBe(false); expect(updateModel.updateStatus).toBeNull();
     expect(f.waiting.posts).toEqual([]); expect(f.reloads()).toBe(0);
+});
+
+test('standalone caching reuses the offline worker without checking or applying updates', async () => {
+    const f = fixture();
+    Object.defineProperty(globalThis, '__KEEWEBX_HOSTED_APP_UPDATES__', { configurable: true, value: false });
+    ServiceWorkerClient.registration = null;
+    ServiceWorkerClient.init(); await settle();
+    expect(f.registered()).toBe(0);
+    expect(f.old.posts).toHaveLength(1);
+    f.registration.dispatchEvent(new Event('updatefound'));
+    f.apply();
+    jest.advanceTimersByTime(7200000);
+    expect(f.updates()).toBe(0); expect(f.waiting.posts).toEqual([]);
+    expect(updateModel.updateStatus).toBeNull(); expect(f.reloads()).toBe(0);
 });
 
 test('an active vault cannot request an update or reload after activation', () => {

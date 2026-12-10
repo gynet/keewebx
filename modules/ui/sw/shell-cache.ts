@@ -101,35 +101,40 @@ async function cachedResponse(deps: ShellDeps, version: string, request: Request
     catch { return deps.fetch(request); }
 }
 
-// Precaches the static assets and refreshes every app page the previous
-// versions had cached, so pages and assets always come from one build.
-export async function install(deps: ShellDeps, version: string): Promise<void> {
-    const assets = assetUrls(deps.scope);
+// Precache the current shell and refresh the app pages that are still served.
+// Report whether the upgrade replaces an interface that has been retired.
+export async function install(deps: ShellDeps, version: string): Promise<boolean> {
+    const assets = new Set(assetUrls(deps.scope));
     const retired = new Set(retiredAssets.map(asset => new URL(asset, deps.scope).href));
+    const classicScript = new URL('js/app.js', deps.scope).href;
+    const name = cacheName(version, deps.scope);
     const pages = new Set<string>();
-    for (const name of await deps.caches.keys()) {
-        if ((isScopedCache(name, deps.scope) || /^keewebx-shell-(?:[a-f0-9]{7}|unknown)$/.test(name))
-            && name !== cacheName(version, deps.scope)) {
-            const old = await deps.caches.open(name);
+    let replacesClassic = false;
+    for (const oldName of await deps.caches.keys()) {
+        const scoped = isScopedCache(oldName, deps.scope);
+        if (oldName !== name && (scoped || /^keewebx-shell-(?:[a-f0-9]{7}|unknown)$/.test(oldName))) {
+            const old = await deps.caches.open(oldName);
             for (const request of await old.keys()) {
-                if (inScope(request.url, deps.scope) && !assets.includes(request.url) && !retired.has(stripQuery(request.url))) {
+                const url = stripQuery(request.url);
+                if (scoped && url === classicScript) replacesClassic = true;
+                if (inScope(url, deps.scope) && !assets.has(request.url) && !retired.has(url)) {
                     pages.add(request.url);
                 }
             }
         }
     }
-    const name = cacheName(version, deps.scope);
     const cache = await deps.caches.open(name);
     try {
-        // A failed page refresh must not activate a build missing a previously
-        // available offline entry point. Complete the new cache before activation.
-        for (const url of new Set([...assets, ...pages])) {
+        for (const url of [...assets, ...pages]) {
             const response = await fetchFresh(deps, url);
             if (!response.ok) {
+                // A retired bookmark must not block installation of the new shell.
+                if (!assets.has(url) && (response.status === 404 || response.status === 410)) continue;
                 throw new Error(`Precache failed for ${url}: ${response.status}`);
             }
             await storeResponse(deps, cache, url, response);
         }
+        return replacesClassic;
     } catch (error) {
         await deps.caches.delete(name);
         throw error;

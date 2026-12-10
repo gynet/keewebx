@@ -46,7 +46,7 @@ lock. It adds no localStorage, sessionStorage or GM ownership cache.
 
 ## Platform and upgrade boundaries
 
-The main page checks the root service worker for updates before constructing a
+On `https://keewebx.app`, the main page checks the root service worker for updates before constructing a
 vault model or showing the unlock form. An installed waiting version is activated
 and the page reloads first. Controlled pages explicitly check the network on
 startup; the first uncontrolled visit can continue after registering its fresh
@@ -58,11 +58,14 @@ user to interrupt an unlocked vault. Manual updates are offered only with no
 open vault or recovery flow, and their pending activation is canceled when that
 condition changes.
 
+Local HTML and self-hosted releases use manual upgrades. A self-hosted service
+worker can cache assets from that deployment for offline use.
+
 This feature coordinates top-level HTTP(S) pages in a browser that supports Web
 Locks. Downloaded file pages, extension documents and embedded frames retain
-their existing startup behavior. Classic remains a separate compatibility
-interface. Different browsers, private profiles and storage partitions do not
-share locks. Safari tabs and installed PWAs may occupy separate partitions.
+their existing startup behavior. Different browsers, private profiles and
+storage partitions do not share locks. Safari tabs and installed PWAs may
+occupy separate partitions.
 
 Already open pages must load this version to participate. Save pending database
 edits and refresh the original App after updating; an older document cannot be

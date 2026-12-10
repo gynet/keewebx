@@ -212,11 +212,15 @@ test.describe('New general preferences', () => {
         await editNotes(page, 'Draft saved explicitly', false);
         await settings(page); dav.reject(true);
         await preferences(page).getByRole('button', { name: 'Save now', exact: true }).click();
-        await expect(status(page)).toContainText('could not synchronize', { timeout });
+        const alert = page.getByRole('alert', { name: 'Could not sync with WebDAV', exact: true });
+        await expect(alert).toContainText('saved in this browser as an encrypted copy', { timeout });
+        await expect(alert).toContainText(dav.url);
+        await expect(alert).toContainText('Download KDBX');
         expect(text(entries(await decrypt(dav.bytes()))[0], 'Notes')).toBe(notes);
         dav.reject(false);
         await preferences(page).getByRole('button', { name: 'Retry save', exact: true }).click();
         await expect(status(page)).toContainText('synchronized.', { timeout });
+        await expect(alert).toHaveCount(0);
         const saved = entries(await decrypt(dav.bytes())).find(e => e.uuid.id === dav.source.id)!;
         expect(text(saved, 'Notes')).toBe('Draft saved explicitly');
         expect(saved.fields.get('Notes')).toBeInstanceOf(kdbx.ProtectedValue);
