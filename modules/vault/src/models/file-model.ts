@@ -103,6 +103,7 @@ interface FileModelProperties {
     keyChangeForce: number;
     syncing: boolean;
     syncError: string | null;
+    syncRemoteError: boolean;
     syncDate: Date | null;
     editSeq: number;
     syncStartEditSeq: number;
@@ -159,6 +160,7 @@ class FileModel extends Model {
     declare keyChangeForce: number;
     declare syncing: boolean;
     declare syncError: string | null;
+    declare syncRemoteError: boolean;
     declare syncDate: Date | null;
     declare editSeq: number;
     declare syncStartEditSeq: number;
@@ -774,7 +776,8 @@ class FileModel extends Model {
     setSyncComplete(
         path: string | null,
         storage: string | null,
-        error: string | null
+        error: string | null,
+        remoteError = false
     ): boolean {
         // Changes made while the sync ran are not in the saved data.
         const written = syncCredentials.get(this)?.written;
@@ -782,7 +785,7 @@ class FileModel extends Model {
         if (written && this.db !== written.db) {
             // The upload belongs to the previous database, including its cleanup and reset key.
             // Leave the replacement's baseline, dirty state and storage metadata untouched.
-            this.set({ syncing: false, syncError: 'The database changed before saving completed.' });
+            this.set({ syncing: false, syncError: 'The database changed before saving completed.', syncRemoteError: false });
             return false;
         }
         const editedDuringSync = this.editSeq !== this.syncStartEditSeq;
@@ -797,7 +800,8 @@ class FileModel extends Model {
             modified,
             dirty: editedDuringSync || (error ? this.dirty : false),
             syncing: false,
-            syncError: error
+            syncError: error,
+            syncRemoteError: !!error && remoteError
         });
 
         if (!error && this.passwordChanged && this.encryptedPassword) {
@@ -1149,6 +1153,7 @@ FileModel.defineModelProperties({
     keyChangeForce: -1,
     syncing: false,
     syncError: null,
+    syncRemoteError: false,
     syncDate: null,
     // Counts edits, so a sync can tell whether the file changed while it ran.
     editSeq: 0,

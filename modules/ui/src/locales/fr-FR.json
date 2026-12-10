@@ -1269,5 +1269,18 @@
   "On a login website, focus a login field and tap the key. The first connection on each page opens a temporary page that closes after connecting the website to your existing app. The website then verifies the app before showing accounts. Further requests on the same page reuse the connection; other websites reuse the authorization. Select an account to fill; forms are not submitted automatically.": "Sur un site de connexion, touchez un champ de connexion, puis l’icône de clé. La première connexion sur chaque page ouvre une page temporaire qui se ferme une fois le site relié à votre application déjà ouverte. Le site vérifie ensuite l’application avant d’afficher les comptes. Les demandes suivantes sur la même page réutilisent la connexion ; les autres sites réutilisent l’autorisation. Sélectionnez un compte pour remplir les champs ; les formulaires ne sont pas envoyés automatiquement.",
   "Local HTML does not contact KeeWebX servers or check for updates. Your configured WebDAV and other external services remain available. Website icons are downloaded directly. To update, download a new release separately.": "Le fichier HTML local ne contacte pas les serveurs KeeWebX et ne recherche pas de mises à jour. Vos services WebDAV et autres services externes configurés restent disponibles. Les icônes sont téléchargées directement. Pour mettre à jour, téléchargez séparément une nouvelle version.",
   "This vault requires an additional authentication factor. Open it in a compatible KeePass client.": "Ce coffre nécessite un facteur d’authentification supplémentaire. Ouvrez-le dans un client KeePass compatible.",
-  "Manage additional authentication factors in a compatible KeePass client.": "Gérez les facteurs d’authentification supplémentaires dans un client KeePass compatible."
+  "Manage additional authentication factors in a compatible KeePass client.": "Gérez les facteurs d’authentification supplémentaires dans un client KeePass compatible.",
+  "Could not sync with WebDAV": "La synchronisation avec WebDAV a échoué",
+  "WebDAV sync timed out": "La synchronisation WebDAV a expiré",
+  "The latest changes are only in this tab. Keep it open until you save or back up the vault.": "Les dernières modifications sont uniquement dans cet onglet. Laissez-le ouvert jusqu’à l’enregistrement ou la sauvegarde du coffre.",
+  "The current vault is saved in this browser as an encrypted copy.": "Une copie chiffrée du coffre actuel est enregistrée dans ce navigateur.",
+  "A current copy in this browser could not be confirmed.": "La présence d’une copie à jour dans ce navigateur n’a pas pu être confirmée.",
+  "Check the WebDAV address, sign-in, and network connection. If sync is still unavailable, use Download KDBX in Database settings to make an encrypted backup.": "Vérifiez l’adresse WebDAV, les identifiants et la connexion réseau. Si la synchronisation reste indisponible, utilisez Télécharger KDBX dans les paramètres de la base pour créer une sauvegarde chiffrée.",
+  "Keep this tab open to preserve any unsaved changes.": "Laissez cet onglet ouvert pour conserver les modifications non enregistrées.",
+  "Verify each vault to return to editing. Use its current password and key file if required.": "Vérifiez chaque coffre pour reprendre la modification. Utilisez son mot de passe actuel et, si nécessaire, son fichier-clé.",
+  "Preparing verification to recover your changes…": "Préparation de la vérification pour récupérer vos modifications…",
+  "Waiting for saving and sync to finish…": "Attente de la fin de l’enregistrement et de la synchronisation…",
+  "Some edits could not be applied before locking.": "Certaines modifications n’ont pas pu être appliquées avant le verrouillage.",
+  "Saving took too long to finish before locking.": "L’enregistrement a pris trop de temps pour terminer le verrouillage.",
+  "Saving could not finish before locking.": "L’enregistrement n’a pas pu se terminer avant le verrouillage."
 }

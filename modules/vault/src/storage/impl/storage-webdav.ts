@@ -160,15 +160,16 @@ class StorageWebDav extends StorageBase {
             },
             callback
                 ? (err, xhr, stat) => {
+                      if (err || !xhr) { callback(err ?? 'No WebDAV response'); return; }
                       if (
                           (this.appSettings as unknown as Record<string, boolean>)
                               .webdavStatReload
                       ) {
-                          this._calcStatByContent(xhr!).then((stat) =>
-                              callback(err, xhr!.response as ArrayBuffer, stat)
+                          this._calcStatByContent(xhr).then((stat) =>
+                              callback(null, xhr.response as ArrayBuffer, stat)
                           );
                       } else {
-                          callback(err, xhr!.response as ArrayBuffer, stat);
+                          callback(null, xhr.response as ArrayBuffer, stat);
                       }
                   }
                 : null
@@ -210,8 +211,9 @@ class StorageWebDav extends StorageBase {
                 },
                 callback
                     ? (err, xhr) => {
-                          this._calcStatByContent(xhr!).then((stat) =>
-                              callback(err, xhr, stat)
+                          if (err || !xhr) { callback(err ?? 'No WebDAV response', xhr); return; }
+                          this._calcStatByContent(xhr).then((stat) =>
+                              callback(null, xhr, stat)
                           );
                       }
                     : null

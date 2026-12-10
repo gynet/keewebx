@@ -17,6 +17,7 @@ import { waitForSync } from 'comp/app/vault-files';
 import { getSessionAccess, type RecoveryVault } from 'comp/app/session-access';
 import { IdleTracker } from 'comp/browser/idle-tracker';
 import { SessionRecovery } from './session-recovery';
+import { WebDavSyncAlert, webDavSyncNotices, type WebDavSyncNotice } from './webdav-sync-alert';
 import { LockDecision } from './lock-decision';
 import { SaveVerificationWarning } from './save-verification-warning';
 import { createNewProtocolUi } from './extension-ui';
@@ -61,16 +62,19 @@ function App({ model }: { model: AppModel }) {
     const protocolUi = useMemo(() => createNewProtocolUi(model,
         () => !!document.querySelector('dialog[open]')), [model]);
     const extensionSessions = useMemo(() => createExtensionSessionsApi(model), [model]);
-    const [gate, setGate] = useState<{ epoch: number; ready: boolean; files: readonly RecoveryVault[]; error: string; action?: 'choose' | 'discard' } | null>(null);
+    const [gate, setGate] = useState<{ epoch: number; ready: boolean; files: readonly RecoveryVault[];
+        error: string; preparing?: boolean; action?: 'choose' | 'discard'; notices?: readonly WebDavSyncNotice[]; reason?: string } | null>(null);
+    const [lockedSyncNotices, setLockedSyncNotices] = useState<WebDavSyncNotice[]>([]);
     const operation = useRef<AbortController | null>(null);
     const surface = useRef<HTMLDivElement>(null);
     const previousFocus = useRef<HTMLElement | null>(null);
     const dialogs = useRef<HTMLDialogElement[]>([]);
     const preparation = useRef(0);
-    const prepareRecovery = async (epoch: number, action?: 'discard') => {
+    const prepareRecovery = async (epoch: number, action?: 'discard', notices?: readonly WebDavSyncNotice[], reason?: string) => {
         const attempt = ++preparation.current;
         let timeout: ReturnType<typeof setTimeout> | undefined;
-        setGate({ epoch, ready: false, files: [], error: '', action });
+        const pending = { epoch, ready: false, files: [], error: '', action, notices, reason, preparing: true };
+        setGate(pending);
         try {
             const files = await Promise.race([
                 access.prepareRecovery(epoch),
@@ -79,11 +83,11 @@ function App({ model }: { model: AppModel }) {
                 })
             ]);
             if (attempt === preparation.current && access.isCurrent(epoch)) {
-                setGate({ epoch, ready: true, files, error: '', action });
+                setGate({ ...pending, ready: true, files });
             }
         } catch {
             if (attempt === preparation.current) setGate((current) => current?.epoch === epoch ? {
-                epoch: access.epoch, ready: true, files: [], action,
+                ...pending, epoch: access.epoch, ready: true,
                 error: t('Recovery is not ready or requires an unsupported authentication factor. Access remains suspended. Keep this tab open; retry when the current operation finishes.')
             } : current);
         } finally { clearTimeout(timeout); }
@@ -113,6 +117,7 @@ function App({ model }: { model: AppModel }) {
         operation.current = controller;
         setGate({ epoch, ready: false, files: [], error: '' });
         const timeout = window.setTimeout(() => controller.abort(), 15_000);
+        let applyingDrafts = false;
         try {
             await Promise.all(model.files.map((file) => waitForSync(file, controller.signal)));
             await waitForPendingOperations(model, controller.signal);
@@ -122,14 +127,20 @@ function App({ model }: { model: AppModel }) {
                 setGate({ epoch, ready: true, files: [], error: '', action: 'choose' });
                 return;
             }
+            applyingDrafts = true;
             savePendingDrafts(undefined, true);
-            await saveAndLock(model, controller.signal);
+            applyingDrafts = false;
+            await saveAndLock(model, controller.signal, () => setLockedSyncNotices(webDavSyncNotices(model)));
             finishClosed(epoch);
         } catch {
+            const timedOut = controller.signal.aborted;
             controller.abort();
             if (!access.isCurrent(epoch)) return;
+            const notices = webDavSyncNotices(model, timedOut);
+            const reason = applyingDrafts ? t('Some edits could not be applied before locking.') : notices.length ? undefined
+                : t(timedOut ? 'Saving took too long to finish before locking.' : 'Saving could not finish before locking.');
             const recoveryEpoch = access.requireRecovery(epoch);
-            await prepareRecovery(recoveryEpoch);
+            await prepareRecovery(recoveryEpoch, undefined, notices, reason);
         } finally {
             clearTimeout(timeout);
             if (operation.current === controller) operation.current = null;
@@ -179,6 +190,8 @@ function App({ model }: { model: AppModel }) {
     useEffect(() => {
         Events.on('user-idle', lock);
         Events.on('lock-workspace', lock);
+        const vaultOpened = () => setLockedSyncNotices([]);
+        Events.on('file-opened', vaultOpened);
         const stopEmbedded = EmbeddedVault.init();
         const beforeUnload = (event: BeforeUnloadEvent) => {
             if (model.files.hasDirtyFiles() || hasPendingDrafts()) {
@@ -191,6 +204,7 @@ function App({ model }: { model: AppModel }) {
             stopEmbedded?.();
             Events.off('user-idle', lock);
             Events.off('lock-workspace', lock);
+            Events.off('file-opened', vaultOpened);
             window.removeEventListener('beforeunload', beforeUnload);
         };
     }, [model]);
@@ -212,13 +226,15 @@ function App({ model }: { model: AppModel }) {
         };
     }, [model, protocolUi]);
 
+    const syncNotices = webDavSyncNotices(model);
     return (
         <>
         <PreferenceEffects />
         <NewProtocolUiHost controller={protocolUi} />
         <SaveVerificationWarning model={model} version={version} suspended={!!gate} />
         <UpdateNotice canReload={!model.files.hasOpenFiles() && !gate} />
-        {!model.files.hasOpenFiles() && !gate ? settingsOpen && model.settings.canOpenSettings ? <Settings model={model} onBack={() => setSettingsOpen(false)} /> : <Unlock model={model}
+        {!model.files.hasOpenFiles() && !gate ? settingsOpen && model.settings.canOpenSettings ? <Settings model={model} onBack={() => setSettingsOpen(false)} /> :
+        <div class="app-workspace"><WebDavSyncAlert notices={lockedSyncNotices} /><div class="app-workspace__body"><Unlock model={model}
             onSettings={() => { if (model.settings.canOpenSettings) setSettingsOpen(true); }}
             onPasskeySetup={(id) => { if (model.settings.canOpenSettings) { setCredentialSettingsId(undefined); setPasskeySettingsId(id); setSettingsOpen(true); } }}
             extensionRequest={unlockRequest?.unlockRes === 'extensionUnlockMessage'}
@@ -226,12 +242,13 @@ function App({ model }: { model: AppModel }) {
                 if (unlockRequest && model.fileUnlockPromise === unlockRequest) {
                     model.rejectPendingFileUnlockPromise('Extension unlock canceled');
                 }
-            }} /> : <>
-        {gate?.action === 'choose' && <LockDecision save={() => void performLock(gate.epoch, false)}
+            }} /></div></div> : <>
+        {gate?.action === 'choose' && <LockDecision notices={syncNotices} save={() => void performLock(gate.epoch, false)}
             discard={() => verifyLockChoice(gate.epoch, true)} cancel={() => verifyLockChoice(gate.epoch, false)} />}
-        {gate && gate.action !== 'choose' && <SessionRecovery key={gate.epoch} files={[...gate.files]} ready={gate.ready} error={gate.error}
+        {gate && gate.action !== 'choose' && <SessionRecovery key={gate.epoch} files={[...gate.files]} ready={gate.ready}
+            preparing={!!gate.preparing} error={gate.error} reason={gate.reason} notices={syncNotices.length ? syncNotices : gate.notices ?? []}
             discard={gate.action === 'discard'} cancelDiscard={() => setGate(current => current && { ...current, action: undefined })}
-            retry={() => void prepareRecovery(gate.epoch, gate.action === 'discard' ? 'discard' : undefined)}
+            retry={() => void prepareRecovery(gate.epoch, gate.action === 'discard' ? 'discard' : undefined, gate.notices, gate.reason)}
             verify={(id, password, keyFile) => access.verifyVault(gate.epoch, id, { password, keyFile })}
             resume={() => {
                 if (gate.action === 'discard') { discardVerified(gate.epoch); return; }
@@ -245,7 +262,9 @@ function App({ model }: { model: AppModel }) {
                     setGate({ ...gate, error: t('The session changed. Access remains suspended.') });
                 }
             }} />}
-        <div ref={surface} hidden={!!gate} style={{ height: '100%' }}>
+        <div ref={surface} hidden={!!gate} class="app-workspace">
+        {!gate && <WebDavSyncAlert notices={syncNotices} />}
+        <div class="app-workspace__body">
         {commands.content}
         <RemoteKeyRecovery model={model} />
         <KeyChangeReminder model={model} version={version} enabled={model.settings.canOpenSettings && !gate && !openingAnother && !closingFile && !settingsOpen}
@@ -272,6 +291,7 @@ function App({ model }: { model: AppModel }) {
         />
         </div>
         {settingsOpen && model.settings.canOpenSettings && <Settings model={model} onCloseVault={closeFile} passkeyVaultId={passkeySettingsId} credentialVaultId={credentialSettingsId} extensionSessions={__KW_NEW_EXTENSION__ ? extensionSessions : undefined} onBack={() => { if (confirmDiscardDrafts('database')) setSettingsOpen(false); }} />}
+        </div>
         </div>
         </>}
         </>

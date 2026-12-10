@@ -1,7 +1,7 @@
 import type { AppModel } from 'models/app-model';
 import { getSessionAccess } from './session-access';
 
-export async function saveAndLock(appModel: AppModel, signal?: AbortSignal): Promise<void> {
+export async function saveAndLock(appModel: AppModel, signal?: AbortSignal, beforeClose?: () => void): Promise<void> {
     const checkActive = () => {
         if (signal?.aborted) throw new Error('Lock attempt canceled.');
     };
@@ -54,5 +54,6 @@ export async function saveAndLock(appModel: AppModel, signal?: AbortSignal): Pro
     if (pending.some((file) => file.dirty)) {
         throw new Error('Changes could not be saved. Keep this vault open and try again.');
     }
+    beforeClose?.();
     appModel.closeAllFiles();
 }

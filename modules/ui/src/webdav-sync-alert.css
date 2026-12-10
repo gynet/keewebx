@@ -1,0 +1,38 @@
+.app-workspace {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-width: 0;
+}
+.app-workspace__body {
+    flex: 1 1 0;
+    min-height: 0;
+    min-width: 0;
+}
+.app-workspace:has(> .webdav-sync-alert) .vault--settings { height: 100%; }
+.app-workspace > .webdav-sync-alert {
+    flex: none;
+    max-height: min(38dvh, 240px);
+    margin: 8px 12px;
+    overflow: auto;
+}
+.webdav-sync-alert {
+    min-width: 0;
+    display: grid;
+    gap: 6px;
+    padding: 12px 14px;
+    color: var(--kx-text);
+    background: var(--kx-sub);
+    border: 1px solid var(--kx-line);
+    border-inline-start: 3px solid var(--kx-error);
+    border-radius: var(--kx-radius-control);
+    overflow-wrap: anywhere;
+    font-size: 13px;
+}
+.webdav-sync-alert > strong { font-size: 14px; }
+.webdav-sync-alert ul { display: grid; gap: 8px; list-style: none; padding: 0; margin: 0; }
+.webdav-sync-alert li { display: flex; flex-wrap: wrap; column-gap: 8px; }
+.webdav-sync-alert li p { flex-basis: 100%; }
+.webdav-sync-alert p { margin: 0; }
+.webdav-sync-alert > p, .webdav-sync-alert code { color: var(--kx-muted); }
+.webdav-sync-alert__vault { font-weight: 600; }
