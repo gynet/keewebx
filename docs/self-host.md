@@ -6,13 +6,13 @@ Self-hosted releases and local HTML have no app update checker or automatic upda
 
 For the original layout, use the standalone Classic archive from [v0.4.12](https://github.com/gynet/keewebx/releases/tag/v0.4.12). Open an exported encrypted KDBX copy when moving between hosting locations.
 
-You can also serve the extracted directory with any static HTTP server, including under a nested path. For a local check:
+You can also serve the extracted directory with any static HTTP server, including under a nested path. For local use with [Node.js](https://nodejs.org/en/download) installed, run this command from the extracted directory.
 
 ```sh
-python3 -m http.server 8080
+npx http-server . -a 127.0.0.1 -p 8080
 ```
 
-Open `http://localhost:8080/`. HTTPS or localhost enables offline caching for assets on your own deployment and browser APIs that require a secure context. Browser and authenticator support determines passkey availability.
+Open `http://127.0.0.1:8080/`. HTTPS and local loopback addresses enable offline caching and browser APIs that require a secure context. Browser and authenticator support determines passkey availability.
 
 On `file://`, the app reads its assets directly from the extracted directory. It does not contact `keewebx.app` or its subdomains, register a service worker, or check for updates. Configured WebDAV synchronization and other external services remain available. Website icons are downloaded directly instead of through an app server. Your remote server must allow the browser's file-origin CORS requests (`Origin: null`). Download a newer archive separately to update. Enable “Allow access to file URLs” in Chromium's extension settings if you use extension autofill with local files. Keep all files in the archive together.
 

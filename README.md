@@ -25,11 +25,13 @@ Download and extract a release, then open `index.html` to run KeeWebX offline. Y
 
 Download `keewebx-new-<version>.zip` or `.tar.gz` from [Releases](https://github.com/gynet/keewebx/releases/latest), verify its accompanying SHA-256 checksum, and extract the complete archive.
 
-Double-click `index.html`, or serve the extracted directory with any static HTTP server:
+Double-click `index.html` to open KeeWebX directly. To run a local HTTP server, install [Node.js](https://nodejs.org/en/download) and run this command from the extracted directory.
 
 ```sh
-python3 -m http.server 8080
+npx http-server . -a 127.0.0.1 -p 8080
 ```
+
+Open `http://127.0.0.1:8080/` in your browser.
 
 Keep the HTML files and bundled assets together. HTTPS or localhost enables features that require a secure context. Passkeys also depend on browser and authenticator support. Direct `file://` use reads the bundled assets without a service worker and blocks communication with `keewebx.app` and its subdomains. Your configured WebDAV synchronization and other external services remain available. Website icons are downloaded directly instead of through an app server.
 
