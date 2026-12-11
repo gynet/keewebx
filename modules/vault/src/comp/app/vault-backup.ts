@@ -1,6 +1,7 @@
 import type { AppModel } from 'models/app-model';
 import type { FileModel } from 'models/file-model';
 import { Storage } from 'storage';
+import type { StorageAdapter } from 'storage/registry';
 import { SettingsStore } from 'comp/settings/settings-store';
 import { DateFormat } from 'comp/i18n/date-format';
 import { UrlFormat } from 'util/formatting/url-format';
@@ -27,9 +28,12 @@ export interface BackupProvider {
     save(path: string, opts: Record<string, unknown> | undefined, data: ArrayBuffer, done: (error?: unknown) => void): void;
 }
 export const backupSchedules = ['', '0', '1d', '1w', '1m'] as const;
-export function backupProviders(): [string, BackupProvider][] {
-    return Object.entries(Storage as Record<string, BackupProvider>).filter(([, provider]) =>
-        provider?.enabled === true && provider.backup === true && typeof provider.save === 'function');
+export function backupProviders(): [string, StorageAdapter & BackupProvider][] {
+    return Object.entries(Storage).filter((entry): entry is [string, StorageAdapter & BackupProvider] => {
+        const [, provider] = entry;
+        return provider?.enabled === true && 'backup' in provider && provider.backup === true
+            && 'save' in provider && typeof provider.save === 'function';
+    });
 }
 export function readBackup(file: FileModel): BackupSettings { return (file.backup ?? {}) as BackupSettings; }
 const configuration = (backup: BackupSettings) => JSON.stringify([backup.enabled, backup.storage, backup.path, backup.schedule, backup.opts]);

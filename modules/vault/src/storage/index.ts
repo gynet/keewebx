@@ -1,23 +1,17 @@
 import { StorageCache } from 'storage/impl/storage-cache';
-import { StorageWebDav } from 'storage/impl/storage-webdav';
-import { StorageLocalFile } from 'storage/impl/storage-local-file';
-import { linkedFileStorage } from 'storage/linked-local-file';
+import { createCoreStorageAdapters } from 'core-extensions/storage';
 import { getRegisteredStorages } from 'hooks/data-registry';
+import { createStorageRegistry } from './registry';
 
-const Storage: Record<string, unknown> & {
-    cache: StorageCache;
-    webdav: StorageWebDav;
-    [linkedFileStorage]: StorageLocalFile;
-} = {
-    cache: new StorageCache(),
-    webdav: new StorageWebDav(),
-    [linkedFileStorage]: new StorageLocalFile()
-};
+// Existing callers and on-disk descriptors address providers by their stable storage IDs.
+const registry = createStorageRegistry({ cache: new StorageCache(), ...createCoreStorageAdapters() });
 
-function applyRegisteredStorages(): void {
-    for (const [name, factory] of getRegisteredStorages()) {
-        Storage[name] = factory();
-    }
+export const Storage = registry.storage;
+
+export function applyRegisteredStorages(): void {
+    registry.registerFactories(getRegisteredStorages());
 }
 
-export { Storage, applyRegisteredStorages };
+export function initStorages(): void {
+    registry.init();
+}
