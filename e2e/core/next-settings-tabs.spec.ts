@@ -8,7 +8,7 @@ const title = 'Keep this tab-switch record';
 const secret = 'Preserved tab-switch secret';
 const categories = [
     ['appearance', 'Appearance'], ['security', 'Security'], ['saving', 'Saving and content'],
-    ['database', 'Database'], ['extensions', 'Browser extension']
+    ['database', 'Database'], ['extensions', 'Extensions']
 ] as const;
 const tab = (page: Page, name: string) => page.getByRole('tab', { name, exact: true });
 const activate = (element: Locator, touch: boolean) => touch ? element.tap() : element.click();
@@ -54,10 +54,10 @@ for (const mobile of [false, true]) test.describe(mobile ? 'Settings tabs at 320
                 await expect(page.getByRole('tabpanel', { name: other, exact: true, includeHidden: true })).toBeHidden();
             }
         }
-        await tab(page, 'Browser extension').focus();
+        await tab(page, 'Extensions').focus();
         for (const [key, name] of [
-            ['Home', 'Appearance'], ['ArrowRight', 'Security'], ['End', 'Browser extension'],
-            ['ArrowRight', 'Appearance'], ['ArrowLeft', 'Browser extension'], ['Home', 'Appearance']
+            ['Home', 'Appearance'], ['ArrowRight', 'Security'], ['End', 'Extensions'],
+            ['ArrowRight', 'Appearance'], ['ArrowLeft', 'Extensions'], ['Home', 'Appearance']
         ]) {
             await page.keyboard.press(key);
             await expect(tab(page, name)).toBeFocused();
@@ -66,6 +66,24 @@ for (const mobile of [false, true]) test.describe(mobile ? 'Settings tabs at 320
         }
         await page.keyboard.press('Tab');
         await expect(page.getByRole('combobox', { name: 'Theme', exact: true })).toBeFocused();
+
+        await activate(tab(page, 'Extensions'), mobile);
+        const extensions = page.getByRole('region', { name: 'Built-in extensions', exact: true });
+        await expect(extensions).toContainText('Default · Solarized · Blue · Brown · Terminal · High contrast');
+        await activate(extensions.getByRole('button', { name: 'Themes', exact: true }), mobile);
+        await expect(tab(page, 'Appearance')).toHaveAttribute('aria-selected', 'true');
+
+        await activate(tab(page, 'Extensions'), mobile);
+        await activate(extensions.getByRole('button', { name: 'WebDAV', exact: true }), mobile);
+        await expect(tab(page, 'Saving and content')).toHaveAttribute('aria-selected', 'true');
+
+        await activate(tab(page, 'Extensions'), mobile);
+        await activate(extensions.getByRole('button', { name: 'Linked local file', exact: true }), mobile);
+        await expect(tab(page, 'Database')).toHaveAttribute('aria-selected', 'true');
+
+        await activate(tab(page, 'Extensions'), mobile);
+        await activate(extensions.getByRole('button', { name: 'KeeWebX Connect', exact: true }), mobile);
+        await expect(page.getByRole('region', { name: 'KeeWebX Connect', exact: true })).toBeFocused();
     });
 
     test('database drafts survive all category switches and save/export retains encrypted content', async ({ page }) => {
@@ -78,7 +96,7 @@ for (const mobile of [false, true]) test.describe(mobile ? 'Settings tabs at 320
         await form.getByLabel('Vault name', { exact: true }).fill('Retained tabs draft');
         await form.getByText('Advanced', { exact: true }).click();
         await form.getByLabel('Default user', { exact: true }).fill('draft-user');
-        for (const name of ['Appearance', 'Security', 'Saving and content', 'Browser extension']) {
+        for (const name of ['Appearance', 'Security', 'Saving and content', 'Extensions']) {
             await activate(tab(page, name), mobile);
             const retained = page.getByRole('form', { name: /^Database settings: /, includeHidden: true });
             await expect(retained).toHaveCount(1);

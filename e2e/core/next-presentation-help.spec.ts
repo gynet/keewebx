@@ -12,7 +12,7 @@ for (const width of [1280, 320]) test(`extension guidance and diagnostics are us
     await page.goto('/next.html'); await page.locator('#open-demo').click();
     await expect(page.locator('.entry-row').first()).toBeVisible();
     await activateVaultUtility(page, 'Settings');
-    await page.getByRole('tab', { name: 'Browser extension', exact: true }).click();
+    await page.getByRole('tab', { name: 'Extensions', exact: true }).click();
     await page.getByText('Install and connect KeeWebX Connect', { exact: true }).click();
     const setup = page.getByRole('region', { name: 'Browser extension setup', exact: true });
     await expect(setup.getByRole('link', { name: 'Extension downloads', exact: true })).toHaveAttribute('href', 'https://github.com/gynet/keewebx/releases');
@@ -65,6 +65,6 @@ for (const width of [1280, 320]) test(`extension guidance and diagnostics are us
     await page.reload();
     await page.locator('#open-demo').click(); await expect(page.locator('.entry-row').first()).toBeVisible();
     await activateVaultUtility(page, 'Settings');
-    await page.getByRole('tab', { name: 'Browser extension', exact: true }).click();
+    await page.getByRole('tab', { name: 'Extensions', exact: true }).click();
     await expect(locked).not.toBeChecked(); await expect(empty).not.toBeChecked();
 });

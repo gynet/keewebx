@@ -21,6 +21,7 @@ import { StandaloneReload } from './standalone-reload';
 import { DiagnosticsHelp } from './diagnostics-help';
 import { ProviderPreferences } from './provider-preferences';
 import { RegisteredStorageSettings } from './storage-extensions';
+import { InstalledCoreExtensions } from './core-extensions/installed';
 
 const settings = AppSettingsModel as unknown as Record<string, unknown>;
 
@@ -35,7 +36,7 @@ const CLEAR_CLIPBOARD: [number, string][] = [
 
 const SECTIONS = [
     ['appearance', 'Appearance'], ['security', 'Security'], ['saving', 'Saving and content'],
-    ['database', 'Database'], ['extensions', 'Browser extension']
+    ['database', 'Database'], ['extensions', 'Extensions']
 ] as const;
 export type SettingsSection = typeof SECTIONS[number][0];
 
@@ -160,6 +161,9 @@ export function Settings({ onBack, model, extensionSessions, initialSection = 'a
                         <RegisteredStorageSettings model={model} />
                     </section>
                     <section id="settings-panel-extensions" role="tabpanel" aria-labelledby="settings-tab-extensions" hidden={section !== 'extensions'}>
+                        <InstalledCoreExtensions onAppearance={() => select('appearance', true)}
+                            onStorage={() => select('saving', true)}
+                            onLocalFiles={() => model.files.hasOpenFiles() ? select('database', true) : onBack()} />
                         <CoreConnectSettings model={model} sessions={extensionSessions} onBack={() => select('appearance')} />
                     </section>
                     <section id="settings-panel-database" role="tabpanel" aria-labelledby="settings-tab-database" hidden={section !== 'database'}>

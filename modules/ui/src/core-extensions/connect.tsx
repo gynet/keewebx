@@ -5,6 +5,7 @@ import { BrowserExtensionConnector } from 'comp/extension/browser-extension-conn
 import { createSessionProtocolAccess } from 'comp/extension/protocol-access';
 import type { CoreExtension } from 'core-extensions/registry';
 import { Events } from 'framework/events';
+import { t } from '../i18n';
 import { createNewProtocolUi } from './connect-ui';
 import { ExtensionPreferences } from './connect-preferences';
 import { createExtensionSessionsApi, ExtensionSessions, type ExtensionSessionsApi } from './connect-sessions';
@@ -60,10 +61,12 @@ export function CoreConnectSettings({ model, sessions, onBack }: {
     sessions?: ExtensionSessionsApi;
     onBack(): void;
 }) {
-    return <>
-        <ExtensionPreferences enabled={!!sessions} />
-        <ExtensionSessions model={model} api={sessions} onBack={onBack} />
-    </>;
+    return <section id="core-connect-settings" aria-label={coreConnectExtension.name} tabIndex={-1}>
+        <ExtensionPreferences enabled={__KW_NEW_EXTENSION__} />
+        {sessions
+            ? <ExtensionSessions model={model} api={sessions} onBack={onBack} />
+            : __KW_NEW_EXTENSION__ && <p class="muted">{t('Unlock a vault to manage browser extension access.')}</p>}
+    </section>;
 }
 
 export { NewProtocolUiHost } from './connect-prompts';

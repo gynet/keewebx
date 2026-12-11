@@ -1309,5 +1309,9 @@
   "Check the file and any pending edits before retrying.": "Vérifiez le fichier et les modifications en attente avant de réessayer.",
   "Merge file changes": "Fusionner les modifications",
   "Allow file access": "Autoriser l’accès au fichier",
-  "Retry sync": "Relancer la synchronisation"
+  "Retry sync": "Relancer la synchronisation",
+  "Extensions": "Extensions",
+  "Themes": "Thèmes",
+  "Built-in extensions": "Extensions intégrées",
+  "Unlock a vault to manage browser extension access.": "Déverrouillez un coffre pour gérer les accès de l’extension de navigateur."
 }

@@ -55,7 +55,6 @@ function App({ model }: { model: AppModel }) {
     const [passkeySettingsId, setPasskeySettingsId] = useState<string>();
     const [credentialSettingsId, setCredentialSettingsId] = useState<string>();
     const access = getSessionAccess(model);
-    const connect = useCoreConnect(model, setSettingsOpen);
     const [gate, setGate] = useState<{ epoch: number; ready: boolean; files: readonly RecoveryVault[];
         error: string; preparing?: boolean; action?: 'choose' | 'discard'; notices?: readonly WebDavSyncNotice[]; reason?: string } | null>(null);
     const [lockedSyncNotices, setLockedSyncNotices] = useState<WebDavSyncNotice[]>([]);
@@ -203,6 +202,7 @@ function App({ model }: { model: AppModel }) {
         };
     }, [model]);
 
+    const connect = useCoreConnect(model, setSettingsOpen);
     const syncNotices = webDavSyncNotices(model);
     return (
         <>
