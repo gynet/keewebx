@@ -21,6 +21,7 @@ interface LinkedRecord {
     vaultId?: string;
 }
 interface FileRevision { rev: string; }
+export interface LocalFileDestination extends FileRevision { id: string; name: string; }
 
 function storageError(error: unknown): unknown {
     if (error instanceof DOMException) {
@@ -80,7 +81,7 @@ export class StorageLocalFile extends StorageBase {
         return this.enabled && typeof (window as PickerWindow).showSaveFilePicker === 'function';
     }
 
-    async chooseDestination(name: string, links: readonly string[], canContinue: () => boolean): Promise<{ id: string; rev: string }> {
+    async chooseDestination(name: string, links: readonly string[], canContinue: () => boolean): Promise<LocalFileDestination> {
         if (!this.canCreateLink) throw new Error('Saving a linked file is unavailable in this browser.');
         const filename = name.replace(/\.kdbx$/i, '').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_') || 'vault';
         const handle = await (window as PickerWindow).showSaveFilePicker!({
@@ -98,7 +99,7 @@ export class StorageLocalFile extends StorageBase {
         assertCurrent(canContinue);
         const id = IdGenerator.uuid();
         this.pending.set(id, { handle });
-        return { id, rev };
+        return { id, rev, name: handle.name };
     }
 
     async saveDestination(id: string, data: ArrayBuffer, rev: string, vaultId: string, canContinue: () => boolean): Promise<string> {

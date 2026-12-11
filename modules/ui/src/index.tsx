@@ -20,6 +20,7 @@ import { IdleTracker } from 'comp/browser/idle-tracker';
 import { SessionRecovery } from './session-recovery';
 import { WebDavSyncAlert, webDavSyncNotices, type WebDavSyncNotice } from './webdav-sync-alert';
 import { LinkedFileSync } from './linked-file-sync';
+import { LocalFileLinkNotice } from './local-file-link';
 import { LockDecision } from './lock-decision';
 import { SaveVerificationWarning } from './save-verification-warning';
 import { createNewProtocolUi } from './extension-ui';
@@ -266,6 +267,7 @@ function App({ model }: { model: AppModel }) {
         <div ref={surface} hidden={!!gate} class="app-workspace">
         {!gate && <WebDavSyncAlert notices={syncNotices} />}
         {!gate && <LinkedFileSync model={model} />}
+        {!gate && <LocalFileLinkNotice model={model} />}
         <div class="app-workspace__body">
         {commands.content}
         <RemoteKeyRecovery model={model} />

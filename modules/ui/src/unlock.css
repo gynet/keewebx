@@ -4,6 +4,8 @@
 .unlock-card__password > .icon-btn { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); width: 44px; height: 44px; }
 .unlock-card .unlock-card__action { min-height: 46px; margin-top: 12px; }
 .unlock-card__help { width: 100%; margin: 12px 0 0; color: var(--kx-muted); font-size: 13px; line-height: 1.5; }
+.unlock-card .vault-file-link { align-self: stretch; margin-block-start: 10px; font-size: 13px; }
+.unlock-card .vault-file-link__description { display: block; margin-inline-start: 20px; color: var(--kx-muted); overflow-wrap: anywhere; }
 .unlock-card__options { width: 100%; min-width: 0; margin-top: 12px; border-block: 1px solid var(--kx-line); }
 .unlock-card__options > summary { min-height: 44px; padding: 12px 0; cursor: pointer; font-size: 13px; }
 .unlock-card__extras { display: flex; flex-direction: column; align-items: flex-start; padding-bottom: 8px; }

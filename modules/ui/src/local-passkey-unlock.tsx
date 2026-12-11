@@ -1,13 +1,13 @@
 import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
 import type { AppModel } from 'models/app-model';
-import { canUseLocalPasskeys, forgetLocalPasskey, hasLocalPasskey, hasLocalPasskeyData, localPasskeyError, unlockWithLocalPasskey } from './local-passkeys';
+import { canUseLocalPasskeys, forgetLocalPasskey, hasLocalPasskey, hasLocalPasskeyData, localPasskeyError } from './local-passkeys';
 import { t } from './i18n';
 
-export function LocalPasskeyUnlock({ model, id, keyFile, busy, setBusy, setMessage, onAttempt, setupAfterUnlock, onSetupChange, canOpen, onOpened, options, optionsOpen, onForgot, passwordVisible, onPasswordMode }: {
-    model: AppModel; id?: string; keyFile: { name: string; data: string } | null;
+export function LocalPasskeyUnlock({ model, id, busy, setBusy, setMessage, onAttempt, setupAfterUnlock, onSetupChange, unlockPasskey, options, optionsOpen, onForgot, passwordVisible, onPasswordMode }: {
+    model: AppModel; id?: string;
     busy: boolean; setBusy: (busy: boolean) => void; setMessage: (message: string) => void;
-    canOpen?(): boolean; onOpened?(): void;
+    unlockPasskey(id: string): Promise<void>;
     onAttempt(): void; setupAfterUnlock: boolean; onSetupChange(value: boolean): void;
     options: ComponentChildren; optionsOpen: boolean; onForgot(): void;
     passwordVisible: boolean; onPasswordMode(value: boolean): void;
@@ -26,8 +26,7 @@ export function LocalPasskeyUnlock({ model, id, keyFile, busy, setBusy, setMessa
                 onAttempt();
                 running.current = true; setBusy(true); setMessage('');
                 try {
-                    await unlockWithLocalPasskey(model, info.id, keyFile, () => mounted.current && (!canOpen || canOpen()));
-                    if (mounted.current && (!canOpen || canOpen())) onOpened?.();
+                    await unlockPasskey(info.id);
                 }
                 catch (error) {
                     if (mounted.current) {

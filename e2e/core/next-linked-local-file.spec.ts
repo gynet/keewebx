@@ -62,9 +62,14 @@ async function mockSavePicker(page: Page) {
     }, name);
 }
 
-async function openCopy(page: Page, initial: string) {
+async function selectCopy(page: Page, initial: string) {
     await page.goto('/next.html');
     await page.locator('#open-file-input').setInputFiles({ name, mimeType: 'application/octet-stream', buffer: Buffer.from(initial, 'base64') });
+    await expect(page.locator('#password')).toBeVisible();
+}
+
+async function openCopy(page: Page, initial: string) {
+    await selectCopy(page, initial);
     await unlock(page);
     await expect(page.locator('.entry-row').filter({ hasText: originalTitle })).toBeVisible();
     await expect(page.locator('.side__vault-location')).toHaveText('Browser storage');
@@ -87,6 +92,53 @@ async function editTitle(page: Page, title: string) {
     await editor.getByLabel('Title', { exact: true }).fill(title);
     await editor.getByRole('button', { name: 'Save', exact: true }).click();
 }
+
+test('selecting a local file at unlock waits for valid credentials before writing', async ({ page, browserName }) => {
+    test.skip(browserName !== 'chromium', 'Uses a writable Chromium file handle.');
+    await mockSavePicker(page);
+    await selectCopy(page, await createVault());
+    const link = page.locator('.unlock-card').getByRole('checkbox', { name: 'Link to local file' });
+    await expect(link).not.toBeChecked();
+    await link.click();
+    await expect(link).toBeChecked();
+    await expect(link).toHaveAccessibleDescription(`After unlocking, save changes to ${name}.`);
+    expect(await readDisk(page)).toBe('');
+    await page.locator('#password').fill('incorrect');
+    await page.locator('#unlock').click();
+    await expect(page.locator('#unlock-error')).toHaveText('Wrong password');
+    await expect(link).toBeChecked();
+    expect(await readDisk(page)).toBe('');
+
+    await unlock(page);
+    await expect(page.locator('.side__vault-location')).toHaveText('Linked local file');
+    expect((await decodeVault(await readDisk(page))).getDefaultGroup().entries[0].fields.get('Title')).toBe(originalTitle);
+    await activateVaultUtility(page, 'Lock');
+    await expect(page.locator('.unlock-card .card__sub')).toHaveText('Linked local file');
+    await expect(link).toHaveCount(0);
+});
+
+test('a canceled unlock drops its destination and a write failure keeps the browser vault open', async ({ page, browserName }) => {
+    test.skip(browserName !== 'chromium', 'Uses a writable Chromium file handle.');
+    await mockSavePicker(page);
+    await openCopy(page, await createVault());
+    await activateVaultUtility(page, 'Lock');
+    const link = page.locator('.unlock-card').getByRole('checkbox', { name: 'Link to local file' });
+    await link.click();
+    await expect(link).toBeChecked();
+    await page.getByRole('button', { name: 'Cancel unlock', exact: true }).click();
+    await page.locator('.vault-row').click();
+    await expect(link).not.toBeChecked();
+    expect(await readDisk(page)).toBe('');
+
+    await link.click();
+    await expect(link).toBeChecked();
+    await page.evaluate(() => sessionStorage.setItem('linked-permission', 'denied'));
+    await unlock(page);
+    await expect(page.locator('.entry-row').filter({ hasText: originalTitle })).toBeVisible();
+    await expect(page.locator('.side__vault-location')).toHaveText('Browser storage');
+    await expect(page.getByRole('alert')).toContainText('Could not link the local file. Allow access to the linked file to continue.');
+    expect(await readDisk(page)).toBe('');
+});
 
 test('linked local file auto-saves, reopens from a durable handle and can be forgotten without deleting the file', async ({ page, browserName }) => {
     test.skip(browserName !== 'chromium', 'Exercises Chromium writable handles with an in-origin file in place of the native picker.');
@@ -257,6 +309,9 @@ test('a browser without writable file handles keeps the browser storage workflow
     if (browserName === 'chromium') await page.addInitScript(() => {
         Object.defineProperty(FileSystemFileHandle.prototype, 'createWritable', { configurable: true, value: undefined });
     });
-    await openCopy(page, await createVault());
+    await selectCopy(page, await createVault());
+    await expect(localFileLink(page)).toHaveCount(0);
+    await unlock(page);
+    await expect(page.locator('.side__vault-location')).toHaveText('Browser storage');
     await expect(localFileLink(page)).toHaveCount(0);
 });

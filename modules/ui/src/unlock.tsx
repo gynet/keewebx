@@ -6,6 +6,7 @@ import { canOpenProvider } from 'comp/app/vault-policy';
 import { VaultApi } from 'comp/app/vault-api';
 import { Storage } from 'storage';
 import { linkedFileIdentity, linkedFileMissing, linkedFilePermission, linkedFileStorage } from 'storage/linked-local-file';
+import type { LocalFileDestination } from 'storage/impl/storage-local-file';
 import { Locale } from 'util/locale';
 import { Icon, Mark } from 'ui-kit/mark';
 import { t } from './i18n';
@@ -14,7 +15,7 @@ import { ImportVault } from './import-vault';
 import { CreateVault } from './create-vault';
 import { SwipeVaultRow } from './swipe-vault-row';
 import { LocalPasskeyUnlock } from './local-passkey-unlock';
-import { canUseLocalPasskeys, hasLocalPasskey } from './local-passkeys';
+import { canUseLocalPasskeys, hasLocalPasskey, unlockWithLocalPasskey } from './local-passkeys';
 import { SidebarToggle, useSidebarCollapse } from './sidebar-collapse';
 import { PanelResizer } from 'ui-kit/panel-resizer';
 import { ProviderOpen, browsableProviders, type ProviderItem } from './provider-open';
@@ -28,6 +29,8 @@ import { removeRecent } from './recent-removal';
 import { webDavAddress } from 'comp/app/webdav-address';
 import { webDavError } from './webdav-error';
 import { localVaultLocation, vaultLocationIcon } from './vault-location';
+import { canLinkLocalFile, changeLocalFileLink, LocalFileCheckbox, localFileChangeGuard, reportLocalFileLinkFailure, selectLocalFile } from './local-file-link';
+import { confirmDatabasePassword } from './confirm-database-password';
 import './start-flows.css';
 import './unlock.css';
 
@@ -365,7 +368,17 @@ function UnlockCard({ model, pane, onUnlock, onCancel, capturePasskeySetup, canO
 }) {
     const mounted = useRef(true);
     const canceled = useRef(false);
-    useLayoutEffect(() => () => { mounted.current = false; }, []);
+    const opening = useRef(false);
+    const destination = useRef<LocalFileDestination>();
+    const clearDestination = () => {
+        if (destination.current) Storage[linkedFileStorage].abandon(destination.current.id);
+        destination.current = undefined;
+    };
+    useLayoutEffect(() => () => {
+        mounted.current = false;
+        // The first successful open can unmount this card before its promise resumes.
+        if (!opening.current) clearDestination();
+    }, []);
     const admission = () => mounted.current && canOpen?.() !== false &&
         (pane.kind === 'recent' || (pane.kind === 'file' ? model.settings.canOpen : canOpenProvider(pane.kind === 'provider-unlock' ? pane.provider : 'webdav')));
     const [setupAfterUnlock, setSetupAfterUnlock] = useState(false);
@@ -381,6 +394,9 @@ function UnlockCard({ model, pane, onUnlock, onCancel, capturePasskeySetup, canO
     };
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
+    const [choosingLocalFile, setChoosingLocalFile] = useState(false);
+    const [destinationName, setDestinationName] = useState('');
+    const [destinationError, setDestinationError] = useState('');
     const passwordInput = useRef<HTMLInputElement>(null);
     useLayoutEffect(() => {
         if (passwordVisible && !busy) passwordInput.current?.focus();
@@ -398,7 +414,7 @@ function UnlockCard({ model, pane, onUnlock, onCancel, capturePasskeySetup, canO
     const [keyFile, setKeyFile] = useState<{ name: string; data: string } | null>(pane.kind === 'file' ? pane.key ?? null : null);
     const [readingKey, setReadingKey] = useState(false);
     const keyInput = useRef<HTMLInputElement>(null);
-    useLayoutEffect(() => { onBusyChange(busy); return () => onBusyChange(false); }, [busy]);
+    useLayoutEffect(() => { onBusyChange(busy || choosingLocalFile); return () => onBusyChange(false); }, [busy, choosingLocalFile]);
     const name =
         pane.kind === 'recent'
             ? pane.file.name
@@ -409,42 +425,94 @@ function UnlockCard({ model, pane, onUnlock, onCancel, capturePasskeySetup, canO
         : pane.kind === 'provider-unlock' && pane.provider === linkedFileStorage ? pane.item.path : undefined;
     const linkedRecovery = !!(linkedPath && info?.modified && !info.cacheInvalid);
     const sub =
-        linkedPath ? t('Linked local file') : pane.kind === 'recent' ? where(pane.file) : pane.kind === 'file' ? t('Browser copy') : pane.kind === 'provider-unlock' ? t((Locale as Record<string, string>)[pane.provider] || pane.provider) : t('WebDAV');
+        linkedPath ? t('Linked local file') : pane.kind === 'recent' ? where(pane.file) : pane.kind === 'file' ? t('Browser storage') : pane.kind === 'provider-unlock' ? t((Locale as Record<string, string>)[pane.provider] || pane.provider) : t('WebDAV');
+
+    const localLinkAvailable = (pane.kind === 'file' || (pane.kind === 'recent' && !!info && !info.storage)) && canLinkLocalFile(model);
+    const chooseDestination = async (checked: boolean) => {
+        if (busy || choosingLocalFile || !admission() || !localLinkAvailable) return;
+        clearDestination();
+        setDestinationName('');
+        setDestinationError('');
+        if (!checked) return;
+        const access = getSessionAccess(model), epoch = access.epoch;
+        const current = () => admission() && access.state === 'open' && access.isCurrent(epoch) && canLinkLocalFile(model);
+        setChoosingLocalFile(true);
+        try {
+            const selected = await selectLocalFile(model, name, current);
+            if (!current()) {
+                Storage[linkedFileStorage].abandon(selected.id);
+                return;
+            }
+            destination.current = selected;
+            setDestinationName(selected.name);
+        } catch (error) {
+            if (current() && !(error instanceof DOMException && error.name === 'AbortError')) {
+                setDestinationError(t(error instanceof Error ? error.message : String(error)));
+            }
+        } finally {
+            if (mounted.current) setChoosingLocalFile(false);
+        }
+    };
+
+    const finishUnlock = async (open: () => Promise<unknown>, navigateToSetup?: (id: string) => void) => {
+        const access = getSessionAccess(model), epoch = access.epoch;
+        opening.current = true;
+        try {
+            const id = await open();
+            const file = typeof id === 'string' ? model.files.get(id) : undefined;
+            // The open pipeline checked admission before publishing this file. A normal
+            // unmount after publication must still complete the selected destination.
+            const current = () => !canceled.current && access.state === 'open' && access.isCurrent(epoch) &&
+                canOpen?.() !== false && !!file?.active && model.files.get(file.id) === file;
+            if (!file || !current()) return;
+            if (destination.current) {
+                const target = destination.current;
+                try {
+                    const canLink = localFileChangeGuard(model, file, () => current() && canLinkLocalFile(model));
+                    if (confirmDatabasePassword(model, file, canLink)) await changeLocalFileLink(model, file, target, canLink);
+                } catch (error) {
+                    if (current()) reportLocalFileLinkFailure(file, error);
+                } finally {
+                    clearDestination();
+                }
+            }
+            if (!current()) return;
+            navigateToSetup?.(file.id);
+            onOpened?.();
+        } finally {
+            opening.current = false;
+            if (!mounted.current) clearDestination();
+        }
+    };
 
     const unlock = async (e: Event) => {
         e.preventDefault();
-        if (busy || readingKey || !admission()) return;
+        if (busy || opening.current || readingKey || choosingLocalFile || !admission()) return;
         onUnlock();
-        const access = getSessionAccess(model), epoch = access.epoch;
         setBusy(true);
         setMessage('');
         try {
-            if (linkedPath && !linkedRecovery && !await Storage[linkedFileStorage].requestAccess(linkedPath)) {
-                throw new Error(linkedFilePermission);
-            }
-            access.assertOpen(epoch);
-            if (!admission()) throw new Error('Open canceled');
-            const navigateToSetup = capturePasskeySetup();
-            let result: unknown;
-            const key = keyFile ? { keyFileData: keyFile.data, keyFileName: keyFile.name } : {};
-            if (pane.kind === 'recent') {
-                result = await VaultApi.unlock({ id: pane.file.id, password, ...key, canOpen: admission });
-            } else if (pane.kind === 'file') {
-                result = await VaultApi.openData({ name: pane.name, data: pane.data, password, ...key, canOpen: admission });
-            } else if (pane.kind === 'provider-unlock') {
-                result = await VaultApi.openProvider({ ...pane.item, storage: pane.provider, password, ...key, canOpen: admission });
-            } else {
-                result = await VaultApi.openWebDav({ url: pane.url, user: pane.user, pass: pane.pass, password, ...key, canOpen: admission });
-            }
-            // Admission is checked by the shared open pipeline before publication.
-            // A successful first open unmounts this card before the promise resumes;
-            // that teardown must not discard the requested post-open navigation.
-            const id = (result as { openedFileId?: unknown })?.openedFileId;
-            const file = typeof id === 'string' ? model.files.get(id) : undefined;
-            if (canceled.current || !access.isCurrent(epoch) || access.state !== 'open' ||
-                canOpen?.() === false || !file?.active) return;
-            if (setupAfterUnlock) navigateToSetup(file.id);
-            onOpened?.();
+            const access = getSessionAccess(model), epoch = access.epoch;
+            await finishUnlock(async () => {
+                if (linkedPath && !linkedRecovery && !await Storage[linkedFileStorage].requestAccess(linkedPath)) {
+                    throw new Error(linkedFilePermission);
+                }
+                access.assertOpen(epoch);
+                if (!admission()) throw new Error('Open canceled');
+                const credentials = { password, canOpen: admission,
+                    ...(keyFile && { keyFileData: keyFile.data, keyFileName: keyFile.name }) };
+                let result: unknown;
+                if (pane.kind === 'recent') {
+                    result = await VaultApi.unlock({ id: pane.file.id, ...credentials });
+                } else if (pane.kind === 'file') {
+                    result = await VaultApi.openData({ name: pane.name, data: pane.data, ...credentials });
+                } else if (pane.kind === 'provider-unlock') {
+                    result = await VaultApi.openProvider({ ...pane.item, storage: pane.provider, ...credentials });
+                } else {
+                    result = await VaultApi.openWebDav({ url: pane.url, user: pane.user, pass: pane.pass, ...credentials });
+                }
+                return (result as { openedFileId?: unknown })?.openedFileId;
+            }, setupAfterUnlock ? capturePasskeySetup() : undefined);
         } catch (err) {
             if (!mounted.current) return;
             const msg = err instanceof Error ? err.message : String(err);
@@ -494,7 +562,6 @@ function UnlockCard({ model, pane, onUnlock, onCancel, capturePasskeySetup, canO
             {linkedPath && <p class="unlock-card__help">{t(linkedRecovery
                 ? 'Unlock to recover changes waiting to be saved to the linked file.'
                 : 'Changes are saved to the selected file.')}</p>}
-            {pane.kind === 'file' && <p class="unlock-card__help">{t('Download KDBX to save your edits to a separate file.')}</p>}
             <div class="unlock-card__password" id="unlock-password-fields" hidden={!passwordVisible}>
                 <label class="sr-only" for="password">{t('Master password')}</label>
                 <input
@@ -531,18 +598,26 @@ function UnlockCard({ model, pane, onUnlock, onCancel, capturePasskeySetup, canO
             </details>}
             {error && (pane.kind === 'webdav-unlock' || (pane.kind === 'recent' && pane.file.storage === 'webdav')) &&
                 <button type="button" class="pill" onClick={() => onEditConnection(pane.kind === 'webdav-unlock' ? pane.url : pane.file.path ?? '')}>{t('Edit connection')}</button>}
-            {passwordVisible && <button class="pill pill--primary pill--block unlock-card__action" id="unlock" disabled={busy || readingKey}>
+            {localLinkAvailable && <LocalFileCheckbox checked={!!destinationName} busy={choosingLocalFile} disabled={busy || readingKey}
+                onChange={checked => void chooseDestination(checked)} error={destinationError}
+                description={destinationName ? t('After unlocking, save changes to {}.', destinationName) : t('Save changes to a new KDBX file on this device.')} />}
+            {passwordVisible && <button class="pill pill--primary pill--block unlock-card__action" id="unlock" disabled={busy || readingKey || choosingLocalFile}>
                 {busy ? t('Unlocking…') : t('Unlock with password')}
             </button>}
             <LocalPasskeyUnlock model={model} id={pane.kind === 'recent' ? pane.file.id : undefined}
-                setupAfterUnlock={setupAfterUnlock} onSetupChange={setSetupAfterUnlock} canOpen={admission} onOpened={onOpened}
-                keyFile={keyFile} busy={busy || readingKey} setBusy={setBusy} setMessage={setMessage} onAttempt={onUnlock}
+                setupAfterUnlock={setupAfterUnlock} onSetupChange={setSetupAfterUnlock}
+                unlockPasskey={id => finishUnlock(async () => {
+                    await unlockWithLocalPasskey(model, id, keyFile, admission);
+                    return id;
+                })}
+                busy={busy || readingKey || choosingLocalFile} setBusy={setBusy} setMessage={setMessage} onAttempt={onUnlock}
                 passwordVisible={passwordVisible} onPasswordMode={setPasswordMode}
                 optionsOpen={!!error} onForgot={() => { setPasswordMode(true); passwordInput.current?.focus(); }}
                 options={!keyVisible && keyControl} />
             <button type="button" class="link unlock-card__cancel" onClick={() => {
                 canceled.current = true;
                 mounted.current = false;
+                clearDestination();
                 onCancel();
             }}>{t('Cancel unlock')}</button>
         </form>
