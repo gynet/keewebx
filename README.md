@@ -8,7 +8,7 @@
 
 [Open your vault](https://keewebx.app/app) · [Download for offline use](https://github.com/gynet/keewebx/releases/latest) · [Try the demo](https://keewebx.app/demo)
 
-Download and extract a release, then open `index.html` to run KeeWebX offline. You can also serve the same files from any static host. Your vault is a standard `.kdbx` file you can back up, move between devices, and open in another compatible KeePass client. WebDAV sync is optional and uses a server you choose.
+Want to run KeeWebX offline? Grab the release ZIP, unzip it, and double-click `index.html`. You're good to go. You can serve the same files from any static host. Your vault is a standard `.kdbx` file you can back up, move between devices, and open in another compatible KeePass app. If you want to sync, pick your own WebDAV server.
 
 <p align="center">
   <img src="screenshots/colorful-tags.png" alt="KeeWebX with the demo vault open on desktop" width="72%">
@@ -25,7 +25,7 @@ Download and extract a release, then open `index.html` to run KeeWebX offline. Y
 
 Download `keewebx-new-<version>.zip` or `.tar.gz` from [Releases](https://github.com/gynet/keewebx/releases/latest), verify its accompanying SHA-256 checksum, and extract the complete archive.
 
-Double-click `index.html` to open KeeWebX directly. To run a local HTTP server, install [Node.js](https://nodejs.org/en/download) and run this command from the extracted directory.
+Double-click `index.html` to open KeeWebX in your browser. Want to run it on localhost? With [Node.js](https://nodejs.org/en/download) installed, run this from the extracted folder.
 
 ```sh
 npx http-server . -a 127.0.0.1 -p 8080
