@@ -91,3 +91,13 @@ test('a stopped transport can restart while its Core extension is mounted', () =
     expect(listenerAdds.mock.calls).toEqual(listenerRemoves.mock.calls);
     expect(() => connector.start()).toThrow('Connector must be initialized');
 });
+
+test('pausing announces suspended access, and resuming announces current vault access', () => {
+    const openAccess: ProtocolAccess = { ...access, snapshot: () => ({ open: true, epoch: 0 }) };
+    const dispose = connector.init(model, ui, openAccess);
+    connector.stop();
+    expect(postMessage.mock.calls.map(([event]) => event.action)).toEqual(['database-unlocked', 'database-locked']);
+    connector.start();
+    expect(postMessage.mock.calls.at(-1)?.[0]?.action).toBe('database-unlocked');
+    dispose();
+});

@@ -40,7 +40,7 @@ export function createExtensionSessionsApi(model: AppModel): ExtensionSessionsAp
 }
 
 export function ExtensionSessions({ model, api: providedApi, onBack }: {
-    model: AppModel; api?: ExtensionSessionsApi; onBack(): void;
+    model: AppModel; api?: ExtensionSessionsApi; onBack?(): void;
 }) {
     const api = useMemo(() => providedApi ?? createExtensionSessionsApi(model), [providedApi, model]);
     const [approvals, setApprovals] = useState(() => api.getApprovals());
@@ -66,7 +66,7 @@ export function ExtensionSessions({ model, api: providedApi, onBack }: {
         } catch { setError(t('This session changed or access is suspended. Reopen extension settings to continue.')); }
     };
     return <section aria-label={t('Browser extension sessions')}>
-        <button class="pill" type="button" onClick={onBack}><Icon name="back" size={16} /> {t('Back to settings')}</button>
+        {onBack && <button class="pill" type="button" onClick={onBack}><Icon name="back" size={16} /> {t('Back to settings')}</button>}
         <h2>{t('Browser extension sessions')}</h2>
         {!providedApi && <p role="status">{t('Browser extension connections are not enabled in this interface yet.')}</p>}
         {!sessions.length ? <p role="status">{t('No browser extension sessions')}</p> : <>

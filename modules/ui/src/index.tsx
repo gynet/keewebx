@@ -213,7 +213,8 @@ function App({ model }: { model: AppModel }) {
         {connect.enabled && <NewProtocolUiHost controller={connect.prompts} />}
         <SaveVerificationWarning model={model} version={version} suspended={!!gate} />
         {canUseAppUpdates() && <UpdateNotice canReload={!model.files.hasOpenFiles() && !gate} />}
-        {!model.files.hasOpenFiles() && !gate ? settingsOpen && model.settings.canOpenSettings ? <Settings model={model} onBack={() => setSettingsOpen(false)} /> :
+        {!model.files.hasOpenFiles() && !gate ? settingsOpen && model.settings.canOpenSettings
+            ? <Settings model={model} browserConnections={connect.control} onBack={() => setSettingsOpen(false)} /> :
         <div class="app-workspace"><WebDavSyncAlert notices={lockedSyncNotices} /><div class="app-workspace__body"><Unlock model={model}
             onSettings={() => { if (model.settings.canOpenSettings) setSettingsOpen(true); }}
             onPasskeySetup={(id) => { if (model.settings.canOpenSettings) { setCredentialSettingsId(undefined); setPasskeySettingsId(id); setSettingsOpen(true); } }}
@@ -269,7 +270,9 @@ function App({ model }: { model: AppModel }) {
             onOpenAnother={() => { if (access.state === 'open') setOpeningAnother(true); }}
         />
         </div>
-        {settingsOpen && model.settings.canOpenSettings && <Settings model={model} onCloseVault={closeFile} passkeyVaultId={passkeySettingsId} credentialVaultId={credentialSettingsId} extensionSessions={connect.sessions} onBack={() => { if (confirmDiscardDrafts('database')) setSettingsOpen(false); }} />}
+        {settingsOpen && model.settings.canOpenSettings && <Settings model={model} onCloseVault={closeFile}
+            passkeyVaultId={passkeySettingsId} credentialVaultId={credentialSettingsId} extensionSessions={connect.sessions}
+            browserConnections={connect.control} onBack={() => { if (confirmDiscardDrafts('database')) setSettingsOpen(false); }} />}
         </div>
         </div>
         </>}

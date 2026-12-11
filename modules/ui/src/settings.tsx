@@ -9,7 +9,7 @@ import type { FileModel } from 'models/file-model';
 import type { AppModel } from 'models/app-model';
 import { ImportVault } from './import-vault';
 import { DatabaseSettingsEditor } from './database-settings';
-import { CoreConnectSettings, type ExtensionSessionsApi } from './core-extensions/connect';
+import { CoreConnectSettings, type BrowserConnectionControl, type ExtensionSessionsApi } from './core-extensions/connect';
 import { discardPendingDrafts } from './pending-drafts';
 import { GeneralPreferences } from './general-preferences';
 import { StoragePreferences } from './storage-preferences';
@@ -41,8 +41,9 @@ const SECTIONS = [
 ] as const;
 export type SettingsSection = typeof SECTIONS[number][0];
 
-export function Settings({ onBack, model, extensionSessions, initialSection = 'appearance', passkeyVaultId, credentialVaultId, onCloseVault }: {
-    onBack: () => void; model: AppModel; extensionSessions?: ExtensionSessionsApi; initialSection?: SettingsSection; passkeyVaultId?: string; credentialVaultId?: string; onCloseVault?(file: FileModel): void;
+export function Settings({ onBack, model, extensionSessions, browserConnections, initialSection = 'appearance', passkeyVaultId, credentialVaultId, onCloseVault }: {
+    onBack: () => void; model: AppModel; extensionSessions?: ExtensionSessionsApi; browserConnections?: BrowserConnectionControl;
+    initialSection?: SettingsSection; passkeyVaultId?: string; credentialVaultId?: string; onCloseVault?(file: FileModel): void;
 }) {
     const [section, setSection] = useState<SettingsSection>(initialSection);
     const [browseRequest, requestBrowse] = useState(0);
@@ -170,7 +171,7 @@ export function Settings({ onBack, model, extensionSessions, initialSection = 'a
                         <ExtensionManager browseRequest={browseRequest} onAppearance={() => select('appearance', true)}
                             onStorage={() => select('saving', true)}
                             onLocalFiles={() => model.files.hasOpenFiles() ? select('database', true) : onBack()}
-                            connect={<CoreConnectSettings model={model} sessions={extensionSessions} onBack={() => select('appearance')} />} />
+                            connect={<CoreConnectSettings model={model} sessions={extensionSessions} control={browserConnections} />} />
                     </section>
                     <section id="settings-panel-database" role="tabpanel" aria-labelledby="settings-tab-database" hidden={section !== 'database'}>
                     <h2 class="group-title">{t('Database settings')}</h2>

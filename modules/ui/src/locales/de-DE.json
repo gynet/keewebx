@@ -1360,5 +1360,10 @@
   "Update and apply": "Aktualisieren und anwenden",
   "Use built-in theme": "Integriertes Design verwenden",
   "Vault workspace theme": "Design des Tresorbereichs",
-  "Workspace colors": "Farben des Arbeitsbereichs"
+  "Workspace colors": "Farben des Arbeitsbereichs",
+  "Allow browser extension connections": "Verbindungen mit Browser-Erweiterungen erlauben",
+  "Browser connections are paused.": "Browserverbindungen sind pausiert.",
+  "Browser connections are paused for this tab. The change could not be saved.": "Browserverbindungen sind in diesem Tab pausiert. Die Änderung konnte nicht gespeichert werden.",
+  "KeeWebX could not save the browser connection setting.": "KeeWebX konnte die Einstellung für Browserverbindungen nicht speichern.",
+  "KeeWebX could not start browser connections.": "KeeWebX konnte keine Browserverbindungen starten."
 }

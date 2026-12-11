@@ -323,6 +323,37 @@ test('New session Disconnect preserves approval and permits real client reconnec
     await afterDisconnect.close();
 });
 
+test('pausing browser connections clears live sessions and preserves approval across app reload', async () => {
+    const url = ORIGIN + '/next.html';
+    await configure(url);
+    const app = await appDemo(url);
+    const site = await sitePage();
+    const first = await popup(site);
+    await approve(app);
+    await connected(first);
+    await first.close();
+    await sessions(app);
+    const availability = app.getByRole('checkbox', { name: 'Allow browser extension connections', exact: true });
+    await expect(availability).toBeChecked();
+    await expect(app.getByRole('button', { name: 'Disconnect session', exact: true })).toBeVisible();
+    await availability.uncheck();
+    await expect(app.getByText('Browser connections are paused.', { exact: true })).toBeVisible();
+    await expect(app.getByText('No browser extension sessions', { exact: true })).toBeVisible();
+    await expect(app.getByRole('button', { name: 'Forget approval', exact: true })).toBeVisible();
+
+    await app.reload();
+    await app.locator('#open-demo').click();
+    await expect(app.locator('.entry-row').first()).toBeVisible();
+    await sessions(app);
+    await expect(availability).not.toBeChecked();
+    await expect(app.getByText('No browser extension sessions', { exact: true })).toBeVisible();
+    await availability.check();
+    const again = await popup(site);
+    await connected(again);
+    await expect(app.getByRole('dialog', { name: 'Allow browser extension access', exact: true })).toHaveCount(0);
+    await again.close();
+});
+
 async function encryptedFixture() {
     kdbx.CryptoEngine.setArgon2Impl(argon2);
     const db = kdbx.Kdbx.create(

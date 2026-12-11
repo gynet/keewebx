@@ -78,6 +78,12 @@ interface BrowserWindowMessageEventData {
     [key: string]: unknown;
 }
 
+function announceAccess(open: boolean): void {
+    const action = open ? 'database-unlocked' : 'database-locked';
+    try { postMessage({ kwConnect: 'state', action }, location.origin === 'null' ? '*' : location.origin); }
+    catch (error) { logger.error('Error posting browser extension state', error); }
+}
+
 const BrowserExtensionConnector = {
     started: false,
     logger,
@@ -120,6 +126,7 @@ const BrowserExtensionConnector = {
     },
 
     stop(): void {
+        const wasListening = this.started;
         this.started = false;
         ++transportGeneration;
         clearReceipts();
@@ -132,6 +139,7 @@ const BrowserExtensionConnector = {
 
         ProtocolImpl.cleanup();
         connections.clear();
+        if (wasListening) announceAccess(false);
     },
 
     startWebMessageListener(): void {
@@ -322,9 +330,7 @@ const BrowserExtensionConnector = {
         if (!this.started || !initVars) return;
         // Lifecycle state is independent of webPort: locking resets that bridge
         // before file-opened (or recovery) can announce the next unlock.
-        const action = initVars.access.snapshot().open ? 'database-unlocked' : 'database-locked';
-        try { postMessage({ kwConnect: 'state', action }, location.origin === 'null' ? '*' : location.origin); }
-        catch (error) { logger.error('Error posting browser extension state', error); }
+        announceAccess(initVars.access.snapshot().open);
     },
 
     get sessions() {

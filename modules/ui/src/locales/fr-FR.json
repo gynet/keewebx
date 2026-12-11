@@ -1360,5 +1360,10 @@
   "Update and apply": "Mettre à jour et appliquer",
   "Use built-in theme": "Utiliser le thème intégré",
   "Vault workspace theme": "Thème de l’espace du coffre",
-  "Workspace colors": "Couleurs de l’espace de travail"
+  "Workspace colors": "Couleurs de l’espace de travail",
+  "Allow browser extension connections": "Autoriser les connexions des extensions de navigateur",
+  "Browser connections are paused.": "Les connexions du navigateur sont en pause.",
+  "Browser connections are paused for this tab. The change could not be saved.": "Les connexions du navigateur sont en pause pour cet onglet. La modification n’a pas pu être enregistrée.",
+  "KeeWebX could not save the browser connection setting.": "KeeWebX n’a pas pu enregistrer le réglage de connexion au navigateur.",
+  "KeeWebX could not start browser connections.": "KeeWebX n’a pas pu démarrer les connexions du navigateur."
 }
