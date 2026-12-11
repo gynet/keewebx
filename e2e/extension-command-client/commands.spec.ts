@@ -59,7 +59,7 @@ async function consent() {
 }
 async function sessions() {
     await activateVaultUtility(app, 'Settings');
-    await app.getByRole('tab', { name: 'Browser extension', exact: true }).click();
+    await app.getByRole('tab', { name: 'Extensions', exact: true }).click();
     return app.getByRole('region', { name: 'Browser extension sessions', exact: true });
 }
 async function back() { await app.getByRole('button', { name: 'Back to vault', exact: true }).filter({ visible: true }).click(); }
