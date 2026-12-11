@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import * as kdbx from '../../modules/db/lib';
 import { argon2 } from '../../modules/db/test/test-support/argon2';
-import { activateVaultUtility } from './vault-utilities';
+import { activateVaultUtility, openStartAutoSave } from './vault-utilities';
 
 const proof = Buffer.from([0, 1, 128, 200, 255, 0, 42]);
 const historyProof = Buffer.from([255, 17, 0, 88]);
@@ -368,9 +368,9 @@ test('a real encrypted destination revision invalidates the open picker without 
     await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
     try {
         await page.clock.install();
-        await page.goto('/index.html?ui=classic');
-        await page.locator('#open__icon-more').click(); await page.locator('#open__icon-settings').click();
-        await page.locator('#settings__general-auto-save-interval').selectOption('1');
+        await page.goto('/next.html');
+        const autoSave = await openStartAutoSave(page);
+        await autoSave.selectOption('1');
         await page.clock.runFor(100);
         await openPair(page, a, b, `http://127.0.0.1:${(server.address() as AddressInfo).port}/Destination.kdbx`);
         await begin(page, b);

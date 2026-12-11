@@ -1,5 +1,5 @@
 import { activateEntryAction, recycleEntry } from '../entry-actions';
-import { activateVaultUtility } from './vault-utilities';
+import { activateVaultUtility, openStartAutoSave } from './vault-utilities';
 import { test, expect, type Page, type Locator } from '@playwright/test';
 import { writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -244,9 +244,10 @@ test.describe('New entry clone and sort', () => {
     test('stale clone after encrypted remote movement cannot create or write a copy', async ({ page }) => {
         const source = await fixture(); const dav = await peer(source);
         try {
-            await page.clock.install(); await page.goto('/index.html?ui=classic');
-            await page.locator('#open__icon-more').click(); await page.locator('#open__icon-settings').click();
-            await page.locator('#settings__general-auto-save-interval').selectOption('1'); await page.clock.runFor(100);
+            await page.clock.install(); await page.goto('/next.html');
+            const autoSave = await openStartAutoSave(page);
+            await autoSave.selectOption('1');
+            await page.clock.runFor(100);
             await page.goto('/next.html'); await page.locator('#open-webdav').click();
             await page.locator('#webdav-url').fill(dav.url); await page.locator('#webdav-user').fill('tester');
             await page.locator('#webdav-pass').fill('disposable'); await page.locator('#webdav-next').click();
@@ -265,9 +266,10 @@ test.describe('New entry clone and sort', () => {
     });
     test('idle recovery invalidates the old clone confirmation without creating an entry', async ({ page }) => {
         const source = await fixture();
-        await page.clock.install(); await page.goto('/index.html?ui=classic');
-        await page.locator('#open__icon-more').click(); await page.locator('#open__icon-settings').click();
-        await page.locator('#settings__general-auto-save-interval').selectOption('0'); await page.clock.runFor(100);
+        await page.clock.install(); await page.goto('/next.html');
+        const autoSave = await openStartAutoSave(page);
+        await autoSave.selectOption('0');
+        await page.clock.runFor(100);
         await open(page, source);
         await activateVaultUtility(page, 'Settings');
         await page.getByRole('tab', { name: 'Security', exact: true }).click();

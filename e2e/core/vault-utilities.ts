@@ -45,3 +45,9 @@ export async function revealVaultTheme(page: Page) {
     await activateVaultUtility(page, 'Theme');
     return page.getByRole('dialog', { name: 'Theme', exact: true }).getByRole('combobox', { name: 'Theme', exact: true });
 }
+
+export async function openStartAutoSave(page: Page) {
+    await activateVaultUtility(page, 'Settings', { start: true });
+    await page.getByRole('tab', { name: 'Saving and content', exact: true }).click();
+    return page.getByRole('combobox', { name: 'Auto-save and sync', exact: true });
+}

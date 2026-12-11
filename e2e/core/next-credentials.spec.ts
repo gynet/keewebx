@@ -1,4 +1,4 @@
-import { activateVaultUtility } from './vault-utilities';
+import { activateVaultUtility, openStartAutoSave } from './vault-utilities';
 import { test, expect, type Page, type Download } from '@playwright/test';
 import { createServer } from 'node:http';
 import { writeFileSync } from 'node:fs';
@@ -20,14 +20,11 @@ const settings = (page: Page) => page.getByRole('form', { name: /^Database setti
 // Use the supported shared settings UI: automatic timers must not move the reset baseline
 // while the test independently decrypts snapshots. Explicit Save remains exercised below.
 async function disableAutomaticSave(page: Page) {
-    await page.goto('/index.html?ui=classic');
-    if (!(await page.locator('#open__icon-settings').isVisible())) await page.locator('#open__icon-more').click();
-    await page.locator('#open__icon-settings').click();
-    await page.locator('#settings__general-auto-save-interval').selectOption('0');
+    await page.goto('/next.html');
+    const autoSave = await openStartAutoSave(page);
+    await autoSave.selectOption('0');
     await page.reload();
-    if (!(await page.locator('#open__icon-settings').isVisible())) await page.locator('#open__icon-more').click();
-    await page.locator('#open__icon-settings').click();
-    await expect(page.locator('#settings__general-auto-save-interval')).toHaveValue('0');
+    await expect(await openStartAutoSave(page)).toHaveValue('0');
 }
 
 async function fixture() {

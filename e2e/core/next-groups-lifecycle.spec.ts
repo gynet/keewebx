@@ -1,4 +1,4 @@
-import { activateVaultUtility } from './vault-utilities';
+import { activateVaultUtility, openStartAutoSave } from './vault-utilities';
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -719,10 +719,9 @@ for (const action of ['Move group', 'Restore group', 'Permanently delete group',
         const dav = await groupPeer(source);
         try {
             await page.clock.install();
-            await page.goto('/index.html?ui=classic');
-            await page.locator('#open__icon-more').click();
-            await page.locator('#open__icon-settings').click();
-            await page.locator('#settings__general-auto-save-interval').selectOption('1');
+            await page.goto('/next.html');
+            const autoSave = await openStartAutoSave(page);
+            await autoSave.selectOption('1');
             await page.clock.runFor(100);
             await page.goto('/next.html');
             await page.locator('#open-webdav').click();
@@ -807,9 +806,10 @@ test('group action cannot cross lock recovery or apply a retained hidden confirm
     test.setTimeout(120_000);
     const source = await fixture();
     await page.clock.install();
-    await page.goto('/index.html?ui=classic');
-    await page.locator('#open__icon-more').click(); await page.locator('#open__icon-settings').click();
-    await page.locator('#settings__general-auto-save-interval').selectOption('0'); await page.clock.runFor(100);
+    await page.goto('/next.html');
+    const autoSave = await openStartAutoSave(page);
+    await autoSave.selectOption('0');
+    await page.clock.runFor(100);
     await openFixture(page, source);
     await page.locator('#open-settings').click(); await page.getByRole('tab', { name: 'Security', exact: true }).click();
     await page.locator('#setting-auto-lock').selectOption('5'); await page.locator('#settings-back').click();

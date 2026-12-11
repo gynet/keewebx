@@ -1,5 +1,5 @@
 import { activateEntryAction } from '../entry-actions';
-import { activateVaultUtility } from './vault-utilities';
+import { activateVaultUtility, openStartAutoSave } from './vault-utilities';
 import { test, expect, type Page, type Locator } from '@playwright/test';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -358,10 +358,9 @@ test.describe('New entry history', () => {
             const dav = await peer(source);
             try {
                 await page.clock.install();
-                await page.goto('/index.html?ui=classic');
-                await page.locator('#open__icon-more').click();
-                await page.locator('#open__icon-settings').click();
-                await page.locator('#settings__general-auto-save-interval').selectOption('1');
+                await page.goto('/next.html');
+                const autoSave = await openStartAutoSave(page);
+                await autoSave.selectOption('1');
                 await page.clock.runFor(100);
                 await page.goto('/next.html');
                 await page.locator('#open-webdav').click();
