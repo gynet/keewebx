@@ -136,10 +136,10 @@ async function settings(page: Page) {
 
 async function enablePeriodicSync(page: Page) {
     await page.clock.install();
-    await page.goto('/index.html?ui=classic');
-    await page.locator('#open__icon-more').click();
-    await page.locator('#open__icon-settings').click();
-    await page.locator('#settings__general-auto-save-interval').selectOption('1');
+    await page.goto('/next.html');
+    await page.locator('#open-settings').click();
+    await page.getByRole('tab', { name: 'Saving and content', exact: true }).click();
+    await page.getByRole('combobox', { name: 'Auto-save and sync', exact: true }).selectOption('1');
     // Give the normal settings persistence timer a turn before navigation.
     await page.clock.runFor(100);
 }

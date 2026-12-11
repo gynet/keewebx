@@ -1,9 +1,13 @@
-import { afterEach, expect, test } from 'bun:test';
-import { prepareInstanceReturn, returnToInstance } from '../src/app-instance-return';
+import { afterEach, expect, mock, test } from 'bun:test';
 import { APP_INSTANCE_MARK } from '../src/app-instance';
+
+let appUpdatesEnabled = true;
+mock.module('comp/browser/app-update-policy', () => ({ canUseAppUpdates: () => appUpdatesEnabled }));
+const { prepareInstanceReturn, returnToInstance } = await import('../src/app-instance-return');
 
 const original = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
 afterEach(() => {
+    appUpdatesEnabled = true;
     if (original) Object.defineProperty(globalThis, 'navigator', original);
     else delete (globalThis as any).navigator;
 });
@@ -31,6 +35,15 @@ test('an exact existing worker is updated without creating another registration'
     navigatorWith({ getRegistration: async () => connect, register: () => { throw new Error('Unexpected registration'); } });
     expect(await prepareInstanceReturn('https://keewebx.app/next.html')).toBe(connect as any);
     expect(updated).toBe(1);
+});
+
+test('offline builds reuse the Connect worker without checking for an update', async () => {
+    appUpdatesEnabled = false;
+    let updated = 0;
+    const connect = { scope: 'https://keewebx.app/connect-port/', active: { scriptURL: url }, update: async () => { updated++; } };
+    navigatorWith({ getRegistration: async () => connect, register: () => { throw new Error('Unexpected registration'); } });
+    expect(await prepareInstanceReturn('https://keewebx.app/next.html')).toBe(connect as unknown as ServiceWorkerRegistration);
+    expect(updated).toBe(0);
 });
 
 test('a disabled worker service gives a manual fallback', async () => {

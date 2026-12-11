@@ -65,7 +65,7 @@ for (const mobile of [false, true]) test.describe(mobile ? 'Settings tabs at 320
             await expect(page.getByRole('tabpanel', { name, exact: true })).toBeVisible();
         }
         await page.keyboard.press('Tab');
-        await expect(page.getByRole('radio', { name: 'New', exact: true })).toBeFocused();
+        await expect(page.getByRole('combobox', { name: 'Theme', exact: true })).toBeFocused();
     });
 
     test('database drafts survive all category switches and save/export retains encrypted content', async ({ page }) => {

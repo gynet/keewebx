@@ -13,6 +13,9 @@ const offlineEnabled = !process.env.KEEWEBX_STORAGE_NAMESPACE;
 const vaultDir = path.join(rootDir, '../vault');
 const pkg = require('./package.json');
 const extraSource = process.env.KEEWEBX_EXTRA_SOURCE_DIR;
+const connectInstaller = fs.readFileSync(path.join(rootDir, '../extension/userscript/keewebx-connect.user.js'), 'utf8');
+const connectInstallerVersion = /^\/\/ @version\s+(\d+\.\d+\.\d+)$/m.exec(connectInstaller)?.[1];
+if (!connectInstallerVersion) throw new Error('The Connect userscript is missing its version');
 const gitSha = process.env.GITHUB_SHA || process.env.GIT_SHA || (() => {
     try { return execSync('git rev-parse HEAD', { cwd: rootDir }).toString().trim(); }
     catch { return 'unknown'; }
@@ -107,6 +110,7 @@ module.exports = (env, argv) => {
             new webpack.DefinePlugin({
                 __KW_STORAGE_NAMESPACE__: JSON.stringify(process.env.KEEWEBX_STORAGE_NAMESPACE || ''),
                 __KW_NEW_EXTENSION__: process.env.KEEWEBX_NEW_EXTENSION !== '0',
+                __KEEWEBX_CONNECT_INSTALLER_VERSION__: JSON.stringify(connectInstallerVersion),
                 __KEEWEBX_HOSTED_APP_UPDATES__: process.env.KEEWEBX_HOSTED_APP_UPDATES === '1',
                 __KEEWEBX_TEST_APP_UPDATES__: process.env.KEEWEBX_TEST_APP_UPDATES === '1',
                 __KEEWEBX_BUILD_SHA__: JSON.stringify(gitSha),
@@ -148,8 +152,7 @@ module.exports = (env, argv) => {
             { apply(compiler) {
                 compiler.hooks.thisCompilation.tap('ConnectInstaller', compilation => {
                     compilation.hooks.processAssets.tap({ name: 'ConnectInstaller', stage: webpack.Compilation.PROCESS_ASSETS_STAGE_ADDITIONAL }, () => {
-                        compilation.emitAsset('connect-port/keewebx-connect.user.js', new webpack.sources.RawSource(
-                            fs.readFileSync(path.join(rootDir, '../extension/userscript/keewebx-connect.user.js'))), { minimized: true });
+                        compilation.emitAsset('connect-port/keewebx-connect.user.js', new webpack.sources.RawSource(connectInstaller), { minimized: true });
                     });
                 });
             } },
