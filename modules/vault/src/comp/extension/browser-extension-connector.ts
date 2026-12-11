@@ -83,17 +83,20 @@ const BrowserExtensionConnector = {
     logger,
 
     init(appModel: AppModel, ui: ProtocolUi, access: ProtocolAccess): () => void {
-        if (initVars) this.stop();
+        if (this.started) this.stop();
         const vars = { appModel, ui, access, logger, sendEvent: this.sendEvent.bind(this) };
         initVars = vars;
         try {
             this.start();
         } catch (error) {
             this.stop();
+            initVars = undefined;
             throw error;
         }
         return () => {
-            if (initVars === vars) this.stop();
+            if (initVars !== vars) return;
+            if (this.started) this.stop();
+            initVars = undefined;
         };
     },
 
@@ -118,7 +121,6 @@ const BrowserExtensionConnector = {
 
     stop(): void {
         this.started = false;
-        initVars = undefined;
         ++transportGeneration;
         clearReceipts();
         webPort = undefined;

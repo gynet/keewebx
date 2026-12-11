@@ -80,3 +80,14 @@ test('startup failure stops the partial session and allows a subsequent start', 
     dispose();
     expect(connector.started).toBe(false);
 });
+
+test('a stopped transport can restart while its Core extension is mounted', () => {
+    const dispose = connector.init(model, ui, access);
+    connector.stop();
+    connector.start();
+    expect(connector.started).toBe(true);
+    expect(listenerRemoves).toHaveBeenCalledTimes(1);
+    dispose();
+    expect(listenerAdds.mock.calls).toEqual(listenerRemoves.mock.calls);
+    expect(() => connector.start()).toThrow('Connector must be initialized');
+});
