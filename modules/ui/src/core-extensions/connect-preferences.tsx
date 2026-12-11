@@ -1,7 +1,7 @@
 import { useState } from 'preact/hooks';
 import { Links } from 'const/links';
-import { PreferenceCheck } from './app-preferences';
-import { t } from './i18n';
+import { PreferenceCheck } from '../app-preferences';
+import { t } from '../i18n';
 
 declare const __KEEWEBX_CONNECT_INSTALLER_VERSION__: string;
 

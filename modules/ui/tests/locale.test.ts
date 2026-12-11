@@ -37,7 +37,7 @@ test('visible literal UI strings, preference labels and palette names have trans
         else if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken) collect(node.right);
     };
     const root = new URL('../src/', import.meta.url);
-    for (const name of readdirSync(root).filter(name => /\.tsx?$/.test(name))) {
+    for (const name of readdirSync(root, { recursive: true }).filter(name => /\.tsx?$/.test(name))) {
         const source = ts.createSourceFile(name, readFileSync(new URL(name, root), 'utf8'), ts.ScriptTarget.Latest, true);
         const walk = (node: ts.Node) => {
             if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 't' && node.arguments[0]) collect(node.arguments[0]);

@@ -4,7 +4,7 @@ import type { EntryModel } from 'models/entry-model';
 import type { FileModel } from 'models/file-model';
 import type { AttachmentModel } from 'models/attachment-model';
 import { getSessionAccess } from 'comp/app/session-access';
-import { PromptDialog } from './extension-prompts';
+import { PromptDialog } from './prompt-dialog';
 import { t } from './i18n';
 
 export function attachmentBytes(attachment: AttachmentModel): Uint8Array {

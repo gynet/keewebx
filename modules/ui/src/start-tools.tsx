@@ -3,7 +3,7 @@ import type { AppModel } from 'models/app-model';
 import { getSessionAccess } from 'comp/app/session-access';
 import { VaultApi } from 'comp/app/vault-api';
 import { PasswordGeneratorPanel } from './password-generator';
-import { PromptDialog } from './extension-prompts';
+import { PromptDialog } from './prompt-dialog';
 import { t } from './i18n';
 import { commandKey, editingText } from './keyboard';
 import { shortcutKeys } from './keyboard-shortcuts';

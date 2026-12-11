@@ -82,14 +82,19 @@ const BrowserExtensionConnector = {
     started: false,
     logger,
 
-    init(appModel: AppModel, ui: ProtocolUi, access: ProtocolAccess): void {
-        if (this.started) this.stop();
-        const sendEvent = this.sendEvent.bind(this);
-        initVars = { appModel, ui, access, logger, sendEvent };
-
-        if (this.isEnabled()) {
+    init(appModel: AppModel, ui: ProtocolUi, access: ProtocolAccess): () => void {
+        if (initVars) this.stop();
+        const vars = { appModel, ui, access, logger, sendEvent: this.sendEvent.bind(this) };
+        initVars = vars;
+        try {
             this.start();
+        } catch (error) {
+            this.stop();
+            throw error;
         }
+        return () => {
+            if (initVars === vars) this.stop();
+        };
     },
 
     start(): void {
@@ -112,6 +117,8 @@ const BrowserExtensionConnector = {
     },
 
     stop(): void {
+        this.started = false;
+        initVars = undefined;
         ++transportGeneration;
         clearReceipts();
         webPort = undefined;
@@ -123,22 +130,6 @@ const BrowserExtensionConnector = {
 
         ProtocolImpl.cleanup();
         connections.clear();
-
-        this.started = false;
-    },
-
-    appSettingsChanged(): void {
-        if (this.isEnabled()) {
-            if (!this.started) {
-                this.start();
-            }
-        } else if (this.started) {
-            this.stop();
-        }
-    },
-
-    isEnabled(): boolean {
-        return true;
     },
 
     startWebMessageListener(): void {
@@ -319,7 +310,7 @@ const BrowserExtensionConnector = {
     },
 
     sendEvent(data: ProtocolResponse): void {
-        if (!this.started || !this.isEnabled() || !connections.size) {
+        if (!this.started || !connections.size) {
             return;
         }
         this.sendWebResponse(data);

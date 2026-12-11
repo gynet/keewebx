@@ -10,7 +10,7 @@ import { savePendingDrafts } from './pending-drafts';
 import { webDavSyncFailed } from './webdav-sync-alert';
 import { commandKey, editingText, keyboardAvailable } from './keyboard';
 import { PasswordGeneratorPanel } from './password-generator';
-import { PromptDialog } from './extension-prompts';
+import { PromptDialog } from './prompt-dialog';
 import { t } from './i18n';
 import { shortcutKeys } from './keyboard-shortcuts';
 

@@ -7,7 +7,7 @@ import { saveVault, waitForSync } from 'comp/app/vault-files';
 import { saveAsWebDav, webDavDestination } from 'comp/app/webdav-save-as';
 import { beginPendingOperation, waitForPendingOperations } from './pending-operations';
 import { savePendingDrafts } from './pending-drafts';
-import { PromptDialog } from './extension-prompts';
+import { PromptDialog } from './prompt-dialog';
 import { t } from './i18n';
 import { confirmDatabasePassword } from './confirm-database-password';
 

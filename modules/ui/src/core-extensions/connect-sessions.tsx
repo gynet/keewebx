@@ -4,8 +4,8 @@ import { ProtocolImpl, type ClientPermissions } from 'comp/extension/protocol-im
 import { Events } from 'framework/events';
 import { getSessionAccess } from 'comp/app/session-access';
 import { Icon } from 'ui-kit/mark';
-import { PromptDialog } from './extension-prompts';
-import { t } from './i18n';
+import { PromptDialog } from '../prompt-dialog';
+import { t } from '../i18n';
 
 export type ExtensionSession = (typeof ProtocolImpl.sessions)[number];
 

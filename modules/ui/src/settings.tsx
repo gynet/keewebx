@@ -9,7 +9,7 @@ import type { FileModel } from 'models/file-model';
 import type { AppModel } from 'models/app-model';
 import { ImportVault } from './import-vault';
 import { DatabaseSettingsEditor } from './database-settings';
-import { ExtensionSessions, type ExtensionSessionsApi } from './extension-sessions';
+import { CoreConnectSettings, type ExtensionSessionsApi } from './core-extensions/connect';
 import { discardPendingDrafts } from './pending-drafts';
 import { GeneralPreferences } from './general-preferences';
 import { StoragePreferences } from './storage-preferences';
@@ -19,7 +19,6 @@ import { FaviconQuality } from './favicon-import';
 import { TablePreference } from './entry-listing';
 import { StandaloneReload } from './standalone-reload';
 import { DiagnosticsHelp } from './diagnostics-help';
-import { ExtensionPreferences } from './extension-preferences';
 import { ProviderPreferences } from './provider-preferences';
 import { RegisteredStorageSettings } from './storage-extensions';
 
@@ -161,8 +160,7 @@ export function Settings({ onBack, model, extensionSessions, initialSection = 'a
                         <RegisteredStorageSettings model={model} />
                     </section>
                     <section id="settings-panel-extensions" role="tabpanel" aria-labelledby="settings-tab-extensions" hidden={section !== 'extensions'}>
-                        <ExtensionPreferences enabled={!!extensionSessions} />
-                        <ExtensionSessions model={model} api={extensionSessions} onBack={() => select('appearance')} />
+                        <CoreConnectSettings model={model} sessions={extensionSessions} onBack={() => select('appearance')} />
                     </section>
                     <section id="settings-panel-database" role="tabpanel" aria-labelledby="settings-tab-database" hidden={section !== 'database'}>
                     <h2 class="group-title">{t('Database settings')}</h2>

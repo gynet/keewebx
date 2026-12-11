@@ -4,7 +4,7 @@ import type { EntryModel } from 'models/entry-model';
 import type { FileModel } from 'models/file-model';
 import { Events } from 'framework/events';
 import { lifecycleSnapshot, writable } from './lifecycle-guard';
-import { PromptDialog } from './extension-prompts';
+import { PromptDialog } from './prompt-dialog';
 import { t } from './i18n';
 
 export function TemplateDelete({ model, entry, onDeleted }: { model: AppModel; entry: EntryModel; onDeleted(): void }) {

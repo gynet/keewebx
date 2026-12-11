@@ -2,7 +2,7 @@ import { PreferenceEffects } from './app-preferences';
 import 'ui-kit/tokens.css';
 import './styles.css';
 import { render } from 'preact';
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { Events } from 'framework/events';
 import type { AppModel } from 'models/app-model';
 import { saveAndLock, startVault } from 'boot';
@@ -23,12 +23,8 @@ import { LinkedFileSync } from './linked-file-sync';
 import { LocalFileLinkNotice } from './local-file-link';
 import { LockDecision } from './lock-decision';
 import { SaveVerificationWarning } from './save-verification-warning';
-import { createNewProtocolUi } from './extension-ui';
-import { NewProtocolUiHost } from './extension-prompts';
-import { createExtensionSessionsApi } from './extension-sessions';
-import { BrowserExtensionConnector } from 'comp/extension/browser-extension-connector';
+import { useCoreConnect, NewProtocolUiHost } from './core-extensions/connect';
 import { EmbeddedVault } from 'comp/extension/embedded-vault';
-import { createSessionProtocolAccess } from 'comp/extension/protocol-access';
 import { waitForPendingOperations } from './pending-operations';
 import { hasPendingDrafts, savePendingDrafts, confirmDiscardDrafts, discardPendingDrafts } from './pending-drafts';
 import { RemoteKeyRecovery } from './remote-key-recovery';
@@ -44,7 +40,6 @@ import { identifyInstance, prepareInstanceReturn, returnToInstance } from './app
 import { checkStartupUpdate } from './startup-update';
 import { startConnectReceiverObserver } from './connect-receiver-observer';
 
-declare const __KW_NEW_EXTENSION__: boolean;
 declare const __KEEWEBX_BUILD_SHA__: string;
 declare const __KEEWEBX_BUILD_SHA_SHORT__: string;
 declare const __KEEWEBX_BUILD_TIME__: string;
@@ -59,11 +54,8 @@ function App({ model }: { model: AppModel }) {
     const closeFile = (file: FileModel) => { if (access.state === 'open' && file.active) setClosingFile(file); };
     const [passkeySettingsId, setPasskeySettingsId] = useState<string>();
     const [credentialSettingsId, setCredentialSettingsId] = useState<string>();
-    const [unlockRequest, setUnlockRequest] = useState(model.fileUnlockPromise);
     const access = getSessionAccess(model);
-    const protocolUi = useMemo(() => createNewProtocolUi(model,
-        () => !!document.querySelector('dialog[open]')), [model]);
-    const extensionSessions = useMemo(() => createExtensionSessionsApi(model), [model]);
+    const connect = useCoreConnect(model, setSettingsOpen);
     const [gate, setGate] = useState<{ epoch: number; ready: boolean; files: readonly RecoveryVault[];
         error: string; preparing?: boolean; action?: 'choose' | 'discard'; notices?: readonly WebDavSyncNotice[]; reason?: string } | null>(null);
     const [lockedSyncNotices, setLockedSyncNotices] = useState<WebDavSyncNotice[]>([]);
@@ -150,7 +142,7 @@ function App({ model }: { model: AppModel }) {
     };
     const lock = async () => {
         if (access.state !== 'open' || operation.current || !model.files.hasOpenFiles()) return;
-        protocolUi.cancel();
+        connect.prompts.cancel();
         previousFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
         dialogs.current = Array.from(surface.current?.querySelectorAll<HTMLDialogElement>('dialog[open]') ?? []);
         for (const dialog of dialogs.current) dialog.close();
@@ -211,40 +203,19 @@ function App({ model }: { model: AppModel }) {
         };
     }, [model]);
 
-    useEffect(() => {
-        if (!__KW_NEW_EXTENSION__) return;
-        const updateUnlock = () => setUnlockRequest(model.fileUnlockPromise);
-        const showUnlock = () => {
-            if (access.state === 'open' && !model.files.hasOpenFiles()) setSettingsOpen(false);
-        };
-        Events.on('unlock-message-changed', updateUnlock);
-        Events.on('show-open-view', showUnlock);
-        BrowserExtensionConnector.init(model, protocolUi, createSessionProtocolAccess(model));
-        return () => {
-            protocolUi.cancel();
-            BrowserExtensionConnector.stop();
-            Events.off('unlock-message-changed', updateUnlock);
-            Events.off('show-open-view', showUnlock);
-        };
-    }, [model, protocolUi]);
-
     const syncNotices = webDavSyncNotices(model);
     return (
         <>
         <PreferenceEffects />
-        <NewProtocolUiHost controller={protocolUi} />
+        {connect.enabled && <NewProtocolUiHost controller={connect.prompts} />}
         <SaveVerificationWarning model={model} version={version} suspended={!!gate} />
         {canUseAppUpdates() && <UpdateNotice canReload={!model.files.hasOpenFiles() && !gate} />}
         {!model.files.hasOpenFiles() && !gate ? settingsOpen && model.settings.canOpenSettings ? <Settings model={model} onBack={() => setSettingsOpen(false)} /> :
         <div class="app-workspace"><WebDavSyncAlert notices={lockedSyncNotices} /><div class="app-workspace__body"><Unlock model={model}
             onSettings={() => { if (model.settings.canOpenSettings) setSettingsOpen(true); }}
             onPasskeySetup={(id) => { if (model.settings.canOpenSettings) { setCredentialSettingsId(undefined); setPasskeySettingsId(id); setSettingsOpen(true); } }}
-            extensionRequest={unlockRequest?.unlockRes === 'extensionUnlockMessage'}
-            onCancelExtensionRequest={() => {
-                if (unlockRequest && model.fileUnlockPromise === unlockRequest) {
-                    model.rejectPendingFileUnlockPromise('Extension unlock canceled');
-                }
-            }} /></div></div> : <>
+            extensionRequest={connect.requestsUnlock}
+            onCancelExtensionRequest={connect.cancelUnlock} /></div></div> : <>
         {gate?.action === 'choose' && <LockDecision notices={syncNotices} save={() => void performLock(gate.epoch, false)}
             discard={() => verifyLockChoice(gate.epoch, true)} cancel={() => verifyLockChoice(gate.epoch, false)} />}
         {gate && gate.action !== 'choose' && <SessionRecovery key={gate.epoch} files={[...gate.files]} ready={gate.ready}
@@ -294,7 +265,7 @@ function App({ model }: { model: AppModel }) {
             onOpenAnother={() => { if (access.state === 'open') setOpeningAnother(true); }}
         />
         </div>
-        {settingsOpen && model.settings.canOpenSettings && <Settings model={model} onCloseVault={closeFile} passkeyVaultId={passkeySettingsId} credentialVaultId={credentialSettingsId} extensionSessions={__KW_NEW_EXTENSION__ ? extensionSessions : undefined} onBack={() => { if (confirmDiscardDrafts('database')) setSettingsOpen(false); }} />}
+        {settingsOpen && model.settings.canOpenSettings && <Settings model={model} onCloseVault={closeFile} passkeyVaultId={passkeySettingsId} credentialVaultId={credentialSettingsId} extensionSessions={connect.sessions} onBack={() => { if (confirmDiscardDrafts('database')) setSettingsOpen(false); }} />}
         </div>
         </div>
         </>}
