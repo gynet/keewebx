@@ -95,7 +95,8 @@ test.describe('Settings long content and rotation', () => {
         await page.getByRole('button', { name: 'Save database settings', exact: true }).click();
         await expect(page.getByRole('status').filter({ hasText: 'Saved in browser storage' })).toBeVisible({ timeout: 30_000 });
         await page.locator('#settings-tab-security').tap();
-        await expect(page.locator('.settings__shortcut')).toContainText(longName);
+        const security = page.getByRole('tabpanel', { name: 'Security', exact: true });
+        await expect(security.getByRole('button', { name: `Set up or manage passkey unlock · ${longName}`, exact: true })).toBeVisible();
         await fits(page);
         await page.setViewportSize({ width: 844, height: 390 });
         await page.locator('#settings-tab-database').tap();
