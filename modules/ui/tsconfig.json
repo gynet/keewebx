@@ -18,6 +18,7 @@
       "collections/*": ["../vault/src/collections/*"],
       "comp/*": ["../vault/src/comp/*"],
       "const/*": ["../vault/src/const/*"],
+      "core-extensions/*": ["../vault/src/core-extensions/*"],
       "framework/*": ["../vault/src/framework/*"],
       "hooks/*": ["../vault/src/hooks/*"],
       "locales/*": ["../vault/src/locales/*"],

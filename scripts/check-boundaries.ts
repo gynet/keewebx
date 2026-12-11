@@ -29,7 +29,7 @@ function files(directory: string): string[] {
 }
 
 const internalAliases = new Set([
-    'app', 'boot', 'collections', 'comp', 'const', 'framework', 'hbs-helpers',
+    'app', 'boot', 'collections', 'comp', 'const', 'core-extensions', 'framework', 'hbs-helpers',
     'hooks', 'locales', 'models', 'presenters', 'storage', 'templates', 'ui-kit',
     'util', 'views'
 ]);
