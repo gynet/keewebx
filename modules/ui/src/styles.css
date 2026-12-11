@@ -318,6 +318,11 @@ button {
 }
 .side__vault-location { color: var(--kx-muted); font-size: 12px; }
 .side__vault-location:empty { display: none; }
+.vault-file-link { display: block; margin-block-start: 4px; font-size: 12px; }
+.vault-file-link label { display: flex; align-items: center; gap: 6px; min-height: 30px; cursor: pointer; }
+.vault-file-link input { margin: 0; }
+.vault-file-link [role="alert"] { display: block; overflow-wrap: anywhere; }
+@media (max-width: 760px) { .vault-file-link label { min-height: 44px; } }
 .sync {
     display: flex;
     align-items: center;

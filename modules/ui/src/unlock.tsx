@@ -1,5 +1,5 @@
 /** No vault open: recent vaults on the left, an unlock card or a way to add one on the right. */
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { ByteUtils, Consts } from 'kdbxweb';
 import type { AppModel } from 'models/app-model';
 import { canOpenProvider } from 'comp/app/vault-policy';
@@ -85,8 +85,7 @@ export function Unlock({ model, extensionRequest = false, onCancelExtensionReque
     const admitted = () => getSessionAccess(model).state === 'open' && canOpen?.() !== false;
     const localAllowed = () => admitted() && model.settings.canOpen;
     const remoteAllowed = () => admitted() && canOpenProvider('webdav');
-    const linkAvailable = canOpenProvider(linkedFileStorage);
-    const localFileAction = t(linkAvailable ? 'Link a local file' : 'Import a copy');
+    const localFileAction = t('Open a file');
     const recent: RecentFile[] = model.fileInfos.filter(fi => (!additional || !model.files.get(fi.id)?.active) && (!fi.storage || canOpenProvider(fi.storage))).map((fi) => ({
         id: fi.id,
         name: fi.name,
@@ -112,15 +111,10 @@ export function Unlock({ model, extensionRequest = false, onCancelExtensionReque
     const setupIntent = useRef(0);
     const demoStarting = useRef(false);
     const [readingFile, setReadingFile] = useState(false);
-    const [fileError, setFileError] = useState<{ message: string; linked?: boolean; retry?: { file: File; key?: File } } | null>(() =>
+    const [fileError, setFileError] = useState<{ message: string; retry?: { file: File; key?: File } } | null>(() =>
         startup?.kind === 'error' ? { message: t(startup.message) } : startup?.kind === 'webdav' && !remoteAllowed()
             ? { message: t('Opening remote databases is disabled.') } : null);
     useEffect(() => () => { ++readVersion.current; }, []);
-    useEffect(() => {
-        if (pane.kind === 'provider-unlock' && pane.provider === linkedFileStorage) {
-            return () => Storage[linkedFileStorage].abandon(pane.item.path);
-        }
-    }, [pane]);
 
     const cancelFileRead = () => {
         ++setupIntent.current;
@@ -182,36 +176,6 @@ export function Unlock({ model, extensionRequest = false, onCancelExtensionReque
             if (input && input.files?.[0] === file) input.value = '';
         }
     };
-    const chooseLinked = async () => {
-        if (!localAllowed() || busy || !canOpenProvider(linkedFileStorage)) return;
-        const access = getSessionAccess(model), epoch = access.epoch;
-        const version = ++readVersion.current;
-        const current = () => version === readVersion.current && localAllowed() &&
-            access.isCurrent(epoch) && canOpenProvider(linkedFileStorage);
-        setReadingFile(true);
-        setFileError(null);
-        try {
-            const links = model.fileInfos.filter(file => file.storage === linkedFileStorage && !!file.path);
-            const picked = await Storage[linkedFileStorage].choose(links.map(file => file.path!), current);
-            if (!current()) { Storage[linkedFileStorage].abandon(picked.id); return; }
-            const existing = links.find(file => file.path === picked.id);
-            if (existing && model.files.get(existing.id)?.active) {
-                setFileError({ linked: true, message: t('This linked file is already open.') });
-                return;
-            }
-            ++setupIntent.current;
-            setPane(existing ? { kind: 'recent', file: existing } : {
-                kind: 'provider-unlock', provider: linkedFileStorage, item: { name: picked.name, path: picked.id }
-            });
-        } catch (error) {
-            if (current() && !(error instanceof DOMException && error.name === 'AbortError')) {
-                setFileError({ linked: true, message: t(error instanceof Error ? error.message : 'Could not link the local file.') });
-            }
-        } finally {
-            if (version === readVersion.current) setReadingFile(false);
-        }
-    };
-
     const openDemo = () => {
         if (busy || demoStarting.current || !admitted() || !model.settings.canOpenDemo) return;
         demoStarting.current = true; cancelFileRead(); setPane({ kind: 'none' }); setUnlocking(true);
@@ -251,13 +215,12 @@ export function Unlock({ model, extensionRequest = false, onCancelExtensionReque
             <aside class="start__side" aria-label={t('Your vaults')}>
                 <SidebarToggle collapsed={sidebar.collapsed} toggle={sidebar.toggle} controls="start-sidebar-content" label={t('Your vaults')} />
                 <div class="sidebar-rail">
-                    {model.settings.canOpen && <button type="button" class="round" disabled={busy || (linkAvailable && readingFile)}
+                    {model.settings.canOpen && <button type="button" class="round" disabled={busy}
                         aria-label={localFileAction} title={localFileAction} onClick={() => {
                             if (!localAllowed()) return;
                             sidebar.toggle();
-                            if (linkAvailable) void chooseLinked();
-                            else fileInput.current?.click();
-                        }}><Icon name={vaultLocationIcon(linkAvailable ? linkedFileStorage : null)} size={18} /></button>}
+                            fileInput.current?.click();
+                        }}><Icon name={vaultLocationIcon(null)} size={18} /></button>}
                     <ThemeToggle />
                 </div>
                 <div id="start-sidebar-content" class="start-sidebar-content">
@@ -327,15 +290,16 @@ export function Unlock({ model, extensionRequest = false, onCancelExtensionReque
                 </button>}
                 {(model.settings.canImportXml || model.settings.canImportCsv) && <button class="add-row" disabled={busy} onClick={() => selectPane({ kind: 'import' })}>{t('Import XML or CSV')}</button>}
                 {model.settings.canOpen && <><input ref={fileInput} type="file" accept={databaseFileAccept(navigator)} disabled={busy} hidden onChange={chooseFile} id="open-file-input" />
-                <LocalFileActions linkAvailable={linkAvailable} busy={busy} readingFile={readingFile}
-                    link={() => void chooseLinked()} importCopy={() => { if (localAllowed()) fileInput.current?.click(); }} />
-                <p class="start-flow-drop">{t('Drop a database to import a copy. You can include its key file.')}</p></>}
+                <button type="button" class="add-row" id="open-file" disabled={busy}
+                    onClick={() => { if (localAllowed()) fileInput.current?.click(); }}>
+                    <span class="add-row__icon"><Icon name={vaultLocationIcon(null)} /></span>{localFileAction}
+                </button>
+                <p class="start-flow-drop">{t('Drop a database here to open it. You can include its key file.')}</p></>}
                 {readingFile && <p role="status">{t('Reading file…')}</p>}
                 {fileError && <div role="alert" id="open-file-error">
                     <p class="error">{fileError.message}</p>
                     <button type="button" class="link" onClick={() => {
                         if (fileError.retry) void readFile(fileError.retry.file, fileError.retry.key);
-                        else if (fileError.linked) void chooseLinked();
                         else fileInput.current?.click();
                     }}>{fileError.retry ? t('Retry reading file') : t('Choose another file')}</button>
                 </div>}
@@ -388,50 +352,6 @@ export function Unlock({ model, extensionRequest = false, onCancelExtensionReque
             </main>
         </div>
     );
-}
-
-function LocalFileActions({ linkAvailable, busy, readingFile, link, importCopy }: {
-    linkAvailable: boolean; busy: boolean; readingFile: boolean; link(): void; importCopy(): void;
-}) {
-    const [expanded, setExpanded] = useState(false);
-    const optionsId = useId();
-    const linkHelpId = useId();
-    const copyHelpId = useId();
-    const toggle = useRef<HTMLButtonElement>(null);
-    const copyButton = <button type="button" class="add-row" id="open-file" disabled={busy}
-        aria-label={t('Import a copy')} aria-describedby={copyHelpId} onClick={() => {
-            setExpanded(false);
-            if (linkAvailable) toggle.current?.focus();
-            importCopy();
-        }}>
-        <span class="add-row__icon"><Icon name={vaultLocationIcon(null)} /></span>
-        <span>{t('Import a copy')}<small class="local-file-actions__description" id={copyHelpId}>{t('Edit a separate copy in this browser.')}</small></span>
-    </button>;
-    if (!linkAvailable) return copyButton;
-    return <div class="local-file-actions" onFocusOut={event => {
-        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setExpanded(false);
-    }} onKeyDown={event => {
-        if (expanded && event.key === 'Escape') {
-            event.stopPropagation();
-            setExpanded(false);
-            toggle.current?.focus();
-        }
-    }}>
-        <div class="local-file-actions__row">
-            <button type="button" class="add-row" id="link-local-file" disabled={busy || readingFile}
-                aria-label={t('Link a local file')} aria-describedby={linkHelpId}
-                onClick={() => { setExpanded(false); link(); }}>
-                <span class="add-row__icon"><Icon name={vaultLocationIcon(linkedFileStorage)} /></span>
-                <span>{t('Link a local file')}<small class="local-file-actions__description" id={linkHelpId}>{t('Changes are saved to the selected file.')}</small></span>
-            </button>
-            <button ref={toggle} type="button" class="local-file-actions__toggle" disabled={busy}
-                aria-label={t('Local file options')} title={t('Local file options')}
-                aria-expanded={expanded} aria-controls={optionsId} onClick={() => setExpanded(!expanded)}>
-                <Icon name="caret-down" />
-            </button>
-        </div>
-        <div class="local-file-actions__options" id={optionsId} hidden={!expanded}>{copyButton}</div>
-    </div>;
 }
 
 function UnlockCard({ model, pane, onUnlock, onCancel, capturePasskeySetup, canOpen, onOpened, onBusyChange, onEditConnection }: {

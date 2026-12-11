@@ -191,5 +191,5 @@ test('malformed config cannot enable its own cache fallback or persist partial r
     await expect(page.getByRole('heading', { name: 'Unable to open the vault', exact: true })).toBeVisible();
     expect(await page.evaluate(() => JSON.parse(localStorage.appSettings || '{}').cacheConfigSettings)).not.toBe(true);
     await page.goto('/next.html');
-    await expect(page.locator('#link-local-file:visible, #open-file:visible')).toHaveCount(1);
+    await expect(page.locator('#open-file')).toBeVisible();
 });

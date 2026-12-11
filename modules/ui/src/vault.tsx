@@ -60,6 +60,7 @@ import './vault-switcher.css';
 import './mobile-toolbar.css';
 import { writableCreationGroup } from './creation-target';
 import { localVaultLocation } from './vault-location';
+import { LocalFileLink } from './local-file-link';
 
 
 const SYNC_LABELS: Record<string, string> = {
@@ -546,6 +547,7 @@ export function Vault(props: { model: AppModel; version: number; onSettings: () 
                             <span class="sync__dot" />
                             {t(SYNC_LABELS[sync] ?? sync)}
                         </span>
+                        {files.length === 1 && <LocalFileLink key={files[0].id} model={model} file={files[0]} />}
                     </span>
                     {!mobile && <SidebarToggle collapsed={sidebar.collapsed} toggle={sidebar.toggle} controls="vault-sidebar-content" label={t('folders panel')} />}
                 </div>

@@ -13,7 +13,7 @@ type LinkedHandle = FileSystemFileHandle & {
 };
 
 type PickerWindow = Window & {
-    showOpenFilePicker?(options: { multiple: false; types: { description: string; accept: Record<string, string[]> }[] }): Promise<LinkedHandle[]>;
+    showSaveFilePicker?(options: { suggestedName: string; types: { description: string; accept: Record<string, string[]> }[] }): Promise<LinkedHandle>;
 };
 
 interface LinkedRecord {
@@ -55,7 +55,7 @@ export class StorageLocalFile extends StorageBase {
         super.init();
         const handle = typeof FileSystemFileHandle === 'function' ? FileSystemFileHandle.prototype as LinkedHandle : undefined;
         this.enabled = IoBrowserCache.enabled && typeof window !== 'undefined' && window.top === window &&
-            window.isSecureContext && typeof (window as PickerWindow).showOpenFilePicker === 'function' &&
+            window.isSecureContext &&
             typeof handle?.createWritable === 'function' && typeof handle.queryPermission === 'function' &&
             typeof handle.requestPermission === 'function';
         this.io = new IoBrowserCache({ cacheName: 'LinkedLocalFiles', logger: this.logger! });
@@ -76,20 +76,37 @@ export class StorageLocalFile extends StorageBase {
         return record;
     }
 
-    async choose(links: readonly string[], canContinue: () => boolean): Promise<{ id: string; name: string }> {
-        const [handle] = await (window as PickerWindow).showOpenFilePicker!({
-            multiple: false, types: [{ description: 'KeePass KDBX', accept: { 'application/octet-stream': ['.kdbx'] } }]
+    get canCreateLink(): boolean {
+        return this.enabled && typeof (window as PickerWindow).showSaveFilePicker === 'function';
+    }
+
+    async chooseDestination(name: string, links: readonly string[], canContinue: () => boolean): Promise<{ id: string; rev: string }> {
+        if (!this.canCreateLink) throw new Error('Saving a linked file is unavailable in this browser.');
+        const filename = name.replace(/\.kdbx$/i, '').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_') || 'vault';
+        const handle = await (window as PickerWindow).showSaveFilePicker!({
+            suggestedName: `${filename}.kdbx`, types: [{ description: 'KeePass KDBX', accept: { 'application/octet-stream': ['.kdbx'] } }]
         });
         assertCurrent(canContinue);
         if (!handle || !/\.kdbx$/i.test(handle.name)) throw new Error('Choose a .kdbx database.');
         for (const id of links) {
             const record = await this.record(id);
-            if (record && await handle.isSameEntry(record.handle)) return { id, name: handle.name };
+            if (record && await handle.isSameEntry(record.handle)) throw new Error('This file is already linked to a vault.');
             assertCurrent(canContinue);
         }
+        if ((await handle.getFile()).size) throw new Error('Choose a new KDBX file. The selected file already contains data.');
+        const rev = await revision(new ArrayBuffer(0));
+        assertCurrent(canContinue);
         const id = IdGenerator.uuid();
         this.pending.set(id, { handle });
-        return { id, name: handle.name };
+        return { id, rev };
+    }
+
+    async saveDestination(id: string, data: ArrayBuffer, rev: string, vaultId: string, canContinue: () => boolean): Promise<string> {
+        try {
+            const written = await this.write(id, data, rev, canContinue);
+            await this.confirmVault(id, vaultId, canContinue);
+            return written;
+        } catch (error) { throw storageError(error); }
     }
 
     abandon(id: string): void {

@@ -25,6 +25,7 @@ import { runBeforeOpen, runBeforeSync } from 'hooks/storage-guards';
 import { getRegisteredFileInfoFields } from 'hooks/data-registry';
 import { SyncScheduler } from 'comp/app/sync-scheduler';
 import { getSessionAccess } from 'comp/app/session-access';
+import { canOpenProvider } from 'comp/app/vault-policy';
 import { SettingsStore } from 'comp/settings/settings-store';
 import 'util/kdbxweb/protected-value-ex';
 
@@ -183,6 +184,7 @@ interface SyncOptions {
     /** Explicit local-to-WebDAV migration; never use remote merge on a destination conflict. */
     saveAs?: { etag: string | null; signal: AbortSignal };
     mergeLinkedFile?: boolean;
+    localFileChange?: { kind: 'link'; id: string; rev: string } | { kind: 'unlink' };
 }
 
 interface ConfigFileEntry {
@@ -1347,7 +1349,15 @@ class AppModel {
             optionsForLogging.opts.password = '***';
         }
         logger.info('Sync started', storageName, path, optionsForLogging);
-        const existingFileInfo = this.getFileInfo(file);
+        const existingFileInfo = file.created ? this.fileInfos.get(file.id) : this.getFileInfo(file);
+        const localFileChange = syncOptions.localFileChange;
+        if (localFileChange && (existingFileInfo?.id !== file.id || !this.settings.canSaveTo ||
+            this.settings.disableOfflineStorage || !Storage.cache.enabled || (file as FileModel & { readOnly?: boolean }).readOnly ||
+            (localFileChange.kind === 'link' ? file.storage || !Storage[linkedFileStorage].canCreateLink || !canOpenProvider(linkedFileStorage)
+                : file.storage !== linkedFileStorage || !file.path))) {
+            callback?.('This vault’s local file setting cannot be changed.');
+            return;
+        }
         if (syncOptions.saveAs && (file.storage || file.demo || !existingFileInfo ||
             !this.settings.canSaveTo || !this.settings.webdav || !Storage.webdav.enabled ||
             this.settings.disableOfflineStorage || !Storage.cache.enabled ||
@@ -1379,9 +1389,9 @@ class AppModel {
                         ? err
                         : (err as { toString?: () => string }).toString?.() ?? String(err)
                     : null;
-                if (syncOptions.saveAs) {
+                if (syncOptions.saveAs || localFileChange) {
                     file.setSyncComplete(file.path, file.storage, errStr || 'Save destination request expired');
-                    callback?.(err || 'Save destination request expired');
+                    callback?.(err instanceof Error ? err.message : err || 'Save destination request expired');
                     return;
                 }
                 if (file.setSyncComplete(path ?? null, storageName, errStr, remoteError) === false) {
@@ -1424,7 +1434,7 @@ class AppModel {
             };
             const getVerifiedData = (done: (data?: ArrayBuffer, error?: unknown) => void): void => {
                 if (!continueOrFail()) return;
-                const verify = linked || !!syncOptions.saveAs || this.settings.saveVerify;
+                const verify = linked || !!localFileChange || !!syncOptions.saveAs || this.settings.saveVerify;
                 file.getDataForSync((data, error) => {
                     if (error instanceof SaveVerificationError) {
                         // No unverified bytes were written; retain the recoverable live model.
@@ -1436,6 +1446,52 @@ class AppModel {
                     done(data, error);
                 }, verify);
             };
+            if (localFileChange) {
+                const oldPath = file.path;
+                const target = localFileChange.kind === 'link' ? localFileChange : undefined;
+                const current = () => canContinue() && file.db === syncDb && this.settings.canSaveTo &&
+                    !this.settings.disableOfflineStorage && (!target || canOpenProvider(linkedFileStorage));
+                const forgetUnused = (id: string) => {
+                    const unused = () => !this.fileInfos.some(info => info.storage === linkedFileStorage && info.path === id);
+                    if (unused()) void Storage[linkedFileStorage].forget(id, unused).catch((err) => logger.error('Error releasing file access', err));
+                };
+                getVerifiedData((data, error) => {
+                    if (!data || error) return complete(error || 'No file data');
+                    const editState = file.getLocalEditState();
+                    Storage.cache.save(resolvedFileInfo.id, null, data, (cacheError) => {
+                        if (cacheError || !current()) return complete(cacheError || 'Save destination request expired');
+                        void (async () => {
+                            const rev = target ? await Storage[linkedFileStorage].saveDestination(target.id, data, target.rev,
+                                syncDb.getDefaultGroup().uuid.id, current) : null;
+                            if (!current()) throw new Error('Save destination request expired');
+                            const properties = {
+                                name: file.name, chalResp: typeof file.chalResp === 'function' ? null : file.chalResp,
+                                storage: target ? linkedFileStorage : null,
+                                path: target?.id ?? null, opts: null, rev,
+                                syncDate: target ? new Date() : null,
+                                cacheInvalid: false, modified: file.editSeq !== file.syncStartEditSeq, editState,
+                                ...(this.settings.rememberKeyFiles === 'data'
+                                    ? { keyFileName: file.keyFileName || null, keyFileHash: file.getKeyFileHash() } : {})
+                            };
+                            // Keep the previous recent record until both the encrypted data
+                            // and the new destination metadata have been written.
+                            SettingsStore.saveRequired('file-info', this.fileInfos.map(info => info === resolvedFileInfo
+                                ? { ...JSON.parse(JSON.stringify(info)), ...properties } : info));
+                            completed = true;
+                            resolvedFileInfo.set(properties);
+                            file.set({ storage: properties.storage, path: properties.path, opts: null, syncDate: properties.syncDate });
+                            file.setSyncComplete(properties.path, properties.storage, null);
+                            if (!file.dirty) Events.emit('save-verify-passed', { file });
+                            if (!target && oldPath) forgetUnused(oldPath);
+                            callback?.();
+                        })().catch(err => {
+                            if (target) forgetUnused(target.id);
+                            complete(err);
+                        });
+                    }, current);
+                });
+                return;
+            }
             if (syncOptions.saveAs) {
                 const destination = syncOptions.saveAs;
                 // Keep the local recent record and recovery bytes until the remote write AND
@@ -1743,7 +1799,7 @@ class AppModel {
             this.getStoreOpts(file).then((storeOpts) => {
                 if (!canStart()) { callback?.('Sync request expired'); return; }
                 const newFileInfo = new FileInfoModel({
-                    id: IdGenerator.uuid(),
+                    id: file.id,
                     name: file.name,
                     storage: file.storage,
                     path: file.path,

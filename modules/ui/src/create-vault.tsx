@@ -47,7 +47,7 @@ export function CreateVault({ model, onCreated, onBusyChange }: { model: AppMode
     return <form class="card" aria-label={t('Create a vault')} onSubmit={create}>
         <Mark size={64} />
         <h1 class="card__title">{t('Create a vault')}</h1>
-        <p class="card__sub">{t('Saved encrypted on this device.')}</p>
+        <p class="card__sub">{t('Saved encrypted in this browser.')}</p>
         <div class="card__form">
             <fieldset disabled={busy || !!created.current} style={{ border: 0, padding: 0, margin: 0, minWidth: 0, display: 'grid', gap: '12px' }}>
             <DatabaseSettingsFields value={settings} onChange={setSettings} />
