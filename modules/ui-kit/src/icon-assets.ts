@@ -143,10 +143,10 @@ import uiCaretLeft from '@phosphor-icons/core/assets/regular/caret-left.svg';
 import uiCloud from '@phosphor-icons/core/assets/regular/cloud.svg';
 import uiCopy from '@phosphor-icons/core/assets/regular/copy.svg';
 import uiEye from '@phosphor-icons/core/assets/regular/eye.svg';
+import uiFileLock from '@phosphor-icons/core/assets/regular/file-lock.svg';
 import uiFileText from '@phosphor-icons/core/assets/regular/file-text.svg';
 import uiFolder from '@phosphor-icons/core/assets/regular/folder.svg';
 import uiGearSix from '@phosphor-icons/core/assets/regular/gear-six.svg';
-import uiHardDrive from '@phosphor-icons/core/assets/regular/hard-drive.svg';
 import uiLockSimple from '@phosphor-icons/core/assets/regular/lock-simple.svg';
 import uiMagnifyingGlass from '@phosphor-icons/core/assets/regular/magnifying-glass.svg';
 import uiPaperclip from '@phosphor-icons/core/assets/regular/paperclip.svg';
@@ -305,10 +305,10 @@ export const UI_ICON_ASSETS = {
     cloud: uiCloud,
     copy: uiCopy,
     eye: uiEye,
+    'file-lock': uiFileLock,
     'file-text': uiFileText,
     folder: uiFolder,
     'gear-six': uiGearSix,
-    'hard-drive': uiHardDrive,
     'lock-simple': uiLockSimple,
     'magnifying-glass': uiMagnifyingGlass,
     paperclip: uiPaperclip,
