@@ -21,7 +21,8 @@ import { StandaloneReload } from './standalone-reload';
 import { DiagnosticsHelp } from './diagnostics-help';
 import { ProviderPreferences } from './provider-preferences';
 import { RegisteredStorageSettings } from './storage-extensions';
-import { InstalledCoreExtensions } from './core-extensions/installed';
+import { ExtensionManager } from './extensions/extension-manager';
+import { AppearanceExtensionThemes } from './extensions/theme-settings';
 
 const settings = AppSettingsModel as unknown as Record<string, unknown>;
 
@@ -44,6 +45,7 @@ export function Settings({ onBack, model, extensionSessions, initialSection = 'a
     onBack: () => void; model: AppModel; extensionSessions?: ExtensionSessionsApi; initialSection?: SettingsSection; passkeyVaultId?: string; credentialVaultId?: string; onCloseVault?(file: FileModel): void;
 }) {
     const [section, setSection] = useState<SettingsSection>(initialSection);
+    const [browseRequest, requestBrowse] = useState(0);
     const content = useRef<HTMLElement>(null);
     const select = (next: SettingsSection, focus = false) => {
         setSection(next);
@@ -84,7 +86,7 @@ export function Settings({ onBack, model, extensionSessions, initialSection = 'a
                 </button>
             </nav>
             <main class="settings" ref={content}>
-                <div class="settings__inner">
+                <div class={section === 'extensions' ? 'settings__inner settings__inner--extensions' : 'settings__inner'}>
                     <header class="settings__header">
                     <div class="settings__titlebar">
                         <button class="round settings__phone-back" aria-label={t('Back to vault')} onClick={onBack}>
@@ -115,6 +117,10 @@ export function Settings({ onBack, model, extensionSessions, initialSection = 'a
                             <span>{t('Theme')}</span>
                             <ThemeSelect />
                         </div>
+                        <AppearanceExtensionThemes onBrowse={() => {
+                            requestBrowse(value => value + 1);
+                            select('extensions', true);
+                        }} />
                     </section>
                     <LanguagePreference />
                     <AppearancePreferences />
@@ -161,10 +167,10 @@ export function Settings({ onBack, model, extensionSessions, initialSection = 'a
                         <RegisteredStorageSettings model={model} />
                     </section>
                     <section id="settings-panel-extensions" role="tabpanel" aria-labelledby="settings-tab-extensions" hidden={section !== 'extensions'}>
-                        <InstalledCoreExtensions onAppearance={() => select('appearance', true)}
+                        <ExtensionManager browseRequest={browseRequest} onAppearance={() => select('appearance', true)}
                             onStorage={() => select('saving', true)}
-                            onLocalFiles={() => model.files.hasOpenFiles() ? select('database', true) : onBack()} />
-                        <CoreConnectSettings model={model} sessions={extensionSessions} onBack={() => select('appearance')} />
+                            onLocalFiles={() => model.files.hasOpenFiles() ? select('database', true) : onBack()}
+                            connect={<CoreConnectSettings model={model} sessions={extensionSessions} onBack={() => select('appearance')} />} />
                     </section>
                     <section id="settings-panel-database" role="tabpanel" aria-labelledby="settings-tab-database" hidden={section !== 'database'}>
                     <h2 class="group-title">{t('Database settings')}</h2>

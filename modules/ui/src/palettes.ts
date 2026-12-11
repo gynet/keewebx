@@ -1,4 +1,5 @@
 import { coreThemeExtensions, createPaletteCatalog } from './core-extensions/themes';
+import { mixHex, themeBoundary, type ThemeColors } from 'extension-contract/theme-pack';
 
 export const { palettes, pairs: palettePairs } = createPaletteCatalog(coreThemeExtensions);
 export type PaletteId = keyof typeof palettes;
@@ -7,15 +8,19 @@ export type PaletteChoice = PaletteId | 'system';
 const own = (object: object, key: string) => Object.prototype.hasOwnProperty.call(object, key);
 export const paletteChoice = (value: string | null): PaletteChoice => value && own(palettes, value) ? value as PaletteId : 'system';
 export const palettePair = (value: string | null): PalettePair => value && own(palettePairs, value) ? value as PalettePair : 'default';
-function mix(a: string, b: string, amount: number): string {
-    return '#' + [1, 3, 5].map(index => Math.round(parseInt(a.slice(index, index + 2), 16) * (1 - amount) + parseInt(b.slice(index, index + 2), 16) * amount).toString(16).padStart(2, '0')).join('');
+function colorsToTokens({ bg, text, muted, accent, accentText, error }: ThemeColors, highContrast = false) {
+    return { bg, text, muted, acc: accent, 'acc-text': accentText, error,
+        side: mixHex(bg, text, 0.025), sub: mixHex(bg, text, 0.045), line: mixHex(bg, text, highContrast ? 0.5 : 0.18),
+        sel: mixHex(bg, accent, highContrast ? 0.08 : 0.13), ok: accent, warn: text };
 }
+
 export function paletteTokens(id: PaletteId): Record<string, string> {
     const [bg, text, muted, accent, accentText, error] = palettes[id].colors;
-    const contrast = palettes[id].highContrast;
-    return { bg, text, muted, acc: accent, 'acc-text': accentText, error,
-        side: mix(bg, text, 0.025), sub: mix(bg, text, 0.045), line: mix(bg, text, contrast ? 0.5 : 0.18),
-        sel: mix(bg, accent, contrast ? 0.08 : 0.13), ok: accent, warn: text };
+    return colorsToTokens({ bg, text, muted, accent, accentText, error }, palettes[id].highContrast);
+}
+
+export function communityPaletteTokens(colors: ThemeColors) {
+    return { ...colorsToTokens(colors), line: themeBoundary(colors) };
 }
 
 function readClassicPalette(raw: string | null): { choice: PaletteChoice; pair?: PalettePair } | undefined {
@@ -57,7 +62,12 @@ export function createPaletteController(key: string, pairKey: string, classicSet
         const current = state();
         document.documentElement.dataset.kxTheme = current.resolved;
         document.documentElement.dataset.kxPalette = current.palette;
-        for (const [name, color] of Object.entries(paletteTokens(current.palette))) document.documentElement.style.setProperty(`--kx-${name}`, color);
+        const rootStyle = document.documentElement.style;
+        rootStyle.setProperty('--kx-core-scheme', current.resolved);
+        for (const [name, color] of Object.entries(paletteTokens(current.palette))) {
+            rootStyle.setProperty(`--kx-${name}`, color);
+            rootStyle.setProperty(`--kx-core-${name}`, color);
+        }
         for (const listener of listeners) listener();
     };
     const set = (value: PaletteChoice) => { choice = paletteChoice(value); persist(key, choice); apply(); };

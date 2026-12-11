@@ -39,6 +39,7 @@ import { AppInstanceNotice } from './app-instance-notice';
 import { identifyInstance, prepareInstanceReturn, returnToInstance } from './app-instance-return';
 import { checkStartupUpdate } from './startup-update';
 import { startConnectReceiverObserver } from './connect-receiver-observer';
+import { useThemeStorageSync, useWorkspaceTheme } from './extensions/theme-runtime';
 
 declare const __KEEWEBX_BUILD_SHA__: string;
 declare const __KEEWEBX_BUILD_SHA_SHORT__: string;
@@ -203,6 +204,8 @@ function App({ model }: { model: AppModel }) {
     }, [model]);
 
     const connect = useCoreConnect(model, setSettingsOpen);
+    useThemeStorageSync();
+    const workspaceTheme = useWorkspaceTheme();
     const syncNotices = webDavSyncNotices(model);
     return (
         <>
@@ -253,7 +256,8 @@ function App({ model }: { model: AppModel }) {
         }} />}
         {openingAnother && <MultiVaultOpen model={model} close={() => setOpeningAnother(false)}
             setupPasskey={id => { setCredentialSettingsId(undefined); setPasskeySettingsId(id); setSettingsOpen(true); }} />}
-        <div hidden={(settingsOpen && model.settings.canOpenSettings) || openingAnother} style={{ height: '100%' }}>
+        <div hidden={(settingsOpen && model.settings.canOpenSettings) || openingAnother}
+            class={workspaceTheme ? 'community-workspace-theme' : undefined} style={{ height: '100%', ...workspaceTheme }}>
         <Vault
             model={model}
             version={version}

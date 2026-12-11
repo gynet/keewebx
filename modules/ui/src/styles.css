@@ -12,6 +12,27 @@ body {
 #root {
     height: 100%;
 }
+.community-workspace-theme {
+    background: var(--kx-bg);
+    color: var(--kx-text);
+}
+/* App dialogs retain the built-in palette, including dialogs shown over the vault workspace. */
+.community-workspace-theme :is(dialog, [role="dialog"], [role="alertdialog"], [popover]) {
+    --kx-bg: var(--kx-core-bg);
+    --kx-text: var(--kx-core-text);
+    --kx-muted: var(--kx-core-muted);
+    --kx-acc: var(--kx-core-acc);
+    --kx-acc-text: var(--kx-core-acc-text);
+    --kx-error: var(--kx-core-error);
+    --kx-side: var(--kx-core-side);
+    --kx-sub: var(--kx-core-sub);
+    --kx-line: var(--kx-core-line);
+    --kx-sel: var(--kx-core-sel);
+    --kx-ok: var(--kx-core-ok);
+    --kx-warn: var(--kx-core-warn);
+    color: var(--kx-text);
+    color-scheme: var(--kx-core-scheme);
+}
 /* A waiting page has no vault or Connect actions until it owns the App lock. */
 html[data-app-instance='checking'] #keewebx-userscript-connect,
 html[data-app-startup='checking'] #keewebx-userscript-connect,

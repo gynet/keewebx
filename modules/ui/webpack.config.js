@@ -59,6 +59,7 @@ module.exports = (env, argv) => {
             alias: {
                 app: path.join(rootDir, 'src'),
                 'ui-kit': path.join(rootDir, '../ui-kit/src'),
+                'extension-contract': path.join(rootDir, '../extension-contract/src'),
                 boot: path.join(rootDir, '../vault/src/boot.ts'),
                 'demo.kdbx': path.join(vaultDir, 'resources/Demo.kdbx'),
                 'public-key.pem': path.join(vaultDir, 'resources/public-key.pem'),

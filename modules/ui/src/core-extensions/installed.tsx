@@ -13,41 +13,38 @@ const installed = defineCoreExtensions([...coreThemeExtensions, ...coreStorageEx
 const themePacks = installed.filter(extension => extension.kind === 'theme');
 const providers = installed.filter(extension => extension.kind === 'storage');
 
-export function InstalledCoreExtensions({ onAppearance, onStorage, onLocalFiles }: {
+export function InstalledCoreExtensions({ onAppearance, onStorage, onLocalFiles, onConnect }: {
     onAppearance(): void;
     onStorage(): void;
     onLocalFiles(): void;
+    onConnect(button: HTMLButtonElement): void;
 }) {
     return <section aria-labelledby="built-in-extensions-title">
         <h2 id="built-in-extensions-title" class="group-title">{t('Built-in extensions')}</h2>
-        <div class="cardlist">
+        <div class="extension-list">
             <button type="button" class="cardlist__row settings__shortcut" onClick={onAppearance}
                 aria-label={t('Themes')} aria-describedby="built-in-theme-names">
+                <Icon name="sun" size={18} />
                 <span>
                     {t('Themes')}
                     <br />
                     <small class="muted" id="built-in-theme-names">{themePacks.map(theme => t(theme.name)).join(' · ')}</small>
                 </span>
-                <Icon name="sun" size={17} />
             </button>
             {providers.map(provider => <button type="button" key={provider.id} class="cardlist__row settings__shortcut"
                 aria-label={t(provider.name)} onClick={provider.providerId === linkedFileStorage ? onLocalFiles : onStorage}>
+                <Icon name={provider.providerId === linkedFileStorage ? 'file-lock' : 'cloud'} size={18} />
                 <span>
                     {t(provider.name)}
                     {!canOpenProvider(provider.providerId) && <><br /><small class="muted">{t('Unavailable')}</small></>}
                 </span>
-                <Icon name={provider.providerId === linkedFileStorage ? 'file-lock' : 'cloud'} size={17} />
             </button>)}
-            <button type="button" class="cardlist__row settings__shortcut" onClick={() => {
-                const setup = document.getElementById('core-connect-settings');
-                setup?.focus({ preventScroll: true });
-                setup?.scrollIntoView({ block: 'nearest' });
-            }}>
+            <button type="button" class="cardlist__row settings__shortcut" onClick={event => onConnect(event.currentTarget)}>
+                <Icon name="browser" size={18} />
                 <span>
                     {coreConnectExtension.name}
                     {!__KW_NEW_EXTENSION__ && <><br /><small class="muted">{t('Unavailable')}</small></>}
                 </span>
-                <Icon name="browser" size={17} />
             </button>
         </div>
     </section>;

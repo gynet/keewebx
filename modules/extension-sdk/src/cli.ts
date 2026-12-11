@@ -1,0 +1,80 @@
+#!/usr/bin/env node
+import { writeFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { serializeExtension } from './index';
+import { validateThemePack, type ThemeColors, type ThemePack } from '../../extension-contract/src/theme-pack';
+
+const usage = 'kwx init author.theme | kwx check [extension.mjs] | kwx preview [extension.mjs] | kwx pack [extension.mjs]';
+const exampleDark: ThemeColors = {
+    bg: '#10212B', text: '#F1F8FA', muted: '#B3C6CE', accent: '#76DBCB', accentText: '#0D2524', error: '#FF9494'
+};
+const exampleLight: ThemeColors = {
+    bg: '#F5FBFA', text: '#122F33', muted: '#465D65', accent: '#006A63', accentText: '#FFFFFF', error: '#A0202F'
+};
+
+function template(id: string): string {
+    const pack = validateThemePack({
+        schemaVersion: 1, apiVersion: 1, id, version: '1.0.0', name: 'My theme', author: 'Your name', license: 'MIT',
+        contributes: [{ kind: 'theme.pair', id: 'main', name: 'My theme', dark: exampleDark, light: exampleLight }]
+    });
+    return "import { defineExtension } from '@keewebx/sdk';\n\nexport default defineExtension(" +
+        JSON.stringify(pack, null, 4) + ');\n';
+}
+
+const entities: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+const escapeHtml = (text: string) => text.replace(/[&<>"']/g, char => entities[char]);
+
+function preview(pack: ThemePack): string {
+    const title = escapeHtml(pack.name);
+    const previews = pack.contributes.map(pair => {
+        const cards = (['light', 'dark'] as const).map(mode => {
+            const { bg, text, muted, accent, accentText, error } = pair[mode];
+            return '<article aria-label="' + mode + '" style="--bg:' + bg + ';--text:' + text + ';--muted:' + muted +
+                ';--accent:' + accent + ';--accent-text:' + accentText + ';--error:' + error + '">' +
+                '<h3>Example vault</h3><p>Work · 3 entries</p><p class="sample">Example account</p>' +
+                '<p class="error">Sample error message</p><span class="button">Save entry</span></article>';
+        });
+        return '<section><h2>' + escapeHtml(pair.name) + '</h2><div class="pair">' + cards.join('') + '</div></section>';
+    });
+    return '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
+        '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'">' +
+        '<title>' + title + ' · Theme preview</title><style>' +
+        'body{font:16px/1.5 system-ui;margin:clamp(1rem,5vw,4rem) auto;padding:0 1rem;max-width:64rem;color:#29343a;background:#f6f8f9}' +
+        '.pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr));gap:1rem}' +
+        'article{background:var(--bg);color:var(--text);border:1px solid var(--muted);border-radius:12px;padding:1.25rem}' +
+        'p{color:var(--muted)}.sample{color:var(--text)}.error{color:var(--error)}' +
+        '.button{display:inline-block;background:var(--accent);color:var(--accent-text);padding:.5rem .75rem;border-radius:.5rem}' +
+        '</style><main><h1>' + title + '</h1><p>' + escapeHtml(pack.author) + ' · ' + escapeHtml(pack.version) +
+        '</p>' + previews.join('') + '</main></html>\n';
+}
+
+async function main(args: string[]) {
+    const [command, input = 'extension.mjs'] = args;
+    if (!command || command === '--help') {
+        console.log(usage);
+        return;
+    }
+    if (args.length > 2 || !['init', 'check', 'preview', 'pack'].includes(command)) throw new Error(usage);
+    if (command === 'init') {
+        if (args.length !== 2) throw new Error(usage);
+        await writeFile('extension.mjs', template(input), { flag: 'wx' });
+        console.log('Created extension.mjs');
+        return;
+    }
+    const source = await import(pathToFileURL(resolve(input)).href);
+    const pack = validateThemePack(source.default);
+    if (command === 'check') {
+        console.log('Valid theme pack ' + pack.id + ' ' + pack.version);
+        return;
+    }
+    const basename = pack.id + '-' + pack.version;
+    const filename = basename + (command === 'pack' ? '.kwx.json' : '.html');
+    await writeFile(filename, command === 'pack' ? serializeExtension(pack) : preview(pack));
+    console.log(filename);
+}
+
+main(process.argv.slice(2)).catch(error => {
+    console.error(error instanceof Error ? error.message : 'Could not prepare the extension.');
+    process.exitCode = 1;
+});

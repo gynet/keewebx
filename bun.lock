@@ -69,9 +69,23 @@
         "webpack-cli": "^5.1.4",
       },
     },
+    "modules/extension-contract": {
+      "name": "@keewebx/extension-contract",
+      "version": "0.1.0",
+    },
+    "modules/extension-sdk": {
+      "name": "@keewebx/sdk",
+      "version": "0.1.0",
+      "bin": {
+        "kwx": "./dist/cli.js",
+      },
+      "devDependencies": {
+        "typescript": "^5.7.2",
+      },
+    },
     "modules/ui": {
       "name": "@keewebx/ui",
-      "version": "0.4.13",
+      "version": "0.4.16",
       "dependencies": {
         "@keewebx/ui-kit": "workspace:*",
         "jsqrcode": "antelle/jsqrcode",
@@ -191,6 +205,10 @@
     "@keewebx/diagnostics": ["@keewebx/diagnostics@workspace:modules/diagnostics"],
 
     "@keewebx/extension": ["@keewebx/extension@workspace:modules/extension"],
+
+    "@keewebx/extension-contract": ["@keewebx/extension-contract@workspace:modules/extension-contract"],
+
+    "@keewebx/sdk": ["@keewebx/sdk@workspace:modules/extension-sdk"],
 
     "@keewebx/ui": ["@keewebx/ui@workspace:modules/ui"],
 
@@ -1855,6 +1873,8 @@
     "@keewebx/extension/typescript": ["typescript@4.9.5", "", { "bin": { "tsc": "bin/tsc", "tsserver": "bin/tsserver" } }, "sha512-1FXk9E2Hm+QzZQ7z+McJiHL4NW1F2EzMu9Nq9i3zAaGqibafqYwCVU6WyWAuyQRRzOlxou8xZSyXLEN8oKj24g=="],
 
     "@keewebx/extension/webpack-cli": ["webpack-cli@5.1.4", "", { "dependencies": { "@discoveryjs/json-ext": "^0.5.0", "@webpack-cli/configtest": "^2.1.1", "@webpack-cli/info": "^2.0.2", "@webpack-cli/serve": "^2.0.5", "colorette": "^2.0.14", "commander": "^10.0.1", "cross-spawn": "^7.0.3", "envinfo": "^7.7.3", "fastest-levenshtein": "^1.0.12", "import-local": "^3.0.2", "interpret": "^3.1.1", "rechoir": "^0.8.0", "webpack-merge": "^5.7.3" }, "peerDependencies": { "webpack": "5.x.x" }, "bin": { "webpack-cli": "bin/cli.js" } }, "sha512-pIDJHIEI9LR0yxHXQ+Qh95k2EvXpWzZ5l+d+jIo+RdSm9MiHfzazIxwwni/p7+x4eJZuvG1AJwgC4TNQ7NRgsg=="],
+
+    "@keewebx/sdk/typescript": ["typescript@5.9.3", "", { "bin": { "tsc": "bin/tsc", "tsserver": "bin/tsserver" } }, "sha512-jl1vZzPDinLr9eUt3J/t7V6FgNEw9QjvBPdysz9KfQDD41fQrC2Y4vKQdiaUpFT4bXlb1RHhLpp8wtm6M5TgSw=="],
 
     "@keewebx/ui/copy-webpack-plugin": ["copy-webpack-plugin@14.0.0", "", { "dependencies": { "glob-parent": "^6.0.1", "normalize-path": "^3.0.0", "schema-utils": "^4.2.0", "serialize-javascript": "^7.0.3", "tinyglobby": "^0.2.12" }, "peerDependencies": { "webpack": "^5.1.0" } }, "sha512-3JLW90aBGeaTLpM7mYQKpnVdgsUZRExY55giiZgLuX/xTQRUs1dOCwbBnWnvY6Q6rfZoXMNwzOQJCSZPppfqXA=="],
 

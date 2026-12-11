@@ -1,0 +1,21 @@
+{
+  "name": "@keewebx/sdk",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": {
+      "types": "./dist/types/extension-sdk/src/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "bin": { "kwx": "./dist/cli.js" },
+  "files": ["dist", "examples"],
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "build": "bun build src/index.ts src/cli.ts --target=node --outdir dist && tsc -p tsconfig.json && cp ../../LICENSE dist/LICENSE",
+    "test": "bun run build && bun test"
+  },
+  "devDependencies": { "typescript": "^5.7.2" }
+}

@@ -6,14 +6,16 @@ import path from 'node:path';
 const require = createRequire(new URL('../modules/ui/package.json', import.meta.url));
 const ts: typeof import('../modules/ui/node_modules/typescript') = require('typescript');
 const root = path.resolve(import.meta.dir, '..');
-const packages = ['ui', 'vault', 'ui-kit', 'db', 'diagnostics'] as const;
+const packages = ['ui', 'vault', 'ui-kit', 'db', 'diagnostics', 'extension-contract', 'extension-sdk'] as const;
 type Package = typeof packages[number];
 const allowed: Record<Package, readonly Package[]> = {
-    ui: ['ui', 'vault', 'ui-kit', 'db'],
+    ui: ['ui', 'vault', 'ui-kit', 'db', 'extension-contract'],
     vault: ['vault', 'db'],
     'ui-kit': ['ui-kit'],
     db: ['db'],
-    diagnostics: ['diagnostics']
+    diagnostics: ['diagnostics'],
+    'extension-contract': ['extension-contract'],
+    'extension-sdk': ['extension-sdk', 'extension-contract']
 };
 
 function owner(file: string): Package | undefined {
@@ -29,7 +31,7 @@ function files(directory: string): string[] {
 }
 
 const internalAliases = new Set([
-    'app', 'boot', 'collections', 'comp', 'const', 'core-extensions', 'framework', 'hbs-helpers',
+    'app', 'boot', 'collections', 'comp', 'const', 'core-extensions', 'extension-contract', 'framework', 'hbs-helpers',
     'hooks', 'locales', 'models', 'presenters', 'storage', 'templates', 'ui-kit',
     'util', 'views'
 ]);

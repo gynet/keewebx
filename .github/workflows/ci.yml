@@ -94,6 +94,7 @@ jobs:
           bunx tsc --noEmit
           bunx tsc --noEmit -p ../vault/tsconfig.json
           bunx tsc -p sw/tsconfig.json
+          bunx tsc -p ../extension-contract/tsconfig.json
 
   e2e-extension:
     runs-on: ubuntu-24.04

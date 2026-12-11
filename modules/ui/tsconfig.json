@@ -19,6 +19,7 @@
       "comp/*": ["../vault/src/comp/*"],
       "const/*": ["../vault/src/const/*"],
       "core-extensions/*": ["../vault/src/core-extensions/*"],
+      "extension-contract/*": ["../extension-contract/src/*"],
       "framework/*": ["../vault/src/framework/*"],
       "hooks/*": ["../vault/src/hooks/*"],
       "locales/*": ["../vault/src/locales/*"],
