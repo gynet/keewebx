@@ -137,7 +137,7 @@ async function settings(page: Page) {
 async function enablePeriodicSync(page: Page) {
     await page.clock.install();
     await page.goto('/next.html');
-    await page.locator('#open-settings').click();
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
     await page.getByRole('tab', { name: 'Saving and content', exact: true }).click();
     await page.getByRole('combobox', { name: 'Auto-save and sync', exact: true }).selectOption('1');
     // Give the normal settings persistence timer a turn before navigation.
