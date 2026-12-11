@@ -28,7 +28,7 @@ export function InstalledCoreExtensions({ onAppearance, onStorage, onLocalFiles 
                     <br />
                     <small class="muted" id="built-in-theme-names">{themePacks.map(theme => t(theme.name)).join(' · ')}</small>
                 </span>
-                <Icon name="arrow-right" size={16} />
+                <Icon name="sun" size={17} />
             </button>
             {providers.map(provider => <button type="button" key={provider.id} class="cardlist__row settings__shortcut"
                 aria-label={t(provider.name)} onClick={provider.providerId === linkedFileStorage ? onLocalFiles : onStorage}>
@@ -36,7 +36,7 @@ export function InstalledCoreExtensions({ onAppearance, onStorage, onLocalFiles 
                     {t(provider.name)}
                     {!canOpenProvider(provider.providerId) && <><br /><small class="muted">{t('Unavailable')}</small></>}
                 </span>
-                <Icon name="arrow-right" size={16} />
+                <Icon name={provider.providerId === linkedFileStorage ? 'file-lock' : 'cloud'} size={17} />
             </button>)}
             <button type="button" class="cardlist__row settings__shortcut" onClick={() => {
                 const setup = document.getElementById('core-connect-settings');
@@ -47,7 +47,7 @@ export function InstalledCoreExtensions({ onAppearance, onStorage, onLocalFiles 
                     {coreConnectExtension.name}
                     {!__KW_NEW_EXTENSION__ && <><br /><small class="muted">{t('Unavailable')}</small></>}
                 </span>
-                <Icon name="arrow-right" size={16} />
+                <Icon name="browser" size={17} />
             </button>
         </div>
     </section>;
