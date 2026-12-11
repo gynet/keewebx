@@ -1713,7 +1713,8 @@ class AppModel {
                         }
                     },
                     storageRev,
-                    linked ? () => canContinue() && file.db === dataDb && this.settings.canSaveTo !== false : undefined
+                    linked || storageName === 'webdav'
+                        ? () => canContinue() && file.db === dataDb && this.settings.canSaveTo !== false : undefined
                 );
             };
             const saveToCacheAndStorage = (): void => {

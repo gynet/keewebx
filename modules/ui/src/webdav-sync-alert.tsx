@@ -1,5 +1,6 @@
 import type { AppModel } from 'models/app-model';
 import type { FileModel } from 'models/file-model';
+import { webDavWriteNeedsEtag, webDavWriteUnverified } from 'storage/impl/storage-webdav';
 import { hasPendingDrafts } from './pending-drafts';
 import { t } from './i18n';
 import './webdav-sync-alert.css';
@@ -10,6 +11,8 @@ export interface WebDavSyncNotice {
     address: string;
     copy: 'memory' | 'cached' | 'unknown';
     timedOut: boolean;
+    needsEtag?: boolean;
+    unverified?: boolean;
 }
 
 export function webDavSyncFailed(file: FileModel): boolean {
@@ -31,7 +34,9 @@ export function webDavSyncNotices(model: AppModel, includeTimedOut = false): Web
         const pending = file.dirty || hasPendingDrafts(file.id);
         const cached = !!info && !info.cacheInvalid && (!model.settings.disableOfflineStorage || file.modified);
         return { id: file.id, name: file.name, address: publicAddress(file.path),
-            copy: pending ? 'memory' : cached ? 'cached' : 'unknown', timedOut: !webDavSyncFailed(file) };
+            copy: pending ? 'memory' : cached ? 'cached' : 'unknown', timedOut: !webDavSyncFailed(file),
+            needsEtag: file.syncError?.includes(webDavWriteNeedsEtag),
+            unverified: file.syncError?.includes(webDavWriteUnverified) };
     });
 }
 
@@ -44,6 +49,8 @@ export function WebDavSyncAlert({ notices }: { notices: readonly WebDavSyncNotic
             {notices.map(notice => <li key={notice.id}>
                 <span class="webdav-sync-alert__vault">{notice.name}</span>
                 {notice.address && <code dir="ltr">{notice.address}</code>}
+                {notice.needsEtag && <p>{t('Expose a strong ETag from WebDAV. For cross-origin access, add ETag to Access-Control-Expose-Headers.')}</p>}
+                {notice.unverified && <p>{t('WebDAV returned a different copy after saving. Check the remote file before retrying.')}</p>}
                 <p>{notice.copy === 'memory'
                     ? t('The latest changes are only in this tab. Keep it open until you save or back up the vault.')
                     : notice.copy === 'cached'

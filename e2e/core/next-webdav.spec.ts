@@ -20,12 +20,14 @@ interface DavRequest {
     requestedMethod?: string;
     requestedHeaders?: string;
     destination?: string;
+    condition?: string;
     status: number;
 }
 
 interface DavFile {
     data: Buffer;
     modified: string;
+    etag: string;
 }
 
 /** Real HTTP responses let the browser enforce CORS and expose response headers. */
@@ -35,11 +37,16 @@ async function startDav() {
     let revision = Date.UTC(2026, 10, 12);
     let rejectWrites = false;
     let unreachable = false;
+    let exposeEtag = true;
+    let ignoreNextMove = false;
+    let redirectNextMove = false;
     let nextPutGate: Promise<void> | undefined;
     let releasePut: (() => void) | undefined;
+    let nextMoveGate: Promise<void> | undefined;
+    let releaseMove: (() => void) | undefined;
     const write = (pathname: string, data: Buffer) => {
         revision += 1000;
-        files.set(pathname, { data: Buffer.from(data), modified: new Date(revision).toUTCString() });
+        files.set(pathname, { data: Buffer.from(data), modified: new Date(revision).toUTCString(), etag: '"' + revision + '"' });
     };
     write(VAULT_PATH, readFileSync(FIXTURE));
 
@@ -52,6 +59,7 @@ async function startDav() {
             requestedMethod: req.headers['access-control-request-method'] as string | undefined,
             requestedHeaders: req.headers['access-control-request-headers'] as string | undefined,
             destination: req.headers.destination as string | undefined,
+            condition: req.headers.if as string | undefined,
             status: 0
         };
         requests.push(request);
@@ -61,8 +69,8 @@ async function startDav() {
         }
         res.setHeader('Access-Control-Allow-Origin', req.headers.origin || '*');
         res.setHeader('Access-Control-Allow-Methods', 'OPTIONS, GET, HEAD, PUT, MOVE, DELETE');
-        res.setHeader('Access-Control-Allow-Headers', 'Authorization, Cache-Control, Content-Type, Destination, Overwrite, If-Match, If-None-Match');
-        res.setHeader('Access-Control-Expose-Headers', 'Last-Modified, ETag');
+        res.setHeader('Access-Control-Allow-Headers', 'Authorization, Cache-Control, Content-Type, Destination, Overwrite, If-Match, If-None-Match, If');
+        res.setHeader('Access-Control-Expose-Headers', exposeEtag ? 'Last-Modified, ETag' : 'Last-Modified');
         res.setHeader('Vary', 'Origin');
         res.setHeader('Cache-Control', 'no-store');
         const finish = (status: number, body?: Buffer) => {
@@ -89,7 +97,14 @@ async function startDav() {
             const gate = nextPutGate;
             nextPutGate = undefined;
             if (gate) await gate;
+            const target = files.get(pathname);
+            if ((req.headers['if-none-match'] === '*' && target) ||
+                (req.headers['if-match'] && req.headers['if-match'] !== target?.etag)) {
+                finish(412);
+                return;
+            }
             write(pathname, Buffer.concat(chunks));
+            res.setHeader('ETag', files.get(pathname)!.etag);
             finish(201);
             return;
         }
@@ -101,12 +116,31 @@ async function startDav() {
         if (req.method === 'GET' || req.method === 'HEAD') {
             res.setHeader('Content-Type', 'application/octet-stream');
             res.setHeader('Last-Modified', file.modified);
-            res.setHeader('ETag', `"${file.modified}"`);
+            res.setHeader('ETag', file.etag);
             finish(200, req.method === 'GET' ? file.data : undefined);
         } else if (req.method === 'MOVE') {
             const destination = request.destination && new URL(request.destination, 'http://localhost');
             if (!destination || !files.has(VAULT_PATH) || destination.pathname !== VAULT_PATH) {
                 finish(400);
+                return;
+            }
+            const gate = nextMoveGate;
+            nextMoveGate = undefined;
+            if (gate) await gate;
+            if (request.condition !== '<' + destination.href + '> ([' + files.get(VAULT_PATH)!.etag + '])') {
+                finish(412);
+                return;
+            }
+            if (redirectNextMove) {
+                redirectNextMove = false;
+                res.setHeader('Location', '/unexpected-copy.kdbx');
+                finish(307);
+                return;
+            }
+            if (ignoreNextMove) {
+                ignoreNextMove = false;
+                files.delete(pathname);
+                finish(204);
                 return;
             }
             write(destination.pathname, file.data);
@@ -129,12 +163,20 @@ async function startDav() {
         remote: () => files.get(VAULT_PATH)!,
         rejectWrites: (reject: boolean) => { rejectWrites = reject; },
         setUnreachable: (value: boolean) => { unreachable = value; },
+        hideEtag: () => { exposeEtag = false; },
+        acknowledgeWithoutMoving: () => { ignoreNextMove = true; },
+        redirectNextCommit: () => { redirectNextMove = true; },
+        holdNextMove: () => {
+            nextMoveGate = new Promise<void>(resolve => { releaseMove = resolve; });
+            return () => releaseMove?.();
+        },
         holdNextPut: () => {
             nextPutGate = new Promise<void>((resolve) => { releasePut = resolve; });
             return () => releasePut?.();
         },
         async close() {
             releasePut?.();
+            releaseMove?.();
             if (!server.listening) return;
             server.closeAllConnections();
             await new Promise<void>((resolve, reject) => server.close((err) =>
@@ -215,6 +257,57 @@ async function reopen(page: Page): Promise<void> {
 
 test.describe('New interface WebDAV persistence', () => {
     test.setTimeout(120_000);
+
+    test('the destination condition preserves a remote update made during staged saving', async ({ page, dav }) => {
+        await connect(page, dav);
+        const remote = await decrypt(dav.remote().data);
+        remote.createEntry(remote.getDefaultGroup()).fields.set('Title', 'Other device edit');
+        const external = Buffer.from(await remote.save());
+        const release = dav.holdNextMove();
+        try {
+            await createEntry(page, 'Local staged edit');
+            await expect.poll(() => dav.requests.some(request => request.method === 'MOVE' && request.status === 0)).toBe(true);
+            dav.write(VAULT_PATH, external);
+        } finally { release(); }
+        await expect.poll(() => dav.requests.some(request => request.method === 'MOVE' && request.status === 412)).toBe(true);
+        await synced(page);
+        const saved = await decrypt(dav.remote().data);
+        expect(entries(saved).map(entry => entry.fields.get('Title'))).toEqual(expect.arrayContaining(['Other device edit', 'Local staged edit']));
+        expect([...dav.files.keys()]).toEqual([VAULT_PATH]);
+    });
+
+    test('a server without exposed ETag retains the current encrypted browser copy', async ({ page, dav }) => {
+        dav.hideEtag();
+        await connect(page, dav);
+        const original = dav.remote().data;
+        await createEntry(page, 'Keep this edit in browser storage');
+        await cached(page);
+        await expect(page.getByRole('alert', { name: 'Could not sync with WebDAV' })).toContainText('Expose a strong ETag');
+        expect(dav.requests.filter(request => ['PUT', 'MOVE'].includes(request.method))).toHaveLength(0);
+        expect(dav.remote().data.equals(original)).toBe(true);
+    });
+
+    test('a successful status with different remote bytes keeps the edit pending', async ({ page, dav }) => {
+        await connect(page, dav);
+        const original = dav.remote().data;
+        dav.acknowledgeWithoutMoving();
+        await createEntry(page, 'Verify remote bytes');
+        await cached(page);
+        await expect(page.getByRole('alert', { name: 'Could not sync with WebDAV' })).toContainText('returned a different copy');
+        expect(dav.remote().data.equals(original)).toBe(true);
+    });
+
+    test('a redirected write stays at the confirmed vault destination', async ({ page, dav }) => {
+        await connect(page, dav);
+        const original = dav.remote().data;
+        dav.redirectNextCommit();
+        await createEntry(page, 'Keep the edit at the approved destination');
+        await cached(page);
+        expect(dav.requests.some(request => request.method === 'MOVE' && request.status === 307)).toBe(true);
+        expect(dav.requests.some(request => request.pathname === '/unexpected-copy.kdbx')).toBe(false);
+        expect(dav.remote().data.equals(original)).toBe(true);
+        expect([...dav.files.keys()]).toEqual([VAULT_PATH]);
+    });
 
     test('saves an encrypted remote entry with authenticated CORS and reopens it without a local cache', async ({ page, browser, dav }) => {
         const original = dav.remote();

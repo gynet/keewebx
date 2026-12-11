@@ -19,7 +19,7 @@ test('database settings Save waits for an in-flight provider save and becomes av
     const server = createServer(async (req, res) => {
         res.setHeader('Access-Control-Allow-Origin', '*');
         res.setHeader('Access-Control-Allow-Methods', 'OPTIONS,GET,HEAD,PUT,MOVE,DELETE');
-        res.setHeader('Access-Control-Allow-Headers', 'Authorization,Cache-Control,Content-Type,If-Match,If-None-Match,Destination,Overwrite');
+        res.setHeader('Access-Control-Allow-Headers', 'Authorization,Cache-Control,Content-Type,If-Match,If-None-Match,Destination,Overwrite,If');
         res.setHeader('Access-Control-Expose-Headers', 'Last-Modified,ETag');
         if (req.method === 'OPTIONS') { res.writeHead(204).end(); return; }
         const path = new URL(req.url!, 'http://localhost').pathname;
@@ -36,7 +36,7 @@ test('database settings Save waits for an in-flight provider save and becomes av
             files.delete(path); res.writeHead(201).end(); return;
         }
         res.setHeader('Last-Modified', new Date(file.revision).toUTCString());
-        res.setHeader('ETag', `"${file.revision}"`);
+        res.setHeader('ETag', `"${encodeURIComponent(file.revision)}"`);
         res.writeHead(200).end(req.method === 'HEAD' ? undefined : file.bytes);
     });
     await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));

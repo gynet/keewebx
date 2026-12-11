@@ -125,7 +125,7 @@ async function peer(source: Buffer) {
     const server = createServer(async (req, res) => {
         res.setHeader('Access-Control-Allow-Origin', req.headers.origin || '*');
         res.setHeader('Access-Control-Allow-Methods', 'OPTIONS, GET, HEAD, PUT, MOVE, DELETE');
-        res.setHeader('Access-Control-Allow-Headers', 'Authorization, Cache-Control, Content-Type, If-Match, If-None-Match, Destination, Overwrite');
+        res.setHeader('Access-Control-Allow-Headers', 'Authorization, Cache-Control, Content-Type, If-Match, If-None-Match, Destination, Overwrite, If');
         res.setHeader('Access-Control-Expose-Headers', 'Last-Modified, ETag');
         if (req.method === 'OPTIONS') { res.writeHead(204).end(); return; }
         if (offline) { res.writeHead(503).end(); return; }

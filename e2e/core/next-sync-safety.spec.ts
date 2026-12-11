@@ -43,7 +43,7 @@ async function startDav() {
     const server = createServer(async (req, res) => {
         res.setHeader('Access-Control-Allow-Origin', req.headers.origin || '*');
         res.setHeader('Access-Control-Allow-Methods', 'OPTIONS, GET, HEAD, PUT, MOVE, DELETE');
-        res.setHeader('Access-Control-Allow-Headers', 'Authorization, Cache-Control, Content-Type, Destination, Overwrite, If-Match, If-None-Match');
+        res.setHeader('Access-Control-Allow-Headers', 'Authorization, Cache-Control, Content-Type, Destination, Overwrite, If-Match, If-None-Match, If');
         res.setHeader('Access-Control-Expose-Headers', 'Last-Modified, ETag');
         res.setHeader('Cache-Control', 'no-store');
         if (req.method === 'OPTIONS') { res.writeHead(204).end(); return; }
@@ -61,7 +61,7 @@ async function startDav() {
         if (!file) { res.writeHead(404).end(); return; }
         if (req.method === 'GET' || req.method === 'HEAD') {
             res.setHeader('Last-Modified', file.modified);
-            res.setHeader('ETag', `"${file.modified}"`);
+            res.setHeader('ETag', `"${encodeURIComponent(file.modified)}"`);
             res.writeHead(200).end(req.method === 'GET' ? file.data : undefined);
         } else if (req.method === 'MOVE') {
             const destination = new URL(String(req.headers.destination), 'http://localhost').pathname;

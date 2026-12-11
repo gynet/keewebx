@@ -239,7 +239,7 @@ test.describe('Database credential changes preserve encrypted access', () => {
         const server = createServer(async (request, response) => {
             response.setHeader('Access-Control-Allow-Origin', request.headers.origin || '*');
             response.setHeader('Access-Control-Allow-Methods', 'OPTIONS, GET, HEAD, PUT, MOVE, DELETE');
-            response.setHeader('Access-Control-Allow-Headers', 'Authorization, Cache-Control, Content-Type, Destination, Overwrite, If-Match, If-None-Match');
+            response.setHeader('Access-Control-Allow-Headers', 'Authorization, Cache-Control, Content-Type, Destination, Overwrite, If-Match, If-None-Match, If');
             response.setHeader('Access-Control-Expose-Headers', 'Last-Modified, ETag');
             response.setHeader('Cache-Control', 'no-store');
             if (request.method === 'OPTIONS') { response.writeHead(204).end(); return; }

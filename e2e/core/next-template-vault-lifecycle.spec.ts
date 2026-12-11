@@ -112,7 +112,7 @@ async function dav(bytes: Buffer) {
     const server = createServer(async (req, res) => {
         res.setHeader('Access-Control-Allow-Origin', req.headers.origin || '*');
         res.setHeader('Access-Control-Allow-Methods', 'OPTIONS, GET, HEAD, PUT, MOVE');
-        res.setHeader('Access-Control-Allow-Headers', 'Authorization, Cache-Control, Content-Type, Destination, Overwrite, If-Match, If-None-Match');
+        res.setHeader('Access-Control-Allow-Headers', 'Authorization, Cache-Control, Content-Type, Destination, Overwrite, If-Match, If-None-Match, If');
         res.setHeader('Access-Control-Expose-Headers', 'Last-Modified, ETag');
         if (req.method === 'OPTIONS') { res.writeHead(204).end(); return; }
         const path = new URL(req.url!, 'http://localhost').pathname;
@@ -123,7 +123,7 @@ async function dav(bytes: Buffer) {
         }
         const file = files.get(path); if (!file) { res.writeHead(404).end(); return; }
         if (req.method === 'MOVE') { write(new URL(String(req.headers.destination), 'http://localhost').pathname, file.bytes); files.delete(path); res.writeHead(204).end(); return; }
-        res.setHeader('Last-Modified', file.revision); res.setHeader('ETag', `"${file.revision}"`);
+        res.setHeader('Last-Modified', file.revision); res.setHeader('ETag', `"${encodeURIComponent(file.revision)}"`);
         res.writeHead(200).end(req.method === 'GET' ? file.bytes : undefined);
     });
     await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));

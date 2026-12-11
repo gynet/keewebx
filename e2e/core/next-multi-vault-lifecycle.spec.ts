@@ -292,7 +292,7 @@ async function dav(source: Fixture) {
     const server = createServer(async (req, res) => {
         res.setHeader('Access-Control-Allow-Origin', req.headers.origin || '*');
         res.setHeader('Access-Control-Allow-Methods', 'OPTIONS, GET, HEAD, PUT, MOVE');
-        res.setHeader('Access-Control-Allow-Headers', 'Authorization, Cache-Control, Content-Type, Destination, Overwrite, If-Match, If-None-Match');
+        res.setHeader('Access-Control-Allow-Headers', 'Authorization, Cache-Control, Content-Type, Destination, Overwrite, If-Match, If-None-Match, If');
         res.setHeader('Access-Control-Expose-Headers', 'Last-Modified, ETag');
         if (req.method === 'OPTIONS') { res.writeHead(204).end(); return; }
         methods.push(req.method!);
@@ -310,7 +310,7 @@ async function dav(source: Fixture) {
             write(new URL(String(req.headers.destination), 'http://localhost').pathname, file.data);
             files.delete(path); res.writeHead(204).end(); return;
         }
-        res.setHeader('Last-Modified', file.revision); res.setHeader('ETag', `"${file.revision}"`);
+        res.setHeader('Last-Modified', file.revision); res.setHeader('ETag', `"${encodeURIComponent(file.revision)}"`);
         res.writeHead(200).end(req.method === 'GET' ? file.data : undefined);
     });
     await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -472,7 +472,7 @@ test('idle lock cancels pending per-vault close; late upload cannot close a reop
         await expect.poll(() => held.entered).toBe(true);
         await page.clock.fastForward(125_000);
         await expect(closeDialog(page)).toHaveCount(0);
-        await expect(page.getByRole('heading', { name: 'Securing your vaults', exact: true })).toBeVisible();
+        await expect(page.getByRole('heading', { name: 'Save changes before locking?', exact: true })).toBeVisible();
         held.release();
         await page.getByRole('button', { name: 'Save and lock', exact: true }).click();
         await expect(page.locator('.vault-row[data-vault="A"]')).toBeVisible({ timeout: 30_000 });

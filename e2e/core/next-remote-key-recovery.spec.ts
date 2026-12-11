@@ -43,7 +43,7 @@ async function peer() {
     const server = createServer(async (req, res) => {
         res.setHeader('Access-Control-Allow-Origin', req.headers.origin || '*');
         res.setHeader('Access-Control-Allow-Methods', 'OPTIONS, GET, HEAD, PUT, MOVE, DELETE');
-        res.setHeader('Access-Control-Allow-Headers', 'Authorization, Cache-Control, Content-Type, Destination, Overwrite, If-Match, If-None-Match');
+        res.setHeader('Access-Control-Allow-Headers', 'Authorization, Cache-Control, Content-Type, Destination, Overwrite, If-Match, If-None-Match, If');
         res.setHeader('Access-Control-Expose-Headers', 'Last-Modified, ETag'); res.setHeader('Cache-Control', 'no-store');
         if (req.method === 'OPTIONS') { res.writeHead(204).end(); return; }
         const path = new URL(req.url!, 'http://localhost').pathname;
@@ -292,7 +292,11 @@ test.describe('New remote master-key recovery', () => {
         await expect(page.locator('#sync-state')).toHaveText('Up to date', { timeout });
         const requests = dav.requests.slice(boundary);
         expect(requests.filter(request => request.method === 'MOVE')).toHaveLength(2);
-        if (failure === 412) expect(requests.filter(request => request.method === 'GET')).toHaveLength(2);
+        if (failure === 412) {
+            // Read the requested revision, reload after the collision, and verify the committed bytes.
+            expect(requests.filter(request => request.method === 'GET')).toHaveLength(3);
+        }
+        expect(requests.at(-1)).toEqual({ method: 'GET', path: '/recovery.kdbx' });
         const saved = await decrypt(dav.bytes(), remotePassword);
         fidelity(saved, dav);
         if (failure === 412) expect(all(saved).filter(entry => field(entry, 'Title') === 'Concurrent revision')).toHaveLength(1);

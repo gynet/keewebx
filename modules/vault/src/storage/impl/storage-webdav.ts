@@ -1,5 +1,6 @@
 import * as kdbxweb from 'kdbxweb';
 import { StorageBase } from 'storage/storage-base';
+import { IdGenerator } from 'util/generators/id-generator';
 import { Locale } from 'util/locale';
 import {
     AESGCM_PREFIX,
@@ -9,6 +10,7 @@ import {
 
 interface WebDavStat {
     rev: string;
+    etag?: string;
     path?: string;
 }
 
@@ -27,18 +29,34 @@ interface WebDavRequestConfig {
     user?: string | null;
     password?: string | null;
     data?: ArrayBuffer;
-    nostat?: boolean;
-    rev?: string;
     headers?: Record<string, string>;
     signal?: AbortSignal;
-    timeout?: number;
 }
 
-type WebDavCallback = (
-    err: WebDavError | string | null,
-    xhr?: XMLHttpRequest,
-    stat?: WebDavStat | null
-) => void;
+interface WebDavResponse {
+    headers: Headers;
+    data?: ArrayBuffer;
+}
+
+function strongEtag(headers: Headers): string | undefined {
+    const value = headers.get('ETag');
+    return value && /^"[\x21\x23-\x7e\x80-\xff]*"$/.test(value) && value.endsWith('"') ? value : undefined;
+}
+
+function revisionConflict(): WebDavError {
+    return { revConflict: true, toString: () => 'Revision conflict' };
+}
+
+function sameBytes(first: ArrayBuffer, second: ArrayBuffer): boolean {
+    if (first.byteLength !== second.byteLength) return false;
+    const right = new Uint8Array(second);
+    return new Uint8Array(first).every((byte, index) => byte === right[index]);
+}
+
+class WebDavTransportError extends Error {}
+
+export const webDavWriteNeedsEtag = 'WebDAV needs a strong ETag for safe writes';
+export const webDavWriteUnverified = 'WebDAV returned a different file after writing';
 
 interface FileOpts {
     user?: string;
@@ -57,30 +75,26 @@ class StorageWebDav extends StorageBase {
     uipos = 10;
 
     /** A strong ETag binds explicit replacement consent to the inspected destination. */
-    inspectSaveDestination(path: string, opts: FileOpts, signal: AbortSignal): Promise<string | null> {
-        return new Promise((resolve, reject) => this._request({
-            op: 'SaveAs:inspect', method: 'HEAD', path, ...opts, nostat: true, signal, timeout: 30_000
-        }, (error, xhr) => {
-            if (error && (error as WebDavError).notFound) { resolve(null); return; }
-            if (error) { reject(error); return; }
-            const etag = xhr?.getResponseHeader('ETag');
-            if (!etag || !/^"[^\r\n]*"$/.test(etag)) {
-                reject(new Error('This server does not expose a strong ETag. Choose a new filename to avoid an unsafe overwrite.'));
-                return;
-            }
-            resolve(etag);
-        }));
+    async inspectSaveDestination(path: string, opts: FileOpts, signal: AbortSignal): Promise<string | null> {
+        try {
+            const { headers } = await this.request({ op: 'SaveAs:inspect', method: 'HEAD', path, ...opts, signal });
+            const etag = strongEtag(headers);
+            if (!etag) throw new Error('This server does not expose a strong ETag. Choose a new filename to avoid an unsafe overwrite.');
+            return etag;
+        } catch (error) {
+            if ((error as WebDavError).notFound) return null;
+            throw error;
+        }
     }
 
-    /** Conditional PUT is atomic at the destination; a changed file is never merged or overwritten blindly. */
+    /** Save a verified encrypted copy before changing the vault's binding. */
     saveAs(path: string, opts: FileOpts, data: ArrayBuffer, etag: string | null, signal: AbortSignal,
         callback: (error?: unknown, rev?: string) => void): void {
-        try {
-            this._request({
-                op: 'SaveAs:put', method: 'PUT', path, ...opts, data, nostat: true, signal, timeout: 30_000,
-                headers: etag === null ? { 'If-None-Match': '*' } : { 'If-Match': etag }
-            }, (error, xhr) => callback(error, xhr?.getResponseHeader('Last-Modified') ?? undefined));
-        } catch (error) { callback(error); }
+        const config = { path, ...opts, signal };
+        const headers: Record<string, string> = etag === null ? { 'If-None-Match': '*' } : { 'If-Match': etag };
+        this.confirmedWrite(config, data, () => this.request({
+            ...config, op: 'SaveAs:put', method: 'PUT', data, headers
+        })).then(stat => callback(null, stat.rev), callback);
     }
 
     needShowOpenConfig(): boolean {
@@ -143,266 +157,117 @@ class StorageWebDav extends StorageBase {
         (this.appSettings as unknown as Record<string, unknown>)[key] = value;
     }
 
-    load(
-        path: string,
-        opts: FileOpts | null,
-        callback: ((err: WebDavError | string | null, data?: ArrayBuffer, stat?: WebDavStat | null) => void) | null
+    load(path: string, opts: FileOpts | null,
+        callback: ((error: WebDavError | string | null, data?: ArrayBuffer, stat?: WebDavStat | null) => void) | null
     ): void {
-        this._request(
-            {
-                op: 'Load',
-                method: 'GET',
-                path,
-                user: opts ? opts.user : null,
-                password: opts ? opts.password : null,
-                nostat: !!(this.appSettings as unknown as Record<string, boolean>)
-                    .webdavStatReload
-            },
-            callback
-                ? (err, xhr, stat) => {
-                      if (err || !xhr) { callback(err ?? 'No WebDAV response'); return; }
-                      if (
-                          (this.appSettings as unknown as Record<string, boolean>)
-                              .webdavStatReload
-                      ) {
-                          this._calcStatByContent(xhr).then((stat) =>
-                              callback(null, xhr.response as ArrayBuffer, stat)
-                          );
-                      } else {
-                          callback(null, xhr.response as ArrayBuffer, stat);
-                      }
-                  }
-                : null
-        );
+        this.readVault({ path, ...opts }).then(({ data, stat }) => callback?.(null, data, stat),
+            error => callback?.(error));
     }
 
-    stat(
-        path: string,
-        opts: FileOpts | null,
-        callback: ((err: WebDavError | string | null, stat?: WebDavStat | null) => void) | null
+    stat(path: string, opts: FileOpts | null,
+        callback: ((error: WebDavError | string | null, stat?: WebDavStat | null) => void) | null
     ): void {
-        this._statRequest(
-            path,
-            opts,
-            'Stat',
-            callback
-                ? (err, _xhr, stat) => callback(err, stat)
-                : null
-        );
+        this.readStat({ path, ...opts }).then(stat => callback?.(null, stat), error => callback?.(error));
     }
 
-    _statRequest(
-        path: string,
-        opts: FileOpts | null,
-        op: string,
-        callback: WebDavCallback | null
+    save(path: string, opts: FileOpts | null, data: ArrayBuffer,
+        callback: ((error: WebDavError | string | null, stat?: WebDavStat | null) => void) | null,
+        rev?: string, canContinue?: () => boolean
     ): void {
-        if (
-            (this.appSettings as unknown as Record<string, boolean>).webdavStatReload
-        ) {
-            this._request(
-                {
-                    op,
-                    method: 'GET',
-                    path,
-                    user: opts ? opts.user : null,
-                    password: opts ? opts.password : null,
-                    nostat: true
-                },
-                callback
-                    ? (err, xhr) => {
-                          if (err || !xhr) { callback(err ?? 'No WebDAV response', xhr); return; }
-                          this._calcStatByContent(xhr).then((stat) =>
-                              callback(null, xhr, stat)
-                          );
-                      }
-                    : null
-            );
-        } else {
-            this._request(
-                {
-                    op,
-                    method: 'HEAD',
-                    path,
-                    user: opts ? opts.user : null,
-                    password: opts ? opts.password : null
-                },
-                callback
-                    ? (err, xhr, stat) => {
-                          callback(err, xhr, stat);
-                      }
-                    : null
-            );
+        this.saveVault({ path, ...opts }, data, rev, canContinue).then(stat => callback?.(null, stat),
+            error => callback?.(error));
+    }
+
+    private async readVault(config: Pick<WebDavRequestConfig, 'path' | 'user' | 'password' | 'signal'>) {
+        const { headers, data } = await this.request({ ...config, op: 'Load', method: 'GET' });
+        if (!data) throw new Error('No WebDAV data');
+        const stat = await this.revision(headers, this.appSettings.webdavStatReload ? data : undefined);
+        return { data, stat };
+    }
+
+    private async readStat(config: Pick<WebDavRequestConfig, 'path' | 'user' | 'password' | 'signal'>): Promise<WebDavStat> {
+        if (this.appSettings.webdavStatReload) return (await this.readVault(config)).stat;
+        const { headers } = await this.request({ ...config, op: 'Stat', method: 'HEAD' });
+        return this.revision(headers);
+    }
+
+    private async revision(headers: Headers, data?: ArrayBuffer): Promise<WebDavStat> {
+        const etag = strongEtag(headers);
+        if (data?.byteLength) {
+            const digest = await kdbxweb.CryptoEngine.sha256(data);
+            return { rev: kdbxweb.ByteUtils.bytesToHex(digest), etag };
+        }
+        const rev = etag ?? headers.get('Last-Modified');
+        if (!rev) throw new Error((Locale as unknown as Record<string, string>).webdavNoLastModified);
+        return { rev, etag };
+    }
+
+    private async saveVault(config: Pick<WebDavRequestConfig, 'path' | 'user' | 'password'>, data: ArrayBuffer,
+        expected: string | undefined, canContinue?: () => boolean): Promise<WebDavStat> {
+        const checkCurrent = () => {
+            if (canContinue?.() === false) throw new Error('The WebDAV save was canceled.');
+        };
+        checkCurrent();
+        let target: WebDavStat | undefined;
+        try {
+            target = await this.readStat(config);
+        } catch (error) {
+            if (!(error as WebDavError).notFound) throw error;
+        }
+        checkCurrent();
+        if (target && target.rev !== expected) throw revisionConflict();
+        if (target && !target.etag) throw new Error(webDavWriteNeedsEtag);
+        if (!target || this.appSettings.webdavSaveMethod === 'put') {
+            const headers: Record<string, string> = target?.etag ? { 'If-Match': target.etag } : { 'If-None-Match': '*' };
+            return this.confirmedWrite(config, data, () => this.request({
+                ...config, op: 'Save:put', method: 'PUT', data, headers
+            }), checkCurrent);
+        }
+
+        const destination = new URL(config.path, location.href);
+        destination.hash = '';
+        const temporary = new URL(destination);
+        temporary.pathname = temporary.pathname.replace(/[^/]+$/, name => '.' + name + '.' + IdGenerator.uuid());
+        if (temporary.pathname === destination.pathname) throw new Error('Choose a WebDAV file URL.');
+        const staged = { ...config, path: temporary.href };
+        const { headers: tempHeaders } = await this.request({
+            ...staged, op: 'Save:stage', method: 'PUT', data, headers: { 'If-None-Match': '*' }
+        });
+        const tag = strongEtag(tempHeaders);
+        try {
+            checkCurrent();
+            // A tagged DAV If condition protects the destination, not the staged source.
+            const headers: Record<string, string> = {
+                Destination: destination.href,
+                Overwrite: 'T',
+                If: '<' + destination.href + '> ([' + target.etag + '])'
+            };
+            if (tag) headers['If-Match'] = tag;
+            return await this.confirmedWrite(config, data, () => this.request({
+                ...staged, op: 'Save:move', method: 'MOVE', headers
+            }), checkCurrent);
+        } catch (error) {
+            if (tag) await this.request({
+                ...staged, op: 'Save:clean', method: 'DELETE', headers: { 'If-Match': tag }
+            }).catch(() => {});
+            throw error;
         }
     }
 
-    save(
-        path: string,
-        opts: FileOpts | null,
-        data: ArrayBuffer,
-        callback: ((err: WebDavError | string | null, stat?: WebDavStat | null) => void) | null,
-        rev?: string
-    ): void {
-        let cb: ((err: WebDavError | string | null, xhr?: XMLHttpRequest, stat?: WebDavStat | null) => void) | null =
-            function (err, _xhr, stat) {
-                if (callback) {
-                    callback(err, stat);
-                    callback = null;
-                }
-            };
-        const tmpPath =
-            path.replace(/[^/]+$/, (m) => '.' + m) + '.' + Date.now();
-        const saveOpts: WebDavRequestConfig = {
-            op: '',
-            method: '',
-            path,
-            user: opts ? opts.user : null,
-            password: opts ? opts.password : null
-        };
-        this._statRequest(path, opts, 'Save:stat', (err, xhr, stat) => {
-            let useTmpPath =
-                (this.appSettings as unknown as Record<string, string>)
-                    .webdavSaveMethod !== 'put';
-            if (err) {
-                if (!(err as WebDavError).notFound) {
-                    return cb!(err, xhr);
-                } else {
-                    this.logger!.debug('Save: not found, creating');
-                    useTmpPath = false;
-                }
-            } else if (stat!.rev !== rev) {
-                this.logger!.debug(
-                    'Save error',
-                    path,
-                    'rev conflict',
-                    stat!.rev,
-                    rev
-                );
-                return cb!({ revConflict: true, toString: () => 'rev conflict' }, xhr, stat);
-            }
-            if (useTmpPath) {
-                this._request(
-                    {
-                        ...saveOpts,
-                        op: 'Save:put',
-                        method: 'PUT',
-                        path: tmpPath,
-                        data,
-                        nostat: true
-                    },
-                    (err) => {
-                        if (err) {
-                            return cb!(err);
-                        }
-                        this._statRequest(
-                            path,
-                            opts,
-                            'Save:stat',
-                            (err, xhr, stat) => {
-                                if (err) {
-                                    this._request({
-                                        ...saveOpts,
-                                        op: 'Save:delete',
-                                        method: 'DELETE',
-                                        path: tmpPath
-                                    });
-                                    return cb!(err, xhr, stat);
-                                }
-                                if (stat!.rev !== rev) {
-                                    this.logger!.debug(
-                                        'Save error',
-                                        path,
-                                        'rev conflict',
-                                        stat!.rev,
-                                        rev
-                                    );
-                                    this._request({
-                                        ...saveOpts,
-                                        op: 'Save:delete',
-                                        method: 'DELETE',
-                                        path: tmpPath
-                                    });
-                                    return cb!(
-                                        { revConflict: true, toString: () => 'rev conflict' },
-                                        xhr,
-                                        stat
-                                    );
-                                }
-                                let movePath = path;
-                                if (movePath.indexOf('://') < 0) {
-                                    if (movePath.indexOf('/') === 0) {
-                                        movePath =
-                                            location.protocol +
-                                            '//' +
-                                            location.host +
-                                            movePath;
-                                    } else {
-                                        movePath = location.href
-                                            .replace(/\?(.*)/, '')
-                                            .replace(/[^/]*$/, movePath);
-                                    }
-                                }
-                                // prevent double encoding, see #1729
-                                const encodedMovePath = /%[A-Z0-9]{2}/.test(
-                                    movePath
-                                )
-                                    ? movePath
-                                    : encodeURI(movePath);
-                                this._request(
-                                    {
-                                        ...saveOpts,
-                                        op: 'Save:move',
-                                        method: 'MOVE',
-                                        path: tmpPath,
-                                        nostat: true,
-                                        headers: {
-                                            Destination: encodedMovePath,
-                                            Overwrite: 'T'
-                                        }
-                                    },
-                                    (err) => {
-                                        if (err) {
-                                            return cb!(err);
-                                        }
-                                        this._statRequest(
-                                            path,
-                                            opts,
-                                            'Save:stat',
-                                            (err, xhr, stat) => {
-                                                cb!(err, xhr, stat);
-                                            }
-                                        );
-                                    }
-                                );
-                            }
-                        );
-                    }
-                );
-            } else {
-                this._request(
-                    {
-                        ...saveOpts,
-                        op: 'Save:put',
-                        method: 'PUT',
-                        data,
-                        nostat: true
-                    },
-                    (err) => {
-                        if (err) {
-                            return cb!(err);
-                        }
-                        this._statRequest(
-                            path,
-                            opts,
-                            'Save:stat',
-                            (err, xhr, stat) => {
-                                cb!(err, xhr, stat);
-                            }
-                        );
-                    }
-                );
-            }
-        });
+    private async confirmedWrite(config: Pick<WebDavRequestConfig, 'path' | 'user' | 'password' | 'signal'>,
+        data: ArrayBuffer, write: () => Promise<WebDavResponse>, checkCurrent?: () => void): Promise<WebDavStat> {
+        let uncertain: unknown;
+        try {
+            await write();
+        } catch (error) {
+            if (!(error instanceof WebDavTransportError) || config.signal?.aborted) throw error;
+            uncertain = error;
+        }
+        checkCurrent?.();
+        const result = await this.readVault(config).catch(error => { throw uncertain ?? error; });
+        checkCurrent?.();
+        if (!sameBytes(result.data, data)) throw uncertain ?? new Error(webDavWriteUnverified);
+        return result.stat;
     }
 
     async fileOptsToStoreOpts(
@@ -502,201 +367,45 @@ class StorageWebDav extends StorageBase {
         return result;
     }
 
-    _isCrossOrigin(url: string): boolean {
+    private async request(config: WebDavRequestConfig): Promise<WebDavResponse> {
+        if (config.signal?.aborted) throw new Error('WebDAV request canceled');
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) throw new Error('offline');
+        const url = new URL(config.path, location.href);
+        if ((url.protocol !== 'http:' && url.protocol !== 'https:') || url.username || url.password) {
+            throw new Error('Use an HTTP or HTTPS WebDAV URL and enter sign-in details separately.');
+        }
+        const headers = new Headers(config.headers);
+        if (config.user) headers.set('Authorization', 'Basic ' + btoa(config.user + ':' + (config.password ?? '')));
+        if (config.method === 'GET' || config.method === 'HEAD') headers.set('Cache-Control', 'no-cache');
+        const body = config.data && new Blob([config.data], { type: 'application/octet-stream' });
+        const controller = new AbortController();
+        const abort = () => controller.abort();
+        config.signal?.addEventListener('abort', abort, { once: true });
+        if (typeof window !== 'undefined') window.addEventListener('offline', abort, { once: true });
+        const timer = setTimeout(abort, 30_000);
+        this.logger!.debug(config.op);
         try {
-            const parsed = new URL(url, window.location.href);
-            return parsed.origin !== window.location.origin;
-        } catch {
-            return false;
-        }
-    }
-
-    _request(config: WebDavRequestConfig, callback?: WebDavCallback | null): void {
-        if (config.signal?.aborted) { queueMicrotask(() => callback?.('aborted')); return; }
-        // Firefox can leave an XHR pending indefinitely in browser offline mode.
-        // Complete asynchronously so the caller can finish caching and publish
-        // its offline state; the sync scheduler retries when connectivity returns.
-        if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-            queueMicrotask(() => callback?.('offline'));
-            return;
-        }
-        if (config.rev) {
-            this.logger!.debug(config.op, config.path, config.rev);
-        } else {
-            this.logger!.debug(config.op, config.path);
-        }
-        const ts = this.logger!.ts();
-        const xhr = new XMLHttpRequest();
-        xhr.addEventListener('load', () => {
-            if ([200, 201, 204].indexOf(xhr.status) < 0) {
-                this.logger!.debug(
-                    config.op + ' error',
-                    config.path,
-                    xhr.status,
-                    this.logger!.ts(ts)
-                );
-                let err: WebDavError | string;
-                switch (xhr.status) {
-                    case 0:
-                        // Status 0 with no body on a cross-origin request
-                        // means an opaque response — CORS preflight failed.
-                        if (this._isCrossOrigin(config.path)) {
-                            err = {
-                                cors: true,
-                                serverUrl: config.path,
-                                toString: () => 'CORS error'
-                            };
-                        } else {
-                            err = 'HTTP status 0';
-                        }
-                        break;
-                    case 404:
-                        err = { notFound: true, toString: () => 'Not found' };
-                        break;
-                    case 412:
-                        err = { revConflict: true, toString: () => 'Rev conflict' };
-                        break;
-                    default:
-                        err = 'HTTP status ' + xhr.status;
-                        break;
-                }
-                if (callback) {
-                    callback(err, xhr);
-                    callback = null;
-                }
-                return;
-            }
-            const rev = xhr.getResponseHeader('Last-Modified');
-            if (!rev && !config.nostat) {
-                this.logger!.debug(
-                    config.op + ' error',
-                    config.path,
-                    'no headers',
-                    this.logger!.ts(ts)
-                );
-                if (callback) {
-                    callback(
-                        (Locale as unknown as Record<string, string>)
-                            .webdavNoLastModified,
-                        xhr
-                    );
-                    callback = null;
-                }
-                return;
-            }
-            const completedOpName =
-                config.op +
-                (config.op.charAt(config.op.length - 1) === 'e' ? 'd' : 'ed');
-            this.logger!.debug(
-                completedOpName,
-                config.path,
-                rev,
-                this.logger!.ts(ts)
-            );
-            if (callback) {
-                callback(null, xhr, rev ? { rev } : null);
-                callback = null;
-            }
-        });
-        xhr.addEventListener('error', () => {
-            this.logger!.debug(
-                config.op + ' error',
-                config.path,
-                this.logger!.ts(ts)
-            );
-            if (callback) {
-                // XHR error with status 0 on a cross-origin request is the
-                // classic CORS-block signal: the browser refuses to expose
-                // the response (or the preflight failed entirely).
-                if (xhr.status === 0 && this._isCrossOrigin(config.path)) {
-                    const corsErr: WebDavError = {
-                        cors: true,
-                        serverUrl: config.path,
-                        toString: () => 'CORS error'
-                    };
-                    callback(corsErr, xhr);
-                } else {
-                    callback('network error', xhr);
-                }
-                callback = null;
-            }
-        });
-        xhr.addEventListener('abort', () => {
-            this.logger!.debug(
-                config.op + ' error',
-                config.path,
-                'aborted',
-                this.logger!.ts(ts)
-            );
-            if (callback) {
-                callback('aborted', xhr);
-                callback = null;
-            }
-        });
-        xhr.open(config.method, config.path);
-        // Also release an existing writer if connectivity disappears mid-request.
-        const onOffline = () => xhr.abort();
-        if (typeof window !== 'undefined') {
-            window.addEventListener('offline', onOffline);
-            xhr.addEventListener('loadend', () => window.removeEventListener('offline', onOffline), { once: true });
-        }
-        if (config.signal) {
-            const abort = () => xhr.abort();
-            config.signal.addEventListener('abort', abort, { once: true });
-            xhr.addEventListener('loadend', () => config.signal?.removeEventListener('abort', abort), { once: true });
-        }
-        if (config.timeout) {
-            xhr.timeout = config.timeout;
-            xhr.addEventListener('timeout', () => { const done = callback; callback = null; done?.('Request timed out'); });
-        }
-        xhr.responseType = 'arraybuffer';
-        if (config.user) {
-            xhr.setRequestHeader(
-                'Authorization',
-                'Basic ' + btoa(config.user + ':' + (config.password ?? ''))
-            );
-        }
-        if (config.headers) {
-            for (const [header, value] of Object.entries(config.headers)) {
-                xhr.setRequestHeader(header, value);
-            }
-        }
-        if (['GET', 'HEAD'].indexOf(config.method) >= 0) {
-            xhr.setRequestHeader('Cache-Control', 'no-cache');
-        }
-        if (config.data) {
-            const blob = new Blob([config.data], {
-                type: 'application/octet-stream'
+            const response = await fetch(url, {
+                method: config.method, headers, body, signal: controller.signal, redirect: 'error'
             });
-            xhr.send(blob);
-        } else {
-            xhr.send();
-        }
-    }
-
-    _calcStatByContent(
-        xhr: XMLHttpRequest
-    ): Promise<WebDavStat | null> {
-        if (
-            xhr.status !== 200 ||
-            xhr.responseType !== 'arraybuffer' ||
-            !xhr.response ||
-            !(xhr.response as ArrayBuffer).byteLength
-        ) {
-            this.logger!.debug('Cannot calculate rev by content');
-            return Promise.resolve(null);
-        }
-        return kdbxweb.CryptoEngine.sha256(xhr.response as ArrayBuffer).then(
-            (hash) => {
-                const rev = kdbxweb.ByteUtils.bytesToHex(hash).substr(0, 10);
-                this.logger!.debug(
-                    'Calculated rev by content',
-                    `${(xhr.response as ArrayBuffer).byteLength} bytes`,
-                    rev
-                );
-                return { rev };
+            if (response.status === 404) throw { notFound: true, toString: () => 'Not found' };
+            if (response.status === 412) throw revisionConflict();
+            if (![200, 201, 204].includes(response.status)) throw new Error('HTTP status ' + response.status);
+            const data = config.method === 'GET' ? await response.arrayBuffer() : undefined;
+            return { headers: response.headers, data };
+        } catch (error) {
+            if (controller.signal.aborted && !config.signal?.aborted) throw new WebDavTransportError('WebDAV request interrupted');
+            if (error instanceof TypeError) {
+                const failure = new WebDavTransportError('Check the WebDAV URL, redirects and CORS permissions.');
+                if (url.origin !== location.origin) Object.assign(failure, { cors: true, serverUrl: config.path });
+                throw failure;
             }
-        );
+            throw error;
+        } finally {
+            clearTimeout(timer);
+            config.signal?.removeEventListener('abort', abort);
+            if (typeof window !== 'undefined') window.removeEventListener('offline', abort);
+        }
     }
 }
 

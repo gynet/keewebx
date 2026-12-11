@@ -48,7 +48,7 @@ async function davServer() {
         requests.push(request);
         res.setHeader('Access-Control-Allow-Origin', req.headers.origin ?? '*');
         res.setHeader('Access-Control-Allow-Methods', 'HEAD, GET, PUT, MOVE, OPTIONS');
-        res.setHeader('Access-Control-Allow-Headers', 'Authorization, Cache-Control, Content-Type, If-Match, If-None-Match, Destination, Overwrite');
+        res.setHeader('Access-Control-Allow-Headers', 'Authorization, Cache-Control, Content-Type, If-Match, If-None-Match, Destination, Overwrite, If');
         res.setHeader('Access-Control-Expose-Headers', exposeEtag ? 'ETag, Last-Modified' : 'Last-Modified');
         res.setHeader('Cache-Control', 'no-store');
         const finish = (status: number, data?: Buffer) => { request.status = status; res.writeHead(status).end(data); };

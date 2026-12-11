@@ -301,7 +301,7 @@ test('WebDAV save-method and stat-reload controls change real provider requests'
     const server = createServer(async (req, res) => {
         res.setHeader('Access-Control-Allow-Origin', '*');
         res.setHeader('Access-Control-Allow-Methods', 'GET,HEAD,PUT,MOVE,DELETE,OPTIONS');
-        res.setHeader('Access-Control-Allow-Headers', 'Authorization,Cache-Control,Content-Type,If-Match,If-None-Match,Destination,Overwrite');
+        res.setHeader('Access-Control-Allow-Headers', 'Authorization,Cache-Control,Content-Type,If-Match,If-None-Match,Destination,Overwrite,If');
         res.setHeader('Access-Control-Expose-Headers', 'Last-Modified,ETag');
         if (req.method === 'OPTIONS') { res.writeHead(204).end(); return; }
         requests.push(req.method!);
