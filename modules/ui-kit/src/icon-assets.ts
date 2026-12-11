@@ -137,6 +137,7 @@ import entryXCircle from '@phosphor-icons/core/assets/duotone/x-circle-duotone.s
 import uiArrowSquareOut from '@phosphor-icons/core/assets/regular/arrow-square-out.svg';
 import uiArrowsDownUp from '@phosphor-icons/core/assets/regular/arrows-down-up.svg';
 import uiArrowsOutSimple from '@phosphor-icons/core/assets/regular/arrows-out-simple.svg';
+import uiBrowser from '@phosphor-icons/core/assets/regular/browser.svg';
 import uiCaretDown from '@phosphor-icons/core/assets/regular/caret-down.svg';
 import uiCaretLeft from '@phosphor-icons/core/assets/regular/caret-left.svg';
 import uiCloud from '@phosphor-icons/core/assets/regular/cloud.svg';
@@ -145,6 +146,7 @@ import uiEye from '@phosphor-icons/core/assets/regular/eye.svg';
 import uiFileText from '@phosphor-icons/core/assets/regular/file-text.svg';
 import uiFolder from '@phosphor-icons/core/assets/regular/folder.svg';
 import uiGearSix from '@phosphor-icons/core/assets/regular/gear-six.svg';
+import uiHardDrive from '@phosphor-icons/core/assets/regular/hard-drive.svg';
 import uiLockSimple from '@phosphor-icons/core/assets/regular/lock-simple.svg';
 import uiMagnifyingGlass from '@phosphor-icons/core/assets/regular/magnifying-glass.svg';
 import uiPaperclip from '@phosphor-icons/core/assets/regular/paperclip.svg';
@@ -297,6 +299,7 @@ export const UI_ICON_ASSETS = {
     'arrow-square-out': uiArrowSquareOut,
     'arrows-down-up': uiArrowsDownUp,
     'arrows-out-simple': uiArrowsOutSimple,
+    browser: uiBrowser,
     'caret-down': uiCaretDown,
     'caret-left': uiCaretLeft,
     cloud: uiCloud,
@@ -305,6 +308,7 @@ export const UI_ICON_ASSETS = {
     'file-text': uiFileText,
     folder: uiFolder,
     'gear-six': uiGearSix,
+    'hard-drive': uiHardDrive,
     'lock-simple': uiLockSimple,
     'magnifying-glass': uiMagnifyingGlass,
     paperclip: uiPaperclip,

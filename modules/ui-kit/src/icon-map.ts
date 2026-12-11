@@ -168,6 +168,8 @@ export const UI_ICON_MAP = {
     lock: 'lock-simple',
     back: 'caret-left',
     file: 'file-text',
+    browser: 'browser',
+    'hard-drive': 'hard-drive',
     cloud: 'cloud',
     plus: 'plus',
     expand: 'arrows-out-simple',

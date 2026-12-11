@@ -257,7 +257,7 @@ export function Unlock({ model, extensionRequest = false, onCancelExtensionReque
                             sidebar.toggle();
                             if (linkAvailable) void chooseLinked();
                             else fileInput.current?.click();
-                        }}><Icon name={linkAvailable ? 'link' : 'copy'} size={18} /></button>}
+                        }}><Icon name={vaultLocationIcon(linkAvailable ? linkedFileStorage : null)} size={18} /></button>}
                     <ThemeToggle />
                 </div>
                 <div id="start-sidebar-content" class="start-sidebar-content">
@@ -404,7 +404,7 @@ function LocalFileActions({ linkAvailable, busy, readingFile, link, importCopy }
             if (linkAvailable) toggle.current?.focus();
             importCopy();
         }}>
-        <span class="add-row__icon"><Icon name="copy" /></span>
+        <span class="add-row__icon"><Icon name={vaultLocationIcon(null)} /></span>
         <span>{t('Import a copy')}<small class="local-file-actions__description" id={copyHelpId}>{t('Edit a separate copy in this browser.')}</small></span>
     </button>;
     if (!linkAvailable) return copyButton;
@@ -421,7 +421,7 @@ function LocalFileActions({ linkAvailable, busy, readingFile, link, importCopy }
             <button type="button" class="add-row" id="link-local-file" disabled={busy || readingFile}
                 aria-label={t('Link a local file')} aria-describedby={linkHelpId}
                 onClick={() => { setExpanded(false); link(); }}>
-                <span class="add-row__icon"><Icon name="link" /></span>
+                <span class="add-row__icon"><Icon name={vaultLocationIcon(linkedFileStorage)} /></span>
                 <span>{t('Link a local file')}<small class="local-file-actions__description" id={linkHelpId}>{t('Changes are saved to the selected file.')}</small></span>
             </button>
             <button ref={toggle} type="button" class="local-file-actions__toggle" disabled={busy}

@@ -7,7 +7,7 @@ export function localVaultLocation(storage: string | null): string | undefined {
 }
 
 export function vaultLocationIcon(storage: string | null): string {
-    if (storage === linkedFileStorage) return 'link';
+    if (storage === linkedFileStorage) return 'hard-drive';
     if (!storage) return 'browser';
     return storage === 'webdav' ? 'cloud' : 'file';
 }
