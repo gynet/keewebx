@@ -1,6 +1,6 @@
 # <img src="modules/ui/assets/keewebx-logo.svg" width="36" height="36" alt="" align="top"> KeeWebX
 
-**Your data, your control.** KeeWebX is a web-centric, local-first password manager for KeePass KDBX 4 vaults. Unlock, edit, and save your vault in your browser, with no account or backend required.
+**A modern KeePass web client.** Open and edit the KDBX 4 vault you already use in KeePass or KeePassXC. No account or backend required.
 
 [![Try the demo](https://img.shields.io/badge/demo-keewebx.app%2Fdemo-f5b324?style=flat-square)](https://keewebx.app/demo)
 [![Latest release](https://img.shields.io/github/v/release/gynet/keewebx?style=flat-square)](https://github.com/gynet/keewebx/releases/latest)
@@ -8,7 +8,7 @@
 
 [Open your vault](https://keewebx.app/app) · [Download for offline use](https://github.com/gynet/keewebx/releases/latest) · [Try the demo](https://keewebx.app/demo)
 
-Want to run KeeWebX offline? Grab the release ZIP, unzip it, and double-click `index.html`. You're good to go. You can serve the same files from any static host. Your vault is a standard `.kdbx` file you can back up, move between devices, and open in another compatible KeePass app. If you want to sync, pick your own WebDAV server.
+Want to run KeeWebX offline? Grab the release ZIP, unzip it, and double-click `index.html`. You're good to go. You can serve the same files from any static host. Save your vault as a standard `.kdbx` file you can back up, move between devices, and reopen in KeePass or KeePassXC. If you want to sync, pick your own WebDAV server.
 
 <p align="center">
   <img src="screenshots/colorful-tags.png" alt="KeeWebX with the demo vault open on desktop" width="72%">
@@ -19,7 +19,7 @@ Want to run KeeWebX offline? Grab the release ZIP, unzip it, and double-click `i
 - **Web-centric by design.** The app was rewritten in TypeScript and Preact. The same editor runs on desktop and mobile, from the official site, your static host, or a downloaded copy.
 - **Private by default.** KeeWebX decrypts and encrypts the vault in your browser. Opening a local file does not upload it. When you configure WebDAV, the browser sends encrypted vault bytes to the server you selected.
 - **Local-first.** Keep an encrypted copy on your device so you can unlock and edit it offline. Sync is optional.
-- **Safety and control.** Keep an encrypted KDBX backup wherever you choose. You can verify it opens and restore it in any compatible KeePass client.
+- **Your data, your control.** Keep an encrypted KDBX backup wherever you choose. You can verify it opens and restore it in any compatible KeePass client.
 
 ## Use it locally
 
