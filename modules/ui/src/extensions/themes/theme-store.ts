@@ -1,5 +1,7 @@
 import { ExtensionDataError, objectFields, parseExtensionJson } from 'extension-contract/strict-json';
-import { parseThemePack, themePackLimit, validateThemePack, type ThemePack, type ThemePair } from 'extension-contract/theme-pack';
+import {
+    isThemePackCompatible, parseThemePack, themePackLimit, validateThemePack, type ThemePack, type ThemePair
+} from 'extension-contract/theme-pack';
 import { compareExtensionVersions } from 'extension-contract/versions';
 import {
     ThemeDirectoryError, validateDirectoryEntry, type DirectoryCheckpoint, type ThemeDirectoryEntry, type VerifiedThemeDirectory
@@ -30,7 +32,7 @@ export interface ThemePreferences {
 }
 
 export class ThemeSettingsError extends Error {
-    constructor(readonly code: 'persist' | 'missing' | 'limit' | 'different-author' | 'old-version' | 'same-version') {
+    constructor(readonly code: 'persist' | 'missing' | 'limit' | 'different-author' | 'old-version' | 'same-version' | 'incompatible') {
         super(code);
         this.name = 'ThemeSettingsError';
     }
@@ -52,16 +54,18 @@ export function installedThemes(state: ThemePreferences) {
     ];
 }
 
-function findPair(state: ThemePreferences, selection: ThemeSelection): ThemePair | undefined {
-    return installedThemes(state).find(item => item.key === selection.packId && !item.withdrawn)?.pack.contributes
-        .find(pair => pair.id === selection.pairId);
+function findPalette(state: ThemePreferences, selection: ThemeSelection) {
+    const pack = installedThemes(state).find(item => item.key === selection.packId && !item.withdrawn)?.pack;
+    const pair = pack?.contributes.find(pair => pair.id === selection.pairId);
+    return pack && pair ? { pack, pair } : undefined;
 }
 
-export function selectedTheme(state: ThemePreferences): ThemePair | undefined {
-    return !state.paused && state.selection ? findPair(state, state.selection) : undefined;
+export function selectedTheme(state: ThemePreferences, hostVersion: string): ThemePair | undefined {
+    const palette = !state.paused && state.selection ? findPalette(state, state.selection) : undefined;
+    return palette && isThemePackCompatible(palette.pack, hostVersion) ? palette.pair : undefined;
 }
 
-export function readThemePreferences(raw: string | null, hostVersion: string): ThemePreferences {
+export function readThemePreferences(raw: string | null): ThemePreferences {
     if (raw === null) return initial;
     try {
         const fields = objectFields(parseExtensionJson(raw, preferencesLimit), ['schemaVersion', 'paused', 'selection', 'packs'], ['directory']);
@@ -71,12 +75,13 @@ export function readThemePreferences(raw: string | null, hostVersion: string): T
         const ids = new Set<string>(), duplicates = new Set<string>();
         for (const value of fields.packs) {
             try {
-                const pack = validateThemePack(value, hostVersion);
+                // Preserve valid packs across a rollback to a host below their minimum version.
+                const pack = validateThemePack(value);
                 if (ids.has(pack.id)) duplicates.add(pack.id);
                 ids.add(pack.id);
                 packs.push(pack);
             } catch {
-                // A damaged or incompatible pack should not affect other installed themes.
+                // A damaged or unsupported pack should not affect other installed themes.
             }
         }
         let selection: ThemeSelection | null = null;
@@ -87,7 +92,7 @@ export function readThemePreferences(raw: string | null, hostVersion: string): T
         return {
             schemaVersion: 1, paused: fields.paused, selection,
             packs: packs.filter(pack => !duplicates.has(pack.id)),
-            directory: readDirectoryPreferences(fields.directory, hostVersion)
+            directory: readDirectoryPreferences(fields.directory)
         };
     } catch {
         return initial;
@@ -96,7 +101,7 @@ export function readThemePreferences(raw: string | null, hostVersion: string): T
 
 const digest = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value) && value.length === 64;
 
-function readDirectoryPreferences(value: unknown, hostVersion: string): DirectoryPreferences {
+function readDirectoryPreferences(value: unknown): DirectoryPreferences {
     if (!value) return emptyDirectory;
     try {
         const fields = objectFields(value, ['checkpoint', 'packs', 'withdrawn']);
@@ -109,7 +114,7 @@ function readDirectoryPreferences(value: unknown, hostVersion: string): Director
         for (const value of fields.packs) {
             try {
                 const stored = objectFields(value, ['pack', 'entry']);
-                const pack = validateThemePack(stored.pack, hostVersion), entry = validateDirectoryEntry(stored.entry);
+                const pack = validateThemePack(stored.pack), entry = validateDirectoryEntry(stored.entry);
                 if (entry.id !== pack.id || entry.version !== pack.version || entry.author !== pack.author || entry.name !== pack.name ||
                     entry.minHostVersion !== pack.minHostVersion || packs.some(item => item.entry.id === entry.id)) continue;
                 packs.push({ pack, entry });
@@ -125,7 +130,7 @@ export function createThemeStore(storage: Pick<Storage, 'getItem' | 'setItem'>, 
     const catalogKey = directoryPreferencesKey(key);
     const load = () => {
         try {
-            return readThemePreferences(storage.getItem(catalogKey) ?? storage.getItem(key), hostVersion);
+            return readThemePreferences(storage.getItem(catalogKey) ?? storage.getItem(key));
         } catch {
             return initial;
         }
@@ -176,7 +181,7 @@ export function createThemeStore(storage: Pick<Storage, 'getItem' | 'setItem'>, 
                 const packs = previous ? before.packs.map(item => item.id === normalized.id ? normalized : item) : [...before.packs, normalized];
                 const selection = applyPair ? { packId: normalized.id, pairId: applyPair } : before.selection;
                 const next = { ...before, packs, selection };
-                return selection && !findPair(next, selection) ? { ...next, selection: null } : next;
+                return selection && !findPalette(next, selection) ? { ...next, selection: null } : next;
             });
         },
         acceptDirectory(directory: VerifiedThemeDirectory) {
@@ -214,12 +219,16 @@ export function createThemeStore(storage: Pick<Storage, 'getItem' | 'setItem'>, 
                 const packs = previous ? before.directory.packs.map(value => value === previous ? item : value) : [...before.directory.packs, item];
                 const selection = applyPair ? { packId: directoryThemeKey(normalized.id), pairId: applyPair } : before.selection;
                 const next = { ...before, directory: { ...before.directory, packs }, selection };
-                return selection && !findPair(next, selection) ? { ...next, selection: null } : next;
+                return selection && !findPalette(next, selection) ? { ...next, selection: null } : next;
             });
         },
         select(selection: ThemeSelection | null) {
             update(before => {
-                if (selection && !findPair(before, selection)) throw new ThemeSettingsError('missing');
+                if (selection) {
+                    const palette = findPalette(before, selection);
+                    if (!palette) throw new ThemeSettingsError('missing');
+                    if (!isThemePackCompatible(palette.pack, hostVersion)) throw new ThemeSettingsError('incompatible');
+                }
                 return { ...before, selection };
             });
         },

@@ -92,7 +92,7 @@ try {
     const withdrawn = await prepareCatalog(4, [revision], [entry.sha256, revision.sha256]);
     execFileSync(join(repo, 'modules/ui/node_modules/.bin/webpack'), ['--mode', 'production', '--output-path', build], {
         cwd: join(repo, 'modules/ui'), stdio: 'inherit',
-        env: { ...process.env, KEEWEBX_THEME_DIRECTORY_KEYS: first.keys }
+        env: { ...process.env, KEEWEBX_THEME_DIRECTORY_KEYS: first.keys, KEEWEBX_THEME_PACK_IMPORT: '1' }
     });
     let active = first.directory;
     let corrupt = false;

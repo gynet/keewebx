@@ -82,6 +82,7 @@ export default defineConfig({
     : {
         webServer: {
           command: 'bun run build && bun e2e/serve-app.ts',
+          env: { KEEWEBX_THEME_PACK_IMPORT: '1' },
           url: 'http://localhost:8085',
           reuseExistingServer: false,
           timeout: 180_000,

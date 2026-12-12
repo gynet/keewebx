@@ -58,6 +58,7 @@ module.exports = (env, argv) => {
         performance: { hints: false },
         resolve: {
             extensions: ['.tsx', '.ts', '.js', '.json'],
+            extensionAlias: { '.js': ['.js', '.ts'] },
             // This package's own folders first, then the vault package.
             modules: [
                 ...(extraSource ? [path.resolve(extraSource)] : []),
@@ -124,6 +125,7 @@ module.exports = (env, argv) => {
                 __KW_NEW_EXTENSION__: process.env.KEEWEBX_NEW_EXTENSION !== '0',
                 __KW_BACKUP_HISTORY_PREVIEW__: process.env.KEEWEBX_BACKUP_HISTORY_PREVIEW === '1' || !!historyPreview,
                 __KW_BACKUP_HISTORY_PREVIEW_UNTIL__: JSON.stringify(historyPreviewUntil),
+                __KW_THEME_PACK_IMPORT__: process.env.KEEWEBX_THEME_PACK_IMPORT === '1',
                 __KW_THEME_DIRECTORY_KEYS__: JSON.stringify(themeDirectoryKeys),
                 __KEEWEBX_CONNECT_INSTALLER_VERSION__: JSON.stringify(connectInstallerVersion),
                 __KEEWEBX_HOSTED_APP_UPDATES__: process.env.KEEWEBX_HOSTED_APP_UPDATES === '1',

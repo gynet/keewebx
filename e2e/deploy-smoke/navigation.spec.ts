@@ -50,3 +50,25 @@ test('an old Classic bookmark opens the current demo', async ({ page }) => {
     await page.locator('#open-demo').click();
     await expect(page.locator('.entry-row').first()).toBeVisible();
 });
+
+test('default Extensions keeps preview installs and backup creation out of view', async ({ page }) => {
+    const catalogRequests: string[] = [];
+    page.on('request', request => {
+        if (new URL(request.url()).pathname.startsWith('/extensions/')) catalogRequests.push(request.url());
+    });
+    await page.setViewportSize({ width: 390, height: 740 });
+    await page.goto('/index.html');
+    await page.getByRole('button', { name: 'Extensions', exact: true }).click();
+    await expect(page.getByRole('region', { name: 'Built-in extensions' })).toBeVisible();
+    await page.getByRole('button', { name: 'Themes', exact: true }).click();
+    await expect(page.getByText(/^Bundled with KeeWebX /)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Browse themes', exact: true })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Back to extensions', exact: true }).click();
+    await page.getByRole('button', { name: 'Browse', exact: true }).click();
+    await expect(page.getByText('No additional extensions available.', { exact: true })).toBeVisible();
+    await expect(page.getByLabel('Theme pack file', { exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Browse community themes', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'Pro preview', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Backup history', exact: true })).toHaveCount(0);
+    expect(catalogRequests).toEqual([]);
+});

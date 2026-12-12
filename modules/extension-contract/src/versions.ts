@@ -1,5 +1,7 @@
 import { ExtensionDataError } from './strict-json';
 
+export const extensionApiVersion = 1;
+
 const semver = /^(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})(?:-([\da-z-]+(?:\.[\da-z-]+)*))?(?:\+([\da-z-]+(?:\.[\da-z-]+)*))?$/i;
 
 function versionParts(value: unknown) {

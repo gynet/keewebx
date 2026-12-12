@@ -1,7 +1,8 @@
 import { ExtensionDataError, objectFields, parseExtensionJson } from './strict-json';
-import { compareExtensionVersions, versionString } from './versions';
+import { compareExtensionVersions, extensionApiVersion, versionString } from './versions.js';
 
 export const themePackLimit = 128 * 1024;
+export const themePackSchemaVersion = 1;
 const colors = ['bg', 'text', 'muted', 'accent', 'accentText', 'error'] as const;
 export type ThemeColors = Readonly<Record<typeof colors[number], string>>;
 export interface ThemePair {
@@ -12,8 +13,8 @@ export interface ThemePair {
     readonly light: ThemeColors;
 }
 export interface ThemePack {
-    readonly schemaVersion: 1;
-    readonly apiVersion: 1;
+    readonly schemaVersion: typeof themePackSchemaVersion;
+    readonly apiVersion: typeof extensionApiVersion;
     readonly id: string;
     readonly version: string;
     readonly name: string;
@@ -102,14 +103,19 @@ export function validateThemePair(value: unknown): ThemePair {
         dark: validateColors(fields.dark, 'dark'), light: validateColors(fields.light, 'light') };
 }
 
+export function isThemePackCompatible(pack: Pick<ThemePack, 'minHostVersion'>, hostVersion: string): boolean {
+    versionString(hostVersion);
+    return !pack.minHostVersion || compareExtensionVersions(hostVersion, pack.minHostVersion) >= 0;
+}
+
 export function validateThemePack(value: unknown, hostVersion?: string): ThemePack {
     const fields = objectFields(value,
         ['schemaVersion', 'apiVersion', 'id', 'version', 'name', 'author', 'license', 'contributes'], ['minHostVersion']);
-    if (fields.schemaVersion !== 1 || fields.apiVersion !== 1) {
+    if (fields.schemaVersion !== themePackSchemaVersion || fields.apiVersion !== extensionApiVersion) {
         throw new ExtensionDataError('version', 'This theme requires a newer extension format.');
     }
     const minHostVersion = 'minHostVersion' in fields ? versionString(fields.minHostVersion) : undefined;
-    if (hostVersion && minHostVersion && compareExtensionVersions(hostVersion, minHostVersion) < 0) {
+    if (hostVersion !== undefined && !isThemePackCompatible({ minHostVersion }, hostVersion)) {
         throw new ExtensionDataError('version', 'This theme requires a newer app version.');
     }
     if (!Array.isArray(fields.contributes) || !fields.contributes.length || fields.contributes.length > 16) {
@@ -119,7 +125,7 @@ export function validateThemePack(value: unknown, hostVersion?: string): ThemePa
     if (new Set(contributes.map(theme => theme.id)).size !== contributes.length) {
         throw new ExtensionDataError('schema', 'Theme IDs must be unique within a package.');
     }
-    const pack = { schemaVersion: 1, apiVersion: 1, id: themePackId(fields.id), version: versionString(fields.version),
+    const pack = { schemaVersion: themePackSchemaVersion, apiVersion: extensionApiVersion, id: themePackId(fields.id), version: versionString(fields.version),
         name: shortText(fields.name, 60), author: shortText(fields.author, 60), license: shortText(fields.license, 80), contributes } as const;
     return minHostVersion ? { ...pack, minHostVersion } : pack;
 }

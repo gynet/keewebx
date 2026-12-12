@@ -2,13 +2,13 @@ import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { Icon } from 'ui-kit/mark';
 import { RuntimeInfo } from 'const/runtime-info';
 import type { AppModel } from 'models/app-model';
-import type { ThemePack } from 'extension-contract/theme-pack';
+import { isThemePackCompatible, type ThemePack } from 'extension-contract/theme-pack';
 import type { BrowserConnectionControl, ExtensionSessionsApi } from './connect/connect';
 import { CoreExtensionSettings, InstalledCoreExtensions, type CoreExtensionId, type ExtensionRoute } from './installed-core';
 import { PromptDialog } from '../prompt-dialog';
 import { t } from '../i18n';
 import { ThemePackDetails } from './themes/theme-pack-details';
-import { communityThemes, useCommunityThemes } from './themes/theme-runtime';
+import { canBrowseThemes, communityThemes, themePackImportEnabled, useCommunityThemes } from './themes/theme-runtime';
 import { directoryThemeKey, installedThemes, readThemeFile } from './themes/theme-store';
 import { themeSettingsError } from './themes/theme-settings';
 import { DirectoryBrowser, type DirectoryPreview } from './themes/directory-browser';
@@ -74,7 +74,7 @@ export function ExtensionManager({ model, initialRoute, sessions, control, pageT
         } catch (error) { setError(themeSettingsError(error)); }
     };
     const fileSelected = async (file?: File) => {
-        if (!file) return;
+        if (!themePackImportEnabled || !file) return;
         const generation = ++importGeneration.current;
         setSelection(undefined);
         setError('');
@@ -87,6 +87,7 @@ export function ExtensionManager({ model, initialRoute, sessions, control, pageT
     };
 
     const installed = installedThemes(state);
+    const showCommunityControls = installed.length > 0 || (state.paused && canBrowseThemes());
     const coreId = selection?.kind === 'core' ? selection.id : undefined;
     const selected = selection?.kind === 'theme' ? installed.find(item => item.key === selection.key) : undefined;
     const incoming = selection?.kind === 'preview' ? selection.item : undefined;
@@ -104,12 +105,12 @@ export function ExtensionManager({ model, initialRoute, sessions, control, pageT
                 <button ref={browseButton} type="button" aria-pressed={view === 'browse'}
                     onClick={() => selectView('browse')}>{t('Browse')}</button>
             </nav>
-            {(installed.length > 0 || state.paused) && <button type="button" class="pill extensions__pause"
+            {showCommunityControls && <button type="button" class="pill extensions__pause"
                 onClick={() => handle(() => communityThemes.pause(!state.paused))}>
                 {state.paused ? t('Resume community extensions') : t('Pause community extensions')}
             </button>}
         </div>
-        {state.paused && <p class="extensions__notice" role="status">{t('Community extensions are paused.')}</p>}
+        {showCommunityControls && state.paused && <p class="extensions__notice" role="status">{t('Community extensions are paused.')}</p>}
         {error && <p class="extension-error" role="alert">{error}</p>}
         <div class="extensions__layout">
             <div class="extensions__list">
@@ -125,7 +126,8 @@ export function ExtensionManager({ model, initialRoute, sessions, control, pageT
                                 <span class="extension-list__icon"><Icon name="sun" size={18} /></span>
                                 <span><strong>{item.pack.name}</strong><small class="muted">{item.pack.author}</small></span>
                                 {item.withdrawn ? <small class="extension-label">{t('Withdrawn')}</small>
-                                    : state.selection?.packId === item.key && !state.paused && <small class="extension-label">{t('Applied')}</small>}
+                                    : state.selection?.packId === item.key && !state.paused &&
+                                        isThemePackCompatible(item.pack, RuntimeInfo.version) && <small class="extension-label">{t('Applied')}</small>}
                             </button>)}
                         </div>
                     </section>}
@@ -138,7 +140,7 @@ export function ExtensionManager({ model, initialRoute, sessions, control, pageT
                     }} onPreview={(preview, generation) => {
                         if (generation === importGeneration.current) showDetail({ kind: 'preview', item: preview });
                     }} />
-                    <section class="extensions__import" aria-labelledby="local-theme-heading">
+                    {themePackImportEnabled && <section class="extensions__import" aria-labelledby="local-theme-heading">
                         <div class="extensions__detail-icon"><Icon name="file-lock" size={21} /></div>
                         <h2 id="local-theme-heading">{t('Install from a file')}</h2>
                         <p class="muted">{t('Preview a KeeWebX theme pack before installing it.')}</p>
@@ -152,11 +154,12 @@ export function ExtensionManager({ model, initialRoute, sessions, control, pageT
                             returnTo.current = event.currentTarget;
                             upload.current?.click();
                         }}>{t('Choose theme file')}</button>
-                    </section>
+                    </section>}
                     <BackupHistoryEntry model={model} selected={archiveOpen} onOpen={trigger => {
                         importGeneration.current++;
                         showDetail({ kind: 'backup' }, trigger);
                     }} />
+                    <p class="extensions__empty muted">{t('No additional extensions available.')}</p>
                 </>}
             </div>
             {headingId && <section class="extensions__detail" ref={detail} aria-labelledby={headingId} tabIndex={-1}>
@@ -170,6 +173,7 @@ export function ExtensionManager({ model, initialRoute, sessions, control, pageT
                     }} />}
                 {preview && previewKey && <ThemePackDetails key={previewKey + '/' + preview.version} pack={preview}
                     publisher={catalog?.entry.publisher ?? selected?.entry?.publisher}
+                    compatible={isThemePackCompatible(preview, RuntimeInfo.version)}
                     withdrawn={selected?.withdrawn ?? (!!catalog && state.directory.withdrawn.includes(catalog.entry.sha256))}
                     defaultPair={state.selection?.packId === previewKey ? state.selection.pairId : undefined}
                     activePair={!state.paused && state.selection?.packId === previewKey ? state.selection.pairId : undefined}

@@ -1,12 +1,15 @@
 #!/usr/bin/env node
-import { writeFile } from 'node:fs/promises';
-import { resolve } from 'node:path';
+import { constants } from 'node:fs';
+import { copyFile, link, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { serializeExtension } from './index';
+import { parseArgs } from 'node:util';
+import { extensionApiVersion, sdkVersion, serializeExtension, themePackSchemaVersion } from './index';
 import { directoryEntry, signDirectory, stageDirectory } from './directory-tools';
 import { validateThemePack, type ThemeColors, type ThemePack } from '../../extension-contract/src/theme-pack';
 
-const usage = 'kwx init author.theme | kwx check [extension.mjs] | kwx preview [extension.mjs] | kwx pack [extension.mjs]\n' +
+const usage = 'kwx --version | kwx init author.theme\n' +
+    'kwx <check|preview|pack> [extension.mjs] [--host-version <version>]\n' +
     'kwx directory-entry <theme.kwx.json> <publisher> | kwx sign-directory <index.json> <key.pem> <catalog.json>\n' +
     'kwx stage-directory <catalog.json> <trusted-keys.json> <packages-dir> <output-dir>';
 const exampleDark: ThemeColors = {
@@ -18,7 +21,8 @@ const exampleLight: ThemeColors = {
 
 function template(id: string): string {
     const pack = validateThemePack({
-        schemaVersion: 1, apiVersion: 1, id, version: '1.0.0', name: 'My theme', author: 'Your name', license: 'MIT',
+        schemaVersion: themePackSchemaVersion, apiVersion: extensionApiVersion, id, version: '1.0.0',
+        name: 'My theme', author: 'Your name', license: 'MIT',
         contributes: [{ kind: 'theme.pair', id: 'main', name: 'My theme', dark: exampleDark, light: exampleLight }]
     });
     return "// @ts-check\nimport { defineExtension } from '@keewebx/sdk';\n\nexport default defineExtension(" +
@@ -52,10 +56,36 @@ function preview(pack: ThemePack): string {
         '</p>' + previews.join('') + '</main></html>\n';
 }
 
+async function writePack(filename: string, contents: string) {
+    const directory = await mkdtemp('.kwx-pack-');
+    const temporary = join(directory, 'extension.kwx.json');
+    try {
+        await writeFile(temporary, contents);
+        try {
+            await link(temporary, filename).catch(error => {
+                // Some removable and network file systems do not support hard links.
+                if (!['ENOSYS', 'ENOTSUP', 'EPERM'].includes(error.code)) throw error;
+                return copyFile(temporary, filename, constants.COPYFILE_EXCL);
+            });
+        } catch (error) {
+            if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+            if (!(await readFile(filename)).equals(Buffer.from(contents))) {
+                throw new Error('A different pack already uses this version. Bump the pack version before packing again.');
+            }
+        }
+    } finally {
+        await rm(directory, { recursive: true, force: true });
+    }
+}
+
 async function main(args: string[]) {
     const [command, input = 'extension.mjs'] = args;
     if (!command || command === '--help') {
         console.log(usage);
+        return;
+    }
+    if (command === '--version' && args.length === 1) {
+        console.log(sdkVersion);
         return;
     }
     if (command === 'directory-entry' && args.length === 3) {
@@ -72,22 +102,27 @@ async function main(args: string[]) {
         console.log(JSON.stringify(keys));
         return;
     }
-    if (args.length > 2 || !['init', 'check', 'preview', 'pack'].includes(command)) throw new Error(usage);
     if (command === 'init') {
         if (args.length !== 2) throw new Error(usage);
         await writeFile('extension.mjs', template(input), { flag: 'wx' });
         console.log('Created extension.mjs');
         return;
     }
-    const source = await import(pathToFileURL(resolve(input)).href);
-    const pack = validateThemePack(source.default);
+    if (!['check', 'preview', 'pack'].includes(command)) throw new Error(usage);
+    const { positionals, values } = parseArgs({
+        args: args.slice(1), options: { 'host-version': { type: 'string' } }, allowPositionals: true
+    });
+    if (positionals.length > 1) throw new Error(usage);
+    const source = await import(pathToFileURL(resolve(positionals[0] ?? 'extension.mjs')).href);
+    const pack = validateThemePack(source.default, values['host-version']);
     if (command === 'check') {
         console.log('Valid theme pack ' + pack.id + ' ' + pack.version);
         return;
     }
     const basename = pack.id + '-' + pack.version;
     const filename = basename + (command === 'pack' ? '.kwx.json' : '.html');
-    await writeFile(filename, command === 'pack' ? serializeExtension(pack) : preview(pack));
+    if (command === 'pack') await writePack(filename, serializeExtension(pack));
+    else await writeFile(filename, preview(pack));
     console.log(filename);
 }
 

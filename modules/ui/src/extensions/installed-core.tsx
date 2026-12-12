@@ -1,4 +1,5 @@
 import { Icon } from 'ui-kit/mark';
+import { RuntimeInfo } from 'const/runtime-info';
 import { canOpenProvider } from 'comp/app/vault-policy';
 import { coreStorageExtensions } from 'core-extensions/storage';
 import type { AppModel } from 'models/app-model';
@@ -69,7 +70,10 @@ export function CoreExtensionSettings({ id, ...props }: {
     return <>
         <div class="extensions__detail-heading">
             <div class="extensions__detail-icon"><Icon name={icon} size={23} /></div>
-            <h2 id="core-extension-heading">{t(name)}</h2>
+            <div>
+                <h2 id="core-extension-heading">{t(name)}</h2>
+                <p class="muted">{t('Bundled with KeeWebX {}', RuntimeInfo.version)}</p>
+            </div>
         </div>
         <Panel {...props} />
     </>;

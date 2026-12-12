@@ -5,6 +5,8 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseThemePack } from '../../extension-contract/src/theme-pack';
 import { verifyThemeDirectory } from '../../extension-contract/src/theme-directory';
+import { fixturePack } from '../../extension-contract/tests/fixture';
+import manifest from '../package.json';
 
 test('a Node author can package a theme offline and an operator can stage a signed directory', async () => {
     const work = await mkdtemp(join(tmpdir(), 'keewebx-sdk-test-'));
@@ -19,12 +21,14 @@ test('a Node author can package a theme offline and an operator can stage a sign
             return result.stdout.toString().trim();
         }
         run('init', 'example.test');
+        expect(run('--version')).toBe(manifest.version);
         expect(await readFile(join(work, 'extension.mjs'), 'utf8')).toStartWith('// @ts-check\n');
         expect(run('check')).toContain('example.test 1.0.0');
         const preview = await readFile(join(work, run('preview')), 'utf8');
         expect(preview).toContain("default-src 'none'");
         expect(preview).toContain('Example vault');
         const filename = run('pack');
+        expect(run('pack', '--host-version', '0.4.16')).toBe(filename);
         const text = await readFile(join(work, filename), 'utf8');
         const pack = parseThemePack(text, '0.4.16');
         expect(pack.id).toBe('example.test');
@@ -81,6 +85,37 @@ test('a Node author can package a theme offline and an operator can stage a sign
         await rm(reviewed);
         run('stage-directory', 'withdrawn.json', 'trusted-keys.json', 'packages', 'withdrawn');
         expect(await readdir(join(work, 'withdrawn/packages'))).toEqual([]);
+    } finally {
+        await rm(work, { recursive: true, force: true });
+    }
+});
+
+test('the CLI checks host compatibility and keeps versioned packs immutable', async () => {
+    const work = await mkdtemp(join(tmpdir(), 'keewebx-sdk-version-test-'));
+    try {
+        const pack = fixturePack({ id: 'versioning.test', minHostVersion: '0.5.0' });
+        const command = (...args: string[]) => ['node', resolve(import.meta.dir, '../dist/cli.js'), ...args];
+        const finish = (...args: string[]) => Bun.spawnSync(command(...args), { cwd: work });
+        const source = (value: typeof pack) => writeFile(join(work, 'custom.mjs'), 'export default ' + JSON.stringify(value) + ';\n');
+        await source(pack);
+        const unsupported = finish('pack', 'custom.mjs', '--host-version', '0.5.0-beta.1');
+        expect(unsupported.exitCode).not.toBe(0);
+        expect(unsupported.stderr.toString()).toContain('newer app version');
+        const path = join(work, 'versioning.test-1.0.0.kwx.json');
+        await expect(access(path)).rejects.toThrow();
+        const supported = finish('pack', '--host-version', '0.5.0', 'custom.mjs');
+        expect(supported.exitCode, supported.stderr.toString()).toBe(0);
+        expect(finish('check', 'custom.mjs', '--host-version', 'bad').exitCode).not.toBe(0);
+        const original = await readFile(path, 'utf8');
+        await source({ ...pack, name: 'Changed version trial' });
+        const collision = finish('pack', 'custom.mjs');
+        expect(collision.exitCode).not.toBe(0);
+        expect(collision.stderr.toString()).toContain('Bump the pack version');
+        expect(await readFile(path, 'utf8')).toBe(original);
+        await source({ ...pack, name: 'Changed version trial', version: '1.0.1' });
+        const writers = [1, 2].map(() => Bun.spawn(command('pack', 'custom.mjs'), { cwd: work, stdout: 'ignore' }));
+        expect(await Promise.all(writers.map(writer => writer.exited))).toEqual([0, 0]);
+        expect(parseThemePack(await readFile(join(work, 'versioning.test-1.0.1.kwx.json'), 'utf8')).version).toBe('1.0.1');
     } finally {
         await rm(work, { recursive: true, force: true });
     }

@@ -367,6 +367,7 @@ jobs:
       - run: bun install --frozen-lockfile
       - name: Build the app once
         env:
+          KEEWEBX_THEME_PACK_IMPORT: '1'
           KEEWEBX_TEST_APP_UPDATES: ${{ matrix.shard == 1 && '1' || '0' }}
         run: bun run build
       - name: Install headless browser dependencies

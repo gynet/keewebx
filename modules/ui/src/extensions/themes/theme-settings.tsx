@@ -1,9 +1,11 @@
 import { useState } from 'preact/hooks';
+import { RuntimeInfo } from 'const/runtime-info';
 import { ExtensionDataError } from 'extension-contract/strict-json';
 import { ThemeDirectoryError } from 'extension-contract/theme-directory';
+import { isThemePackCompatible } from 'extension-contract/theme-pack';
 import { t } from '../../i18n';
 import { ThemeSelect } from '../../theme';
-import { communityThemes, useCommunityThemes } from './theme-runtime';
+import { canBrowseThemes, communityThemes, useCommunityThemes } from './theme-runtime';
 import { installedThemes, ThemeSettingsError } from './theme-store';
 
 export function themeSettingsError(error: unknown) {
@@ -32,6 +34,7 @@ export function themeSettingsError(error: unknown) {
             case 'same-version': return t('The installed version has different content. Choose a newer version.');
             case 'limit': return t('Remove a theme pack to make room for this one.');
             case 'missing': return t('This theme is no longer installed.');
+            case 'incompatible': return t('This theme requires a newer KeeWebX version.');
         }
     }
     return t('KeeWebX could not save this change in browser storage.');
@@ -50,9 +53,11 @@ export function CoreThemeSettings({ onBrowse }: { onBrowse(): void }) {
 export function AppearanceExtensionThemes({ onBrowse }: { onBrowse(trigger: HTMLButtonElement): void }) {
     const state = useCommunityThemes();
     const [error, setError] = useState('');
-    const choices = installedThemes(state).filter(item => !item.withdrawn).flatMap(item => item.pack.contributes.map(pair => ({
-        key: item.key + '/' + pair.id, label: pair.name, selection: { packId: item.key, pairId: pair.id }
-    })));
+    const choices = installedThemes(state)
+        .filter(item => !item.withdrawn && isThemePackCompatible(item.pack, RuntimeInfo.version))
+        .flatMap(item => item.pack.contributes.map(pair => ({
+            key: item.key + '/' + pair.id, label: pair.name, selection: { packId: item.key, pairId: pair.id }
+        })));
     const selected = choices.find(choice =>
         choice.selection.packId === state.selection?.packId && choice.selection.pairId === state.selection?.pairId);
     return <>
@@ -69,8 +74,8 @@ export function AppearanceExtensionThemes({ onBrowse }: { onBrowse(trigger: HTML
                 {choices.map(choice => <option key={choice.key} value={choice.key}>{choice.label}</option>)}
             </select>
         </label>}
-        <button type="button" class="cardlist__row settings__shortcut"
-            onClick={event => onBrowse(event.currentTarget)}>{t('Browse themes')}</button>
+        {canBrowseThemes() && <button type="button" class="cardlist__row settings__shortcut"
+            onClick={event => onBrowse(event.currentTarget)}>{t('Browse themes')}</button>}
         {error && <p class="extension-error" role="alert">{error}</p>}
     </>;
 }

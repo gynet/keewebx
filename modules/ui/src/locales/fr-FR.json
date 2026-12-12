@@ -1428,5 +1428,9 @@
   "Download backup": "Télécharger la sauvegarde",
   "Verify backup": "Vérifier la sauvegarde",
   "Backup verified. Download the KDBX and open it separately to recover its contents.": "Sauvegarde vérifiée. Téléchargez le fichier KDBX et ouvrez-le séparément pour récupérer son contenu.",
-  "Enter the password and key file used when this backup was created.": "Saisissez le mot de passe et le fichier clé utilisés lors de la création de cette sauvegarde."
+  "Enter the password and key file used when this backup was created.": "Saisissez le mot de passe et le fichier clé utilisés lors de la création de cette sauvegarde.",
+  "Bundled with KeeWebX {}": "Inclus dans KeeWebX {}",
+  "Minimum app version": "Version minimale de l’application",
+  "No additional extensions available.": "Aucune extension supplémentaire disponible.",
+  "This theme requires a newer KeeWebX version.": "Ce thème nécessite une version plus récente de KeeWebX."
 }

@@ -3,7 +3,13 @@ import { storageKey } from 'comp/settings/storage-namespace';
 import { RuntimeInfo } from 'const/runtime-info';
 import type { ThemePair } from 'extension-contract/theme-pack';
 import { communityPaletteTokens } from './palette-controller';
+import { themeDirectoryAvailable } from './theme-directory-client';
 import { createThemeStore, directoryPreferencesKey, selectedTheme } from './theme-store';
+
+declare const __KW_THEME_PACK_IMPORT__: boolean;
+
+export const themePackImportEnabled = typeof __KW_THEME_PACK_IMPORT__ !== 'undefined' && __KW_THEME_PACK_IMPORT__;
+export const canBrowseThemes = () => themePackImportEnabled || themeDirectoryAvailable();
 
 const key = storageKey('communityThemes');
 export const communityThemes = createThemeStore({
@@ -50,7 +56,7 @@ export function communityThemeStyle(pair: ThemePair, mode: 'light' | 'dark') {
 }
 
 export function useWorkspaceTheme() {
-    const pair = selectedTheme(useCommunityThemes());
+    const pair = selectedTheme(useCommunityThemes(), RuntimeInfo.version);
     const dark = useMediaMatch('(prefers-color-scheme: dark)');
     const forced = useMediaMatch('(forced-colors: active)');
     return pair && !forced ? communityThemeStyle(pair, dark ? 'dark' : 'light') : undefined;

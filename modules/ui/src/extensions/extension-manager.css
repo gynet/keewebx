@@ -64,6 +64,9 @@
 .extensions__list > section + section {
     margin-top: 18px;
 }
+.extensions__empty:not(:only-child) {
+    display: none;
+}
 .extension-list {
     border: 1px solid var(--kx-line);
     border-radius: var(--kx-radius-card);
