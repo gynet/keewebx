@@ -114,6 +114,9 @@ const BrowserExtensionConnector = {
 
         this.started = true;
         accessOpen = initVars.access.snapshot().open;
+        // A client may have already tried to restore while this transport was paused.
+        // Clear that attempt before advertising access in the new transport lifetime.
+        if (accessOpen) announceAccess(false);
         this.sendLockState();
         unsubscribeInvalidation = initVars.access.subscribeInvalidation(() => {
             clearReceipts(true);

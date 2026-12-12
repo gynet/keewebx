@@ -92,12 +92,17 @@ test('a stopped transport can restart while its Core extension is mounted', () =
     expect(() => connector.start()).toThrow('Connector must be initialized');
 });
 
-test('pausing announces suspended access, and resuming announces current vault access', () => {
+test('starting Connect with an open vault resets a stale restore attempt before announcing access', () => {
     const openAccess: ProtocolAccess = { ...access, snapshot: () => ({ open: true, epoch: 0 }) };
     const dispose = connector.init(model, ui, openAccess);
+    expect(postMessage.mock.calls.map(([event]) => event.action)).toEqual(['database-locked', 'database-unlocked']);
+
+    postMessage.mockClear();
     connector.stop();
-    expect(postMessage.mock.calls.map(([event]) => event.action)).toEqual(['database-unlocked', 'database-locked']);
+    expect(postMessage.mock.calls.map(([event]) => event.action)).toEqual(['database-locked']);
+
+    postMessage.mockClear();
     connector.start();
-    expect(postMessage.mock.calls.at(-1)?.[0]?.action).toBe('database-unlocked');
+    expect(postMessage.mock.calls.map(([event]) => event.action)).toEqual(['database-locked', 'database-unlocked']);
     dispose();
 });
