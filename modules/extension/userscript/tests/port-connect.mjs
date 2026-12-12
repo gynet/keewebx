@@ -2001,9 +2001,11 @@ async function openerSelfClose() {
         await website.goto(ACCOUNTS[0].url); await ready(website); await emptyFields(website);
         await adapter(website, '__kwxHelperClose.blocked = true');
         const reads = await fieldReads(), lists = await entryReads();
-        await adapter(app, '__kwxPortAdapter.holdHello = true');
+        await adapter(app, '__kwxPortAdapter.holdAppReady = true; __kwxPortAdapter.holdHello = true');
         try {
             await startLookup(website);
+            await expect.poll(async () => (await snapshot(app)).heldReady, { timeout: remaining() }).toBe(1);
+            expect(await adapter(app, '__kwxPortAdapter.releaseReady()')).toBe(1);
             await expect.poll(async () => (await snapshot(app)).heldHello, { timeout: remaining() }).toBeGreaterThan(0);
             await closedHelper(website, before);
             await closureNotice(website, before);
@@ -2020,7 +2022,7 @@ async function openerSelfClose() {
             return { trustedOpenerSelfClosed: true, remoteCloseAttemptsBlocked: helperClose.attempts.length,
                 signedReadyAndHelloRequiredBeforeAccountData: true };
         } finally {
-            await adapter(app, '__kwxPortAdapter.releaseHello()');
+            await adapter(app, '__kwxPortAdapter.releaseReady(); __kwxPortAdapter.releaseHello()');
             await archive(website);
             await website.close();
         }
@@ -2193,13 +2195,13 @@ function installAdapter({ appURL, prefix, portMarker, blockHelperClose, allowMai
         return root;
     };
     const ports = new WeakMap();
-    const heldSiteReady = [], heldBroadcastReady = [];
+    const heldSiteReady = [];
     const nativeBroadcast = BroadcastChannel.prototype.postMessage;
     BroadcastChannel.prototype.postMessage = function (data) {
+        // Isolate the opener's close message. A signed App broadcast could
+        // close the helper before that message reaches it.
         if (isApp && state.holdAppReady && data?.marker === portMarker && data.kind === 'ready'
-            && this.name.startsWith(portMarker + ':ready:')) {
-            heldBroadcastReady.push({ name: this.name, data }); return;
-        }
+            && this.name.startsWith(portMarker + ':ready:')) return;
         return nativeBroadcast.call(this, data);
     };
     const nativePost = MessagePort.prototype.postMessage;
@@ -2373,11 +2375,6 @@ function installAdapter({ appURL, prefix, portMarker, blockHelperClose, allowMai
         const pending = state.heldReady.splice(0);
         for (const { port, data, rest } of pending) {
             record(port, 'sent', data); nativePost.call(port, data, ...rest);
-        }
-        for (const { name, data } of heldBroadcastReady.splice(0)) {
-            const channel = new BroadcastChannel(name);
-            nativeBroadcast.call(channel, data);
-            channel.close();
         }
         return pending.length;
     };

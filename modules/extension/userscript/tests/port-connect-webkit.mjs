@@ -1062,9 +1062,11 @@ async function openerSelfClose() {
         await website.goto(ACCOUNTS[0].url); await ready(website); await emptyFields(website);
         await utility(website, '__kwxHelperClose.blocked = true');
         const reads = await fieldReads(), lists = await entryReads();
-        await utility(app, '__kwxWebKit.hold()');
+        await utility(app, '__kwxWebKit.holdReady(); __kwxWebKit.hold()');
         try {
             await startLookup(website);
+            await expect.poll(async () => (await snapshot(app)).heldReady, { timeout: remaining() }).toBe(1);
+            expect(await utility(app, '__kwxWebKit.releaseReady()')).toBe(1);
             await expect.poll(async () => (await snapshot(app)).held, { timeout: remaining() }).toBeGreaterThan(0);
             await closedHelper(website, before);
             await closureNotice(website, before);
@@ -1081,7 +1083,7 @@ async function openerSelfClose() {
             return { trustedOpenerSelfClosed: true, remoteCloseAttemptsBlocked: helperClose.attempts.length,
                 signedReadyAndHelloRequiredBeforeAccountData: true };
         } finally {
-            await utility(app, '__kwxWebKit.release()');
+            await utility(app, '__kwxWebKit.releaseReady(); __kwxWebKit.release()');
 
             await website.close();
         }
@@ -1135,13 +1137,12 @@ function adapter(marker, appOrigin, blockHelperClose, allowMailbox) {
     const state = { boot: crypto.randomUUID(), packets: [], attachments: [], closedPorts: [], holdAppReady: false, heldReady: [],
         holdOperation: null, held: [], dropNext: null, dropDiscoveryPorts: false, statuses: [], actions: [],
         holdDiscovery: false, heldDiscovery: [], discoveryDeliveries: [], mailboxWrites: [] };
-    const heldBroadcastReady = [];
     const nativeBroadcast = BroadcastChannel.prototype.postMessage;
     BroadcastChannel.prototype.postMessage = function (data) {
+        // Isolate the opener's close message. A signed App broadcast could
+        // close the helper before that message reaches it.
         if (state.holdAppReady && data?.marker === marker && data.kind === 'ready'
-            && this.name.startsWith(marker + ':ready:')) {
-            heldBroadcastReady.push({ name: this.name, data }); return;
-        }
+            && this.name.startsWith(marker + ':ready:')) return;
         return nativeBroadcast.call(this, data);
     };
     globalThis.__kwxWebKit = { roots, snapshot: () => ({ boot: state.boot, packets: state.packets, attachments: state.attachments, closedPorts: state.closedPorts,
@@ -1160,11 +1161,6 @@ function adapter(marker, appOrigin, blockHelperClose, allowMailbox) {
             state.holdAppReady = false;
             const pending = state.heldReady.splice(0);
             for (const [port, data, rest] of pending) { record(port, 'sent', data); nativePost.call(port, data, ...rest); }
-            for (const { name, data } of heldBroadcastReady.splice(0)) {
-                const channel = new BroadcastChannel(name);
-                nativeBroadcast.call(channel, data);
-                channel.close();
-            }
             return pending.length;
         },
         dropWire: (kind, action) => {
