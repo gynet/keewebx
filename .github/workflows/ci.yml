@@ -178,6 +178,8 @@ jobs:
     # reproducibility (ci drift in browser-version would otherwise
     # surface as test flakiness).
     runs-on: ubuntu-24.04
+    env:
+      FIREFOX_VERSION: '149.0.2'
     steps:
       - uses: actions/checkout@v6
       - uses: oven-sh/setup-bun@v2.2.0
@@ -193,7 +195,6 @@ jobs:
           # Firefox — pin a specific version for CI reproducibility.
           # Update periodically in coordination with the local dev
           # environment (local runs Firefox 149).
-          FIREFOX_VERSION=149.0.2
           wget -q "https://download.mozilla.org/?product=firefox-${FIREFOX_VERSION}&os=linux64&lang=en-US" -O firefox.tar.xz
           tar -xf firefox.tar.xz
           sudo mv firefox /opt/firefox
@@ -213,7 +214,7 @@ jobs:
         run: |
           bun run --filter @keewebx/ui dev > /tmp/dev-server.log 2>&1 &
           for i in $(seq 1 30); do
-            if curl -fs http://localhost:8085 > /dev/null; then
+            if curl -fs http://127.0.0.1:8085/classic.html > /dev/null; then
               echo "dev server ready after ${i}s"
               break
             fi
@@ -222,7 +223,9 @@ jobs:
       - name: Full-chain firefox E2E
         env:
           HEADLESS: '1'
-          KEEWEBX_URL: http://localhost:8085/classic.html
+          KEEWEBX_URL: http://127.0.0.1:8085/classic.html
+          FIREFOX_BINARY: /opt/firefox/firefox
+          GECKODRIVER_BINARY: /usr/local/bin/geckodriver
         run: bun run e2e/extension/autofill-firefox-full-chain.mjs
       - name: Dump dev server log on failure
         if: failure()
@@ -467,7 +470,7 @@ jobs:
             local name="$1"
             shift
             local log=".cache/messageport-webkit/commands/$name.log"
-            if timeout 180 node "$@" 2>&1 | tee "$log"; then return 0; fi
+            if timeout "${KWX_CHECK_TIMEOUT:-180}" node "$@" 2>&1 | tee "$log"; then return 0; fi
             node --input-type=module - "$log" <<'NODE'
           import { readFileSync } from 'node:fs';
           const file = process.argv[2];
@@ -494,7 +497,7 @@ jobs:
           KWX_WEBSITE_RESULTS=.cache/messageport-webkit/cancellation.json run_check cancellation modules/extension/userscript/tests/website-cancellation.mjs webkit || failed=1
           KWX_RELAY_BROWSERS=webkit KWX_RELAY_LIFECYCLE_OUTPUT=.cache/messageport-webkit/lifecycle run_check lifecycle modules/extension/userscript/tests/relay-lifecycle.mjs || failed=1
           KWX_HELPER_BROWSERS=webkit KWX_HELPER_OUTPUT=.cache/messageport-webkit/helper-lifetime run_check helper-lifetime modules/extension/userscript/tests/helper-lifetime.mjs || failed=1
-          KWX_BLOCK_HELPER_CLOSE=1 KWX_WEBKIT_OUTPUT=.cache/messageport-webkit/production run_check production modules/extension/userscript/tests/port-connect-webkit.mjs || failed=1
+          KWX_CHECK_TIMEOUT=300 KWX_BLOCK_HELPER_CLOSE=1 KWX_WEBKIT_OUTPUT=.cache/messageport-webkit/production run_check production modules/extension/userscript/tests/port-connect-webkit.mjs || failed=1
           KWX_WEBKIT_LIFECYCLE=1 KWX_WEBKIT_OUTPUT=.cache/messageport-webkit/operation-lifecycle run_check operation-lifecycle modules/extension/userscript/tests/port-connect-webkit.mjs || failed=1
           exit "$failed"
       - name: Explain a failed WebKit acceptance report

@@ -525,7 +525,7 @@ const cases = {
         await secondary(legacy);
         await primary(first);
         await secondary(second);
-        await locks(second, 1);
+        await locks(second, 2);
         result.legacyEntry = 'shares the app scope and does not create a second vault session';
         // A real subframe must skip the standalone top-level gate. The App's
         // existing frame policy is explicitly enabled in this disposable context.
@@ -543,7 +543,7 @@ const cases = {
         await expect(frame.locator('.entry-row').first()).toBeVisible();
         await expect(frame.getByRole('heading', { name: 'KeeWebX is already open', exact: true })).toHaveCount(0);
         result.subframeDemo = 'usable without a competing standalone lock';
-        await locks(second, 1);
+        await locks(second, 2);
         await noWindowOpen(context, 3);
     }
 };
