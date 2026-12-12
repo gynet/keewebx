@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
-import { createHash, webcrypto } from 'node:crypto';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { generateKeyPairSync } from 'node:crypto';
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { extname, join, resolve, sep } from 'node:path';
@@ -8,42 +8,79 @@ import { fileURLToPath } from 'node:url';
 import { chromium, firefox, expect } from '@playwright/test';
 
 const repo = fileURLToPath(new URL('../../', import.meta.url));
-const build = await mkdtemp(join(tmpdir(), 'keewebx-theme-directory-'));
+const work = await mkdtemp(join(tmpdir(), 'keewebx-theme-directory-'));
+const build = join(work, 'app');
 const mime = { '.html': 'text/html', '.js': 'application/javascript', '.css': 'text/css', '.svg': 'image/svg+xml',
     '.json': 'application/json', '.png': 'image/png', '.ico': 'image/x-icon' };
 const requestLog = [];
 let server;
 
 try {
-    // Build the author fixture and app from the same checkout with an ephemeral test root.
+    // Exercise the tarball in clean author projects and stage reviewed outputs with a temporary operator key.
     execFileSync('bun', ['run', '--filter', '@keewebx/sdk', 'build'], { cwd: repo, stdio: 'inherit' });
     const { default: pack } = await import('../../modules/extension-sdk/examples/tide.mjs');
-    const keys = await webcrypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
-    const spki = Buffer.from(await webcrypto.subtle.exportKey('spki', keys.publicKey)).toString('base64url');
-    const packages = new Map();
-    const packageEntry = (pack) => {
-        const bytes = Buffer.from(JSON.stringify(pack));
-        const sha256 = createHash('sha256').update(bytes).digest('hex');
-        packages.set(sha256, bytes);
-        return { id: pack.id, version: pack.version, name: pack.name, author: pack.author,
-            publisher: 'Sample Studio', bytes: bytes.byteLength, sha256 };
+    const sdk = join(repo, 'modules/extension-sdk');
+    const npmEnv = { ...process.env, npm_config_offline: 'true' };
+    const [{ filename }] = JSON.parse(execFileSync('npm', ['pack', '--json', '--ignore-scripts', '--pack-destination', work],
+        { cwd: sdk, env: npmEnv, encoding: 'utf8' }));
+    const operator = join(work, 'operator');
+    const packages = join(operator, 'packages');
+    await mkdir(packages, { recursive: true });
+    const node = (cli, cwd, ...args) => execFileSync(process.execPath, [cli, ...args], { cwd, encoding: 'utf8' }).trim();
+    const review = (...args) => node(join(sdk, 'dist/cli.js'), operator, ...args);
+    const createAuthor = async name => {
+        const cwd = join(work, name);
+        await mkdir(cwd);
+        await writeFile(join(cwd, 'package.json'), JSON.stringify({ name, private: true }));
+        execFileSync('npm', ['install', '--ignore-scripts', '--no-audit', '--no-fund', join(work, filename)], { cwd, env: npmEnv });
+        return async theme => {
+            const run = (...args) => node(join(cwd, 'node_modules/@keewebx/sdk/dist/cli.js'), cwd, ...args);
+            await writeFile(join(cwd, 'extension.mjs'),
+                "import { defineExtension } from '@keewebx/sdk';\nexport default defineExtension(" + JSON.stringify(theme) + ");\n");
+            run('check');
+            const file = join(cwd, run('pack'));
+            const entry = JSON.parse(review('directory-entry', file, theme.author));
+            await copyFile(file, join(packages, entry.sha256 + '.kwx.json'));
+            return entry;
+        };
     };
-    const entry = packageEntry(pack);
-    const revision = packageEntry({ ...pack, version: '1.1.0', name: 'Tide refreshed' });
-    const signedCatalog = async (sequence, entries = [entry], withdrawn = []) => {
-        const payload = Buffer.from(JSON.stringify({
+    const tide = await createAuthor('tide-author');
+    const quartz = await createAuthor('quartz-author');
+    const entry = await tide(pack);
+    const revision = await tide({ ...pack, version: '1.1.0', name: 'Tide refreshed' });
+    const second = await quartz({
+        ...pack, id: 'quartz.stone', name: 'Quartz', author: 'Quartz Studio',
+        contributes: pack.contributes.map(pair => ({
+            ...pair, id: 'quartz', name: 'Quartz',
+            dark: { ...pair.dark, accent: '#D3BAFF' },
+            light: { ...pair.light, accent: '#654494' }
+        }))
+    });
+
+    const { privateKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+    await writeFile(join(operator, 'temporary-key.pem'), privateKey.export({ format: 'pem', type: 'pkcs8' }), { mode: 0o600 });
+    const prepareCatalog = async (sequence, entries, withdrawn = []) => {
+        const index = 'index-' + sequence + '.json';
+        const catalog = 'catalog-' + sequence + '.json';
+        const stage = 'stage-' + sequence;
+        await writeFile(join(operator, index), JSON.stringify({
             schemaVersion: 1, sequence, publishedAt: Date.now() - 1000,
             expiresAt: Date.now() + 3_600_000, entries, withdrawn
         }));
-        const signed = Buffer.concat([Buffer.from('KeeWebX theme directory v1\n'), payload]);
-        const signature = Buffer.from(await webcrypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, keys.privateKey, signed));
-        return JSON.stringify({ keyId: 'test-root', payload: payload.toString('base64url'), signature: signature.toString('base64url') });
+        const keys = review('sign-directory', index, 'temporary-key.pem', catalog).split('=')[1];
+        await writeFile(join(operator, 'trusted-keys.json'), keys);
+        const stagedKeys = review('stage-directory', catalog, 'trusted-keys.json', 'packages', stage);
+        return { directory: join(operator, stage), keys: stagedKeys };
     };
+    const first = await prepareCatalog(2, [entry, second]);
+    const rolledBack = await prepareCatalog(1, [entry, second]);
+    const updated = await prepareCatalog(3, [revision, second]);
+    const withdrawn = await prepareCatalog(4, [revision], [entry.sha256, revision.sha256]);
     execFileSync(join(repo, 'modules/ui/node_modules/.bin/webpack'), ['--mode', 'production', '--output-path', build], {
         cwd: join(repo, 'modules/ui'), stdio: 'inherit',
-        env: { ...process.env, KEEWEBX_THEME_DIRECTORY_KEYS: JSON.stringify({ 'test-root': spki }) }
+        env: { ...process.env, KEEWEBX_THEME_DIRECTORY_KEYS: first.keys }
     });
-    let catalog = await signedCatalog(2);
+    let active = first.directory;
     let corrupt = false;
     server = createServer(async (request, response) => {
         const pathname = new URL(request.url, 'http://localhost').pathname;
@@ -51,18 +88,13 @@ try {
         if (pathname.startsWith('/extensions/')) {
             requestLog.push({ pathname, credentials: !!request.headers.cookie || !!request.headers.authorization,
                 referrer: !!request.headers.referer });
-            if (pathname === '/extensions/catalog.json') {
-                send(200, catalog, 'application/json');
-                return;
-            }
-            const hash = /^\/extensions\/packages\/([a-f0-9]{64})\.kwx\.json$/.exec(pathname)?.[1];
-            if (packages.has(hash)) {
-                const bytes = Buffer.from(packages.get(hash));
-                if (corrupt) bytes[bytes.length - 1] = 0x20;
+            const file = /^\/extensions\/(catalog\.json|packages\/[a-f0-9]{64}\.kwx\.json)$/.exec(pathname)?.[1];
+            try {
+                if (!file) throw new Error('Unknown theme file');
+                const bytes = await readFile(join(active, file));
+                if (corrupt && file.startsWith('packages/')) bytes[bytes.length - 1] = 0x20;
                 send(200, bytes, 'application/json');
-                return;
-            }
-            send(404, '', 'text/plain');
+            } catch { send(404, '', 'text/plain'); }
             return;
         }
         const file = resolve(build, '.' + (pathname === '/app' ? '/next.html' : pathname));
@@ -79,14 +111,14 @@ try {
     for (const [name, launcher] of Object.entries({ chromium, firefox })) {
         const browser = await launcher.launch();
         try {
-            catalog = await signedCatalog(2);
+            active = first.directory;
             corrupt = true;
             requestLog.length = 0;
             const context = await browser.newContext({ viewport: { width: name === 'firefox' ? 360 : 1280, height: 760 } });
             await context.addCookies([{ url: origin, name: 'test-only', value: 'cookie' }]);
             const page = await context.newPage();
             const externalRequests = [];
-            await page.route('**/*', route => {
+            await page.route(/^https?:\/\//, route => {
                 if (new URL(route.request().url()).origin === origin) return route.continue();
                 externalRequests.push(new URL(route.request().url()).origin);
                 return route.abort();
@@ -121,18 +153,23 @@ try {
             await entryRow.click();
             await expect(page.getByText('Verified directory', { exact: true })).toBeVisible();
             await button('Install and apply').click();
+            await button('Back to extensions').click();
+            await button('Browse').click();
+            await button('Browse community themes').click();
+            await page.getByRole('button', { name: /^Quartz\s*Quartz Studio$/ }).click();
+            await button('Install theme').click();
             await button('Back to vault').click();
             await expect(page.locator('.community-workspace-theme')).toBeVisible();
             await context.setOffline(true);
             await openExtensions();
             const installed = page.getByRole('region', { name: 'Community themes', exact: true });
-            await expect(installed.getByRole('button')).toHaveCount(2);
+            await expect(installed.getByRole('button')).toHaveCount(3);
             await context.setOffline(false);
             await button('Browse').click();
-            catalog = await signedCatalog(1);
+            active = rolledBack.directory;
             await button('Browse community themes').click();
             await expect(page.getByRole('alert')).toContainText('A newer theme directory was already verified.');
-            catalog = await signedCatalog(3, [revision]);
+            active = updated.directory;
             await button('Browse community themes').click();
             await page.getByRole('button', { name: /^Tide refreshed\s*Example Studio$/ }).click();
             await expect(button('Update and apply')).toBeVisible();
@@ -140,7 +177,7 @@ try {
             await expect(page.getByRole('heading', { name: 'Tide refreshed' })).toBeVisible();
             if (await button('Back to extensions').isVisible()) await button('Back to extensions').click();
             await button('Browse').click();
-            catalog = await signedCatalog(4, [revision], [entry.sha256, revision.sha256]);
+            active = withdrawn.directory;
             await button('Browse community themes').click();
             await expect(page.getByText('No matching community themes')).toBeVisible();
             await button('Installed').click();
@@ -150,10 +187,10 @@ try {
             expect(requestLog.some(item => item.pathname === '/extensions/catalog.json')).toBe(true);
             expect(requestLog.every(item => !item.credentials && !item.referrer)).toBe(true);
             expect(externalRequests).toEqual([]);
-            console.log('PASS signed theme install, offline use, update, rollback and withdrawal in ' + name);
+            console.log('PASS staged catalog with two author projects, offline use, update, rollback and withdrawal in ' + name);
         } finally { await browser.close(); }
     }
 } finally {
     if (server) await new Promise(resolve => server.close(resolve));
-    await rm(build, { recursive: true, force: true });
+    await rm(work, { recursive: true, force: true });
 }

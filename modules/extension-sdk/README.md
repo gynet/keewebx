@@ -32,4 +32,10 @@ Sign the document with the directory operator’s P-256 key. The command prints 
 npx --no-install kwx sign-directory index.json /offline/directory-key.pem catalog.json
 ```
 
-Set `KEEWEBX_THEME_DIRECTORY_KEYS` to that JSON value when building the app. Serve `catalog.json` at `/extensions/catalog.json` on the app’s HTTPS origin. Serve each exact package at `/extensions/packages/<sha256>.kwx.json`. The app contacts the directory when someone chooses **Browse community themes**.
+Save the public key JSON in `trusted-keys.json` under the operator’s control. Place reviewed packages in `packages/` using the filename `<sha256>.kwx.json`. Stage the verified files in a new `extensions` directory.
+
+```sh
+npx --no-install kwx stage-directory catalog.json trusted-keys.json packages/ extensions
+```
+
+The command verifies the catalog and the bytes and manifests of its active packages. Build the app with `KEEWEBX_THEME_DIRECTORY_KEYS` set to the public key JSON printed by the command. Serve the staged `extensions/` directory on the app’s HTTPS origin. KeeWebX contacts it when someone chooses **Browse community themes**.

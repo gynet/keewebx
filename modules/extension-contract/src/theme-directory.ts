@@ -129,7 +129,7 @@ export async function verifyThemeDirectory(text: string, roots: ReadonlyMap<stri
 }
 
 export async function verifyDirectoryTheme(data: Uint8Array<ArrayBuffer>, entry: ThemeDirectoryEntry,
-    directory: VerifiedThemeDirectory, hostVersion: string, now = Date.now()): Promise<ThemePack> {
+    directory: VerifiedThemeDirectory, hostVersion?: string, now = Date.now()): Promise<ThemePack> {
     if (directory.expiresAt <= now) throw new ThemeDirectoryError('expired', 'Refresh the directory to install a theme.');
     if (directory.withdrawn.includes(entry.sha256)) throw new ThemeDirectoryError('withdrawn', 'The theme was withdrawn.');
     if (!directory.entries.includes(entry) || data.length !== entry.bytes || await sha256Hex(data) !== entry.sha256) {
