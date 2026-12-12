@@ -23,10 +23,16 @@ export class BackupHistoryError extends Error {
     }
 }
 
-function openHistory(signal: AbortSignal, create: boolean): Promise<IDBDatabase | undefined> {
-    return new Promise((resolve, reject) => {
+async function openHistory(signal: AbortSignal, create: boolean): Promise<IDBDatabase | undefined> {
+    signal.throwIfAborted();
+    const name = storageKey('backup-history');
+    if (!create && typeof indexedDB.databases === 'function') {
+        const databases = await indexedDB.databases().catch(() => undefined);
         signal.throwIfAborted();
-        const name = storageKey('backup-history');
+        // WebKit can list a version-zero database after an aborted creation.
+        if (databases && !databases.some(database => database.name === name && database.version !== 0)) return undefined;
+    }
+    return new Promise((resolve, reject) => {
         const request = create ? indexedDB.open(name, 1) : indexedDB.open(name);
         let missing = false;
         const aborted = () => reject(signal.reason);

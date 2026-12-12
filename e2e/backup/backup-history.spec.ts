@@ -163,24 +163,39 @@ test('a build with the preview disabled still recovers snapshots on the same ori
     try {
         const other = await fresh.newPage();
         await other.addInitScript(() => {
+            const probe: { opened: boolean; result?: string } = { opened: false };
+            (window as Window & { backupHistoryProbe?: typeof probe }).backupHistoryProbe = probe;
+            const databases = IDBFactory.prototype.databases;
+            if (new URL(location.href).searchParams.has('idb-fallback')) {
+                Object.defineProperty(IDBFactory.prototype, 'databases', { configurable: true, value: undefined });
+            } else if (typeof databases === 'function') {
+                IDBFactory.prototype.databases = async function () {
+                    const entries = await databases.call(this);
+                    probe.result = 'enumerated';
+                    return entries;
+                };
+            }
             const open = IDBFactory.prototype.open;
             IDBFactory.prototype.open = function (...args) {
                 const request = open.apply(this, args);
                 if (args[0] === 'backup-history') {
-                    const target = window as Window & { backupHistoryProbe?: string };
-                    request.addEventListener('error', () => { target.backupHistoryProbe = request.error?.name; });
-                    request.addEventListener('success', () => { target.backupHistoryProbe = 'opened'; });
+                    probe.opened = true;
+                    request.addEventListener('error', () => { probe.result = request.error?.name; });
+                    request.addEventListener('success', () => { probe.result = 'opened'; });
                 }
                 return request;
             };
         });
-        await other.goto(retired);
-        await activateVaultUtility(other, 'Extensions', { start: true });
-        await button(other, 'Browse').click();
-        await expect.poll(() => other.evaluate(() => (window as Window & { backupHistoryProbe?: string }).backupHistoryProbe))
-            .toBe('AbortError');
-        await expect(button(other, 'Backup history')).toHaveCount(0);
-        await expect(other.getByRole('heading', { name: 'Pro preview', exact: true })).toHaveCount(0);
+        for (const url of [retired, retired + '?idb-fallback']) {
+            await other.goto(url);
+            const enumerate = await other.evaluate(() => typeof indexedDB.databases === 'function');
+            await activateVaultUtility(other, 'Extensions', { start: true });
+            await button(other, 'Browse').click();
+            await expect.poll(() => other.evaluate(() => (window as Window & { backupHistoryProbe?: object }).backupHistoryProbe))
+                .toEqual(enumerate ? { opened: false, result: 'enumerated' } : { opened: true, result: 'AbortError' });
+            await expect(button(other, 'Backup history')).toHaveCount(0);
+            await expect(other.getByRole('heading', { name: 'Pro preview', exact: true })).toHaveCount(0);
+        }
     } finally { await fresh.close(); }
 });
 
