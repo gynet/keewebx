@@ -93,7 +93,10 @@ for (const width of [1280, 320]) test.describe(`${width}px backup`, () => {
         await panel(page).getByLabel('Backup schedule', { exact: true }).selectOption('1d');
         await panel(page).getByRole('button', { name: 'Save backup settings', exact: true }).click();
         await saveChange(page, 'Daily not due'); expect(await uploads(request)).toHaveLength(2);
-        await page.getByRole('button', { name: 'Back to vault', exact: true }).click(); await page.keyboard.press('Control+l'); await expect(page.locator('#password')).toBeVisible(); await page.reload();
+        await page.getByRole('button', { name: 'Back to vault', exact: true }).click();
+        await activateVaultUtility(page, 'Lock');
+        await expect(page.locator('#password')).toBeVisible();
+        await page.reload();
         await page.locator('#unlock-key-file').setInputFiles({ name: 'backup.keyx', mimeType: 'application/octet-stream', buffer: key });
         await page.locator('#password').fill(password); await page.locator('#unlock').click();
         await expect(page.locator('.entry-row')).toHaveCount(1, { timeout: 30000 }); await settings(page);
