@@ -169,6 +169,7 @@ export const UI_ICON_MAP = {
     back: 'caret-left',
     file: 'file-text',
     browser: 'browser',
+    'puzzle-piece': 'puzzle-piece',
     'file-lock': 'file-lock',
     cloud: 'cloud',
     plus: 'plus',

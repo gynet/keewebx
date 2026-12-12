@@ -2,7 +2,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { storageKey } from 'comp/settings/storage-namespace';
 import { RuntimeInfo } from 'const/runtime-info';
 import type { ThemePair } from 'extension-contract/theme-pack';
-import { communityPaletteTokens } from '../palettes';
+import { communityPaletteTokens } from './palette-controller';
 import { createThemeStore, directoryPreferencesKey, selectedTheme } from './theme-store';
 
 const key = storageKey('communityThemes');

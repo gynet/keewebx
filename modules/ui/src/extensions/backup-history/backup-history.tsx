@@ -4,10 +4,10 @@ import { getSessionAccess } from 'comp/app/session-access';
 import { backupHistoryPreviewUntil, captureBackupVersion, historyCaptureEnabled, verifyBackupVersion } from 'comp/app/vault-history';
 import { BackupHistoryError, listBackupVersions, removeBackupVersion, type BackupVersion } from 'storage/backup-history';
 import { Icon } from 'ui-kit/mark';
-import { hasPendingDrafts } from '../pending-drafts';
-import { waitForPendingOperations } from '../pending-operations';
-import { PromptDialog } from '../prompt-dialog';
-import { t } from '../i18n';
+import { hasPendingDrafts } from '../../pending-drafts';
+import { waitForPendingOperations } from '../../pending-operations';
+import { PromptDialog } from '../../prompt-dialog';
+import { t } from '../../i18n';
 import './backup-history.css';
 
 function historyError(error: unknown): string {

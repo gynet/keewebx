@@ -58,8 +58,8 @@ async function consent() {
     await dialog.getByRole('button', { name: 'Allow', exact: true }).click();
 }
 async function sessions() {
-    await activateVaultUtility(app, 'Settings');
-    await app.getByRole('tab', { name: 'Extensions', exact: true }).click();
+    await activateVaultUtility(app, 'Extensions');
+    await app.getByRole('button', { name: 'KeeWebX Connect', exact: true }).click();
     return app.getByRole('region', { name: 'Browser extension sessions', exact: true });
 }
 async function back() { await app.getByRole('button', { name: 'Back to vault', exact: true }).filter({ visible: true }).click(); }

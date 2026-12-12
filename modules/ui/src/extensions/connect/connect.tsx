@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { AppModel } from 'models/app-model';
-import { Icon } from 'ui-kit/mark';
 import { getSessionAccess } from 'comp/app/session-access';
 import { BrowserExtensionConnector } from 'comp/extension/browser-extension-connector';
 import { createSessionProtocolAccess } from 'comp/extension/protocol-access';
@@ -8,10 +7,9 @@ import type { CoreExtension } from 'core-extensions/registry';
 import { Events } from 'framework/events';
 import { SettingsStore } from 'comp/settings/settings-store';
 import { storageKey } from 'comp/settings/storage-namespace';
-import { t } from '../i18n';
+import { t } from '../../i18n';
 import { createNewProtocolUi } from './connect-ui';
-import { ExtensionPreferences } from './connect-preferences';
-import { createExtensionSessionsApi, ExtensionSessions, type ExtensionSessionsApi } from './connect-sessions';
+import { createExtensionSessionsApi } from './connect-sessions';
 
 declare const __KW_NEW_EXTENSION__: boolean;
 
@@ -38,7 +36,7 @@ export interface BrowserConnectionControl {
     setEnabled(enabled: boolean): void;
 }
 
-export function useCoreConnect(model: AppModel, setSettingsOpen: (open: boolean) => void) {
+export function useCoreConnect(model: AppModel, showUnlockView: () => void) {
     const [enabled, setEnabled] = useState(() => __KW_NEW_EXTENSION__ && readBrowserConnectionPreference());
     const [error, setError] = useState('');
     const prompts = useMemo(() => createNewProtocolUi(model, () => !!document.querySelector('dialog[open]')), [model]);
@@ -51,7 +49,7 @@ export function useCoreConnect(model: AppModel, setSettingsOpen: (open: boolean)
         const access = getSessionAccess(model);
         const updateUnlock = () => setUnlockRequest(model.fileUnlockPromise);
         const showUnlock = () => {
-            if (access.state === 'open' && !model.files.hasOpenFiles()) setSettingsOpen(false);
+            if (access.state === 'open' && !model.files.hasOpenFiles()) showUnlockView();
         };
         let disconnect: (() => void) | undefined;
         const stop = () => {
@@ -97,7 +95,7 @@ export function useCoreConnect(model: AppModel, setSettingsOpen: (open: boolean)
             window.removeEventListener('storage', storageChanged);
             stop();
         };
-    }, [model, prompts, setSettingsOpen]);
+    }, [model, prompts, showUnlockView]);
 
     const control: BrowserConnectionControl = {
         enabled, error,
@@ -127,37 +125,6 @@ export function useCoreConnect(model: AppModel, setSettingsOpen: (open: boolean)
             }
         }
     };
-}
-
-export function CoreConnectSettings({ model, sessions, control }: {
-    model: AppModel;
-    sessions?: ExtensionSessionsApi;
-    control?: BrowserConnectionControl;
-}) {
-    return <section id="core-connect-settings" aria-label={coreConnectExtension.name} tabIndex={-1}>
-        <div class="extensions__detail-heading">
-            <div class="extensions__detail-icon"><Icon name="browser" size={23} /></div>
-            <div><h2>{coreConnectExtension.name}</h2></div>
-        </div>
-        {__KW_NEW_EXTENSION__ && control && <div class="cardlist">
-            <label class="cardlist__row">
-                <span>{t('Allow browser extension connections')}</span>
-                <input type="checkbox" checked={control.enabled} onChange={event => {
-                    const allow = event.currentTarget.checked;
-                    event.currentTarget.checked = control.enabled;
-                    control.setEnabled(allow);
-                }} />
-            </label>
-            {!control.enabled && !control.error && <p class="general-preferences__help" role="status">
-                {t('Browser connections are paused.')}
-            </p>}
-            {control.error && <p class="extension-error" role="alert">{control.error}</p>}
-        </div>}
-        <ExtensionPreferences enabled={__KW_NEW_EXTENSION__} />
-        {sessions
-            ? <ExtensionSessions model={model} api={sessions} />
-            : __KW_NEW_EXTENSION__ && <p class="muted">{t('Unlock a vault to manage browser extension access.')}</p>}
-    </section>;
 }
 
 export { NewProtocolUiHost } from './connect-prompts';

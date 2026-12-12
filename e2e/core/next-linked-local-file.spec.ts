@@ -250,8 +250,13 @@ test('unlinking keeps one browser vault and separates future changes from the di
     const initial = await createVault();
     await openLinked(page, initial);
     const saved = await readDisk(page);
+    await activateVaultUtility(page, 'Extensions');
+    await page.getByRole('button', { name: 'Linked local file', exact: true }).click();
+    await expect(page.getByRole('region', { name: 'Linked local file', exact: true })).toBeVisible();
+    await expect(localFileLink(page)).toBeChecked();
     await localFileLink(page).click();
     await expect(localFileLink(page)).not.toBeChecked();
+    await page.getByRole('button', { name: 'Back to vault', exact: true }).click();
     await expect(page.locator('.side__vault-location')).toHaveText('Browser storage');
     await editTitle(page, 'Edited only in the browser');
     await expect(page.locator('#sync-state')).toHaveText('Up to date');

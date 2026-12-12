@@ -1,4 +1,4 @@
-import { coreThemeExtensions, createPaletteCatalog } from './core-extensions/themes';
+import { coreThemeExtensions, createPaletteCatalog } from './palettes';
 import { mixHex, themeBoundary, type ThemeColors } from 'extension-contract/theme-pack';
 
 export const { palettes, pairs: palettePairs } = createPaletteCatalog(coreThemeExtensions);

@@ -21,7 +21,7 @@ for (const width of [320, 1280]) test('offline theme preview, safe apply, pause,
     await page.getByRole('combobox', { name: 'Theme', exact: true }).selectOption('sl');
     const pageRoot = page.locator('html');
     const workspace = page.locator('.community-workspace-theme');
-    const extensions = page.getByRole('tab', { name: 'Extensions', exact: true });
+    const browse = page.getByRole('button', { name: 'Browse', exact: true });
     const backToVault = page.getByRole('button', { name: 'Back to vault', exact: true });
     const packInput = page.getByLabel('Theme pack file', { exact: true });
     const upload = (value: unknown) => packInput.setInputFiles({
@@ -30,7 +30,7 @@ for (const width of [320, 1280]) test('offline theme preview, safe apply, pause,
 
     await page.context().setOffline(true);
     await page.getByRole('button', { name: 'Browse themes', exact: true }).click();
-    await expect(extensions).toHaveAttribute('aria-selected', 'true');
+    await expect(browse).toHaveAttribute('aria-pressed', 'true');
     const pack = fixturePack();
     await upload({ ...pack, unsupported: true });
     await expect(page.getByRole('alert')).toContainText('unsupported theme data');
@@ -53,6 +53,8 @@ for (const width of [320, 1280]) test('offline theme preview, safe apply, pause,
         await expect(page.getByRole('button', { name: 'Back to extensions', exact: true })).toBeInViewport({ ratio: 1 });
     }
     await page.screenshot({ path: test.info().outputPath('installed-theme.png') });
+    await page.getByRole('button', { name: 'Back to Settings', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Browse themes', exact: true })).toBeFocused();
     await backToVault.click();
     await expect(workspace).toHaveCSS('background-color', 'rgb(245, 251, 250)');
     await page.emulateMedia({ colorScheme: 'dark' });
@@ -62,8 +64,7 @@ for (const width of [320, 1280]) test('offline theme preview, safe apply, pause,
     await expect(page.getByRole('dialog', { name: 'Theme', exact: true })).toHaveCSS('background-color', 'rgb(253, 246, 227)');
     await page.keyboard.press('Escape');
 
-    await activateVaultUtility(page, 'Settings');
-    await extensions.click();
+    await activateVaultUtility(page, 'Extensions');
     await page.getByRole('button', { name: 'Pause community extensions', exact: true }).click();
     await expect(page.getByRole('status').filter({ hasText: 'Community extensions are paused.' })).toBeVisible();
     await backToVault.click();
@@ -75,13 +76,11 @@ for (const width of [320, 1280]) test('offline theme preview, safe apply, pause,
 
     await page.locator('#open-demo').click();
     await expect(page.locator('.entry-row').first()).toBeVisible();
-    await activateVaultUtility(page, 'Settings');
-    await extensions.click();
+    await activateVaultUtility(page, 'Extensions');
     await page.getByRole('button', { name: 'Resume community extensions', exact: true }).click();
     await backToVault.click();
     await expect(workspace).toHaveCSS('background-color', 'rgb(16, 33, 43)');
-    await activateVaultUtility(page, 'Settings');
-    await extensions.click();
+    await activateVaultUtility(page, 'Extensions');
     await page.getByRole('region', { name: 'Community themes', exact: true }).getByRole('button', { name: /^Harbor/ }).click();
     await page.getByRole('button', { name: 'Remove', exact: true }).click();
     await page.getByRole('dialog', { name: 'Remove theme pack?', exact: true }).getByRole('button', { name: 'Remove', exact: true }).click();

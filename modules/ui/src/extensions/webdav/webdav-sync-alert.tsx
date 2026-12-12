@@ -1,8 +1,8 @@
 import type { AppModel } from 'models/app-model';
 import type { FileModel } from 'models/file-model';
 import { webDavWriteNeedsEtag, webDavWriteUnverified } from 'storage/impl/storage-webdav';
-import { hasPendingDrafts } from './pending-drafts';
-import { t } from './i18n';
+import { hasPendingDrafts } from '../../pending-drafts';
+import { t } from '../../i18n';
 import './webdav-sync-alert.css';
 
 export interface WebDavSyncNotice {

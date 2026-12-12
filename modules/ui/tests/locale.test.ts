@@ -5,7 +5,7 @@ import { resolveUiLocale, uiDictionaries, interpolate } from '../src/locale-data
 import german from '../src/locales/de-DE.json';
 import french from '../src/locales/fr-FR.json';
 import { keyboardShortcuts } from '../src/keyboard-shortcuts';
-import { palettes, palettePairs } from '../src/palettes';
+import { palettes, palettePairs } from '../src/extensions/themes/palette-controller';
 
 test('locale choice respects explicit settings, browser order and unsupported fallback', () => {
     expect(resolveUiLocale('en-US', ['de-DE'])).toBe('en-US');

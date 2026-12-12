@@ -11,7 +11,7 @@ import { hasPendingDrafts, savePendingDrafts, usePendingDraft } from './pending-
 import { t } from './i18n';
 import { PlaintextExport } from './plaintext-export';
 import { DatabasePasskey } from './database-passkey';
-import { WebDavSaveAs } from './webdav-save-as';
+import { WebDavSaveAs } from './extensions/webdav/webdav-save-as';
 import { RegisteredStorageSettings } from './storage-extensions';
 import { DatabaseBackup } from './database-backup';
 import { DatabaseDetails } from './database-details';

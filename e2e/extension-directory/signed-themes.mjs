@@ -92,15 +92,15 @@ try {
                 return route.abort();
             });
             const button = (name) => page.getByRole('button', { name, exact: true });
-            const browse = async () => {
-                await page.getByRole('tab', { name: 'Extensions', exact: true }).click();
-                await button('Browse').click();
+            const openExtensions = async () => {
+                if (!await button('Extensions').isVisible()) await button('Browse vault').click();
+                await button('Extensions').click();
             };
             await page.goto(origin + '/app');
             await page.locator('#open-demo').click();
             await expect(page.locator('.entry-row').first()).toBeVisible();
-            await button('Settings').click();
-            await browse();
+            await openExtensions();
+            await button('Browse').click();
             expect(requestLog).toEqual([]);
 
             // A local pack with the same manifest ID has its own install identity.
@@ -124,8 +124,7 @@ try {
             await button('Back to vault').click();
             await expect(page.locator('.community-workspace-theme')).toBeVisible();
             await context.setOffline(true);
-            await button('Settings').click();
-            await page.getByRole('tab', { name: 'Extensions', exact: true }).click();
+            await openExtensions();
             const installed = page.getByRole('region', { name: 'Community themes', exact: true });
             await expect(installed.getByRole('button')).toHaveCount(2);
             await context.setOffline(false);

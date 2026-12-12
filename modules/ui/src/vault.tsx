@@ -34,7 +34,7 @@ import { SidebarToggle, SidebarPanelIcon, useSidebarCollapse } from './sidebar-c
 import { t } from './i18n';
 import { ThemeToggle } from './theme';
 import { confirmDiscardDrafts, hasPendingDrafts, savePendingDrafts } from './pending-drafts';
-import { webDavSyncFailed } from './webdav-sync-alert';
+import { webDavSyncFailed } from './extensions/webdav/webdav-sync-alert';
 import { Notes } from './notes';
 import { safeWebsiteUrl } from './website-url';
 import { prepareOtpDraft } from 'comp/app/entry-otp';
@@ -60,7 +60,7 @@ import './vault-switcher.css';
 import './mobile-toolbar.css';
 import { writableCreationGroup } from './creation-target';
 import { localVaultLocation } from './vault-location';
-import { LocalFileLink } from './local-file-link';
+import { LocalFileLink } from './extensions/linked-local-file/local-file-link';
 
 
 const SYNC_LABELS: Record<string, string> = {
@@ -130,7 +130,10 @@ function clampToolbar(point: ToolbarPoint, width: number, height: number): Toolb
         y: Math.max(view.y + 6, Math.min(point.y, view.y + view.height - height - 6)) };
 }
 
-export function Vault(props: { model: AppModel; version: number; onSettings: () => void; onLock: () => void; onOpenAnother?: () => void; onSave: () => void; onGenerator: () => void; onCloseVault?: (file: FileModel) => void }) {
+export function Vault(props: {
+    model: AppModel; version: number; onSettings(): void; onExtensions(trigger: HTMLButtonElement): void;
+    onLock(): void; onOpenAnother?(): void; onSave(): void; onGenerator(): void; onCloseVault?(file: FileModel): void;
+}) {
     const { model } = props;
     const layout = usePanelLayout();
     const sidebar = useSidebarCollapse('vault');
@@ -597,6 +600,14 @@ export function Vault(props: { model: AppModel; version: number; onSettings: () 
                     <button type="button" class="round" aria-label={t('Browse groups')} title={t('Browse groups')} onClick={sidebar.toggle}><Icon name="folder" size={18} /></button>
                     <button type="button" class="round" aria-label={t('Trash')} title={t('Trash')} onClick={() => changeFilter({ trash: true })}><Icon name="trash" size={18} /></button>
                 </div>}
+                {model.settings.canOpenSettings && <button type="button" id="open-extensions" class="nav-row side__extensions"
+                    aria-label={t('Extensions')} title={t('Extensions')} onClick={event => {
+                        closeNavigation();
+                        props.onExtensions(event.currentTarget);
+                    }}>
+                    <Icon name="puzzle-piece" size={18} />
+                    <span class="nav-row__label">{t('Extensions')}</span>
+                </button>}
                 {!mobile && <div class="side__foot">
                     <EntryActions compact label={t('Database actions')} title={t('Database actions')}>
                         {allFiles.length === 1 ? <>

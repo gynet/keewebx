@@ -1,4 +1,4 @@
-import { t } from './i18n';
+import { t } from '../../i18n';
 
 /** Browsers intentionally cannot distinguish CORS, TLS and network failures. */
 export function webDavError(message: string): string {

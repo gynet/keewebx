@@ -7,7 +7,7 @@ import { VaultApi } from 'comp/app/vault-api';
 import { IdleTracker } from 'comp/browser/idle-tracker';
 import { beginPendingOperation, waitForPendingOperations } from './pending-operations';
 import { savePendingDrafts } from './pending-drafts';
-import { webDavSyncFailed } from './webdav-sync-alert';
+import { webDavSyncFailed } from './extensions/webdav/webdav-sync-alert';
 import { commandKey, editingText, keyboardAvailable } from './keyboard';
 import { PasswordGeneratorPanel } from './password-generator';
 import { PromptDialog } from './prompt-dialog';

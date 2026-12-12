@@ -1,7 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { Icon } from 'ui-kit/mark';
 import { storageKey } from 'comp/settings/storage-namespace';
-import { createPaletteController, palettes, palettePairs, type PaletteChoice, type PalettePair } from './palettes';
+import { createPaletteController, palettes, palettePairs, type PaletteChoice, type PalettePair } from './extensions/themes/palette-controller';
 import { t } from './i18n';
 import './theme.css';
 

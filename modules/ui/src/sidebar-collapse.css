@@ -18,4 +18,6 @@
     .sidebar-folded .sidebar-rail { display: flex; flex-direction: column; align-items: center; gap: 8px; }
     .sidebar-folded > .side > .side__foot { flex-direction: column; padding: 10px 0 0; }
     .sidebar-folded > .side > .side__foot > span { display: none; }
+    .sidebar-folded :is(.side, .start__side) > .side__extensions { justify-content: center; padding-inline: 0; }
+    .sidebar-folded .side__extensions > .nav-row__label { display: none; }
 }

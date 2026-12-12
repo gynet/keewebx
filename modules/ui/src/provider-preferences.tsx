@@ -20,12 +20,14 @@ type Provider = StorageBase & {
 };
 const label = (key: string) => t((Locale as Record<string, string>)[key] || key);
 
-export function ProviderPreferences({ model }: { model: AppModel }) {
+export function ProviderPreferences({ model, providerId }: { model: AppModel; providerId?: string }) {
     usePreferences();
     const [busy, setBusy] = useState(false);
     const [message, setMessage] = useState('');
     const [, refresh] = useState(0);
-    const providers = (Object.values(Storage) as Provider[]).filter(provider => !provider.system && provider.name).sort((a, b) => (a.uipos ?? 0) - (b.uipos ?? 0));
+    const providers = (Object.values(Storage) as Provider[])
+        .filter(provider => !provider.system && provider.name && (providerId ? provider.name === providerId : provider.name !== 'webdav'))
+        .sort((a, b) => (a.uipos ?? 0) - (b.uipos ?? 0));
     const access = getSessionAccess(model);
     const run = async (action: () => Promise<void> | void) => {
         if (busy || access.state !== 'open') return;
@@ -34,9 +36,10 @@ export function ProviderPreferences({ model }: { model: AppModel }) {
         catch { setMessage(t('Some provider settings could not be applied. Retry before closing the app.')); }
         finally { setBusy(false); }
     };
-    return <section class="app-preferences" aria-label={t('Storage providers')}>
-        <h2 class="group-title">{t('Storage providers')}</h2>
+    return <section class="app-preferences" aria-label={t(providerId ? 'WebDAV settings' : 'Storage providers')}>
+        {!providerId && <h2 class="group-title">{t('Storage providers')}</h2>}
         <div class="cardlist">
+            {!providerId && <>
             <label class="cardlist__row" for="setting-short-lived"><span>{t('Do not retain provider sessions')}</span>
                 <input id="setting-short-lived" type="checkbox" checked={AppSettingsModel.shortLivedStorageToken} disabled={busy}
                     onChange={event => {
@@ -47,6 +50,7 @@ export function ProviderPreferences({ model }: { model: AppModel }) {
                     }} />
             </label>
             <p class="general-preferences__help">{t('Enabling this clears retained provider tokens. Providers may require sign-in again. WebDAV uses each vault’s saved connection details and has no sign-in session.')}</p>
+            </>}
             {providers.map(provider => <div key={provider.name!}>
                 <label class="cardlist__row" for={`provider-${provider.name}`}><span>{label(provider.name!)}</span>
                     <input id={`provider-${provider.name}`} type="checkbox" checked={provider.enabled} disabled={busy || !AppSettingsModel.canOpenStorage}
@@ -70,7 +74,7 @@ export function ProviderPreferences({ model }: { model: AppModel }) {
                     })}>{t('Sign out')}</button></div>}
             </div>)}
             {!AppSettingsModel.canOpenStorage && <p class="general-preferences__help">{t('Storage connections are disabled by this host.')}</p>}
-            {message && <div class="general-preferences__help" role="alert">{message}{AppSettingsModel.shortLivedStorageToken && <button class="pill" type="button" disabled={busy} onClick={() => void run(() => setShortLivedProviderSessions(true))}>{t('Retry clearing provider sessions')}</button>}</div>}
+            {message && <div class="general-preferences__help" role="alert">{message}{!providerId && AppSettingsModel.shortLivedStorageToken && <button class="pill" type="button" disabled={busy} onClick={() => void run(() => setShortLivedProviderSessions(true))}>{t('Retry clearing provider sessions')}</button>}</div>}
         </div>
     </section>;
 }

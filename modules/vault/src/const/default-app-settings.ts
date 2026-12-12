@@ -86,7 +86,7 @@ interface AppSettings {
 const DefaultAppSettings: AppSettings = {
     theme: null, // UI theme
     autoSwitchTheme: false, // automatically switch between light and dark theme
-    locale: null, // user interface language
+    locale: 'en-US', // null follows the browser language
     expandGroups: true, // show entries from all subgroups
     listViewWidth: null, // width of the entry list representation
     menuViewWidth: null, // width of the left menu

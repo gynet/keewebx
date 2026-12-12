@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { fixturePack } from '../../extension-contract/tests/fixture';
-import { createThemeStore, directoryPreferencesKey, readThemePreferences, selectedTheme } from '../src/extensions/theme-store';
+import { createThemeStore, directoryPreferencesKey, readThemePreferences, selectedTheme } from '../src/extensions/themes/theme-store';
 
 function setup() {
     let data: string | null = null;

@@ -9,10 +9,10 @@ import { Storage } from 'storage';
 import { linkedFileStorage } from 'storage/linked-local-file';
 import type { LocalFileDestination } from 'storage/impl/storage-local-file';
 import { credentialChangeVersion } from 'util/kdbxweb/credential-changes';
-import { beginPendingOperation } from './pending-operations';
-import { savePendingDrafts } from './pending-drafts';
-import { confirmDatabasePassword } from './confirm-database-password';
-import { t } from './i18n';
+import { beginPendingOperation } from '../../pending-operations';
+import { savePendingDrafts } from '../../pending-drafts';
+import { confirmDatabasePassword } from '../../confirm-database-password';
+import { t } from '../../i18n';
 
 const storage = Storage[linkedFileStorage];
 const linkErrors = new WeakMap<FileModel, string>();

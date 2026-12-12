@@ -9,7 +9,7 @@ import type { FileModel } from 'models/file-model';
 import type { AppModel } from 'models/app-model';
 import { ImportVault } from './import-vault';
 import { DatabaseSettingsEditor } from './database-settings';
-import { CoreConnectSettings, type BrowserConnectionControl, type ExtensionSessionsApi } from './core-extensions/connect';
+import type { OpenExtensions } from './extensions/installed-core';
 import { discardPendingDrafts } from './pending-drafts';
 import { GeneralPreferences } from './general-preferences';
 import { StoragePreferences } from './storage-preferences';
@@ -21,8 +21,7 @@ import { StandaloneReload } from './standalone-reload';
 import { DiagnosticsHelp } from './diagnostics-help';
 import { ProviderPreferences } from './provider-preferences';
 import { RegisteredStorageSettings } from './storage-extensions';
-import { ExtensionManager } from './extensions/extension-manager';
-import { AppearanceExtensionThemes } from './extensions/theme-settings';
+import { AppearanceExtensionThemes } from './extensions/themes/theme-settings';
 
 const settings = AppSettingsModel as unknown as Record<string, unknown>;
 
@@ -37,16 +36,15 @@ const CLEAR_CLIPBOARD: [number, string][] = [
 
 const SECTIONS = [
     ['appearance', 'Appearance'], ['security', 'Security'], ['saving', 'Saving and content'],
-    ['database', 'Database'], ['extensions', 'Extensions']
+    ['database', 'Database']
 ] as const;
 export type SettingsSection = typeof SECTIONS[number][0];
 
-export function Settings({ onBack, model, extensionSessions, browserConnections, initialSection = 'appearance', passkeyVaultId, credentialVaultId, onCloseVault }: {
-    onBack: () => void; model: AppModel; extensionSessions?: ExtensionSessionsApi; browserConnections?: BrowserConnectionControl;
+export function Settings({ onBack, model, onExtensions, hidden, initialSection = 'appearance', passkeyVaultId, credentialVaultId, onCloseVault }: {
+    onBack: () => void; model: AppModel; onExtensions: OpenExtensions; hidden?: boolean;
     initialSection?: SettingsSection; passkeyVaultId?: string; credentialVaultId?: string; onCloseVault?(file: FileModel): void;
 }) {
     const [section, setSection] = useState<SettingsSection>(initialSection);
-    const [browseRequest, requestBrowse] = useState(0);
     const content = useRef<HTMLElement>(null);
     const select = (next: SettingsSection, focus = false) => {
         setSection(next);
@@ -79,7 +77,7 @@ export function Settings({ onBack, model, extensionSessions, browserConnections,
     };
 
     return (
-        <div class="vault vault--settings">
+        <div class="vault vault--settings" hidden={hidden}>
             <nav class="side" aria-label={t('Settings')}>
                 <button class="nav-row" id="settings-back" onClick={onBack}>
                     <Icon name="back" size={17} />
@@ -87,7 +85,7 @@ export function Settings({ onBack, model, extensionSessions, browserConnections,
                 </button>
             </nav>
             <main class="settings" ref={content}>
-                <div class={section === 'extensions' ? 'settings__inner settings__inner--extensions' : 'settings__inner'}>
+                <div class="settings__inner">
                     <header class="settings__header">
                     <div class="settings__titlebar">
                         <button class="round settings__phone-back" aria-label={t('Back to vault')} onClick={onBack}>
@@ -118,10 +116,7 @@ export function Settings({ onBack, model, extensionSessions, browserConnections,
                             <span>{t('Theme')}</span>
                             <ThemeSelect />
                         </div>
-                        <AppearanceExtensionThemes onBrowse={() => {
-                            requestBrowse(value => value + 1);
-                            select('extensions', true);
-                        }} />
+                        <AppearanceExtensionThemes onBrowse={trigger => onExtensions('browse', trigger)} />
                     </section>
                     <LanguagePreference />
                     <AppearancePreferences />
@@ -152,6 +147,13 @@ export function Settings({ onBack, model, extensionSessions, browserConnections,
                         <ClipboardLockSetting value={settings.lockOnCopy === true} onChange={value => set('lockOnCopy', value)} />
                     </section>
                     <AuditPreferences />
+                    <h2 class="group-title">{t('Browser extension access')}</h2>
+                    <div class="cardlist">
+                        <button type="button" class="cardlist__row settings__shortcut"
+                            onClick={event => onExtensions('core.connect', event.currentTarget)}>
+                            <span>KeeWebX Connect</span><Icon name="browser" size={18} />
+                        </button>
+                    </div>
                     <h2 class="group-title">{t('Local passkey unlock')}</h2>
                     <section class="cardlist">
                         {model.files.map((file) => <button key={file.id} type="button" class="cardlist__row settings__shortcut"
@@ -165,13 +167,17 @@ export function Settings({ onBack, model, extensionSessions, browserConnections,
                         <StoragePreferences model={model} />
                         <SaveVerificationPreference />
                         <ProviderPreferences model={model} />
+                        <div class="cardlist">
+                            <button type="button" class="cardlist__row settings__shortcut"
+                                onClick={event => onExtensions('core.storage.webdav', event.currentTarget)}>
+                                <span>{t('WebDAV settings')}</span><Icon name="cloud" size={18} />
+                            </button>
+                            <button type="button" class="cardlist__row settings__shortcut"
+                                onClick={event => onExtensions('core.storage.local-file', event.currentTarget)}>
+                                <span>{t('Linked local file')}</span><Icon name="file-lock" size={18} />
+                            </button>
+                        </div>
                         <RegisteredStorageSettings model={model} />
-                    </section>
-                    <section id="settings-panel-extensions" role="tabpanel" aria-labelledby="settings-tab-extensions" hidden={section !== 'extensions'}>
-                        <ExtensionManager model={model} active={section === 'extensions'} browseRequest={browseRequest} onAppearance={() => select('appearance', true)}
-                            onStorage={() => select('saving', true)}
-                            onLocalFiles={() => model.files.hasOpenFiles() ? select('database', true) : onBack()}
-                            connect={<CoreConnectSettings model={model} sessions={extensionSessions} control={browserConnections} />} />
                     </section>
                     <section id="settings-panel-database" role="tabpanel" aria-labelledby="settings-tab-database" hidden={section !== 'database'}>
                     <h2 class="group-title">{t('Database settings')}</h2>

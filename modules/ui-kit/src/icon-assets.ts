@@ -144,6 +144,7 @@ import uiCloud from '@phosphor-icons/core/assets/regular/cloud.svg';
 import uiCopy from '@phosphor-icons/core/assets/regular/copy.svg';
 import uiEye from '@phosphor-icons/core/assets/regular/eye.svg';
 import uiFileLock from '@phosphor-icons/core/assets/regular/file-lock.svg';
+import uiPuzzlePiece from '@phosphor-icons/core/assets/regular/puzzle-piece.svg';
 import uiFileText from '@phosphor-icons/core/assets/regular/file-text.svg';
 import uiFolder from '@phosphor-icons/core/assets/regular/folder.svg';
 import uiGearSix from '@phosphor-icons/core/assets/regular/gear-six.svg';
@@ -306,6 +307,7 @@ export const UI_ICON_ASSETS = {
     copy: uiCopy,
     eye: uiEye,
     'file-lock': uiFileLock,
+    'puzzle-piece': uiPuzzlePiece,
     'file-text': uiFileText,
     folder: uiFolder,
     'gear-six': uiGearSix,

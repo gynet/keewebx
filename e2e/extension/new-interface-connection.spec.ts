@@ -283,8 +283,8 @@ for (const variant of [
         expect(context.pages().filter((p) => p.url() === canonicalUrl)).toHaveLength(1);
     });
 async function sessions(app: Page) {
-    await app.getByRole('button', { name: 'Settings', exact: true }).click();
-    await app.getByRole('tab', { name: 'Extensions', exact: true }).click();
+    await app.getByRole('button', { name: 'Extensions', exact: true }).click();
+    await app.getByRole('button', { name: 'KeeWebX Connect', exact: true }).click();
     await expect(
         app.getByRole('region', {
             name: 'Browser extension sessions',

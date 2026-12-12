@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { t } from './i18n';
-import { WebDavSyncAlert, type WebDavSyncNotice } from './webdav-sync-alert';
+import { WebDavSyncAlert, type WebDavSyncNotice } from './extensions/webdav/webdav-sync-alert';
 import './session-recovery.css';
 
 export interface RecoveryVault { id: string; name: string; }

@@ -11,8 +11,8 @@ for (const width of [1280, 320]) test(`extension guidance and diagnostics are us
     await page.setViewportSize({ width, height: 900 });
     await page.goto('/next.html'); await page.locator('#open-demo').click();
     await expect(page.locator('.entry-row').first()).toBeVisible();
-    await activateVaultUtility(page, 'Settings');
-    await page.getByRole('tab', { name: 'Extensions', exact: true }).click();
+    await activateVaultUtility(page, 'Extensions');
+    await page.getByRole('button', { name: 'KeeWebX Connect', exact: true }).click();
     await page.getByText('Install and connect KeeWebX Connect', { exact: true }).click();
     const setup = page.getByRole('region', { name: 'Browser extension setup', exact: true });
     await expect(setup.getByRole('link', { name: 'Extension downloads', exact: true })).toHaveAttribute('href', 'https://github.com/gynet/keewebx/releases');
@@ -36,6 +36,8 @@ for (const width of [1280, 320]) test(`extension guidance and diagnostics are us
     const empty = setup.getByLabel('Show the entry chooser when no website matches', { exact: true });
     await expect(locked).toBeChecked(); await expect(empty).toBeChecked();
     await locked.uncheck(); await empty.uncheck();
+    await page.getByRole('button', { name: 'Back to vault', exact: true }).click();
+    await activateVaultUtility(page, 'Settings');
     await page.getByRole('tab', { name: 'Appearance', exact: true }).click();
     await page.getByText('Troubleshooting and issue reports', { exact: true }).click();
     const diagnostics = page.getByRole('region', { name: 'Help and diagnostics', exact: true });
@@ -64,7 +66,7 @@ for (const width of [1280, 320]) test(`extension guidance and diagnostics are us
     await page.screenshot({ path: test.info().outputPath(`help-${width}.png`), fullPage: true });
     await page.reload();
     await page.locator('#open-demo').click(); await expect(page.locator('.entry-row').first()).toBeVisible();
-    await activateVaultUtility(page, 'Settings');
-    await page.getByRole('tab', { name: 'Extensions', exact: true }).click();
+    await activateVaultUtility(page, 'Extensions');
+    await page.getByRole('button', { name: 'KeeWebX Connect', exact: true }).click();
     await expect(locked).not.toBeChecked(); await expect(empty).not.toBeChecked();
 });

@@ -35,8 +35,7 @@ async function unlock(page: Page, bytes: Buffer = source, name = 'Archive fixtur
 }
 
 async function openHistory(page: Page, start = false) {
-    await activateVaultUtility(page, 'Settings', { start });
-    await page.getByRole('tab', { name: 'Extensions', exact: true }).click();
+    await activateVaultUtility(page, 'Extensions', { start });
     await button(page, 'Browse').click();
     await button(page, 'Backup history').click();
     await expect(history(page)).toBeVisible();
@@ -54,11 +53,14 @@ test('two encrypted versions survive reload and preview expiry, with offline ver
     await unlock(page);
     await openHistory(page);
     await capture(page, 1);
+    await button(page, 'Back to vault').click();
+    await activateVaultUtility(page, 'Settings');
     await page.getByRole('tab', { name: 'Database', exact: true }).click();
     await page.getByLabel('Vault name', { exact: true }).fill('Changed vault name');
     await button(page, 'Save database settings').click();
     await expect(page.getByRole('form', { name: /^Database settings:/ }).getByRole('status')).toContainText('Saved in browser storage');
-    await page.getByRole('tab', { name: 'Extensions', exact: true }).click();
+    await button(page, 'Back to vault').click();
+    await openHistory(page);
     await capture(page, 2);
     expect(await history(page).evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
     await page.screenshot({ path: test.info().outputPath('backup-history.png') });

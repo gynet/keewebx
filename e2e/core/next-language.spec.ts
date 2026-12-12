@@ -7,7 +7,7 @@ const password = 'Language fixture password';
 const title = 'Settings $& {} <script> untouched';
 for (const width of [1280, 320]) test.describe(`language ${width}`, () => {
     test.use({ locale: 'de-DE', viewport: { width, height: 900 } });
-    test('browser language and persisted choice update controls without replacing data or drafts', async ({ page }) => {
+    test('English is the default and saved language choices preserve data and drafts', async ({ page }) => {
         kdbx.CryptoEngine.setArgon2Impl(argon2);
         const db = kdbx.Kdbx.create(new kdbx.Credentials(kdbx.ProtectedValue.fromString(password)), 'Untranslated vault');
         db.header.kdfParameters!.set('M', kdbx.VarDictionary.ValueType.UInt64, kdbx.Int64.from(32 * 1024));
@@ -17,7 +17,13 @@ for (const width of [1280, 320]) test.describe(`language ${width}`, () => {
         original.fields.set('Password', kdbx.ProtectedValue.fromString('NotTranslatedSecret'));
         original.fields.set('CustomName', kdbx.ProtectedValue.fromString('$& {} <b>protected</b>'));
         await page.goto('/next.html');
+        await expect(page.locator('html')).toHaveAttribute('lang', 'en-US');
+        await expect(page.getByRole('button', { name: 'Try the demo', exact: true })).toBeVisible();
+        await activateVaultUtility(page, 'Settings', { start: true });
+        await expect(page.locator('#setting-locale')).toHaveValue('en-US');
+        await page.locator('#setting-locale').selectOption('');
         await expect(page.locator('html')).toHaveAttribute('lang', 'de-DE');
+        await page.reload();
         await expect(page.getByRole('button', { name: 'Demo ausprobieren', exact: true })).toBeVisible();
         await page.locator('#open-file-input').setInputFiles({ name: 'language.kdbx', mimeType: 'application/octet-stream', buffer: Buffer.from(await db.save()) });
         await page.locator('#password').fill(password); await page.locator('#unlock').click();

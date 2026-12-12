@@ -6,8 +6,8 @@ import type { EntryModel } from 'models/entry-model';
 import type { FileModel } from 'models/file-model';
 import { Tile } from 'ui-kit/mark';
 import type { NewProtocolUi, ExtensionPrompt } from './connect-ui';
-import { t } from '../i18n';
-import { PromptDialog } from '../prompt-dialog';
+import { t } from '../../i18n';
+import { PromptDialog } from '../../prompt-dialog';
 
 type PromptOf<K extends ExtensionPrompt['kind']> = Extract<ExtensionPrompt, { kind: K }>;
 const rowStyle = { display: 'flex', alignItems: 'center', gap: '10px', minHeight: '44px' };

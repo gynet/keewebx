@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef } from 'preact/hooks';
 import { t } from './i18n';
-import { WebDavSyncAlert, type WebDavSyncNotice } from './webdav-sync-alert';
+import { WebDavSyncAlert, type WebDavSyncNotice } from './extensions/webdav/webdav-sync-alert';
 import './session-recovery.css';
 
 /** The workspace is already hidden and session access denied before this choice appears. */

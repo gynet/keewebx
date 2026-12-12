@@ -1,7 +1,8 @@
 import { useState } from 'preact/hooks';
 import { ExtensionDataError } from 'extension-contract/strict-json';
 import { ThemeDirectoryError } from 'extension-contract/theme-directory';
-import { t } from '../i18n';
+import { t } from '../../i18n';
+import { ThemeSelect } from '../../theme';
 import { communityThemes, useCommunityThemes } from './theme-runtime';
 import { installedThemes, ThemeSettingsError } from './theme-store';
 
@@ -36,7 +37,17 @@ export function themeSettingsError(error: unknown) {
     return t('KeeWebX could not save this change in browser storage.');
 }
 
-export function AppearanceExtensionThemes({ onBrowse }: { onBrowse(): void }) {
+export function CoreThemeSettings({ onBrowse }: { onBrowse(): void }) {
+    return <section class="cardlist">
+        <div class="cardlist__row">
+            <span>{t('Theme')}</span>
+            <ThemeSelect />
+        </div>
+        <AppearanceExtensionThemes onBrowse={onBrowse} />
+    </section>;
+}
+
+export function AppearanceExtensionThemes({ onBrowse }: { onBrowse(trigger: HTMLButtonElement): void }) {
     const state = useCommunityThemes();
     const [error, setError] = useState('');
     const choices = installedThemes(state).filter(item => !item.withdrawn).flatMap(item => item.pack.contributes.map(pair => ({
@@ -58,7 +69,8 @@ export function AppearanceExtensionThemes({ onBrowse }: { onBrowse(): void }) {
                 {choices.map(choice => <option key={choice.key} value={choice.key}>{choice.label}</option>)}
             </select>
         </label>}
-        <button type="button" class="cardlist__row settings__shortcut" onClick={onBrowse}>{t('Browse themes')}</button>
+        <button type="button" class="cardlist__row settings__shortcut"
+            onClick={event => onBrowse(event.currentTarget)}>{t('Browse themes')}</button>
         {error && <p class="extension-error" role="alert">{error}</p>}
     </>;
 }

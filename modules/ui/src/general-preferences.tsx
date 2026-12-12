@@ -6,7 +6,7 @@ import { getSessionAccess } from 'comp/app/session-access';
 import { waitForSync } from 'comp/app/vault-files';
 import { beginPendingOperation, waitForPendingOperations } from './pending-operations';
 import { savePendingDrafts } from './pending-drafts';
-import { webDavSyncFailed } from './webdav-sync-alert';
+import { webDavSyncFailed } from './extensions/webdav/webdav-sync-alert';
 import { t } from './i18n';
 import './general-preferences.css';
 

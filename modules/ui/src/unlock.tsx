@@ -27,9 +27,9 @@ import { readStartLink } from './start-link';
 import { StartTools } from './start-tools';
 import { removeRecent } from './recent-removal';
 import { webDavAddress } from 'comp/app/webdav-address';
-import { webDavError } from './webdav-error';
+import { webDavError } from './extensions/webdav/webdav-error';
 import { localVaultLocation, vaultLocationIcon } from './vault-location';
-import { canLinkLocalFile, changeLocalFileLink, LocalFileCheckbox, localFileChangeGuard, reportLocalFileLinkFailure, selectLocalFile } from './local-file-link';
+import { canLinkLocalFile, changeLocalFileLink, LocalFileCheckbox, localFileChangeGuard, reportLocalFileLinkFailure, selectLocalFile } from './extensions/linked-local-file/local-file-link';
 import { confirmDatabasePassword } from './confirm-database-password';
 import './start-flows.css';
 import './unlock.css';
@@ -69,9 +69,10 @@ function toBase64(buf: ArrayBuffer): string {
     return ByteUtils.bytesToBase64(buf);
 }
 
-export function Unlock({ model, extensionRequest = false, onCancelExtensionRequest, onPasskeySetup, canOpen, onOpened, onCreating, onSettings }: {
+export function Unlock({ model, extensionRequest = false, onCancelExtensionRequest, onPasskeySetup, canOpen, onOpened, onCreating, onSettings, onExtensions }: {
     model: AppModel; extensionRequest?: boolean; onCancelExtensionRequest?(): void; onPasskeySetup(id: string): void;
     canOpen?(): boolean; onOpened?(): void; onCreating?(busy: boolean): void; onSettings?(): void;
+    onExtensions?(trigger: HTMLButtonElement): void;
 }) {
     const sidebar = useSidebarCollapse('start');
     const storageExtensions = useStorageExtensions();
@@ -322,6 +323,13 @@ export function Unlock({ model, extensionRequest = false, onCancelExtensionReque
                     {t('Try the demo')}
                 </button>}
                 </div>
+                {!additional && onExtensions && model.settings.canOpenSettings &&
+                    <button type="button" id="open-extensions" class="nav-row side__extensions"
+                        aria-label={t('Extensions')} title={t('Extensions')} disabled={busy}
+                        onClick={event => onExtensions(event.currentTarget)}>
+                        <Icon name="puzzle-piece" size={18} />
+                        <span class="nav-row__label">{t('Extensions')}</span>
+                    </button>}
             </aside>
             <PanelResizer label={t('Resize Your vaults panel')} value={sidebar.width} min={240} max={sidebar.max}
                 onChange={sidebar.setWidth} onReset={() => sidebar.setWidth(360)} />

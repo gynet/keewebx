@@ -1,6 +1,6 @@
 # KeeWebX Extension SDK
 
-Create theme packs with JavaScript and Node.js 20 or later. KeeWebX imports the resulting `.kwx.json` file from **Settings → Extensions → Browse**.
+Create theme packs with JavaScript and Node.js 20 or later. KeeWebX imports the resulting `.kwx.json` file from **Extensions → Browse**.
 
 The preview SDK is available from a KeeWebX source checkout. Build and pack it with Bun and npm.
 

@@ -1,7 +1,7 @@
 import { useState } from 'preact/hooks';
 import type { ThemePair } from 'extension-contract/theme-pack';
 import { Icon } from 'ui-kit/mark';
-import { t } from '../i18n';
+import { t } from '../../i18n';
 import { communityThemeStyle } from './theme-runtime';
 
 export function ThemePreview({ pair }: { pair: ThemePair }) {

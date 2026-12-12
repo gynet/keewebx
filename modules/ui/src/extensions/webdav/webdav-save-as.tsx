@@ -5,11 +5,11 @@ import { Storage } from 'storage';
 import { getSessionAccess } from 'comp/app/session-access';
 import { saveVault, waitForSync } from 'comp/app/vault-files';
 import { saveAsWebDav, webDavDestination } from 'comp/app/webdav-save-as';
-import { beginPendingOperation, waitForPendingOperations } from './pending-operations';
-import { savePendingDrafts } from './pending-drafts';
-import { PromptDialog } from './prompt-dialog';
-import { t } from './i18n';
-import { confirmDatabasePassword } from './confirm-database-password';
+import { beginPendingOperation, waitForPendingOperations } from '../../pending-operations';
+import { savePendingDrafts } from '../../pending-drafts';
+import { PromptDialog } from '../../prompt-dialog';
+import { t } from '../../i18n';
+import { confirmDatabasePassword } from '../../confirm-database-password';
 
 export function WebDavSaveAs({ model, file }: { model: AppModel; file: FileModel }) {
     const [open, setOpen] = useState(false), [message, setMessage] = useState('');

@@ -1,7 +1,7 @@
 import { describe, test, expect, mock } from 'bun:test';
 import type { AppModel } from 'models/app-model';
 import { getSessionAccess } from 'comp/app/session-access';
-import { createNewProtocolUi } from '../src/core-extensions/connect-ui';
+import { createNewProtocolUi } from '../src/extensions/connect/connect-ui';
 import type { ConnectPrompt } from 'comp/extension/protocol-ui';
 
 const input: ConnectPrompt = {

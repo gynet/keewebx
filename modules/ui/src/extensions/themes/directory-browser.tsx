@@ -4,7 +4,7 @@ import { RuntimeInfo } from 'const/runtime-info';
 import type { ThemePack } from 'extension-contract/theme-pack';
 import { compareExtensionVersions } from 'extension-contract/versions';
 import { ThemeDirectoryError, type ThemeDirectoryEntry, type VerifiedThemeDirectory } from 'extension-contract/theme-directory';
-import { t } from '../i18n';
+import { t } from '../../i18n';
 import { communityThemes, useCommunityThemes } from './theme-runtime';
 import { downloadDirectoryTheme, openThemeDirectory, themeDirectoryAvailable } from './theme-directory-client';
 import { themeSettingsError } from './theme-settings';

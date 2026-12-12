@@ -454,6 +454,12 @@ button {
     text-align: left;
     padding-left: 6px;
 }
+.side__extensions {
+    flex: none;
+    min-height: 44px;
+    margin-top: auto;
+}
+.side__extensions + .side__foot { margin-top: 0; }
 
 .list {
     width: var(--list-width, 352px);
@@ -727,6 +733,7 @@ button {
 
 /* Settings */
 .vault--settings { height: 100dvh; }
+.vault--settings[hidden] { display: none; }
 .settings__header {
     position: sticky;
     top: 0;
@@ -966,9 +973,8 @@ button {
 .settings .database-passkey { scroll-margin-top: 190px; }
 
 @container (max-width: 560px) {
-    .settings__tabs { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); }
-    .settings__tabs [role="tab"] { grid-column: span 2; padding: 8px 4px; }
-    .settings__tabs [role="tab"]:nth-child(n + 4) { grid-column: span 3; }
+    .settings__tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .settings__tabs [role="tab"] { padding: 8px 4px; }
     .settings .cardlist__row { padding-inline: 12px; gap: 8px; }
     .settings .cardlist__row > span { flex-basis: 100px; }
     .settings .cardlist__row > .plain-select { flex: 1 1 140px; width: 100%; }

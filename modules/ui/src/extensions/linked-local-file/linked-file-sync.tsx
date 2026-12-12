@@ -8,8 +8,8 @@ import {
     linkedFileChangedDuringSave, linkedFileConflict, linkedFileIdentity, linkedFileMissing,
     linkedFilePermission, linkedFileStorage
 } from 'storage/linked-local-file';
-import { hasPendingDrafts, savePendingDrafts } from './pending-drafts';
-import { t } from './i18n';
+import { hasPendingDrafts, savePendingDrafts } from '../../pending-drafts';
+import { t } from '../../i18n';
 
 const knownErrors = [
     linkedFileConflict, linkedFilePermission, linkedFileMissing, linkedFileIdentity, linkedFileChangedDuringSave
