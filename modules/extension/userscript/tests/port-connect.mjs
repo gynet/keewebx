@@ -1327,14 +1327,20 @@ async function freshPortAcceptance(page, account) {
             await expect.poll(async () => (await snapshot(app)).heldHello).toBeGreaterThan(0);
             const abandoned = await physicalPort(page);
             differentPort(abandoned, previous);
+            // A same-document navigation cancels the pending probe and leaves the panel open.
+            await page.evaluate(() => { location.hash = 'cancel-pending-probe'; });
+            await untilStatus(page, /Connection test or lookup stopped/);
+            await expect.poll(async () => (await snapshot(page)).closedPorts.some(item => item.port === abandoned.port)).toBe(true);
+            await appLifecycle(0, false);
             const heldOld = (await snapshot(app)).heldHello;
-            await action(page, 'config-tab');
+            await page.evaluate(url => history.replaceState(history.state, '', url), website.href);
             const before = await snapshot(page), helperCount = helpers.size;
             const fieldsBefore = await fieldReads(), listsBefore = await entryReads();
             if (operation === 'lookup') await startLookup(page);
             else await action(page, operation);
             await expect.poll(async () => (await snapshot(page)).packets.slice(before.packets.length).some(item =>
-                item.direction === 'sent' && item.data.kind === 'request' && item.data.value?.packet?.operation === 'hello')).toBe(true);
+                item.direction === 'sent' && item.data.kind === 'request' && item.data.value?.packet?.operation === 'hello'
+                && item.data.connectionId !== abandoned.connection)).toBe(true);
             const current = await physicalPort(page);
             differentPort(current, abandoned);
             await closedHelper(page, helperCount);

@@ -331,6 +331,7 @@ jobs:
             .cache/userscript-connect/
             .cache/userscript-relay-lifecycle/
             .cache/userscript-port/
+            .cache/userscript-fresh-port/report.json
             .cache/userscript-app-refresh/
             .cache/userscript-browser-restart/
             .cache/userscript-helper-lifetime/
