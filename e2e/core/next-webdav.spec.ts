@@ -38,6 +38,7 @@ async function startDav() {
     let rejectWrites = false;
     let unreachable = false;
     let exposeEtag = true;
+    let rejectConditionalMove = false;
     let ignoreNextMove = false;
     let redirectNextMove = false;
     let nextPutGate: Promise<void> | undefined;
@@ -127,7 +128,12 @@ async function startDav() {
             const gate = nextMoveGate;
             nextMoveGate = undefined;
             if (gate) await gate;
-            if (request.condition !== '<' + destination.href + '> ([' + files.get(VAULT_PATH)!.etag + '])') {
+            const targetTag = files.get(VAULT_PATH)!.etag;
+            const targetRef = destination.pathname + destination.search;
+            const source = new URL(req.url!, 'http://localhost');
+            const sourceRef = source.pathname + source.search;
+            const expectedCondition = `<${targetRef}> ([${targetTag}]) <${sourceRef}> ([${file.etag}])`;
+            if (rejectConditionalMove || request.condition !== expectedCondition || req.headers['if-match']) {
                 finish(412);
                 return;
             }
@@ -164,6 +170,7 @@ async function startDav() {
         rejectWrites: (reject: boolean) => { rejectWrites = reject; },
         setUnreachable: (value: boolean) => { unreachable = value; },
         hideEtag: () => { exposeEtag = false; },
+        rejectConditionalMoves: () => { rejectConditionalMove = true; },
         acknowledgeWithoutMoving: () => { ignoreNextMove = true; },
         redirectNextCommit: () => { redirectNextMove = true; },
         holdNextMove: () => {
@@ -285,6 +292,23 @@ test.describe('New interface WebDAV persistence', () => {
         await expect(page.getByRole('alert', { name: 'Could not sync with WebDAV' })).toContainText('Expose a strong ETag');
         expect(dav.requests.filter(request => ['PUT', 'MOVE'].includes(request.method))).toHaveLength(0);
         expect(dav.remote().data.equals(original)).toBe(true);
+    });
+
+    test('an unchanged destination rejected by conditional MOVE preserves the edit and the remote file', async ({ page, dav }) => {
+        await connect(page, dav);
+        const original = dav.remote().data;
+        dav.rejectConditionalMoves();
+        await createEntry(page, 'Keep the edit when the server rejects MOVE');
+        const alert = page.getByRole('alert', { name: 'Could not sync with WebDAV' });
+        await expect(alert).toContainText('Check support for conditional WebDAV moves');
+        await expect(alert).toContainText('saved in this browser as an encrypted copy');
+        expect(dav.requests.filter(request => request.method === 'MOVE').map(request => request.status)).toEqual([412]);
+        expect(dav.requests.some(request => request.method === 'PUT' && request.pathname === VAULT_PATH)).toBe(false);
+        expect(dav.remote().data.equals(original)).toBe(true);
+        expect([...dav.files.keys()]).toEqual([VAULT_PATH]);
+        await lockAndReload(page);
+        await reopen(page);
+        await expect(row(page, 'Keep the edit when the server rejects MOVE')).toBeVisible();
     });
 
     test('a successful status with different remote bytes keeps the edit pending', async ({ page, dav }) => {

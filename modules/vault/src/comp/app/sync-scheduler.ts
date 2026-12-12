@@ -12,6 +12,7 @@ import {
     linkedFileChangedDuringSave, linkedFileConflict, linkedFileIdentity,
     linkedFileMissing, linkedFilePermission, linkedFileStorage
 } from 'storage/linked-local-file';
+import { webDavMoveRejected } from 'storage/webdav-errors';
 
 export type SyncState = 'saved' | 'pending' | 'syncing' | 'offline' | 'error';
 
@@ -27,12 +28,13 @@ const RETRY_MS = [5_000, 15_000, 60_000, 300_000];
 const PRIORITY: SyncState[] = ['saved', 'pending', 'syncing', 'offline', 'error'];
 
 /**
- * Errors that a retry cannot fix: wrong credentials or a changed master key.
+ * These errors need user action before a retry can succeed.
  * A CORS error is retried, because an unreachable server reports the same.
  */
 function needsUser(error: string): boolean {
     return /HTTP status 40[13]\b|InvalidKey|Invalid key/i.test(error) ||
-        [linkedFileConflict, linkedFileIdentity, linkedFileMissing, linkedFilePermission, linkedFileChangedDuringSave]
+        [linkedFileConflict, linkedFileIdentity, linkedFileMissing, linkedFilePermission, linkedFileChangedDuringSave,
+            webDavMoveRejected]
             .some(message => error.includes(message));
 }
 

@@ -1,5 +1,6 @@
 import * as kdbxweb from 'kdbxweb';
 import { StorageBase } from 'storage/storage-base';
+import { webDavMoveRejected, webDavWriteNeedsEtag, webDavWriteUnverified } from 'storage/webdav-errors';
 import { IdGenerator } from 'util/generators/id-generator';
 import { Locale } from 'util/locale';
 import {
@@ -50,6 +51,10 @@ function revisionConflict(): WebDavError {
     return { revConflict: true, toString: () => 'Revision conflict' };
 }
 
+function davIfTag(url: URL, etag: string): string {
+    return '<' + url.pathname + url.search + '> ([' + etag + '])';
+}
+
 function sameBytes(first: ArrayBuffer, second: ArrayBuffer): boolean {
     if (first.byteLength !== second.byteLength) return false;
     const right = new Uint8Array(second);
@@ -57,9 +62,6 @@ function sameBytes(first: ArrayBuffer, second: ArrayBuffer): boolean {
 }
 
 class WebDavTransportError extends Error {}
-
-export const webDavWriteNeedsEtag = 'WebDAV needs a strong ETag for safe writes';
-export const webDavWriteUnverified = 'WebDAV returned a different file after writing';
 
 interface FileOpts {
     user?: string;
@@ -143,6 +145,7 @@ class StorageWebDav extends StorageBase {
                 {
                     id: 'webdavSaveMethod',
                     title: 'webdavSaveMethod',
+                    desc: 'Use direct PUT only with a WebDAV server that enforces If-Match.',
                     type: 'select',
                     value:
                         (this.appSettings as unknown as Record<string, unknown>)
@@ -243,13 +246,14 @@ class StorageWebDav extends StorageBase {
         const tag = strongEtag(tempHeaders);
         try {
             checkCurrent();
-            // A tagged DAV If condition protects the destination, not the staged source.
+            // Scope each tag to its resource. Some DAV servers check HTTP If-Match
+            // against both resources in MOVE, even though it applies to the source.
+            const targetCondition = davIfTag(destination, target.etag);
             const headers: Record<string, string> = {
                 Destination: destination.href,
                 Overwrite: 'T',
-                If: '<' + destination.href + '> ([' + target.etag + '])'
+                If: tag ? targetCondition + ' ' + davIfTag(temporary, tag) : targetCondition
             };
-            if (tag) headers['If-Match'] = tag;
             return await this.confirmedWrite(config, data, () => this.request({
                 ...staged, op: 'Save:move', method: 'MOVE', headers
             }), checkCurrent);
@@ -257,6 +261,14 @@ class StorageWebDav extends StorageBase {
             if (tag) await this.request({
                 ...staged, op: 'Save:clean', method: 'DELETE', headers: { 'If-Match': tag }
             }).catch(() => {});
+            if ((error as WebDavError).revConflict) {
+                checkCurrent();
+                const latest = await this.readStat(config).catch(() => undefined);
+                checkCurrent();
+                if (latest?.rev === target.rev && latest.etag === target.etag) {
+                    throw new Error(webDavMoveRejected);
+                }
+            }
             throw error;
         }
     }

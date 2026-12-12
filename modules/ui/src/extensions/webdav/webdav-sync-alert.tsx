@@ -1,6 +1,6 @@
 import type { AppModel } from 'models/app-model';
 import type { FileModel } from 'models/file-model';
-import { webDavWriteNeedsEtag, webDavWriteUnverified } from 'storage/impl/storage-webdav';
+import { webDavMoveRejected, webDavWriteNeedsEtag, webDavWriteUnverified } from 'storage/webdav-errors';
 import { hasPendingDrafts } from '../../pending-drafts';
 import { t } from '../../i18n';
 import './webdav-sync-alert.css';
@@ -11,6 +11,7 @@ export interface WebDavSyncNotice {
     address: string;
     copy: 'memory' | 'cached' | 'unknown';
     timedOut: boolean;
+    moveRejected?: boolean;
     needsEtag?: boolean;
     unverified?: boolean;
 }
@@ -35,6 +36,7 @@ export function webDavSyncNotices(model: AppModel, includeTimedOut = false): Web
         const cached = !!info && !info.cacheInvalid && (!model.settings.disableOfflineStorage || file.modified);
         return { id: file.id, name: file.name, address: publicAddress(file.path),
             copy: pending ? 'memory' : cached ? 'cached' : 'unknown', timedOut: !webDavSyncFailed(file),
+            moveRejected: file.syncError?.includes(webDavMoveRejected),
             needsEtag: file.syncError?.includes(webDavWriteNeedsEtag),
             unverified: file.syncError?.includes(webDavWriteUnverified) };
     });
@@ -49,6 +51,7 @@ export function WebDavSyncAlert({ notices }: { notices: readonly WebDavSyncNotic
             {notices.map(notice => <li key={notice.id}>
                 <span class="webdav-sync-alert__vault">{notice.name}</span>
                 {notice.address && <code dir="ltr">{notice.address}</code>}
+                {notice.moveRejected && <p>{t('The server rejected the conditional move while the vault version was unchanged. Check support for conditional WebDAV moves before retrying.')}</p>}
                 {notice.needsEtag && <p>{t('Expose a strong ETag from WebDAV. For cross-origin access, add ETag to Access-Control-Expose-Headers.')}</p>}
                 {notice.unverified && <p>{t('WebDAV returned a different copy after saving. Check the remote file before retrying.')}</p>}
                 <p>{notice.copy === 'memory'
