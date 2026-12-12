@@ -57,7 +57,7 @@ let serverUrl = '';
 // A real server, because Playwright's route.fulfill adds CORS headers itself.
 let davServer: https.Server;
 let davUrl = '';
-let davRequests: Array<{ method: string; path: string; auth?: string; destination?: string }> = [];
+let davRequests: Array<{ method: string; path: string; auth?: string; destination?: string; condition?: string; createOnly?: string }> = [];
 // Writable in-memory file store, keyed by URL path.
 let davFiles = new Map<string, { data: Buffer; modified: number }>();
 let davClock = 0;
@@ -111,7 +111,9 @@ test.beforeAll(async () => {
                 method: req.method!,
                 path: pathname,
                 auth: req.headers.authorization,
-                destination
+                destination,
+                condition: req.headers.if as string | undefined,
+                createOnly: req.headers['if-none-match']
             });
             const chunks: Buffer[] = [];
             req.on('data', (chunk) => chunks.push(chunk));
@@ -420,6 +422,7 @@ const syncState = (page: Page) => page.locator('#sync-state');
 test('full mode saves each change to WebDAV on its own', async () => {
     const page = await openFromWebDav();
     const original = davFiles.get('/vault.kdbx')!.data;
+    const originalTag = '"' + davFiles.get('/vault.kdbx')!.modified + '"';
     const title = `Saved over WebDAV ${Date.now()}`;
 
     await addEntry(page, title);
@@ -433,9 +436,12 @@ test('full mode saves each change to WebDAV on its own', async () => {
     // Written to a temporary file, then moved over the original.
     const put = davRequests.find((r) => r.method === 'PUT')!;
     const move = davRequests.find((r) => r.method === 'MOVE')!;
-    expect(put.path).toMatch(/^\/\.vault\.kdbx\.\d+$/);
+    expect(put.path).toMatch(/^\/\.vault\.kdbx\.[a-f0-9-]{36}$/);
+    expect(put.createOnly).toBe('*');
     expect(move.path).toBe(put.path);
     expect(new URL(move.destination!).pathname).toBe('/vault.kdbx');
+    expect(move.condition).toBe('<' + move.destination + '> ([' + originalTag + '])');
+    expect(davRequests.at(-1)).toMatchObject({ method: 'GET', path: '/vault.kdbx' });
     expect(put.auth).toBe(`Basic ${btoa('alice:secret')}`);
     expect(move.auth).toBe(put.auth);
     expect([...davFiles.keys()]).toEqual(['/vault.kdbx']);

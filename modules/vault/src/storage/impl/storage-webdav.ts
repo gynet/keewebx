@@ -22,15 +22,18 @@ interface WebDavError {
     toString(): string;
 }
 
-interface WebDavRequestConfig {
-    op: string;
-    method: string;
+interface WebDavConnection {
     path: string;
     user?: string | null;
     password?: string | null;
+    signal?: AbortSignal;
+}
+
+interface WebDavRequestConfig extends WebDavConnection {
+    op: string;
+    method: string;
     data?: ArrayBuffer;
     headers?: Record<string, string>;
-    signal?: AbortSignal;
 }
 
 interface WebDavResponse {
@@ -66,6 +69,10 @@ interface FileOpts {
     encpassKey?: 'key-file';
 }
 
+function connection(path: string, opts: FileOpts | null, signal?: AbortSignal): WebDavConnection {
+    return { path, user: opts?.user, password: opts?.password, signal };
+}
+
 type WebDavFile = { uuid: string; db?: { credentials?: { keyFileHash?: kdbxweb.ProtectedValue } } };
 
 class StorageWebDav extends StorageBase {
@@ -77,7 +84,7 @@ class StorageWebDav extends StorageBase {
     /** A strong ETag binds explicit replacement consent to the inspected destination. */
     async inspectSaveDestination(path: string, opts: FileOpts, signal: AbortSignal): Promise<string | null> {
         try {
-            const { headers } = await this.request({ op: 'SaveAs:inspect', method: 'HEAD', path, ...opts, signal });
+            const { headers } = await this.request({ ...connection(path, opts, signal), op: 'SaveAs:inspect', method: 'HEAD' });
             const etag = strongEtag(headers);
             if (!etag) throw new Error('This server does not expose a strong ETag. Choose a new filename to avoid an unsafe overwrite.');
             return etag;
@@ -90,7 +97,7 @@ class StorageWebDav extends StorageBase {
     /** Save a verified encrypted copy before changing the vault's binding. */
     saveAs(path: string, opts: FileOpts, data: ArrayBuffer, etag: string | null, signal: AbortSignal,
         callback: (error?: unknown, rev?: string) => void): void {
-        const config = { path, ...opts, signal };
+        const config = connection(path, opts, signal);
         const headers: Record<string, string> = etag === null ? { 'If-None-Match': '*' } : { 'If-Match': etag };
         this.confirmedWrite(config, data, () => this.request({
             ...config, op: 'SaveAs:put', method: 'PUT', data, headers
@@ -160,32 +167,32 @@ class StorageWebDav extends StorageBase {
     load(path: string, opts: FileOpts | null,
         callback: ((error: WebDavError | string | null, data?: ArrayBuffer, stat?: WebDavStat | null) => void) | null
     ): void {
-        this.readVault({ path, ...opts }).then(({ data, stat }) => callback?.(null, data, stat),
+        this.readVault(connection(path, opts)).then(({ data, stat }) => callback?.(null, data, stat),
             error => callback?.(error));
     }
 
     stat(path: string, opts: FileOpts | null,
         callback: ((error: WebDavError | string | null, stat?: WebDavStat | null) => void) | null
     ): void {
-        this.readStat({ path, ...opts }).then(stat => callback?.(null, stat), error => callback?.(error));
+        this.readStat(connection(path, opts)).then(stat => callback?.(null, stat), error => callback?.(error));
     }
 
     save(path: string, opts: FileOpts | null, data: ArrayBuffer,
         callback: ((error: WebDavError | string | null, stat?: WebDavStat | null) => void) | null,
         rev?: string, canContinue?: () => boolean
     ): void {
-        this.saveVault({ path, ...opts }, data, rev, canContinue).then(stat => callback?.(null, stat),
+        this.saveVault(connection(path, opts), data, rev, canContinue).then(stat => callback?.(null, stat),
             error => callback?.(error));
     }
 
-    private async readVault(config: Pick<WebDavRequestConfig, 'path' | 'user' | 'password' | 'signal'>) {
+    private async readVault(config: WebDavConnection) {
         const { headers, data } = await this.request({ ...config, op: 'Load', method: 'GET' });
         if (!data) throw new Error('No WebDAV data');
         const stat = await this.revision(headers, this.appSettings.webdavStatReload ? data : undefined);
         return { data, stat };
     }
 
-    private async readStat(config: Pick<WebDavRequestConfig, 'path' | 'user' | 'password' | 'signal'>): Promise<WebDavStat> {
+    private async readStat(config: WebDavConnection): Promise<WebDavStat> {
         if (this.appSettings.webdavStatReload) return (await this.readVault(config)).stat;
         const { headers } = await this.request({ ...config, op: 'Stat', method: 'HEAD' });
         return this.revision(headers);
@@ -202,7 +209,7 @@ class StorageWebDav extends StorageBase {
         return { rev, etag };
     }
 
-    private async saveVault(config: Pick<WebDavRequestConfig, 'path' | 'user' | 'password'>, data: ArrayBuffer,
+    private async saveVault(config: WebDavConnection, data: ArrayBuffer,
         expected: string | undefined, canContinue?: () => boolean): Promise<WebDavStat> {
         const checkCurrent = () => {
             if (canContinue?.() === false) throw new Error('The WebDAV save was canceled.');
@@ -254,7 +261,7 @@ class StorageWebDav extends StorageBase {
         }
     }
 
-    private async confirmedWrite(config: Pick<WebDavRequestConfig, 'path' | 'user' | 'password' | 'signal'>,
+    private async confirmedWrite(config: WebDavConnection,
         data: ArrayBuffer, write: () => Promise<WebDavResponse>, checkCurrent?: () => void): Promise<WebDavStat> {
         let uncertain: unknown;
         try {
