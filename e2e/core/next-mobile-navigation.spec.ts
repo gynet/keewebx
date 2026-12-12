@@ -84,8 +84,11 @@ for (const width of [320, 390]) {
         const close = browse;
         await expect(close).toBeFocused();
         // Keyboard users must remain inside the drawer and return to its trigger.
-        const first = navigation.locator('.nav-row').first();
+        const localFileLink = navigation.getByRole('checkbox', { name: 'Link to local file', exact: true });
+        const allItems = navigation.getByRole('button', { name: 'All items', exact: true });
+        const first = await localFileLink.isVisible() ? localFileLink : allItems;
         await first.focus();
+        await expect(first).toBeFocused();
         await page.keyboard.press('Shift+Tab');
         await expect(toolbar.getByRole('button', { name: 'Database actions', exact: true })).toBeFocused();
         await page.keyboard.press('Tab');

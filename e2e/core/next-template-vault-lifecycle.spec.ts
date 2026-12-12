@@ -44,8 +44,13 @@ async function openBoth(page: Page, remote?: string) {
 async function scope(page: Page, name: string) {
     const select = page.getByRole('combobox', { name: 'Vault filter', exact: true });
     const label = `${name}.kdbx (vault ${name === 'A' ? 1 : 2})`;
-    if (await select.isVisible()) await select.selectOption({ label });
-    else { await browse(page); await page.getByRole('navigation', { name: 'Vault', exact: true }).getByRole('button', { name: label, exact: true }).click(); }
+    if (await select.isVisible()) {
+        await select.selectOption({ label });
+        return;
+    }
+    await browse(page);
+    await page.getByRole('region', { name: 'Open vaults', exact: true }).getByRole('button')
+        .filter({ has: page.getByText(label, { exact: true }) }).click();
 }
 async function decrypt(bytes: Buffer) {
     return kdbx.Kdbx.load(new Uint8Array(bytes).buffer, new kdbx.Credentials(kdbx.ProtectedValue.fromString(password)));
