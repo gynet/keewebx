@@ -9,6 +9,11 @@ const HtmlWebpackPlugin = require('html-webpack-plugin');
 const CopyWebpackPlugin = require('copy-webpack-plugin');
 
 const rootDir = __dirname;
+const historyPreview = process.env.KEEWEBX_BACKUP_HISTORY_PREVIEW_UNTIL;
+const historyPreviewUntil = historyPreview ? Date.parse(historyPreview) : null;
+if (historyPreview && !Number.isFinite(historyPreviewUntil)) {
+    throw new Error('KEEWEBX_BACKUP_HISTORY_PREVIEW_UNTIL must be a timestamp with a timezone');
+}
 const themeDirectoryKeys = JSON.parse(process.env.KEEWEBX_THEME_DIRECTORY_KEYS || '{}');
 if (!themeDirectoryKeys || Array.isArray(themeDirectoryKeys) || typeof themeDirectoryKeys !== 'object' ||
     Object.entries(themeDirectoryKeys).some(([id, key]) => !/^[a-zA-Z0-9_-]{1,80}$/.test(id) ||
@@ -117,6 +122,8 @@ module.exports = (env, argv) => {
             new webpack.DefinePlugin({
                 __KW_STORAGE_NAMESPACE__: JSON.stringify(process.env.KEEWEBX_STORAGE_NAMESPACE || ''),
                 __KW_NEW_EXTENSION__: process.env.KEEWEBX_NEW_EXTENSION !== '0',
+                __KW_BACKUP_HISTORY_PREVIEW__: process.env.KEEWEBX_BACKUP_HISTORY_PREVIEW === '1' || !!historyPreview,
+                __KW_BACKUP_HISTORY_PREVIEW_UNTIL__: JSON.stringify(historyPreviewUntil),
                 __KW_THEME_DIRECTORY_KEYS__: JSON.stringify(themeDirectoryKeys),
                 __KEEWEBX_CONNECT_INSTALLER_VERSION__: JSON.stringify(connectInstallerVersion),
                 __KEEWEBX_HOSTED_APP_UPDATES__: process.env.KEEWEBX_HOSTED_APP_UPDATES === '1',

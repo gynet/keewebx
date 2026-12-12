@@ -168,7 +168,7 @@ export function Settings({ onBack, model, extensionSessions, browserConnections,
                         <RegisteredStorageSettings model={model} />
                     </section>
                     <section id="settings-panel-extensions" role="tabpanel" aria-labelledby="settings-tab-extensions" hidden={section !== 'extensions'}>
-                        <ExtensionManager browseRequest={browseRequest} onAppearance={() => select('appearance', true)}
+                        <ExtensionManager model={model} active={section === 'extensions'} browseRequest={browseRequest} onAppearance={() => select('appearance', true)}
                             onStorage={() => select('saving', true)}
                             onLocalFiles={() => model.files.hasOpenFiles() ? select('database', true) : onBack()}
                             connect={<CoreConnectSettings model={model} sessions={extensionSessions} control={browserConnections} />} />

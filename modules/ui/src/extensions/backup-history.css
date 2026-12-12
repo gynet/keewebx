@@ -1,0 +1,57 @@
+.backup-history__description {
+    margin-block: 0 18px;
+}
+.backup-history__capture {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: 10px;
+    margin-block: 14px 20px;
+}
+.backup-history__capture label {
+    flex: 1 1 150px;
+    min-width: 0;
+    margin-block-end: 0;
+}
+.backup-history__versions {
+    list-style: none;
+    padding: 0;
+    border: 1px solid var(--kx-line);
+    border-radius: var(--kx-radius-card);
+}
+.backup-history__versions li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 10px;
+}
+.backup-history__versions li + li {
+    border-top: 1px solid var(--kx-line);
+}
+.backup-history__version {
+    flex: 1 1 110px;
+    min-width: 0;
+    display: grid;
+    gap: 3px;
+}
+.backup-history__version-actions {
+    display: flex;
+    flex: none;
+    gap: 6px;
+    margin-inline-start: auto;
+}
+.backup-history__versions .icon-btn {
+    min-width: 44px;
+    min-height: 44px;
+}
+.backup-history__recovery {
+    display: grid;
+    gap: 12px;
+    border: 0;
+    padding: 4px 0 10px;
+    min-width: 0;
+}
+.backup-history__recovery input {
+    max-width: 100%;
+}

@@ -2,6 +2,8 @@ import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { Icon } from 'ui-kit/mark';
 import { RuntimeInfo } from 'const/runtime-info';
+import type { AppModel } from 'models/app-model';
+import { backupHistoryPreview } from 'comp/app/vault-history';
 import type { ThemePack } from 'extension-contract/theme-pack';
 import { InstalledCoreExtensions } from '../core-extensions/installed';
 import { PromptDialog } from '../prompt-dialog';
@@ -11,11 +13,14 @@ import { communityThemes, useCommunityThemes } from './theme-runtime';
 import { directoryThemeKey, installedThemes, readThemeFile } from './theme-store';
 import { themeSettingsError } from './theme-settings';
 import { DirectoryBrowser, type DirectoryPreview } from './directory-browser';
+import { BackupHistory } from './backup-history';
 import './extension-manager.css';
 
 type View = 'installed' | 'browse';
 
-export function ExtensionManager({ browseRequest, connect, onAppearance, onStorage, onLocalFiles }: {
+export function ExtensionManager({ model, active, browseRequest, connect, onAppearance, onStorage, onLocalFiles }: {
+    model: AppModel;
+    active: boolean;
     browseRequest: number;
     connect: ComponentChildren;
     onAppearance(): void;
@@ -27,6 +32,7 @@ export function ExtensionManager({ browseRequest, connect, onAppearance, onStora
     const [selectedId, setSelectedId] = useState<string>();
     const [incoming, setIncoming] = useState<ThemePack | DirectoryPreview>();
     const [drilldown, setDrilldown] = useState(false);
+    const [archiveOpen, setArchiveOpen] = useState(false);
     const [error, setError] = useState('');
     const [remove, setRemove] = useState<{ key: string; name: string }>();
     const manager = useRef<HTMLDivElement>(null);
@@ -34,6 +40,7 @@ export function ExtensionManager({ browseRequest, connect, onAppearance, onStora
     const upload = useRef<HTMLInputElement>(null);
     const returnTo = useRef<HTMLElement>();
     const packHeading = useRef<HTMLHeadingElement>(null);
+    const archiveHeading = useRef<HTMLHeadingElement>(null);
     const importGeneration = useRef(0);
     const previousBrowseRequest = useRef(0);
 
@@ -44,6 +51,7 @@ export function ExtensionManager({ browseRequest, connect, onAppearance, onStora
         setSelectedId(undefined);
         setIncoming(undefined);
         setDrilldown(false);
+        setArchiveOpen(false);
         setError('');
     };
     useEffect(() => {
@@ -66,6 +74,7 @@ export function ExtensionManager({ browseRequest, connect, onAppearance, onStora
         setDrilldown(false);
         setSelectedId(undefined);
         setIncoming(undefined);
+        setArchiveOpen(false);
         setError('');
         requestAnimationFrame(() => {
             const target = returnTo.current?.isConnected ? returnTo.current : browseButton.current;
@@ -83,6 +92,7 @@ export function ExtensionManager({ browseRequest, connect, onAppearance, onStora
         const generation = ++importGeneration.current;
         setIncoming(undefined);
         setDrilldown(false);
+        setArchiveOpen(false);
         setError('');
         try {
             const pack = await readThemeFile(file, RuntimeInfo.version);
@@ -103,7 +113,7 @@ export function ExtensionManager({ browseRequest, connect, onAppearance, onStora
     const previewKey = view === 'browse' ? incomingKey : selected?.key;
     const existing = incomingKey && installed.find(item => item.key === incomingKey);
 
-    return <div ref={manager} class="extensions" data-detail-open={drilldown && (view === 'installed' || preview) ? 'true' : undefined}>
+    return <div ref={manager} class="extensions" data-detail-open={drilldown && (view === 'installed' || preview || archiveOpen) ? 'true' : undefined}>
         <div class="extensions__top">
             <nav class="extension-segments" aria-label={t('Extension views')}>
                 <button type="button" aria-pressed={view === 'installed'} onClick={() => selectView('installed')}>{t('Installed')}</button>
@@ -150,6 +160,7 @@ export function ExtensionManager({ browseRequest, connect, onAppearance, onStora
                     returnTo.current = trigger;
                     setIncoming(undefined);
                     setDrilldown(false);
+                    setArchiveOpen(false);
                     setError('');
                     return ++importGeneration.current;
                 }} onPreview={(preview, generation) => {
@@ -173,7 +184,23 @@ export function ExtensionManager({ browseRequest, connect, onAppearance, onStora
                         returnTo.current = event.currentTarget;
                         upload.current?.click();
                     }}>{t('Choose theme file')}</button>
-                </section></>}
+                </section>
+                {backupHistoryPreview && typeof indexedDB !== 'undefined' && typeof crypto.randomUUID === 'function' &&
+                    <section aria-labelledby="backup-extension-heading">
+                        <h2 class="group-title" id="backup-extension-heading">{t('Pro preview')}</h2>
+                        <div class="extension-list">
+                            <button type="button" aria-pressed={archiveOpen} onClick={event => {
+                                importGeneration.current++;
+                                returnTo.current = event.currentTarget;
+                                setIncoming(undefined);
+                                setDrilldown(true);
+                                setArchiveOpen(true);
+                                setError('');
+                                focusDetail(() => archiveHeading.current);
+                            }}><Icon name="file-lock" size={18} /><span>{t('Backup history')}</span></button>
+                        </div>
+                    </section>}
+                </>}
             </div>
             {view === 'installed' && <section class="extensions__detail extensions__detail--connect" hidden={!!preview}>
                 {drilldown && !preview && <button type="button" class="extensions__back link" onClick={back}>
@@ -203,6 +230,12 @@ export function ExtensionManager({ browseRequest, connect, onAppearance, onStora
                     onApply={pairId => handle(() => communityThemes.select({ packId: previewKey, pairId }))}
                     onDisable={() => handle(() => communityThemes.select(null))}
                     onRemove={() => setRemove({ key: previewKey, name: preview.name })} />
+            </section>}
+            {archiveOpen && active && <section class="extensions__detail" aria-labelledby="backup-history-heading">
+                <button type="button" class="extensions__back link" onClick={back}>
+                    <Icon name="back" size={16} /> {t('Back to extensions')}
+                </button>
+                <BackupHistory model={model} heading={archiveHeading} />
             </section>}
         </div>
         {remove && <PromptDialog title={t('Remove theme pack?')} icon="trash" confirmLabel={t('Remove')}

@@ -3,6 +3,7 @@ import path from 'node:path';
 const root = path.resolve(import.meta.dir, '../..');
 const require = createRequire(path.join(root, 'modules/ui/package.json'));
 const webpack = require('webpack');
+process.env.KEEWEBX_BACKUP_HISTORY_PREVIEW_UNTIL = '2040-01-01T00:00:00.000Z';
 const config = require('../../modules/ui/webpack.config.js')({}, { mode: 'development' });
 config.context = path.join(root, 'modules/ui');
 config.entry = { next: path.join(import.meta.dir, 'fixture.ts') };
