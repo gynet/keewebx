@@ -127,7 +127,12 @@ export async function appendBackupVersion(vaultId: string, bytes: ArrayBuffer, s
                 result(record);
             } catch (error) { fail(error); }
         };
-    }, true);
+    }, true).catch(error => {
+        if (error instanceof DOMException && error.name === 'QuotaExceededError') {
+            throw new BackupHistoryError('capacity');
+        }
+        throw error;
+    });
     if (!written) throw new BackupHistoryError('canceled');
     return written;
 }

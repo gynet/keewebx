@@ -208,6 +208,39 @@ test('a build with the preview disabled still recovers snapshots on the same ori
     } finally { await fresh.close(); }
 });
 
+test('a browser quota error gives recovery guidance and preserves the saved backup', async ({ page }) => {
+    await page.goto('/next.html');
+    await unlock(page);
+    await openHistory(page);
+    await capture(page, 1);
+    await page.evaluate(() => {
+        const add = IDBObjectStore.prototype.add;
+        IDBObjectStore.prototype.add = function (...args: Parameters<IDBObjectStore['add']>) {
+            if (this.name === 'encrypted-vaults') throw new DOMException('Disposable quota failure', 'QuotaExceededError');
+            return add.apply(this, args);
+        };
+    });
+
+    await button(page, 'Create backup').click();
+    await expect(history(page).getByRole('alert')).toHaveText(
+        'Backup storage is full or this vault is too large. Download copies before removing any versions.'
+    );
+    await expect(versions(page)).toHaveCount(1);
+
+    await page.reload();
+    await openHistory(page, true);
+    await expect(versions(page)).toHaveCount(1);
+    await button(page, 'Recover').click();
+    await recovery(page).getByLabel('Master password', { exact: true }).fill(password);
+    await recovery(page).getByLabel('Key file', { exact: true }).setInputFiles(keyFile(key));
+    await button(page, 'Verify backup').click();
+    await expect(recovery(page)).toContainText('Backup verified.', { timeout: 30_000 });
+    const saved = await downloadVerifiedBackup(page);
+    const restored = await kdbx.Kdbx.load(Uint8Array.from(saved).buffer, new kdbx.Credentials(kdbx.ProtectedValue.fromString(password), key));
+    expect(restored.groups[0].entries[0].fields.get('Title')).toBe('Original account');
+    expect(restored.groups[0].entries[0].history).toHaveLength(1);
+});
+
 test('an aborted archive transaction keeps previous versions and changed bytes cannot be downloaded', async ({ page }) => {
     await page.goto('/next.html');
     await unlock(page);
