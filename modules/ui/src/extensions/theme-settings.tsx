@@ -1,10 +1,20 @@
 import { useState } from 'preact/hooks';
 import { ExtensionDataError } from 'extension-contract/strict-json';
+import { ThemeDirectoryError } from 'extension-contract/theme-directory';
 import { t } from '../i18n';
 import { communityThemes, useCommunityThemes } from './theme-runtime';
-import { ThemeSettingsError } from './theme-store';
+import { installedThemes, ThemeSettingsError } from './theme-store';
 
 export function themeSettingsError(error: unknown) {
+    if (error instanceof ThemeDirectoryError) {
+        switch (error.code) {
+            case 'signature': return t('KeeWebX could not verify the theme directory signature.');
+            case 'expired': return t('Refresh the theme directory to continue.');
+            case 'rollback': return t('A newer theme directory was already verified.');
+            case 'integrity': return t('The theme package differs from the verified directory entry.');
+            case 'withdrawn': return t('This theme was withdrawn from the directory.');
+        }
+    }
     if (error instanceof ExtensionDataError) {
         switch (error.code) {
             case 'size': return t('Choose a theme pack under 128 KB.');
@@ -29,8 +39,8 @@ export function themeSettingsError(error: unknown) {
 export function AppearanceExtensionThemes({ onBrowse }: { onBrowse(): void }) {
     const state = useCommunityThemes();
     const [error, setError] = useState('');
-    const choices = state.packs.flatMap(pack => pack.contributes.map(pair => ({
-        key: pack.id + '/' + pair.id, label: pair.name, selection: { packId: pack.id, pairId: pair.id }
+    const choices = installedThemes(state).filter(item => !item.withdrawn).flatMap(item => item.pack.contributes.map(pair => ({
+        key: item.key + '/' + pair.id, label: pair.name, selection: { packId: item.key, pairId: pair.id }
     })));
     const selected = choices.find(choice =>
         choice.selection.packId === state.selection?.packId && choice.selection.pairId === state.selection?.pairId);

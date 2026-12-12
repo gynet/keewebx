@@ -1367,5 +1367,21 @@
   "KeeWebX could not save the browser connection setting.": "KeeWebX n’a pas pu enregistrer le réglage de connexion au navigateur.",
   "KeeWebX could not start browser connections.": "KeeWebX n’a pas pu démarrer les connexions du navigateur.",
   "Expose a strong ETag from WebDAV. For cross-origin access, add ETag to Access-Control-Expose-Headers.": "Exposez un ETag fort dans WebDAV. Pour un accès d’origine différente, ajoutez ETag à Access-Control-Expose-Headers.",
-  "WebDAV returned a different copy after saving. Check the remote file before retrying.": "WebDAV a renvoyé une autre copie après l’enregistrement. Vérifiez le fichier distant avant de réessayer."
+  "WebDAV returned a different copy after saving. Check the remote file before retrying.": "WebDAV a renvoyé une autre copie après l’enregistrement. Vérifiez le fichier distant avant de réessayer.",
+  "A newer theme directory was already verified.": "Un répertoire de thèmes plus récent a déjà été vérifié.",
+  "Browse community themes": "Parcourir les thèmes communautaires",
+  "Community directory": "Répertoire communautaire",
+  "KeeWebX could not load the community directory. Try again or install a local theme.": "KeeWebX n’a pas pu charger le répertoire communautaire. Réessayez ou installez un thème local.",
+  "KeeWebX could not verify the theme directory signature.": "KeeWebX n’a pas pu vérifier la signature du répertoire de thèmes.",
+  "Loading community themes…": "Chargement des thèmes communautaires…",
+  "No matching community themes": "Aucun thème communautaire correspondant",
+  "Publisher": "Éditeur",
+  "Refresh directory": "Actualiser le répertoire",
+  "Refresh the theme directory to continue.": "Actualisez le répertoire des thèmes pour continuer.",
+  "Requires an app update": "Mise à jour de l’application requise",
+  "Search themes": "Rechercher des thèmes",
+  "The theme package differs from the verified directory entry.": "Le pack de thèmes diffère de l’entrée vérifiée du répertoire.",
+  "This theme was withdrawn from the directory.": "Ce thème a été retiré du répertoire.",
+  "Verified directory": "Répertoire vérifié",
+  "Withdrawn": "Retiré"
 }

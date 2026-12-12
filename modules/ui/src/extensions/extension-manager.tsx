@@ -8,8 +8,9 @@ import { PromptDialog } from '../prompt-dialog';
 import { t } from '../i18n';
 import { ThemePreview } from './theme-preview';
 import { communityThemes, useCommunityThemes } from './theme-runtime';
-import { readThemeFile } from './theme-store';
+import { directoryThemeKey, installedThemes, readThemeFile } from './theme-store';
 import { themeSettingsError } from './theme-settings';
+import { DirectoryBrowser, type DirectoryPreview } from './directory-browser';
 import './extension-manager.css';
 
 type View = 'installed' | 'browse';
@@ -24,10 +25,10 @@ export function ExtensionManager({ browseRequest, connect, onAppearance, onStora
     const state = useCommunityThemes();
     const [view, setView] = useState<View>('installed');
     const [selectedId, setSelectedId] = useState<string>();
-    const [filePack, setFilePack] = useState<ThemePack>();
+    const [incoming, setIncoming] = useState<ThemePack | DirectoryPreview>();
     const [drilldown, setDrilldown] = useState(false);
     const [error, setError] = useState('');
-    const [remove, setRemove] = useState<ThemePack>();
+    const [remove, setRemove] = useState<{ key: string; name: string }>();
     const manager = useRef<HTMLDivElement>(null);
     const browseButton = useRef<HTMLButtonElement>(null);
     const upload = useRef<HTMLInputElement>(null);
@@ -41,7 +42,7 @@ export function ExtensionManager({ browseRequest, connect, onAppearance, onStora
         importGeneration.current++;
         setView(next);
         setSelectedId(undefined);
-        setFilePack(undefined);
+        setIncoming(undefined);
         setDrilldown(false);
         setError('');
     };
@@ -61,9 +62,10 @@ export function ExtensionManager({ browseRequest, connect, onAppearance, onStora
     };
 
     const back = () => {
+        importGeneration.current++;
         setDrilldown(false);
         setSelectedId(undefined);
-        setFilePack(undefined);
+        setIncoming(undefined);
         setError('');
         requestAnimationFrame(() => {
             const target = returnTo.current?.isConnected ? returnTo.current : browseButton.current;
@@ -79,22 +81,27 @@ export function ExtensionManager({ browseRequest, connect, onAppearance, onStora
     const fileSelected = async (file?: File) => {
         if (!file) return;
         const generation = ++importGeneration.current;
-        setFilePack(undefined);
+        setIncoming(undefined);
         setDrilldown(false);
         setError('');
         try {
             const pack = await readThemeFile(file, RuntimeInfo.version);
             if (generation !== importGeneration.current) return;
-            setFilePack(pack);
+            setIncoming(pack);
             setDrilldown(true);
             focusDetail(() => packHeading.current);
         } catch (error) {
             if (generation === importGeneration.current) setError(themeSettingsError(error));
         }
     };
-    const selected = state.packs.find(pack => pack.id === selectedId);
-    const preview = view === 'browse' ? filePack : selected;
-    const existing = filePack && state.packs.find(pack => pack.id === filePack.id);
+    const installed = installedThemes(state);
+    const selected = installed.find(item => item.key === selectedId);
+    const incomingPack = incoming && ('entry' in incoming ? incoming.pack : incoming);
+    const catalog = incoming && 'entry' in incoming ? incoming : undefined;
+    const incomingKey = catalog ? directoryThemeKey(catalog.pack.id) : incomingPack?.id;
+    const preview = view === 'browse' ? incomingPack : selected?.pack;
+    const previewKey = view === 'browse' ? incomingKey : selected?.key;
+    const existing = incomingKey && installed.find(item => item.key === incomingKey);
 
     return <div ref={manager} class="extensions" data-detail-open={drilldown && (view === 'installed' || preview) ? 'true' : undefined}>
         <div class="extensions__top">
@@ -102,7 +109,7 @@ export function ExtensionManager({ browseRequest, connect, onAppearance, onStora
                 <button type="button" aria-pressed={view === 'installed'} onClick={() => selectView('installed')}>{t('Installed')}</button>
                 <button ref={browseButton} type="button" aria-pressed={view === 'browse'} onClick={() => selectView('browse')}>{t('Browse')}</button>
             </nav>
-            {(state.packs.length > 0 || state.paused) && <button type="button" class="pill extensions__pause"
+            {(installed.length > 0 || state.paused) && <button type="button" class="pill extensions__pause"
                 onClick={() => handle(() => communityThemes.pause(!state.paused))}>
                 {state.paused ? t('Resume community extensions') : t('Pause community extensions')}
             </button>}
@@ -120,24 +127,39 @@ export function ExtensionManager({ browseRequest, connect, onAppearance, onStora
                             setError('');
                             focusDetail(() => document.getElementById('core-connect-settings'));
                         }} />
-                    {state.packs.length > 0 && <section aria-labelledby="community-themes-heading">
+                    {installed.length > 0 && <section aria-labelledby="community-themes-heading">
                         <h2 id="community-themes-heading" class="group-title">{t('Community themes')}</h2>
                         <div class="extension-list">
-                            {state.packs.map(pack => <button key={pack.id} type="button" class="extension-list__item"
-                                aria-pressed={selectedId === pack.id} onClick={event => {
+                            {installed.map(item => <button key={item.key} type="button" class="extension-list__item"
+                                aria-pressed={selectedId === item.key} onClick={event => {
                                     returnTo.current = event.currentTarget;
-                                    setSelectedId(pack.id);
+                                    setSelectedId(item.key);
                                     setDrilldown(true);
                                     setError('');
                                     focusDetail(() => packHeading.current);
                                 }}>
                                 <Icon name="sun" size={18} />
-                                <span><strong>{pack.name}</strong><small class="muted">{pack.author}</small></span>
-                                {state.selection?.packId === pack.id && !state.paused && <small class="extension-label">{t('Applied')}</small>}
+                                <span><strong>{item.pack.name}</strong><small class="muted">{item.pack.author}</small></span>
+                                {item.withdrawn ? <small class="extension-label">{t('Withdrawn')}</small>
+                                    : state.selection?.packId === item.key && !state.paused && <small class="extension-label">{t('Applied')}</small>}
                             </button>)}
                         </div>
                     </section>}
-                </> : <section class="extensions__import" aria-labelledby="local-theme-heading">
+                </> : <>
+                <DirectoryBrowser beginPreview={trigger => {
+                    returnTo.current = trigger;
+                    setIncoming(undefined);
+                    setDrilldown(false);
+                    setError('');
+                    return ++importGeneration.current;
+                }} onPreview={(preview, generation) => {
+                    if (generation !== importGeneration.current) return;
+                    setIncoming(preview);
+                    setDrilldown(true);
+                    setError('');
+                    focusDetail(() => packHeading.current);
+                }} />
+                <section class="extensions__import" aria-labelledby="local-theme-heading">
                     <div class="extensions__detail-icon"><Icon name="file-lock" size={21} /></div>
                     <h2 id="local-theme-heading">{t('Install from a file')}</h2>
                     <p class="muted">{t('Preview a KeeWebX theme pack before installing it.')}</p>
@@ -151,7 +173,7 @@ export function ExtensionManager({ browseRequest, connect, onAppearance, onStora
                         returnTo.current = event.currentTarget;
                         upload.current?.click();
                     }}>{t('Choose theme file')}</button>
-                </section>}
+                </section></>}
             </div>
             {view === 'installed' && <section class="extensions__detail extensions__detail--connect" hidden={!!preview}>
                 {drilldown && !preview && <button type="button" class="extensions__back link" onClick={back}>
@@ -159,31 +181,34 @@ export function ExtensionManager({ browseRequest, connect, onAppearance, onStora
                 </button>}
                 {connect}
             </section>}
-            {preview && <section class="extensions__detail" aria-labelledby="theme-pack-heading">
+            {preview && previewKey && <section class="extensions__detail" aria-labelledby="theme-pack-heading">
                 {drilldown && <button type="button" class="extensions__back link" onClick={back}>
                     <Icon name="back" size={16} /> {t('Back to extensions')}
                 </button>}
-                <ThemePackDetails key={preview.id + '/' + preview.version} pack={preview} heading={packHeading}
-                    defaultPair={state.selection?.packId === preview.id ? state.selection.pairId : undefined}
-                    activePair={!state.paused && state.selection?.packId === preview.id ? state.selection.pairId : undefined}
+                <ThemePackDetails key={previewKey + '/' + preview.version} pack={preview} heading={packHeading}
+                    publisher={view === 'browse' ? catalog?.entry.publisher : selected?.entry?.publisher}
+                    withdrawn={view === 'installed' ? selected?.withdrawn : !!catalog && state.directory.withdrawn.includes(catalog.entry.sha256)}
+                    defaultPair={state.selection?.packId === previewKey ? state.selection.pairId : undefined}
+                    activePair={!state.paused && state.selection?.packId === previewKey ? state.selection.pairId : undefined}
                     paused={state.paused} incoming={view === 'browse'} update={!!existing}
                     onCancel={back}
                     onInstall={pairId => handle(() => {
-                        communityThemes.install(preview, pairId);
+                        if (catalog) communityThemes.installDirectory(preview, catalog.entry, catalog.directory, pairId);
+                        else communityThemes.install(preview, pairId);
                         selectView('installed');
-                        setSelectedId(preview.id);
+                        setSelectedId(previewKey);
                         setDrilldown(true);
                         focusDetail(() => packHeading.current);
                     })}
-                    onApply={pairId => handle(() => communityThemes.select({ packId: preview.id, pairId }))}
+                    onApply={pairId => handle(() => communityThemes.select({ packId: previewKey, pairId }))}
                     onDisable={() => handle(() => communityThemes.select(null))}
-                    onRemove={() => setRemove(preview)} />
+                    onRemove={() => setRemove({ key: previewKey, name: preview.name })} />
             </section>}
         </div>
         {remove && <PromptDialog title={t('Remove theme pack?')} icon="trash" confirmLabel={t('Remove')}
             cancel={() => setRemove(undefined)} getReturnFocus={() => browseButton.current}
             confirm={() => handle(() => {
-                communityThemes.remove(remove.id);
+                communityThemes.remove(remove.key);
                 setRemove(undefined);
                 back();
             })}>
@@ -193,9 +218,11 @@ export function ExtensionManager({ browseRequest, connect, onAppearance, onStora
     </div>;
 }
 
-function ThemePackDetails({ pack, heading, defaultPair, activePair, paused, incoming, update, onCancel, onInstall, onApply, onDisable, onRemove }: {
+function ThemePackDetails({ pack, heading, publisher, withdrawn, defaultPair, activePair, paused, incoming, update, onCancel, onInstall, onApply, onDisable, onRemove }: {
     pack: ThemePack;
     heading: { current: HTMLHeadingElement | null };
+    publisher?: string;
+    withdrawn?: boolean;
     defaultPair?: string;
     activePair?: string;
     paused: boolean;
@@ -216,7 +243,7 @@ function ThemePackDetails({ pack, heading, defaultPair, activePair, paused, inco
                 <h2 id="theme-pack-heading" ref={heading} tabIndex={-1}>{pack.name}</h2>
                 <p class="muted">{pack.author} · {pack.version}</p>
             </div>
-            <span class="extension-label">{t('Local file')}</span>
+            <span class="extension-label">{t(publisher ? 'Verified directory' : 'Local file')}</span>
         </div>
         {pack.contributes.length > 1 && <label class="theme-preview__picker">{t('Palette')}
             <select class="plain-select" value={pair.id} onChange={event => setPairId(event.currentTarget.value)}>
@@ -226,21 +253,23 @@ function ThemePackDetails({ pack, heading, defaultPair, activePair, paused, inco
         <ThemePreview pair={pair} />
         <dl class="extensions__metadata">
             <div><dt>{t('Permissions')}</dt><dd>{t('Workspace colors')}</dd></div>
+            {publisher && <div><dt>{t('Publisher')}</dt><dd>{publisher}</dd></div>}
             <div><dt>{t('License')}</dt><dd>{pack.license}</dd></div>
         </dl>
+        {withdrawn && <p role="status" class="extension-error">{t('This theme was withdrawn from the directory.')}</p>}
         <div class="extensions__actions">
             {incoming ? <>
-                {!paused && <button type="button" class="pill pill--primary" onClick={() => onInstall(pair.id)}>
+                {!paused && !withdrawn && <button type="button" class="pill pill--primary" onClick={() => onInstall(pair.id)}>
                     {update ? t('Update and apply') : t('Install and apply')}
                 </button>}
-                <button type="button" class={'pill' + (paused ? ' pill--primary' : '')} onClick={() => onInstall()}>
+                {!withdrawn && <button type="button" class={'pill' + (paused ? ' pill--primary' : '')} onClick={() => onInstall()}>
                     {update ? t('Install update') : t('Install theme')}
-                </button>
+                </button>}
                 <button type="button" class="pill" onClick={onCancel}>{t('Cancel')}</button>
             </> : <>
-                {activePair === pair.id
+                {!withdrawn && (activePair === pair.id
                     ? <button type="button" class="pill" onClick={onDisable}>{t('Use built-in theme')}</button>
-                    : <button type="button" class="pill pill--primary" disabled={paused} onClick={() => onApply(pair.id)}>{t('Apply theme')}</button>}
+                    : <button type="button" class="pill pill--primary" disabled={paused} onClick={() => onApply(pair.id)}>{t('Apply theme')}</button>)}
                 <button type="button" class="pill pill--danger" onClick={onRemove}>{t('Remove')}</button>
             </>}
         </div>

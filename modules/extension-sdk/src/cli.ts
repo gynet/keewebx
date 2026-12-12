@@ -3,9 +3,11 @@ import { writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { serializeExtension } from './index';
+import { directoryEntry, signDirectory } from './directory-tools';
 import { validateThemePack, type ThemeColors, type ThemePack } from '../../extension-contract/src/theme-pack';
 
-const usage = 'kwx init author.theme | kwx check [extension.mjs] | kwx preview [extension.mjs] | kwx pack [extension.mjs]';
+const usage = 'kwx init author.theme | kwx check [extension.mjs] | kwx preview [extension.mjs] | kwx pack [extension.mjs]\n' +
+    'kwx directory-entry <theme.kwx.json> <publisher> | kwx sign-directory <index.json> <key.pem> <catalog.json>';
 const exampleDark: ThemeColors = {
     bg: '#10212B', text: '#F1F8FA', muted: '#B3C6CE', accent: '#76DBCB', accentText: '#0D2524', error: '#FF9494'
 };
@@ -53,6 +55,15 @@ async function main(args: string[]) {
     const [command, input = 'extension.mjs'] = args;
     if (!command || command === '--help') {
         console.log(usage);
+        return;
+    }
+    if (command === 'directory-entry' && args.length === 3) {
+        console.log(JSON.stringify(await directoryEntry(input, args[2]), null, 2));
+        return;
+    }
+    if (command === 'sign-directory' && args.length === 4) {
+        const publicKeys = await signDirectory(input, args[2], args[3]);
+        console.log('KEEWEBX_THEME_DIRECTORY_KEYS=' + JSON.stringify(publicKeys));
         return;
     }
     if (args.length > 2 || !['init', 'check', 'preview', 'pack'].includes(command)) throw new Error(usage);

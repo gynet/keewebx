@@ -9,6 +9,12 @@ const HtmlWebpackPlugin = require('html-webpack-plugin');
 const CopyWebpackPlugin = require('copy-webpack-plugin');
 
 const rootDir = __dirname;
+const themeDirectoryKeys = JSON.parse(process.env.KEEWEBX_THEME_DIRECTORY_KEYS || '{}');
+if (!themeDirectoryKeys || Array.isArray(themeDirectoryKeys) || typeof themeDirectoryKeys !== 'object' ||
+    Object.entries(themeDirectoryKeys).some(([id, key]) => !/^[a-zA-Z0-9_-]{1,80}$/.test(id) ||
+        typeof key !== 'string' || key.length > 250 || !/^[a-zA-Z0-9_-]+$/.test(key))) {
+    throw new Error('KEEWEBX_THEME_DIRECTORY_KEYS must contain public P-256 keys in base64url SPKI form');
+}
 const offlineEnabled = !process.env.KEEWEBX_STORAGE_NAMESPACE;
 const vaultDir = path.join(rootDir, '../vault');
 const pkg = require('./package.json');
@@ -111,6 +117,7 @@ module.exports = (env, argv) => {
             new webpack.DefinePlugin({
                 __KW_STORAGE_NAMESPACE__: JSON.stringify(process.env.KEEWEBX_STORAGE_NAMESPACE || ''),
                 __KW_NEW_EXTENSION__: process.env.KEEWEBX_NEW_EXTENSION !== '0',
+                __KW_THEME_DIRECTORY_KEYS__: JSON.stringify(themeDirectoryKeys),
                 __KEEWEBX_CONNECT_INSTALLER_VERSION__: JSON.stringify(connectInstallerVersion),
                 __KEEWEBX_HOSTED_APP_UPDATES__: process.env.KEEWEBX_HOSTED_APP_UPDATES === '1',
                 __KEEWEBX_TEST_APP_UPDATES__: process.env.KEEWEBX_TEST_APP_UPDATES === '1',

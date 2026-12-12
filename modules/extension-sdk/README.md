@@ -21,3 +21,15 @@ npx --no-install kwx pack
 ```
 
 Edit `extension.mjs` to change the theme. Each pair provides six hex colors for light and dark mode. The local preview uses sample entries. The app reads colors and package information from the exported JSON. Theme packages have no access to vault data or network APIs.
+
+## Serve a signed theme directory
+
+Generate an entry for each reviewed package with `kwx directory-entry <theme.kwx.json> <publisher>`. Collect the entries in a JSON document with `schemaVersion` set to `1`, an increasing integer `sequence`, `publishedAt` and `expiresAt` in Unix milliseconds, an `entries` array, and a `withdrawn` array of package SHA-256 digests.
+
+Sign the document with the directory operator’s P-256 key. The command prints the public build setting.
+
+```sh
+npx --no-install kwx sign-directory index.json /offline/directory-key.pem catalog.json
+```
+
+Set `KEEWEBX_THEME_DIRECTORY_KEYS` to that JSON value when building the app. Serve `catalog.json` at `/extensions/catalog.json` on the app’s HTTPS origin. Serve each exact package at `/extensions/packages/<sha256>.kwx.json`. The app contacts the directory when someone chooses **Browse community themes**.

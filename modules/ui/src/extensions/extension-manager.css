@@ -115,6 +115,9 @@
 .extensions__import p {
     margin: 8px 0 16px;
 }
+.extensions__catalog-button {
+    margin: 12px 0;
+}
 .extensions__detail-heading {
     display: flex;
     align-items: center;

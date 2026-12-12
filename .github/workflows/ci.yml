@@ -96,6 +96,22 @@ jobs:
           bunx tsc -p sw/tsconfig.json
           bunx tsc -p ../extension-contract/tsconfig.json
 
+  e2e-theme-directory:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@v2.2.0
+      - run: bun install --frozen-lockfile
+      - run: bun run --filter @keewebx/db build
+      - run: bunx playwright install chromium firefox --with-deps
+      - run: node e2e/extension-directory/signed-themes.mjs
+
   e2e-extension:
     runs-on: ubuntu-24.04
     steps:

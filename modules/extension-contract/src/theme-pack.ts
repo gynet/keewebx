@@ -26,7 +26,7 @@ export interface ThemePack {
 const slug = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
 const reserved = new Set(['core', 'keewebx', 'official', 'pro']);
 
-function shortText(value: unknown, limit: number): string {
+export function shortText(value: unknown, limit: number): string {
     if (typeof value !== 'string' || !value || value !== value.trim() || value.length > limit ||
         /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/.test(value)) {
         throw new ExtensionDataError('schema', 'A label is empty, too long, or contains unsupported characters.');
@@ -34,7 +34,7 @@ function shortText(value: unknown, limit: number): string {
     return value;
 }
 
-function packId(value: unknown): string {
+export function themePackId(value: unknown): string {
     const id = shortText(value, 96);
     const parts = id.split('.');
     if (parts.length < 2 || reserved.has(parts[0]) || parts.some(part => !slug.test(part))) {
@@ -119,7 +119,7 @@ export function validateThemePack(value: unknown, hostVersion?: string): ThemePa
     if (new Set(contributes.map(theme => theme.id)).size !== contributes.length) {
         throw new ExtensionDataError('schema', 'Theme IDs must be unique within a package.');
     }
-    const pack = { schemaVersion: 1, apiVersion: 1, id: packId(fields.id), version: versionString(fields.version),
+    const pack = { schemaVersion: 1, apiVersion: 1, id: themePackId(fields.id), version: versionString(fields.version),
         name: shortText(fields.name, 60), author: shortText(fields.author, 60), license: shortText(fields.license, 80), contributes } as const;
     return minHostVersion ? { ...pack, minHostVersion } : pack;
 }
