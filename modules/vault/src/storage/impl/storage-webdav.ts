@@ -225,10 +225,11 @@ class StorageWebDav extends StorageBase {
             if (!(error as WebDavError).notFound) throw error;
         }
         checkCurrent();
+        const targetTag = target?.etag;
         if (target && target.rev !== expected) throw revisionConflict();
-        if (target && !target.etag) throw new Error(webDavWriteNeedsEtag);
-        if (!target || this.appSettings.webdavSaveMethod === 'put') {
-            const headers: Record<string, string> = target?.etag ? { 'If-Match': target.etag } : { 'If-None-Match': '*' };
+        if (target && !targetTag) throw new Error(webDavWriteNeedsEtag);
+        if (!targetTag || this.appSettings.webdavSaveMethod === 'put') {
+            const headers: Record<string, string> = targetTag ? { 'If-Match': targetTag } : { 'If-None-Match': '*' };
             return this.confirmedWrite(config, data, () => this.request({
                 ...config, op: 'Save:put', method: 'PUT', data, headers
             }), checkCurrent);
@@ -248,7 +249,7 @@ class StorageWebDav extends StorageBase {
             checkCurrent();
             // Scope each tag to its resource. Some DAV servers check HTTP If-Match
             // against both resources in MOVE, even though it applies to the source.
-            const targetCondition = davIfTag(destination, target.etag);
+            const targetCondition = davIfTag(destination, targetTag);
             const headers: Record<string, string> = {
                 Destination: destination.href,
                 Overwrite: 'T',
@@ -265,7 +266,7 @@ class StorageWebDav extends StorageBase {
                 checkCurrent();
                 const latest = await this.readStat(config).catch(() => undefined);
                 checkCurrent();
-                if (latest?.rev === target.rev && latest.etag === target.etag) {
+                if (latest && latest.rev === target?.rev && latest.etag === targetTag) {
                     throw new Error(webDavMoveRejected);
                 }
             }
