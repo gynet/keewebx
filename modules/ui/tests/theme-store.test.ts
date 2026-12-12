@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { fixturePack } from '../../extension-contract/tests/fixture';
-import { createThemeStore, readThemePreferences, selectedTheme } from '../src/extensions/theme-store';
+import { createThemeStore, directoryPreferencesKey, readThemePreferences, selectedTheme } from '../src/extensions/theme-store';
 
 function setup() {
     let data: string | null = null;
@@ -54,4 +54,24 @@ test('damaged, duplicate and incompatible saved packs cannot activate', () => {
         expect(selectedTheme(readThemePreferences(JSON.stringify({ ...base, packs }), '0.4.16'))).toBeUndefined();
     }
     expect(selectedTheme(readThemePreferences('corrupt', '0.4.16'))).toBeUndefined();
+});
+
+test('the signed directory preserves the local theme record used by older builds', () => {
+    const key = 'test-packs';
+    const records = new Map<string, string>();
+    const storage = {
+        getItem: (name: string) => records.get(name) ?? null,
+        setItem: (name: string, value: string) => { records.set(name, value); }
+    };
+    const store = createThemeStore(storage, key, '0.4.16');
+    store.install(fixturePack(), 'harbor');
+    const earlier = records.get(key)!;
+    expect(Object.keys(JSON.parse(earlier)).sort()).toEqual(['packs', 'paused', 'schemaVersion', 'selection']);
+    store.acceptDirectory({ sequence: 2, digest: 'a'.repeat(64), expiresAt: Date.now() + 60000, entries: [], withdrawn: [] });
+    store.pause(true);
+    expect(records.get(key)).toBe(earlier);
+    expect(records.has(directoryPreferencesKey(key))).toBe(true);
+    const reloaded = createThemeStore(storage, key, '0.4.16').state();
+    expect(reloaded.directory.checkpoint?.sequence).toBe(2);
+    expect(reloaded.paused).toBe(true);
 });

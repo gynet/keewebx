@@ -41,6 +41,7 @@ const preferencesLimit = 512 * 1024;
 const emptyDirectory: DirectoryPreferences = { checkpoint: null, packs: [], withdrawn: [] };
 const initial: ThemePreferences = { schemaVersion: 1, paused: false, selection: null, packs: [], directory: emptyDirectory };
 export const directoryThemeKey = (id: string) => 'catalog:' + id;
+export const directoryPreferencesKey = (key: string) => key + '.directory';
 
 export function installedThemes(state: ThemePreferences) {
     return [
@@ -121,9 +122,10 @@ function readDirectoryPreferences(value: unknown, hostVersion: string): Director
 }
 
 export function createThemeStore(storage: Pick<Storage, 'getItem' | 'setItem'>, key: string, hostVersion: string) {
+    const catalogKey = directoryPreferencesKey(key);
     const load = () => {
         try {
-            return readThemePreferences(storage.getItem(key), hostVersion);
+            return readThemePreferences(storage.getItem(catalogKey) ?? storage.getItem(key), hostVersion);
         } catch {
             return initial;
         }
@@ -137,10 +139,12 @@ export function createThemeStore(storage: Pick<Storage, 'getItem' | 'setItem'>, 
     const update = (mutate: (before: ThemePreferences) => ThemePreferences) => {
         const latest = load();
         const next = mutate(latest);
-        const serialized = JSON.stringify(next);
+        const { directory, ...offline } = next;
+        // Preserve a usable local-only record for app versions that predate the directory.
+        const serialized = JSON.stringify(directory.checkpoint ? next : offline);
         if (new TextEncoder().encode(serialized).length > preferencesLimit) throw new ThemeSettingsError('limit');
         try {
-            storage.setItem(key, serialized);
+            storage.setItem(directory.checkpoint || storage.getItem(catalogKey) !== null ? catalogKey : key, serialized);
         } catch {
             throw new ThemeSettingsError('persist');
         }

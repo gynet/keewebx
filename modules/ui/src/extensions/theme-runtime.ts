@@ -3,7 +3,7 @@ import { storageKey } from 'comp/settings/storage-namespace';
 import { RuntimeInfo } from 'const/runtime-info';
 import type { ThemePair } from 'extension-contract/theme-pack';
 import { communityPaletteTokens } from '../palettes';
-import { createThemeStore, selectedTheme } from './theme-store';
+import { createThemeStore, directoryPreferencesKey, selectedTheme } from './theme-store';
 
 const key = storageKey('communityThemes');
 export const communityThemes = createThemeStore({
@@ -24,7 +24,9 @@ export function useCommunityThemes() {
 
 export function useThemeStorageSync() {
     useEffect(() => {
-        const sync = (event: StorageEvent) => { if (event.key === key || event.key === null) communityThemes.refresh(); };
+        const sync = (event: StorageEvent) => {
+            if (event.key === key || event.key === directoryPreferencesKey(key) || event.key === null) communityThemes.refresh();
+        };
         window.addEventListener('storage', sync);
         return () => window.removeEventListener('storage', sync);
     }, []);
