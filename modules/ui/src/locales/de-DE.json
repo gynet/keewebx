@@ -1411,6 +1411,7 @@
   "Could not verify these credentials. Use the password and key file from this version.": "Die Zugangsdaten konnten nicht überprüft werden. Verwenden Sie das Passwort und die Schlüsseldatei dieser Version.",
   "Backup history requires a vault protected by a password or key file.": "Der Sicherungsverlauf benötigt einen Tresor mit Passwort oder Schlüsseldatei.",
   "The preview has ended. Existing backups are still available.": "Die Vorschau ist beendet. Bestehende Sicherungen bleiben verfügbar.",
+  "Verify a backup to download its KDBX file.": "Überprüfen Sie eine Sicherung, um ihre KDBX-Datei herunterzuladen.",
   "The vault changed or has unapplied edits. Apply or discard edits and try again.": "Der Tresor wurde geändert oder enthält nicht übernommene Bearbeitungen. Übernehmen oder verwerfen Sie sie und versuchen Sie es erneut.",
   "Browser storage or export is disabled for this app.": "Der Browserspeicher oder der Export ist für diese App deaktiviert.",
   "Could not access backup history. Check this browser’s storage and try again.": "Der Sicherungsverlauf ist nicht zugänglich. Prüfen Sie den Browserspeicher und versuchen Sie es erneut.",

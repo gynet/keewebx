@@ -47,6 +47,18 @@ async function capture(page: Page, count: number) {
     await expect(history(page)).toContainText('Encrypted backup saved in this browser.');
 }
 
+async function downloadVerifiedBackup(page: Page): Promise<Buffer> {
+    const download = page.waitForEvent('download');
+    await button(page, 'Download backup').click();
+    const file = await download;
+    expect(file.suggestedFilename()).toMatch(/^vault-backup-.+\.kdbx$/);
+    const stream = await file.createReadStream();
+    if (!stream) throw new Error('Missing encrypted backup download');
+    const chunks: Buffer[] = [];
+    for await (const chunk of stream) chunks.push(Buffer.from(chunk));
+    return Buffer.concat(chunks);
+}
+
 test('two encrypted versions survive reload and preview expiry, with offline verification and independent restore', async ({ page, context, browser, browserName }) => {
     await page.setViewportSize({ width: browserName === 'chromium' ? 1280 : 320, height: 800 });
     await page.goto('/next.html');
@@ -88,15 +100,7 @@ test('two encrypted versions survive reload and preview expiry, with offline ver
     await recovery(page).getByLabel('Key file', { exact: true }).setInputFiles(keyFile(key));
     await button(page, 'Verify backup').click();
     await expect(recovery(page)).toContainText('Backup verified.', { timeout: 30_000 });
-    const download = page.waitForEvent('download');
-    await button(page, 'Download backup').click();
-    const file = await download;
-    expect(file.suggestedFilename()).toMatch(/^vault-backup-.+\.kdbx$/);
-    const stream = await file.createReadStream();
-    expect(stream).toBeTruthy();
-    const chunks: Buffer[] = [];
-    for await (const chunk of stream!) chunks.push(Buffer.from(chunk));
-    const saved = Buffer.concat(chunks);
+    const saved = await downloadVerifiedBackup(page);
     const db = await kdbx.Kdbx.load(Uint8Array.from(saved).buffer, new kdbx.Credentials(kdbx.ProtectedValue.fromString(password), key));
     expect(db.meta.name).toBe('Archive fixture');
     expect(db.groups[0].entries[0].fields.get('Password')).toBeInstanceOf(kdbx.ProtectedValue);
@@ -125,6 +129,59 @@ test('two encrypted versions survive reload and preview expiry, with offline ver
         await unlock(other, saved, 'Recovered copy.kdbx');
         await expect(other.locator('.entry-row')).toContainText('Original account');
     } finally { await independent.close(); }
+});
+
+test('a build with the preview disabled still recovers snapshots on the same origin', async ({ page, browser }) => {
+    await page.goto('/next.html');
+    await unlock(page);
+    await openHistory(page);
+    await capture(page, 1);
+
+    const retired = new URL('/retired/next.html', page.url()).href;
+    await page.goto(retired);
+    await activateVaultUtility(page, 'Extensions', { start: true });
+    await button(page, 'Browse').click();
+    await expect(page.getByRole('region', { name: 'Backups', exact: true }).getByRole('button', {
+        name: 'Backup history', exact: true
+    })).toBeVisible();
+    await button(page, 'Backup history').click();
+    await expect(versions(page)).toHaveCount(1);
+    await expect(history(page)).toContainText('The preview has ended.');
+    await expect(button(page, 'Create backup')).toHaveCount(0);
+    await button(page, 'Recover').click();
+    await recovery(page).getByLabel('Master password', { exact: true }).fill(password);
+    await recovery(page).getByLabel('Key file', { exact: true }).setInputFiles(keyFile(key));
+    await button(page, 'Verify backup').click();
+    await expect(recovery(page)).toContainText('Backup verified.', { timeout: 30_000 });
+    const saved = await downloadVerifiedBackup(page);
+    const credentials = new kdbx.Credentials(kdbx.ProtectedValue.fromString(password), key);
+    const restored = await kdbx.Kdbx.load(Uint8Array.from(saved).buffer, credentials);
+    expect(restored.groups[0].entries[0].fields.get('Title')).toBe('Original account');
+    expect(restored.groups[0].entries[0].binaries.has('original.bin')).toBe(true);
+
+    const fresh = await browser.newContext();
+    try {
+        const other = await fresh.newPage();
+        await other.addInitScript(() => {
+            const open = IDBFactory.prototype.open;
+            IDBFactory.prototype.open = function (...args) {
+                const request = open.apply(this, args);
+                if (args[0] === 'backup-history') {
+                    const target = window as Window & { backupHistoryProbe?: string };
+                    request.addEventListener('error', () => { target.backupHistoryProbe = request.error?.name; });
+                    request.addEventListener('success', () => { target.backupHistoryProbe = 'opened'; });
+                }
+                return request;
+            };
+        });
+        await other.goto(retired);
+        await activateVaultUtility(other, 'Extensions', { start: true });
+        await button(other, 'Browse').click();
+        await expect.poll(() => other.evaluate(() => (window as Window & { backupHistoryProbe?: string }).backupHistoryProbe))
+            .toBe('AbortError');
+        await expect(button(other, 'Backup history')).toHaveCount(0);
+        await expect(other.getByRole('heading', { name: 'Pro preview', exact: true })).toHaveCount(0);
+    } finally { await fresh.close(); }
 });
 
 test('an aborted archive transaction keeps previous versions and changed bytes cannot be downloaded', async ({ page }) => {

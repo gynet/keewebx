@@ -9,13 +9,17 @@ import { exportVault, waitForSync } from './vault-files';
 declare const __KW_BACKUP_HISTORY_PREVIEW_UNTIL__: number | null;
 declare const __KW_BACKUP_HISTORY_PREVIEW__: boolean;
 
-export const backupHistoryPreview = typeof __KW_BACKUP_HISTORY_PREVIEW__ !== 'undefined' && __KW_BACKUP_HISTORY_PREVIEW__;
+const backupHistoryPreview = typeof __KW_BACKUP_HISTORY_PREVIEW__ !== 'undefined' && __KW_BACKUP_HISTORY_PREVIEW__;
 export const backupHistoryPreviewUntil = typeof __KW_BACKUP_HISTORY_PREVIEW_UNTIL__ === 'undefined'
     ? null : __KW_BACKUP_HISTORY_PREVIEW_UNTIL__;
 
+export function historyPreviewActive(): boolean {
+    return backupHistoryPreview && (backupHistoryPreviewUntil === null || Date.now() < backupHistoryPreviewUntil);
+}
+
 export function historyCaptureEnabled(model: AppModel): boolean {
-    return backupHistoryPreview && (backupHistoryPreviewUntil === null || Date.now() < backupHistoryPreviewUntil) &&
-        model.settings.canSaveTo && !model.settings.disableOfflineStorage;
+    return historyPreviewActive() && model.settings.canSaveTo && !model.settings.disableOfflineStorage &&
+        typeof indexedDB !== 'undefined' && typeof globalThis.crypto?.randomUUID === 'function';
 }
 
 export async function captureBackupVersion(model: AppModel, file: FileModel, signal: AbortSignal,
@@ -27,8 +31,8 @@ export async function captureBackupVersion(model: AppModel, file: FileModel, sig
         if (access.state !== 'open' || !access.isCurrent(epoch) || !file.active || file.demo ||
             model.files.get(file.id) !== file || file.db !== db || db.credentials !== credentials ||
             credentialChangeVersion(credentials) !== version || hasDrafts()) throw new BackupHistoryError('canceled');
-        if (!historyCaptureEnabled(model)) throw new BackupHistoryError(model.settings.disableOfflineStorage ||
-            !model.settings.canSaveTo ? 'disabled' : 'expired');
+        if (!historyPreviewActive()) throw new BackupHistoryError('expired');
+        if (!historyCaptureEnabled(model)) throw new BackupHistoryError('disabled');
         if (file.chalResp || (!credentials.passwordHash && !credentials.keyFileHash)) {
             throw new BackupHistoryError('factors');
         }

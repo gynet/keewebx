@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'preact/hooks';
 import type { AppModel } from 'models/app-model';
 import { getSessionAccess } from 'comp/app/session-access';
-import { backupHistoryPreviewUntil, captureBackupVersion, historyCaptureEnabled, verifyBackupVersion } from 'comp/app/vault-history';
+import { backupHistoryPreviewUntil, captureBackupVersion, historyCaptureEnabled, historyPreviewActive, verifyBackupVersion } from 'comp/app/vault-history';
 import { BackupHistoryError, listBackupVersions, removeBackupVersion, type BackupVersion } from 'storage/backup-history';
 import { Icon } from 'ui-kit/mark';
 import { hasPendingDrafts } from '../../pending-drafts';
@@ -50,7 +50,7 @@ export function BackupHistory({ model, heading }: {
     const selectedFile = files.find(file => file.id === selectedId) ?? files[0];
     const canCapture = historyCaptureEnabled(model);
     const canExport = model.settings.canSaveTo;
-    const expired = !!backupHistoryPreviewUntil && Date.now() >= backupHistoryPreviewUntil;
+    const expired = !historyPreviewActive();
 
     const perform = async (work: (signal: AbortSignal) => Promise<void>) => {
         if (pending.current || access.state !== 'open') return;
@@ -89,7 +89,7 @@ export function BackupHistory({ model, heading }: {
         return () => { cancel(); off(); };
     }, [canExport]);
     useEffect(() => {
-        if (!backupHistoryPreviewUntil || expired) return;
+        if (backupHistoryPreviewUntil === null || expired) return;
         const deadline = window.setTimeout(() => redraw(value => value + 1),
             Math.min(2 ** 31 - 1, backupHistoryPreviewUntil - Date.now() + 1));
         return () => window.clearTimeout(deadline);
@@ -120,7 +120,9 @@ export function BackupHistory({ model, heading }: {
                 <p class="muted">{t('Encrypted KDBX snapshots')}</p>
             </div>
         </div>
-        <p class="backup-history__description">{t('Save a version in this browser. Download a copy to keep it outside browser storage.')}</p>
+        <p class="backup-history__description">{t(canCapture
+            ? 'Save a version in this browser. Download a copy to keep it outside browser storage.'
+            : 'Verify a backup to download its KDBX file.')}</p>
         {expired && <p role="status" class="extensions__notice">{t('The preview has ended. Existing backups are still available.')}</p>}
         {!canExport ? <p>{t('Export is disabled by the host.')}</p> : <>
             {canCapture && (selectedFile
@@ -136,7 +138,8 @@ export function BackupHistory({ model, heading }: {
                     </label>
                     <button type="button" class="pill pill--primary" disabled={busy || !versions} onClick={capture}>{t('Create backup')}</button>
                 </div> : <p class="muted">{t('Open a vault to create a backup.')}</p>)}
-            {!canCapture && !expired && <p class="muted">{t('Browser storage is disabled. You can still download existing backups.')}</p>}
+            {model.settings.disableOfflineStorage && !expired &&
+                <p class="muted">{t('Browser storage is disabled. You can still download existing backups.')}</p>}
             <h3 class="group-title">{t('Saved versions')}</h3>
             {versions?.length ? <ul class="backup-history__versions">
                 {versions.map(version => {

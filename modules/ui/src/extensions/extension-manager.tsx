@@ -2,7 +2,6 @@ import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { Icon } from 'ui-kit/mark';
 import { RuntimeInfo } from 'const/runtime-info';
 import type { AppModel } from 'models/app-model';
-import { backupHistoryPreview } from 'comp/app/vault-history';
 import type { ThemePack } from 'extension-contract/theme-pack';
 import type { BrowserConnectionControl, ExtensionSessionsApi } from './connect/connect';
 import { CoreExtensionSettings, InstalledCoreExtensions, type CoreExtensionId, type ExtensionRoute } from './installed-core';
@@ -14,6 +13,7 @@ import { directoryThemeKey, installedThemes, readThemeFile } from './themes/them
 import { themeSettingsError } from './themes/theme-settings';
 import { DirectoryBrowser, type DirectoryPreview } from './themes/directory-browser';
 import { BackupHistory } from './backup-history/backup-history';
+import { BackupHistoryEntry } from './backup-history/backup-history-entry';
 import './extension-manager.css';
 
 type View = 'installed' | 'browse';
@@ -153,16 +153,10 @@ export function ExtensionManager({ model, initialRoute, sessions, control, pageT
                             upload.current?.click();
                         }}>{t('Choose theme file')}</button>
                     </section>
-                    {backupHistoryPreview && typeof indexedDB !== 'undefined' && typeof crypto.randomUUID === 'function' &&
-                        <section aria-labelledby="backup-extension-heading">
-                            <h2 class="group-title" id="backup-extension-heading">{t('Pro preview')}</h2>
-                            <div class="extension-list">
-                                <button type="button" aria-pressed={archiveOpen} onClick={event => {
-                                    importGeneration.current++;
-                                    showDetail({ kind: 'backup' }, event.currentTarget);
-                                }}><Icon name="file-lock" size={18} /><span>{t('Backup history')}</span></button>
-                            </div>
-                        </section>}
+                    <BackupHistoryEntry model={model} selected={archiveOpen} onOpen={trigger => {
+                        importGeneration.current++;
+                        showDetail({ kind: 'backup' }, trigger);
+                    }} />
                 </>}
             </div>
             {headingId && <section class="extensions__detail" ref={detail} aria-labelledby={headingId} tabIndex={-1}>

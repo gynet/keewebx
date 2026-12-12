@@ -23,14 +23,21 @@ export class BackupHistoryError extends Error {
     }
 }
 
-function openHistory(signal: AbortSignal): Promise<IDBDatabase> {
+function openHistory(signal: AbortSignal, create: boolean): Promise<IDBDatabase | undefined> {
     return new Promise((resolve, reject) => {
         signal.throwIfAborted();
-        const request = indexedDB.open(storageKey('backup-history'), 1);
+        const name = storageKey('backup-history');
+        const request = create ? indexedDB.open(name, 1) : indexedDB.open(name);
+        let missing = false;
         const aborted = () => reject(signal.reason);
         signal.addEventListener('abort', aborted, { once: true });
         request.onupgradeneeded = () => {
-            if (signal.aborted) { request.transaction?.abort(); return; }
+            if (signal.aborted || !create) {
+                // Aborting the initial upgrade leaves an absent database absent.
+                missing = !create;
+                request.transaction?.abort();
+                return;
+            }
             request.result.createObjectStore(metadataStore, { keyPath: 'id' });
             request.result.createObjectStore(payloadStore);
         };
@@ -45,15 +52,17 @@ function openHistory(signal: AbortSignal): Promise<IDBDatabase> {
         };
         request.onerror = () => {
             signal.removeEventListener('abort', aborted);
-            reject(request.error);
+            if (missing && !signal.aborted) resolve(undefined);
+            else reject(request.error);
         };
     });
 }
 
-async function transact<T>(mode: IDBTransactionMode, signal: AbortSignal, action: (
+async function transact<T>(mode: IDBTransactionMode, signal: AbortSignal, absent: T, action: (
     versions: IDBObjectStore, payloads: IDBObjectStore, result: (value: T) => void, fail: (error: unknown) => void
-) => void): Promise<T> {
-    const db = await openHistory(signal);
+) => void, create = false): Promise<T> {
+    const db = await openHistory(signal, create);
+    if (!db) return absent;
     try {
         signal.throwIfAborted();
         return await new Promise<T>((resolve, reject) => {
@@ -76,9 +85,16 @@ async function transact<T>(mode: IDBTransactionMode, signal: AbortSignal, action
 }
 
 export function listBackupVersions(signal: AbortSignal): Promise<BackupVersion[]> {
-    return transact('readonly', signal, (versions, _payloads, result) => {
+    return transact<BackupVersion[]>('readonly', signal, [], (versions, _payloads, result) => {
         const request = versions.getAll();
         request.onsuccess = () => result((request.result as BackupVersion[]).sort((a, b) => b.savedAt - a.savedAt));
+    });
+}
+
+export function hasBackupVersions(signal: AbortSignal): Promise<boolean> {
+    return transact('readonly', signal, false, (versions, _payloads, result) => {
+        const request = versions.count();
+        request.onsuccess = () => result(request.result > 0);
     });
 }
 
@@ -90,7 +106,7 @@ export async function appendBackupVersion(vaultId: string, bytes: ArrayBuffer, s
     const record: BackupVersion = {
         id: crypto.randomUUID(), vaultId, savedAt: Date.now(), byteLength: bytes.byteLength, digest: await digest(bytes)
     };
-    return transact('readwrite', signal, (versions, payloads, result, fail) => {
+    const written = await transact<BackupVersion | undefined>('readwrite', signal, undefined, (versions, payloads, result, fail) => {
         const request = versions.getAll();
         request.onsuccess = () => {
             try {
@@ -105,11 +121,13 @@ export async function appendBackupVersion(vaultId: string, bytes: ArrayBuffer, s
                 result(record);
             } catch (error) { fail(error); }
         };
-    });
+    }, true);
+    if (!written) throw new BackupHistoryError('canceled');
+    return written;
 }
 
 export async function readBackupVersion(version: BackupVersion, signal: AbortSignal): Promise<ArrayBuffer> {
-    const bytes = await transact<unknown>('readonly', signal, (_versions, payloads, result) => {
+    const bytes = await transact<unknown>('readonly', signal, undefined, (_versions, payloads, result) => {
         const request = payloads.get(version.id);
         request.onsuccess = () => result(request.result);
     });
@@ -120,7 +138,7 @@ export async function readBackupVersion(version: BackupVersion, signal: AbortSig
 }
 
 export async function removeBackupVersion(version: BackupVersion, signal: AbortSignal): Promise<void> {
-    return transact('readwrite', signal, (versions, payloads, result) => {
+    return transact('readwrite', signal, undefined, (versions, payloads, result) => {
         versions.delete(version.id);
         payloads.delete(version.id);
         result(undefined);
