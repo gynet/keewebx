@@ -69,8 +69,8 @@ function toBase64(buf: ArrayBuffer): string {
     return ByteUtils.bytesToBase64(buf);
 }
 
-export function Unlock({ model, extensionRequest = false, onCancelExtensionRequest, onPasskeySetup, canOpen, onOpened, onCreating, onSettings, onExtensions }: {
-    model: AppModel; extensionRequest?: boolean; onCancelExtensionRequest?(): void; onPasskeySetup(id: string): void;
+export function Unlock({ model, showForm = true, extensionRequest = false, onCancelExtensionRequest, onPasskeySetup, canOpen, onOpened, onCreating, onSettings, onExtensions }: {
+    model: AppModel; showForm?: boolean; extensionRequest?: boolean; onCancelExtensionRequest?(): void; onPasskeySetup(id: string): void;
     canOpen?(): boolean; onOpened?(): void; onCreating?(busy: boolean): void; onSettings?(): void;
     onExtensions?(trigger: HTMLButtonElement): void;
 }) {
@@ -100,6 +100,7 @@ export function Unlock({ model, extensionRequest = false, onCancelExtensionReque
         ? { kind: 'webdav', url: startup.url } : !additional && recent[0] ? { kind: 'recent', file: recent[0] } : { kind: 'none' });
     const main = useRef<HTMLElement>(null);
     useLayoutEffect(() => {
+        if (!showForm) return;
         // Mobile file actions sit below the selected panel. Reveal the whole
         // panel after its autofocus and after an additional-vault dialog opens.
         const frame = requestAnimationFrame(() => {
@@ -109,7 +110,7 @@ export function Unlock({ model, extensionRequest = false, onCancelExtensionReque
             panel.scrollIntoView({ block: 'start', behavior: 'instant' });
         });
         return () => cancelAnimationFrame(frame);
-    }, [pane]);
+    }, [pane, showForm]);
     const fileInput = useRef<HTMLInputElement>(null);
     const readVersion = useRef(0);
     const setupIntent = useRef(0);
@@ -326,14 +327,23 @@ export function Unlock({ model, extensionRequest = false, onCancelExtensionReque
                 {!additional && onExtensions && model.settings.canOpenSettings &&
                     <button type="button" id="open-extensions" class="nav-row side__extensions"
                         aria-label={t('Extensions')} title={t('Extensions')} disabled={busy}
-                        onClick={event => onExtensions(event.currentTarget)}>
+                        onClick={event => {
+                            if (busy || !admitted() || !model.settings.canOpenSettings) return;
+                            cancelFileRead();
+                            // Keep the encrypted selection while the credential form is unmounted.
+                            setPane(current => {
+                                if (current.kind === 'file') return { kind: 'file', name: current.name, data: current.data };
+                                return current.kind === 'recent' ? current : { kind: 'none' };
+                            });
+                            onExtensions(event.currentTarget);
+                        }}>
                         <Icon name="puzzle-piece" size={18} />
                         <span class="nav-row__label">{t('Extensions')}</span>
                     </button>}
             </aside>
             <PanelResizer label={t('Resize Your vaults panel')} value={sidebar.width} min={240} max={sidebar.max}
                 onChange={sidebar.setWidth} onReset={() => sidebar.setWidth(360)} />
-            <main ref={main} class="start__main" style={extensionRequest ? { flexDirection: 'column', alignItems: 'center', justifyContent: 'flex-start' } : undefined}>
+            {showForm && <main ref={main} class="start__main" style={extensionRequest ? { flexDirection: 'column', alignItems: 'center', justifyContent: 'flex-start' } : undefined}>
                 {extensionRequest && <div class="card" role="status" style={{ marginBottom: '16px' }}>
                     <p>{t('Unlock to connect a browser extension')}</p>
                     <button class="pill" type="button" onClick={onCancelExtensionRequest}>{t('Cancel extension request')}</button>
@@ -360,7 +370,7 @@ export function Unlock({ model, extensionRequest = false, onCancelExtensionReque
                         return (id: string) => { if (setupIntent.current === intent) onPasskeySetup(id); };
                     }} />
                 )}
-            </main>
+            </main>}
         </div>
     );
 }

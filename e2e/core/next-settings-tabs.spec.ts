@@ -13,7 +13,7 @@ const categories = [
 const tab = (page: Page, name: string) => page.getByRole('tab', { name, exact: true });
 const activate = (element: Locator, touch: boolean) => touch ? element.tap() : element.click();
 
-async function open(page: Page) {
+async function chooseVault(page: Page) {
     kdbx.CryptoEngine.setArgon2Impl(argon2);
     const db = kdbx.Kdbx.create(new kdbx.Credentials(kdbx.ProtectedValue.fromString(password)), 'Tabs fixture');
     db.header.kdfParameters!.set('M', kdbx.VarDictionary.ValueType.UInt64, kdbx.Int64.from(32 * 1024));
@@ -23,11 +23,16 @@ async function open(page: Page) {
     entry.fields.set('Password', kdbx.ProtectedValue.fromString(secret));
     await page.goto('/next.html');
     await page.locator('#open-file-input').setInputFiles({ name: 'tabs.kdbx', mimeType: 'application/octet-stream', buffer: Buffer.from(await db.save()) });
+    return entry.uuid.id;
+}
+
+async function open(page: Page) {
+    const id = await chooseVault(page);
     await page.locator('#password').fill(password);
     await page.locator('#unlock').click();
     await expect(page.locator('.entry-row').filter({ hasText: title })).toBeVisible({ timeout: 30_000 });
     await expect(page.locator('#sync-state')).toHaveText('Up to date', { timeout: 30_000 });
-    return entry.uuid.id;
+    return id;
 }
 
 for (const mobile of [false, true]) test.describe(mobile ? 'Settings tabs at 320px' : 'Settings tabs on desktop', () => {
@@ -110,6 +115,38 @@ for (const mobile of [false, true]) test.describe(mobile ? 'Settings tabs at 320
         await page.screenshot({ path: test.info().outputPath('installed-extensions.png') });
         await activate(page.getByRole('button', { name: 'Back to vault', exact: true }), mobile);
         await expect(mobile ? page.getByRole('button', { name: 'Browse vault', exact: true }) : launcher).toBeFocused();
+    });
+
+    test('returning from Extensions on the unlock screen keeps the chosen vault and clears the credentials', async ({ page }) => {
+        await chooseVault(page);
+        const launcher = page.getByRole('button', { name: 'Extensions', exact: true });
+        const passwordInput = page.locator('#password');
+        await expect(page.getByRole('heading', { name: 'tabs.kdbx', exact: true })).toBeVisible();
+        await passwordInput.fill(password);
+        await page.locator('#unlock-key-file').setInputFiles({
+            name: 'disposable.keyx', mimeType: 'application/octet-stream',
+            buffer: Buffer.from(await kdbx.Credentials.createRandomKeyFile(2))
+        });
+        await expect(page.getByRole('button', { name: 'Key file: disposable.keyx', exact: true })).toBeVisible();
+        if (mobile) await launcher.tap();
+        else await launcher.press('Enter');
+        await expect(page.getByRole('heading', { name: 'Extensions', exact: true })).toBeFocused();
+        await expect(passwordInput).toHaveCount(0);
+
+        await activate(page.getByRole('button', { name: 'Linked local file', exact: true }), mobile);
+        const localFile = page.getByRole('region', { name: 'Linked local file', exact: true });
+        await expect(localFile).toBeFocused();
+        await expect(localFile.getByRole('checkbox', { name: 'Link to local file' })).toHaveCount(0);
+        await activate(page.getByRole('button', { name: 'Back to vault', exact: true }), mobile);
+
+        await expect(launcher).toBeFocused();
+        await expect(page.getByRole('heading', { name: 'tabs.kdbx', exact: true })).toBeVisible();
+        await expect(passwordInput).toHaveValue('');
+        await activate(page.getByText('Unlock options', { exact: true }), mobile);
+        await expect(page.getByRole('button', { name: 'Use a key file', exact: true })).toBeVisible();
+        await passwordInput.fill(password);
+        await page.locator('#unlock').click();
+        await expect(page.locator('.entry-row').filter({ hasText: title })).toBeVisible({ timeout: 30_000 });
     });
 
     test('database drafts survive all category switches and save/export retains encrypted content', async ({ page }) => {

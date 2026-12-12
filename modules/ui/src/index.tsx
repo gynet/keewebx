@@ -247,14 +247,21 @@ function App({ model }: { model: AppModel }) {
         {connect.enabled && <NewProtocolUiHost controller={connect.prompts} />}
         <SaveVerificationWarning model={model} version={version} suspended={!!gate} />
         {canUseAppUpdates() && <UpdateNotice canReload={!model.files.hasOpenFiles() && !gate} />}
-        {!model.files.hasOpenFiles() && !gate ? showSettings || showExtensions
-            ? <>{settingsPage}{extensionPage}</> :
-        <div class="app-workspace"><WebDavSyncAlert notices={lockedSyncNotices} /><div class="app-workspace__body"><Unlock model={model}
-            onSettings={() => { if (model.settings.canOpenSettings) setSettingsOpen(true); }}
-            onExtensions={trigger => openExtensions('installed', trigger)}
-            onPasskeySetup={(id) => { if (model.settings.canOpenSettings) { setCredentialSettingsId(undefined); setPasskeySettingsId(id); setSettingsOpen(true); } }}
-            extensionRequest={connect.requestsUnlock}
-            onCancelExtensionRequest={connect.cancelUnlock} /></div></div> : <>
+        {!model.files.hasOpenFiles() && !gate ? <>
+            {!showSettings && <div class="app-workspace" hidden={showExtensions}>
+                <WebDavSyncAlert notices={lockedSyncNotices} />
+                <div class="app-workspace__body">
+                    <Unlock model={model} showForm={!showExtensions}
+                        onSettings={() => { if (model.settings.canOpenSettings) setSettingsOpen(true); }}
+                        onExtensions={trigger => openExtensions('installed', trigger)}
+                        onPasskeySetup={(id) => { if (model.settings.canOpenSettings) { setCredentialSettingsId(undefined); setPasskeySettingsId(id); setSettingsOpen(true); } }}
+                        extensionRequest={connect.requestsUnlock}
+                        onCancelExtensionRequest={connect.cancelUnlock} />
+                </div>
+            </div>}
+            {settingsPage}
+            {extensionPage}
+        </> : <>
         {gate?.action === 'choose' && <LockDecision notices={syncNotices} save={() => void performLock(gate.epoch, false)}
             discard={() => verifyLockChoice(gate.epoch, true)} cancel={() => verifyLockChoice(gate.epoch, false)} />}
         {gate && gate.action !== 'choose' && <SessionRecovery key={gate.epoch} files={[...gate.files]} ready={gate.ready}
