@@ -1,5 +1,5 @@
 import { coreThemeExtensions, createPaletteCatalog } from './palettes';
-import { mixHex, themeBoundary, type ThemeColors } from 'extension-contract/theme-pack';
+import { contrastRatio, mixHex, themeBoundary, type ThemeColors } from 'extension-contract/theme-pack';
 
 export const { palettes, pairs: palettePairs } = createPaletteCatalog(coreThemeExtensions);
 export type PaletteId = keyof typeof palettes;
@@ -20,7 +20,10 @@ export function paletteTokens(id: PaletteId): Record<string, string> {
 }
 
 export function communityPaletteTokens(colors: ThemeColors) {
-    return { ...colorsToTokens(colors), line: themeBoundary(colors) };
+    const tokens = colorsToTokens(colors);
+    const link = [tokens.bg, tokens.side, tokens.sub, tokens.sel]
+        .every(background => contrastRatio(tokens.acc, background) >= 4.5) ? tokens.acc : tokens.text;
+    return { ...tokens, link, line: themeBoundary(colors) };
 }
 
 function readClassicPalette(raw: string | null): { choice: PaletteChoice; pair?: PalettePair } | undefined {

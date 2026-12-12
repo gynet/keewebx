@@ -90,3 +90,50 @@ for (const width of [320, 1280]) test('offline theme preview, safe apply, pause,
     await expect(workspace).toHaveCount(0);
     expect(remote).toEqual([]);
 });
+
+test('small vault actions and Markdown links stay readable with a community theme', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.emulateMedia({ colorScheme: 'light' });
+    await page.goto('/next.html');
+    await page.locator('#open-demo').click();
+    await activateVaultUtility(page, 'Extensions');
+    await page.getByRole('button', { name: 'Browse', exact: true }).click();
+    const pack = fixturePack();
+    const [pair] = pack.contributes;
+    const accent = { accent: '#438481', accentText: '#000000' };
+    await page.getByLabel('Theme pack file', { exact: true }).setInputFiles({
+        name: 'harbor.kwx.json',
+        mimeType: 'application/json',
+        buffer: Buffer.from(JSON.stringify({
+            ...pack, contributes: [{ ...pair, light: { ...pair.light, ...accent }, dark: { ...pair.dark, ...accent } }],
+        })),
+    });
+    await page.getByRole('button', { name: 'Install and apply', exact: true }).click();
+    await page.getByRole('button', { name: 'Back to vault', exact: true }).click();
+    await page.locator('.entry-row[data-entry="GitHub"]').click();
+
+    const notes = page.getByRole('region', { name: 'Notes', exact: true });
+    const editNotes = notes.getByRole('button', { name: 'Edit notes', exact: true });
+    await editNotes.click();
+    await notes.getByRole('textbox', { name: 'Notes', exact: true }).fill('[Example link](https://example.invalid/notes)');
+    await notes.getByRole('button', { name: 'Save', exact: true }).click();
+
+    const website = page.locator('.field[data-field="url"]');
+    for (const [colorScheme, text] of [['light', 'rgb(18, 47, 51)'], ['dark', 'rgb(241, 248, 250)']] as const) {
+        await page.emulateMedia({ colorScheme });
+        await expect(website.getByRole('button', { name: 'Copy', exact: true })).toHaveCSS('color', text);
+        await expect(website.getByRole('link', { name: 'Open', exact: true })).toHaveCSS('color', text);
+        await expect(editNotes).toHaveCSS('color', text);
+        await expect(notes.getByRole('link', { name: 'Example link', exact: true })).toHaveCSS('color', text);
+        await expect(page.locator('.community-workspace-theme')).toHaveCSS('--kx-acc', accent.accent);
+    }
+
+    const picker = await revealVaultTheme(page);
+    const dialog = page.getByRole('dialog', { name: 'Theme', exact: true });
+    await expect(picker).toBeVisible();
+    const colors = await dialog.evaluate(el => {
+        const style = getComputedStyle(el);
+        return [style.getPropertyValue('--kx-link'), style.getPropertyValue('--kx-core-acc')];
+    });
+    expect(colors[0]).toBe(colors[1]);
+});

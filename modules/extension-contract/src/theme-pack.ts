@@ -56,7 +56,7 @@ function luminance(hex: string): number {
     return red * 0.2126 + green * 0.7152 + blue * 0.0722;
 }
 
-function contrast(a: string, b: string): number {
+export function contrastRatio(a: string, b: string): number {
     const first = luminance(a), second = luminance(b);
     return (Math.max(first, second) + 0.05) / (Math.min(first, second) + 0.05);
 }
@@ -66,7 +66,7 @@ export function themeBoundary(colors: ThemeColors): string {
     const surface = mixHex(colors.bg, colors.text, 0.045);
     for (const weight of [0.5, 0.65, 0.8, 1]) {
         const boundary = mixHex(colors.bg, colors.text, weight);
-        if (contrast(boundary, surface) >= 3) return boundary;
+        if (contrastRatio(boundary, surface) >= 3) return boundary;
     }
     return colors.text;
 }
@@ -86,8 +86,8 @@ function validateColors(value: unknown, mode: 'light' | 'dark'): ThemeColors {
         throw new ExtensionDataError('contrast', 'Light and dark colors must use the matching text polarity.');
     }
     const surfaces = [bg, mixHex(bg, text, 0.045), mixHex(bg, accent, 0.13)];
-    if (surfaces.some(surface => [text, muted, error].some(foreground => contrast(surface, foreground) < 4.5)) ||
-        contrast(accent, accentText) < 4.5 || contrast(accent, surfaces[1]) < 3) {
+    if (surfaces.some(surface => [text, muted, error].some(foreground => contrastRatio(surface, foreground) < 4.5)) ||
+        contrastRatio(accent, accentText) < 4.5 || contrastRatio(accent, surfaces[1]) < 3) {
         throw new ExtensionDataError('contrast', 'Theme colors need stronger contrast for text and controls.');
     }
     return result;
