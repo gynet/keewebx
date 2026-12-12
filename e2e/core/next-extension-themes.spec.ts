@@ -4,13 +4,13 @@ import { activateVaultUtility, revealVaultTheme } from './vault-utilities';
 
 for (const width of [320, 1280]) test('offline theme preview, safe apply, pause, reload and removal at ' + width + 'px', async ({ page }) => {
     const remote: string[] = [];
-    await page.route('**/*', async route => {
+    let offline = false;
+    await page.route(/^https?:\/\//, async route => {
         const url = new URL(route.request().url());
-        if (url.hostname === 'localhost' || url.hostname === '127.0.0.1') await route.continue();
-        else {
-            remote.push(url.origin);
-            await route.abort();
-        }
+        const local = url.hostname === 'localhost' || url.hostname === '127.0.0.1';
+        if (!local) remote.push(url.origin);
+        if (offline || !local) await route.abort();
+        else await route.continue();
     });
     await page.setViewportSize({ width, height: width === 320 ? 650 : 820 });
     await page.emulateMedia({ colorScheme: 'light' });
@@ -28,7 +28,8 @@ for (const width of [320, 1280]) test('offline theme preview, safe apply, pause,
         name: 'harbor.kwx.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(value))
     });
 
-    await page.context().setOffline(true);
+    // Block network access while preserving WebKit's local File and blob loading.
+    offline = true;
     await page.getByRole('button', { name: 'Browse themes', exact: true }).click();
     await expect(browse).toHaveAttribute('aria-pressed', 'true');
     const pack = fixturePack();
@@ -69,7 +70,7 @@ for (const width of [320, 1280]) test('offline theme preview, safe apply, pause,
     await expect(page.getByRole('status').filter({ hasText: 'Community extensions are paused.' })).toBeVisible();
     await backToVault.click();
     await expect(workspace).toHaveCount(0);
-    await page.context().setOffline(false);
+    offline = false;
     await page.reload();
     await expect(pageRoot).toHaveAttribute('data-kx-palette', 'sl');
     await expect(workspace).toHaveCount(0);
