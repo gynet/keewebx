@@ -100,7 +100,19 @@ async function shadowClick(page, selector) {
     const q = model.content;
     await page.mouse.click((q[0] + q[2] + q[4] + q[6]) / 4, (q[1] + q[3] + q[5] + q[7]) / 4);
 }
-const action = (page, name) => shadowClick(page, `[data-action="${name}"]`);
+async function action(page, name) {
+    const selector = `[data-action="${name}"]`;
+    if (name === 'probe' || name === 'open') {
+        // Opening the panel with a focused login field may run a lookup first.
+        await expect.poll(() => shadowValue(page, selector, 'disabled')).toBe(false);
+    }
+    await shadowClick(page, selector);
+}
+async function openConnectionSettings(page) {
+    await action(page, 'toggle');
+    await expect.poll(() => shadowValue(page, '[data-action="probe"]', 'disabled')).toBe(false);
+    await action(page, 'config-tab');
+}
 const status = page => shadowValue(page, '[role="status"]');
 const entries = page => shadowValue(page, '[data-role="entries"]');
 const fieldReads = () => app.evaluate(() => globalThis.__kwxNativeTest.wireRequests['kwx-get-entry-fields'] || 0);
@@ -284,7 +296,7 @@ try {
   expect(context.pages().length).toBe(pages);
  });
  await step('connection test and explicit reconnect preserve existing unlocked vault',async()=>{
-  await action(second,'toggle');await action(second,'config-tab');await action(second,'probe');await untilStatus(second,/Connected to the authorized KeeWebX tab/);
+  await openConnectionSettings(second);await action(second,'probe');await untilStatus(second,/Connected to the authorized KeeWebX tab/);
   const helper=connectors.get(second),before=await helper.evaluate(()=>performance.timeOrigin),pages=context.pages().length;
   await action(second,'open');await second.bringToFront();await action(second,'probe');await untilStatus(second,/Connected to the authorized KeeWebX tab/);
   expect(await helper.evaluate(()=>performance.timeOrigin)).toBe(before);expect(context.pages().length).toBe(pages);await sameApp();
@@ -314,7 +326,7 @@ try {
   await connectors.get(first).close();connectors.delete(first);
   const pages=context.pages().length;
   await clearFields(first);await lookup(first,ACCOUNTS[0]);await fill(first,ACCOUNTS[0]);
-  await action(first,'toggle');await action(first,'config-tab');
+  await openConnectionSettings(first);
   for(let retry=0;retry<3;retry++){await action(first,'probe');await untilStatus(first,/Connected to the authorized KeeWebX tab/);}
   expect(context.pages().length).toBe(pages);await sameApp();await action(first,'close');
  });
@@ -349,16 +361,17 @@ try {
    connectors.clear();second=undefined;
    expect(context.pages()).toEqual([app]);await sameApp();
    first=await context.newPage();await first.goto(account.url);await ready(first);
-   await action(first,'toggle');await action(first,'config-tab');
+   await openConnectionSettings(first);
    for(let retry=0;retry<3;retry++){await action(first,'probe');await untilStatus(first,/Connected to the authorized KeeWebX tab/);}
    await lookup(first,account);await fill(first,account);
    expect(context.pages().length).toBe(2);await sameApp();
   }
  });
  await step('a mailbox timeout reconnects through native messages to the original vault without offering a duplicate app',async()=>{
+  await clearFields(first);await openConnectionSettings(first);
   await nativeWorker.evaluate(()=>{globalThis.muteAppMailbox=true;});
   try {
-   await clearFields(first);await action(first,'toggle');await action(first,'config-tab');await action(first,'probe');
+   await action(first,'probe');
    await untilStatus(first,/The KeeWebX request timed out/,14000);await emptyFields(first);await sameApp();
    expect(await shadowValue(first,'[data-action="open"]')).toBe('Reconnect to existing tab');
    await app.evaluate(({marker,appUrl})=>{

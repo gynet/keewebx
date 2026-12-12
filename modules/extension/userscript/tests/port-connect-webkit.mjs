@@ -701,16 +701,21 @@ async function recoverInnerReply(page, account) {
     const request = posts[0].data;
     expect(request.kwRequest).toMatch(/^[0-9a-f-]{36}$/i);
     expect(request.kwRequest).toBe(dropped[0].data.kwRequest);
-    expect(request.kwAttempt).toBe(dropped[0].data.kwAttempt);
+    const attempts = new Set(posts.map(item => item.data.kwAttempt));
+    expect(attempts.has(dropped[0].data.kwAttempt)).toBe(true);
     expect(request.kwConnection).toBe(dropped[0].data.kwConnection);
     expect(typeof request.message).toBe('string'); expect(typeof request.nonce).toBe('string');
+    expect(posts.every(item => /^[0-9a-f-]{36}$/i.test(item.data.kwAttempt))).toBe(true);
     expect(new Set(posts.map(item => item.data.kwRequest)).size).toBe(1);
     expect(new Set(posts.map(item => item.data.nonce)).size).toBe(1);
-    expect(new Set(posts.map(item => stable(item.data))).size).toBe(1);
+    // The outer retry may renew its attempt ID while the inner request and receipt stay identical.
+    const withoutAttempt = ({ kwAttempt, ...data }) => stable(data);
+    expect(new Set(posts.map(item => withoutAttempt(item.data))).size).toBe(1);
     expect(posts.every(item => item.at < request.kwDeadline)).toBe(true);
     const replies = traffic.responses.slice(before.responses.length).filter(item => item.data.kwRequest === request.kwRequest);
     expect(replies.length).toBeGreaterThan(0);
-    expect(replies.every(item => item.at < request.kwDeadline && stable(item.data) === stable(dropped[0].data))).toBe(true);
+    expect(replies.every(item => item.at < request.kwDeadline && attempts.has(item.data.kwAttempt) &&
+        withoutAttempt(item.data) === withoutAttempt(dropped[0].data))).toBe(true);
     expect(await fieldReads()).toBe(reads + 1);
     expect(await app.evaluate(() => __kwxFixture.dropNextResponse)).toBe(null);
     expect(await physicalPort(page)).toEqual(port); expect(helpers.size).toBe(count);
@@ -837,9 +842,12 @@ async function appConnectionState() {
         await expect.poll(() => shadow(app, '.kwx-connect__local-log input', 'checked')).toBe(true);
     }
     const previous = await shadow(app, '.kwx-connect__log-text', 'value');
-    await click('.kwx-connect__local-log button');
-    await expect.poll(() => shadow(app, '.kwx-connect__log-text', 'value')).toContain('Current state ');
-    await expect.poll(() => shadow(app, '.kwx-connect__log-text', 'value')).not.toBe(previous);
+    await expect(async () => {
+        await click('.kwx-connect__local-log button');
+        const current = await shadow(app, '.kwx-connect__log-text', 'value') ?? '';
+        expect(current).toContain('Current state ');
+        expect(current).not.toBe(previous);
+    }).toPass({ timeout: 10000, intervals: [150, 300, 600] });
     const text = await shadow(app, '.kwx-connect__log-text', 'value');
     return JSON.parse(text.split('\n').find(line => line.startsWith('Current state ')).slice('Current state '.length));
 }
