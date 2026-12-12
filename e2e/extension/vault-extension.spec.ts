@@ -127,8 +127,14 @@ test.beforeAll(async () => {
                 } else if (!file) {
                     res.writeHead(404).end();
                 } else if (req.method === 'MOVE') {
+                    const target = new URL(destination!);
+                    const previous = davFiles.get(target.pathname);
+                    if (!previous || req.headers.if !== `<${target.pathname}${target.search}> (["${previous.modified}"])`) {
+                        res.writeHead(412).end();
+                        return;
+                    }
                     davFiles.delete(pathname);
-                    davPut(new URL(destination!).pathname, file.data);
+                    davPut(target.pathname, file.data);
                     res.writeHead(201).end();
                 } else if (req.method === 'DELETE') {
                     davFiles.delete(pathname);
@@ -440,7 +446,7 @@ test('full mode saves each change to WebDAV on its own', async () => {
     expect(put.createOnly).toBe('*');
     expect(move.path).toBe(put.path);
     expect(new URL(move.destination!).pathname).toBe('/vault.kdbx');
-    expect(move.condition).toBe('<' + move.destination + '> ([' + originalTag + '])');
+    expect(move.condition).toBe('</vault.kdbx> ([' + originalTag + '])');
     expect(davRequests.at(-1)).toMatchObject({ method: 'GET', path: '/vault.kdbx' });
     expect(put.auth).toBe(`Basic ${btoa('alice:secret')}`);
     expect(move.auth).toBe(put.auth);
