@@ -19,6 +19,7 @@ test('a Node author can package a theme offline and an operator can stage a sign
             return result.stdout.toString().trim();
         }
         run('init', 'example.test');
+        expect(await readFile(join(work, 'extension.mjs'), 'utf8')).toStartWith('// @ts-check\n');
         expect(run('check')).toContain('example.test 1.0.0');
         const preview = await readFile(join(work, run('preview')), 'utf8');
         expect(preview).toContain("default-src 'none'");

@@ -20,7 +20,7 @@ npx --no-install kwx preview
 npx --no-install kwx pack
 ```
 
-Edit `extension.mjs` to change the theme. Each pair provides six hex colors for light and dark mode. The local preview uses sample entries. The app reads colors and package information from the exported JSON. Theme packages have no access to vault data or network APIs.
+Edit `extension.mjs` to change the theme. The generated file uses `// @ts-check` to show type errors in supported editors. Each pair provides six hex colors for light and dark mode. The local preview uses sample entries. The app reads colors and package information from the exported JSON. Theme packages have no access to vault data or network APIs.
 
 ## Serve a signed theme directory
 

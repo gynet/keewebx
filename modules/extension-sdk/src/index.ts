@@ -1,6 +1,6 @@
-import { validateThemePack, validateThemePair, type ThemePack, type ThemePair } from '../../extension-contract/src/theme-pack';
+import { validateThemePack, validateThemePair, type ThemePack, type ThemePair } from '../../extension-contract/src/theme-pack.js';
 
-export type { ThemeColors, ThemePack, ThemePair } from '../../extension-contract/src/theme-pack';
+export type { ThemeColors, ThemePack, ThemePair } from '../../extension-contract/src/theme-pack.js';
 
 export function defineExtension(pack: ThemePack): ThemePack {
     return validateThemePack(pack);

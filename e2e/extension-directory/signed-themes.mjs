@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { generateKeyPairSync } from 'node:crypto';
 import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -20,6 +21,7 @@ try {
     execFileSync('bun', ['run', '--filter', '@keewebx/sdk', 'build'], { cwd: repo, stdio: 'inherit' });
     const { default: pack } = await import('../../modules/extension-sdk/examples/tide.mjs');
     const sdk = join(repo, 'modules/extension-sdk');
+    const tsc = createRequire(join(sdk, 'package.json')).resolve('typescript/bin/tsc');
     const npmEnv = { ...process.env, npm_config_offline: 'true' };
     const [{ filename }] = JSON.parse(execFileSync('npm', ['pack', '--json', '--ignore-scripts', '--pack-destination', work],
         { cwd: sdk, env: npmEnv, encoding: 'utf8' }));
@@ -33,10 +35,22 @@ try {
         await mkdir(cwd);
         await writeFile(join(cwd, 'package.json'), JSON.stringify({ name, private: true }));
         execFileSync('npm', ['install', '--ignore-scripts', '--no-audit', '--no-fund', join(work, filename)], { cwd, env: npmEnv });
+        await writeFile(join(cwd, 'type-check.mts'), [
+            "import theme from './extension.mjs';",
+            "import { themePair, type ThemePack } from '@keewebx/sdk';",
+            'const pack: ThemePack = theme;',
+            "export const contribution: 'theme.pair' = pack.contributes[0].kind;",
+            '// @ts-expect-error A theme pair needs both palettes.',
+            "themePair({ id: 'incomplete', name: 'Incomplete palette' });",
+        ].join('\n') + '\n');
         return async theme => {
             const run = (...args) => node(join(cwd, 'node_modules/@keewebx/sdk/dist/cli.js'), cwd, ...args);
             await writeFile(join(cwd, 'extension.mjs'),
                 "import { defineExtension } from '@keewebx/sdk';\nexport default defineExtension(" + JSON.stringify(theme) + ");\n");
+            for (const [module, resolution] of [['NodeNext', 'NodeNext'], ['ESNext', 'Node']]) {
+                node(tsc, cwd, '--noEmit', '--strict', '--allowJs', '--checkJs',
+                    '--module', module, '--moduleResolution', resolution, '--target', 'ES2020', 'type-check.mts');
+            }
             run('check');
             const file = join(cwd, run('pack'));
             const entry = JSON.parse(review('directory-entry', file, theme.author));

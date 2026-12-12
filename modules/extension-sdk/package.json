@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "license": "MIT",
+  "types": "./dist/types/extension-sdk/src/index.d.ts",
   "exports": {
     ".": {
       "types": "./dist/types/extension-sdk/src/index.d.ts",

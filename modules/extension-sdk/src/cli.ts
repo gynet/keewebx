@@ -21,7 +21,7 @@ function template(id: string): string {
         schemaVersion: 1, apiVersion: 1, id, version: '1.0.0', name: 'My theme', author: 'Your name', license: 'MIT',
         contributes: [{ kind: 'theme.pair', id: 'main', name: 'My theme', dark: exampleDark, light: exampleLight }]
     });
-    return "import { defineExtension } from '@keewebx/sdk';\n\nexport default defineExtension(" +
+    return "// @ts-check\nimport { defineExtension } from '@keewebx/sdk';\n\nexport default defineExtension(" +
         JSON.stringify(pack, null, 4) + ');\n';
 }
 
