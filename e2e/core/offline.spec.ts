@@ -5,6 +5,7 @@ import * as path from 'path';
 import { AddressInfo } from 'net';
 import * as kdbx from '../../modules/db/lib';
 import { argon2 } from '../../modules/db/test/test-support/argon2';
+import { activateVaultUtility } from './vault-utilities';
 
 const DIST = path.resolve(process.env.KEEWEBX_OFFLINE_DIST || path.join(__dirname, '../../dist'));
 const CLASSIC_DIST = process.env.KEEWEBX_CLASSIC_UPGRADE_DIST;
@@ -86,8 +87,8 @@ async function unlock(page: Page, classic = false) {
     await expect(page.locator(classic ? '.list__item' : '.entry-row').filter({ hasText: title })).toBeVisible({ timeout: 20000 });
 }
 
-async function openFile(page: Page, classic = false) {
-    const file = { name: 'offline.kdbx', mimeType: 'application/octet-stream', buffer: vault };
+async function openFile(page: Page, classic = false, buffer = vault) {
+    const file = { name: 'offline.kdbx', mimeType: 'application/octet-stream', buffer };
     if (classic) {
         // Intercept before opening the native picker, including in headless Firefox.
         const chooser = page.waitForEvent('filechooser');
@@ -234,6 +235,36 @@ test('a Classic release upgrades in place and reopens its encrypted browser copy
     await context.setOffline(true);
     await upgraded.reload();
     await unlock(upgraded);
+});
+
+test('the archived Classic release opens a KDBX exported by the current app', async ({ page, browser }) => {
+    test.skip(!CLASSIC_DIST, 'Set KEEWEBX_CLASSIC_UPGRADE_DIST to the extracted Classic release archive.');
+    const exportedUsername = 'portable-export-user';
+    await page.goto(origin + '/next.html');
+    await openFile(page);
+    await page.locator('.entry-row').filter({ hasText: title }).click();
+    await page.getByRole('button', { name: 'Edit', exact: true }).click();
+    const editor = page.locator('.entry-editor');
+    await editor.getByLabel('Username', { exact: true }).fill(exportedUsername);
+    await editor.getByRole('button', { name: 'Save', exact: true }).click();
+    await activateVaultUtility(page, 'Settings');
+    await page.getByRole('tab', { name: 'Database', exact: true }).click();
+    const pending = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Download KDBX', exact: true }).click();
+    const download = await pending;
+    const bytes = await fs.promises.readFile(await download.path());
+    await page.close();
+
+    classicBuild = true;
+    const fresh = await browser.newContext();
+    try {
+        const archived = await fresh.newPage();
+        await archived.goto(origin + '/classic.html');
+        await openFile(archived, true, bytes);
+        await archived.locator('.list__item').filter({ hasText: title }).click();
+        const username = archived.locator('.details__field-value').and(archived.getByText(exportedUsername, { exact: true }));
+        await expect(username).toBeVisible();
+    } finally { await fresh.close(); }
 });
 
 test('the default app and demo recover while a Classic vault is still open', async ({ page, context }) => {

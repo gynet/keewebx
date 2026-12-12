@@ -182,31 +182,6 @@ test.describe('New encrypted KDBX export', () => {
         });
     }
 
-    test('Classic opens a New download without relying on the New browser cache', async ({ page, browser }) => {
-        const source = await fixture();
-        await openBytes(page, source);
-        await editEntry(page);
-        await expect(page.locator('#sync-state')).toHaveText('Up to date', { timeout });
-        await openSettings(page);
-        const exported = await downloadBytes(page);
-        const fresh = await browser.newContext({ baseURL: new URL(page.url()).origin });
-        try {
-            const classic = await fresh.newPage();
-            await classic.goto('/index.html?ui=classic');
-            const chooser = classic.waitForEvent('filechooser');
-            await classic.locator('#open__icon-open').click();
-            await (await chooser).setFiles({ name: exported.name, mimeType: 'application/octet-stream', buffer: exported.data });
-            await classic.locator('.modal button[data-result="ok"]').click();
-            await expect(classic.locator('.open__pass-input')).not.toHaveAttribute('readonly', '');
-            await classic.locator('.open__pass-input').fill(password);
-            await classic.locator('.open__pass-enter-btn').click();
-            const row = classic.locator('.list__item').filter({ hasText: updatedTitle });
-            await expect(row).toBeVisible({ timeout });
-            await row.click();
-            await expect(classic.locator('.details__header-title')).toHaveText(updatedTitle);
-        } finally { await fresh.close(); }
-    });
-
     for (const draft of ['database', 'entry'] as const) {
         test(`flushes an unsaved ${draft} draft into the downloaded bytes`, async ({ page, browser }) => {
             const source = await fixture();
