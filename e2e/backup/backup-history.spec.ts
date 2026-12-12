@@ -209,10 +209,12 @@ test('a build with the preview disabled still recovers snapshots on the same ori
 });
 
 test('a browser quota error gives recovery guidance and preserves the saved backup', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 568 });
     await page.goto('/next.html');
     await unlock(page);
     await openHistory(page);
-    await capture(page, 1);
+    const retained = 6;
+    for (let count = 1; count <= retained; ++count) await capture(page, count);
     await page.evaluate(() => {
         const add = IDBObjectStore.prototype.add;
         IDBObjectStore.prototype.add = function (...args: Parameters<IDBObjectStore['add']>) {
@@ -222,15 +224,15 @@ test('a browser quota error gives recovery guidance and preserves the saved back
     });
 
     await button(page, 'Create backup').click();
-    await expect(history(page).getByRole('alert')).toHaveText(
-        'Backup storage is full or this vault is too large. Download copies before removing any versions.'
-    );
-    await expect(versions(page)).toHaveCount(1);
+    const alert = history(page).getByRole('alert');
+    await expect(alert).toHaveText('Backup storage is full or this vault is too large. Download copies before removing any versions.');
+    await expect(alert).toBeInViewport({ ratio: 1 });
+    await expect(versions(page)).toHaveCount(retained);
 
     await page.reload();
     await openHistory(page, true);
-    await expect(versions(page)).toHaveCount(1);
-    await button(page, 'Recover').click();
+    await expect(versions(page)).toHaveCount(retained);
+    await versions(page).last().getByRole('button', { name: 'Recover', exact: true }).click();
     await recovery(page).getByLabel('Master password', { exact: true }).fill(password);
     await recovery(page).getByLabel('Key file', { exact: true }).setInputFiles(keyFile(key));
     await button(page, 'Verify backup').click();

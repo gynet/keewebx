@@ -140,6 +140,8 @@ export function BackupHistory({ model, heading }: {
                 </div> : <p class="muted">{t('Open a vault to create a backup.')}</p>)}
             {model.settings.disableOfflineStorage && !expired &&
                 <p class="muted">{t('Browser storage is disabled. You can still download existing backups.')}</p>}
+            {message && <p role="status">{message}</p>}
+            {error && !action && <p class="extension-error" role="alert">{error}</p>}
             <h3 class="group-title">{t('Saved versions')}</h3>
             {versions?.length ? <ul class="backup-history__versions">
                 {versions.map(version => {
@@ -159,8 +161,6 @@ export function BackupHistory({ model, heading }: {
             </ul> : versions ? <p class="muted">{t('No backups in this browser.')}</p>
                 : <button type="button" class="pill" disabled={busy} onClick={() => void perform(reload)}>{t('Load backups')}</button>}
         </>}
-        {message && <p role="status">{message}</p>}
-        {error && !action && <p class="extension-error" role="alert">{error}</p>}
         {action?.kind === 'download' && canExport &&
             <RecoverBackup model={model} version={action.version} cancel={() => setAction(undefined)} />}
         {action?.kind === 'remove' && canExport && <PromptDialog title={t('Remove encrypted backup?')} icon="trash"
