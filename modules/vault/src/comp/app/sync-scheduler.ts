@@ -13,6 +13,7 @@ import {
     linkedFileMissing, linkedFilePermission, linkedFileStorage
 } from 'storage/linked-local-file';
 import { webDavMoveRejected } from 'storage/webdav-errors';
+import { windowMessageTargetOrigin } from 'util/window-message-origin';
 
 export type SyncState = 'saved' | 'pending' | 'syncing' | 'offline' | 'error';
 
@@ -167,9 +168,7 @@ function postToWindow(summary: SyncStateSummary): void {
     if (typeof window === 'undefined' || typeof window.postMessage !== 'function') {
         return;
     }
-    // file:// pages have an opaque origin, which postMessage does not accept.
-    const target = location.origin === 'null' ? '*' : location.origin;
-    window.postMessage({ kwSyncState: summary }, target);
+    window.postMessage({ kwSyncState: summary }, windowMessageTargetOrigin());
 }
 
 export { SyncScheduler };

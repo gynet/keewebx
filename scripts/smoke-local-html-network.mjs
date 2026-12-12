@@ -72,6 +72,12 @@ try {
                         localStorage.setItem('appSettings', JSON.stringify({ checkPasswordsOnHIBP: false, showFavicons: false }));
                         window.policyViolations = [];
                         window.serviceWorkerRegistrations = [];
+                        window.connectState = [];
+                        window.addEventListener('message', event => {
+                            if (event.source !== window) return;
+                            if (event.data?.kwConnect === 'state') window.connectState.push(event.data.action);
+                            if (event.data?.kwSyncState) window.localSyncState = event.data.kwSyncState.state;
+                        });
                         document.addEventListener('securitypolicyviolation', event => window.policyViolations.push(event.effectiveDirective));
                         if (navigator.serviceWorker) {
                             const register = navigator.serviceWorker.register.bind(navigator.serviceWorker);
@@ -94,6 +100,19 @@ try {
                     await page.locator('#open-demo').click();
                     await expect(page.locator('.entry-row').first()).toBeVisible({ timeout: 30000 });
                     await expect(page.locator('[aria-label="App update"]')).toHaveCount(0);
+                    await expect.poll(() => page.evaluate(() => window.connectState), {
+                        message: 'The local document receives the unlock notification'
+                    }).toContain('database-unlocked');
+                    await expect.poll(() => page.evaluate(() => window.localSyncState), {
+                        message: 'The local document receives the sync state'
+                    }).toBe('saved');
+                    await page.evaluate(() => {
+                        window.connectState.length = 0;
+                        window.postMessage({ kwConnect: 'get-state' }, '*');
+                    });
+                    await expect.poll(() => page.evaluate(() => window.connectState), {
+                        message: 'The local document replies to a same-window state request'
+                    }).toContain('database-unlocked');
                     assert.deepEqual(requests, [], 'Local startup must skip server/version checks and startup configuration');
                     assert.deepEqual(await page.evaluate(() => window.serviceWorkerRegistrations), [], 'Local startup must not register a service worker');
 

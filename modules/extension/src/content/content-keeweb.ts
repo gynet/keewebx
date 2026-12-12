@@ -30,19 +30,16 @@ if (!window.kwConnectBridgeInstalled) {
             return;
         }
 
-        // On file:// in Firefox, location.origin is the string "null"
-        // (opaque origin). postMessage rejects "null" as targetOrigin
-        // (HTML spec: not a valid URL) — we fall back to "*" and
-        // additionally require `e.source === window` so the message is
-        // provably from our own document.
-        const isOpaqueOrigin = location.origin === 'null';
-        const targetOrigin = isOpaqueOrigin ? '*' : window.location.origin;
+        // A file document can report "file://" through location.origin while
+        // postMessage treats its origin as opaque. Both ends check the source window.
+        const { protocol, origin } = window.location;
+        const targetOrigin = protocol === 'file:' || origin === 'null' ? '*' : origin;
 
         const onWindowMessage = (e: MessageEvent) => {
             if (e.source !== window) {
                 return;
             }
-            if (!isOpaqueOrigin && e.origin !== location.origin) {
+            if (targetOrigin !== '*' && e.origin !== targetOrigin) {
                 return;
             }
             const data = e?.data as KeeWebConnectTabMessage;

@@ -2,6 +2,7 @@ import type { AppModel } from 'models/app-model';
 import type { ProtocolAccess } from './protocol-access';
 import type { ProtocolUi } from './protocol-ui';
 import { Logger } from 'util/logger';
+import { windowMessageTargetOrigin } from 'util/window-message-origin';
 import { storageKey } from 'comp/settings/storage-namespace';
 import {
     ProtocolImpl,
@@ -80,7 +81,7 @@ interface BrowserWindowMessageEventData {
 
 function announceAccess(open: boolean): void {
     const action = open ? 'database-unlocked' : 'database-locked';
-    try { postMessage({ kwConnect: 'state', action }, location.origin === 'null' ? '*' : location.origin); }
+    try { postMessage({ kwConnect: 'state', action }, windowMessageTargetOrigin()); }
     catch (error) { logger.error('Error posting browser extension state', error); }
 }
 
@@ -156,15 +157,11 @@ const BrowserExtensionConnector = {
     },
 
     browserWindowMessage(e: MessageEvent<BrowserWindowMessageEventData>): void {
-        // On file:// in Firefox, location.origin is the string "null"
-        // (opaque origin). We still require same-window (`e.source ===
-        // window`), which is a strong enough guarantee: a message from
-        // the extension's content script injected into this document
-        // will always match.
         if (!this.started || e.source !== window) {
             return;
         }
-        if (location.origin !== 'null' && e.origin !== location.origin) {
+        const targetOrigin = windowMessageTargetOrigin();
+        if (targetOrigin !== '*' && e.origin !== targetOrigin) {
             return;
         }
         if (e.data?.kwConnect === 'get-state') { this.sendLockState(); return; }
@@ -312,13 +309,7 @@ const BrowserExtensionConnector = {
         else delete response.kwConnection;
         if (requestId && attempt) { response.kwRequest = requestId; response.kwAttempt = attempt; response.kwReceipt = 1; }
         else { delete response.kwRequest; delete response.kwAttempt; delete response.kwReceipt; }
-        // On file:// in Firefox, location.origin is "null" which
-        // postMessage rejects as targetOrigin. Fall back to "*" —
-        // the content script's window-message listener additionally
-        // validates `e.source === window` to prevent cross-document
-        // leaks.
-        const targetOrigin = location.origin === 'null' ? '*' : window.location.origin;
-        try { postMessage(response, targetOrigin); }
+        try { postMessage(response, windowMessageTargetOrigin()); }
         catch (error) { logger.error('Error posting browser extension response', error); }
     },
 
