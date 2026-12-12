@@ -133,6 +133,15 @@ test('two encrypted versions survive reload and preview expiry, with offline ver
 
 test('a build with the preview disabled still recovers snapshots on the same origin', async ({ page, browser }) => {
     await page.goto('/next.html');
+    await openHistory(page, true);
+    await expect(history(page)).toContainText('No backups in this browser.');
+    const archiveExists = await page.evaluate(async () => {
+        if (typeof indexedDB.databases !== 'function') return false;
+        return (await indexedDB.databases()).some(({ name }) => name === 'backup-history');
+    });
+    expect(archiveExists).toBe(false);
+    await button(page, 'Back to vault').click();
+
     await unlock(page);
     await openHistory(page);
     await capture(page, 1);
