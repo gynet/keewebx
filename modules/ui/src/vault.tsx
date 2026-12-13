@@ -34,7 +34,8 @@ import { SidebarToggle, SidebarPanelIcon, useSidebarCollapse } from './sidebar-c
 import { t } from './i18n';
 import { ThemeToggle } from './theme';
 import { confirmDiscardDrafts, hasPendingDrafts, savePendingDrafts } from './pending-drafts';
-import { useDeviceSyncProgress } from './extensions/device-sync/runtime';
+import { useDeviceSyncEnabled } from './extensions/device-sync/runtime';
+import { VaultDeviceStatus } from './extensions/device-sync/vault-status';
 import { webDavSyncFailed } from './extensions/webdav/webdav-sync-alert';
 import { Notes } from './notes';
 import { safeWebsiteUrl } from './website-url';
@@ -328,12 +329,12 @@ export function Vault(props: {
     // Keep an inline draft mounted if a remote deletion/filter change removes its row.
     // Save checks membership and rejects the conflict; the user can copy or discard it.
     const entry = liveEntry ?? (retainedEntry.current && retainedEntry.current.id === selected && (retainedEntry.current.file as FileModel).active && hasPendingDrafts((retainedEntry.current.file as FileModel).id) ? retainedEntry.current : null);
-    const progress = useDeviceSyncProgress(model);
-    const deviceStatus = (file: FileModel) => {
-        const result = progress(file);
-        return result && <span class="side__vault-location">{t('P2P · {} of {} confirmed', String(result.count), String(result.total))}</span>;
-    };
+    const syncEnabled = useDeviceSyncEnabled(model);
+    const deviceStatus = (file: FileModel) => syncEnabled && <VaultDeviceStatus model={model} file={file} />;
     const sync = files.length === 1 ? fileSyncState(files[0]) : model.syncScheduler.summary().state;
+    const browserCopy = (file: FileModel) => syncEnabled && !file.storage && !file.demo;
+    const browserSaved = sync === 'saved' && files.every(browserCopy);
+    const unsavedDraft = browserSaved && files.some(file => hasPendingDrafts(file.id));
     const groups: GroupLike[] = files.flatMap(
         (file) => Array.from(file.groups).flatMap((root) =>
             ((root as unknown as GroupLike).items ?? []).filter((group) => group.visible !== false))
@@ -551,31 +552,31 @@ export function Vault(props: {
                     <Mark size={30} />
                     <span class="side__vault-text">
                         <span class="side__vault-name">{files.map((f) => kdbxName(f.name)).join(', ')}</span>
-                        {location && <span class="side__vault-location">{location}</span>}
-                        <span class={`sync sync--${sync}`} id="sync-state">
+                        {location && !browserSaved && <span class="side__vault-location">{location}</span>}
+                        <span class={`sync sync--${unsavedDraft ? 'pending' : sync}`} id="sync-state">
                             <span class="sync__dot" />
-                            {sync === 'saved' && files.some(progress) && files.every(f => !f.storage) ?
-                                t('Saved in browser') : t(SYNC_LABELS[sync] ?? sync)}
+                            {unsavedDraft ? t('Unsaved draft') : browserSaved ? t('Saved in browser') : t(SYNC_LABELS[sync] ?? sync)}
                         </span>
-                        {files.length === 1 && deviceStatus(files[0])}
                         {files.length === 1 && <LocalFileLink key={files[0].id} model={model} file={files[0]} />}
                     </span>
                     {!mobile && <SidebarToggle collapsed={sidebar.collapsed} toggle={sidebar.toggle} controls="vault-sidebar-content" label={t('folders panel')} />}
                 </div>
                 <div id="vault-sidebar-content" class="side__content">
+                {allFiles.length === 1 && deviceStatus(allFiles[0])}
                 {allFiles.length > 1 && <section class="open-vaults" aria-label={t('Open vaults')}>
                     {allFiles.map(file => <div class="open-vaults__item" key={file.id} data-vault-id={file.id}>
                         <button type="button" class="open-vaults__select" aria-pressed={scopeId === file.id} onClick={() => switchVault(file.id)}>
                             <span>{vaultLabel(file)}</span>
-                            {!file.demo && <span class="side__vault-location">{localVaultLocation(file.storage)}</span>}
+                            {!file.demo && !(browserCopy(file) && fileSyncState(file) === 'saved') &&
+                                <span class="side__vault-location">{localVaultLocation(file.storage)}</span>}
                             <span role="status">{hasPendingDrafts(file.id) ? t('Unsaved draft') : fileSyncState(file) === 'pending' ? t('Unsaved changes') :
-                                fileSyncState(file) === 'saved' && progress(file) ? t('Saved in browser') : t(SYNC_LABELS[fileSyncState(file)])}</span>
-                            {deviceStatus(file)}
+                                fileSyncState(file) === 'saved' && browserCopy(file) ? t('Saved in browser') : t(SYNC_LABELS[fileSyncState(file)])}</span>
                         </button>
                         <EntryActions compact label={t('Database actions for {}', vaultLabel(file))} title={t('Database actions for {}', vaultLabel(file))}>
                             <button type="button" aria-disabled={saving.includes(file.id)} onClick={() => void saveFile(file)} aria-label={t('Save {}', vaultLabel(file))}>{t('Save database')}</button>
                             <button type="button" onClick={() => { closeNavigation(); props.onCloseVault?.(file); }} aria-label={t('Close {}', vaultLabel(file))}>{t('Close database')}</button>
                         </EntryActions>
+                        {deviceStatus(file)}
                     </div>)}
                 </section>}
                 <NavRow icon="grid" label={t('All items')} on={!Object.values(filter).some(Boolean)} onClick={() => changeFilter({})} />

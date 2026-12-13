@@ -35,3 +35,49 @@
 .device-sync button.link { padding: 3px 0; color: var(--kx-link); }
 .device-sync .cardlist__row { padding: 6px 0; }
 .device-sync .cardlist__row small { display: block; }
+
+.open-vaults__item:has(.vault-p2p) { flex-wrap: wrap; }
+.open-vaults__item > .vault-p2p { flex-basis: 100%; }
+.vault-p2p {
+    min-width: 0;
+    font-size: 12px;
+    color: var(--kx-muted);
+    overflow-wrap: anywhere;
+}
+.side__content > .vault-p2p { margin: 0 6px 10px; }
+.vault-p2p summary {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 32px;
+    padding: 0 5px;
+    list-style: none;
+    cursor: pointer;
+    color: var(--kx-link);
+    border-radius: 6px;
+}
+.vault-p2p summary::-webkit-details-marker { display: none; }
+.vault-p2p summary:hover { background: var(--kx-bg); }
+.vault-p2p summary::after {
+    content: "";
+    width: 6px;
+    height: 6px;
+    margin-inline: auto 4px;
+    border-right: 1.5px solid;
+    border-bottom: 1.5px solid;
+    transform: rotate(45deg);
+}
+.vault-p2p[open] summary::after { transform: rotate(225deg); }
+.vault-p2p[data-status="confirmed"] summary { color: var(--kx-muted); }
+.vault-p2p[data-status="review"] summary { color: var(--kx-error); }
+.vault-p2p > div {
+    max-height: 30vh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 2px 6px 6px;
+}
+.vault-p2p > div > div { display: grid; gap: 3px; padding-block: 5px; }
+.vault-p2p strong { color: var(--kx-text); }
+.vault-p2p > div > div + div { border-top: 1px solid var(--kx-line); }
+.vault-p2p small { font-size: inherit; }
+@media (max-width: 760px) { .vault-p2p summary { min-height: 44px; } }

@@ -11,16 +11,16 @@ import { pair, route } from 'comp/device-sync/pairing';
 import { connect, Session } from 'comp/device-sync/session';
 import { allowed, clean, eligible, vaultHost, reviewPlan } from './host';
 import { addDevice, Device, devices, removeDevice, deviceIdentity, Peer, state, update } from './store';
+import type { ConnectionState } from './progress';
 import { readPreferences } from './services';
 import { trystero } from './trystero';
 
 const preference = storageKey('deviceSync.v1');
 const scope = (file: FileModel) => hash(encode('vault', file.db.getDefaultGroup().uuid.id).buffer);
-type Status = 'waiting' | 'syncing' | 'confirmed' | 'review' | 'failed';
 interface Link {
     file: FileModel;
     peer: Peer;
-    status: Status;
+    status: ConnectionState;
     session?: Session;
     retry?: number;
     timer?: number;
@@ -34,6 +34,7 @@ class Runtime {
     private permissions = new Permissions();
     private links = new Map<string, Link>();
     private generation = 0;
+    private receiptVersions = new WeakMap<FileModel, number>();
     private listeners = new Set<() => void>();
     private stopped = false;
     private loading = new Set<FileModel>();
@@ -45,13 +46,9 @@ class Runtime {
         this.listeners.add(fn);
         return () => { this.listeners.delete(fn); };
     }
-    status(file: FileModel, peer: Peer) { return this.links.get(this.index(file, peer.key))?.status; }
-    progress(file: FileModel) {
-        const links = [...this.links.values()].filter(link => link.file === file);
-        if (!this.config.enabled || !links.length || !eligible(this.model, file)) return;
-        const count = clean(this.model, file) ?
-            links.filter(link => link.status === 'confirmed' && link.stamp === file.editSeq).length : 0;
-        return { count, total: links.length };
+    status(file: FileModel, peer: Pick<Peer, 'key'>) { return this.links.get(this.index(file, peer.key))?.status; }
+    receiptVersion(file: FileModel) {
+        return this.generation + '/' + (this.receiptVersions.get(file) ?? 0);
     }
     configure(enabled: boolean, network: Network) {
         check(!enabled || allowed(this.model), 'disabled by policy');
@@ -188,6 +185,7 @@ class Runtime {
                 round = exchange(first, vaultHost(this.model, file, peer, verify), guard, link.session!.send, status => {
                     verify();
                     clearTimeout(link.timer);
+                    this.receiptVersions.set(file, (this.receiptVersions.get(file) ?? 0) + 1);
                     link.status = status;
                     link.stamp = file.editSeq;
                     round = undefined;
@@ -197,12 +195,14 @@ class Runtime {
             };
             link.session = connect(this.transport, config, me, vault, peer.key, {
                 check: verify, closed: fail,
-                async ready() {
+                ready: async () => {
                     link.changed = () => {
                         if (round || link.status !== 'confirmed') return;
                         link.stamp = file.editSeq;
                         if (first) void begin().catch(fail);
                         else {
+                            link.status = 'syncing';
+                            this.notify();
                             watch();
                             void link.session!.send(['changed']).catch(fail);
                         }
@@ -285,11 +285,11 @@ export function runtime(model: AppModel) {
     if (!installations.has(model)) installations.set(model, new Runtime(model, trystero));
     return installations.get(model)!;
 }
-export function useDeviceSyncProgress(model: AppModel) {
+export function useDeviceSyncEnabled(model: AppModel) {
     const sync = runtime(model);
     const [, refresh] = useState(0);
     useEffect(() => sync.subscribe(() => refresh(n => n + 1)), [sync]);
-    return (file: FileModel) => sync.progress(file);
+    return sync.config.enabled;
 }
 export function useDeviceSync(model: AppModel) {
     useEffect(() => runtime(model).attach(), [model]);

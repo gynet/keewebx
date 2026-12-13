@@ -6,7 +6,6 @@ import jsQR from 'jsqr';
 import { useLinkedFileName } from '../../database-details';
 import { linkedFilePermission, linkedFileStorage } from 'storage/linked-local-file';
 import { getSessionAccess } from 'comp/app/session-access';
-import { hash } from 'comp/device-sync/identity';
 import { newInvitation } from 'comp/device-sync/pairing';
 import type { AppModel } from 'models/app-model';
 import type { FileModel } from 'models/file-model';
@@ -15,7 +14,8 @@ import { t } from '../../i18n';
 import { allowed, clean, eligible } from './host';
 import { runtime } from './runtime';
 import { defaultNetwork, parseServices, serviceFields } from './services';
-import { devices, Device, saved, state, VaultState } from './store';
+import { devices, Device, state } from './store';
+import { deviceName, DeviceReceipt, useVaultReport } from './vault-status';
 import './settings.css';
 
 export const deviceSyncExtension = {
@@ -130,47 +130,26 @@ function Pairing({ model }: { model: AppModel }) {
     </div>;
 }
 
-export function deviceName(device: Device) {
-    return device.name || t('Device {}', device.key.slice(-6));
-}
-
-function SyncVault({ model, file, version, list }: Props & { version: number; list: Device[] }) {
+function SyncVault({ model, file, list }: Props & { list: Device[] }) {
     const sync = runtime(model);
-    const [record, setRecord] = useState<VaultState>({ peers: [] });
-    const [head, setHead] = useState('');
     const [error, setError] = useState(false);
-    const ready = clean(model, file);
-    useEffect(() => {
-        let active = true;
-        void state(file.id).then(async value => {
-            const current = ready && value.peers.length ? await saved(file.id).then(hash) : '';
-            if (active) { setHead(current); setRecord(value); }
-        }).catch(() => { if (active) setError(true); });
-        return () => { active = false; };
-    }, [file, file.editSeq, ready, version]);
+    const report = useVaultReport(model, file);
+    const { selected, synced, confirmed, ready } = report;
     const label = vaultDisplayName(model, file);
-    const peers = record.peers.filter(peer => !peer.paused);
-    const synced = peers.filter(p => p.confirmed).length;
-    const confirmed = peers.filter(p => ready && head && p.head === head && !p.pending).length;
     return <section aria-label={label}>
         <h3>{label}</h3>
-        {!peers.length ? <small class="muted">{t('Browser storage · P2P off')}</small> :
-            <small role="status">{t('{} selected · {} synced before · {} confirmed this version', String(peers.length), String(synced), String(confirmed))}</small>}
+        {!selected.length ? <small class="muted">{t('Browser storage · P2P off')}</small> :
+            <small role="status">{t('{} selected · {} synced before · {} confirmed this version', String(selected.length), String(synced), String(confirmed.length))}</small>}
         {!ready && <p>{t('Save changes in browser storage before syncing.')}</p>}
         {list.map(device => {
-            const peer = record.peers.find(p => p.key === device.key);
-            const status = peer && sync.status(file, peer);
-            const message = !peer ? '' : peer.paused ? t('Paused') : peer.pending ? t('Review changes in the vault') :
-                !sync.config.enabled ? t('Paused') : !ready ? t('Unsaved changes') :
-                status === 'failed' ? t('Could not sync. Retrying…') : status === 'syncing' ? t('Syncing…') :
-                peer.head === head ? t('Current version confirmed') : t('Waiting for the other device');
+            const peer = report.peers.find(p => p.key === device.key);
             return <label class="cardlist__row" key={device.key}>
                 <span>{deviceName(device)}
-                    {message && <small class="muted">{message}</small>}
-                    {peer?.confirmed && <small class="muted">{t('Last confirmed {}', new Date(peer.confirmed).toLocaleString())}</small>}
+                    {peer && <DeviceReceipt model={model} file={file} peer={peer}
+                        confirmed={confirmed.includes(peer)} ready={ready} />}
                 </span>
                 <input type="checkbox" aria-label={t('Sync {} with {}', label, deviceName(device))}
-                    disabled={(!peer || peer.paused) && (!ready || !sync.config.enabled)}
+                    disabled={(!peer || peer.paused) && (!clean(model, file) || !sync.config.enabled)}
                     checked={!!peer && !peer.paused} onChange={event => {
                         const enabled = event.currentTarget.checked;
                         event.currentTarget.checked = !!peer && !peer.paused;
@@ -179,8 +158,13 @@ function SyncVault({ model, file, version, list }: Props & { version: number; li
                     }} />
             </label>;
         })}
-        {record.previous && <button type="button" class="link" onClick={() => download(label + '-previous.kdbx', record.previous!)}>{t('Download previous encrypted copy')}</button>}
-        {error && <p role="alert">{t('Could not update sync data. Check browser storage and try again.')}</p>}
+        {report.previous && <button type="button" class="link" onClick={() => {
+            void state(file.id).then(record => {
+                if (record.previous && eligible(model, file)) download(label + '-previous.kdbx', record.previous);
+                else setError(true);
+            }).catch(() => setError(true));
+        }}>{t('Download previous encrypted copy')}</button>}
+        {(report.error || error) && <p role="alert">{t('Could not update sync data. Check browser storage and try again.')}</p>}
     </section>;
 }
 
@@ -271,6 +255,6 @@ export function DeviceSyncSettings({ model, onManageLocalFile }: { model: AppMod
         {list.length > 0 && files.some(file => !file.storage) &&
             <p>{t('Select the same vault on both devices. New vaults stay private until you select them.')}</p>}
         {!files.length && <p>{t('Open a writable vault in browser storage to pair devices.')}</p>}
-        {files.map(file => file.storage ? <ExistingStorage key={file.id} model={model} file={file} onManageLocalFile={onManageLocalFile} /> : <SyncVault key={file.id} model={model} file={file} version={version} list={list} />)}
+        {files.map(file => file.storage ? <ExistingStorage key={file.id} model={model} file={file} onManageLocalFile={onManageLocalFile} /> : <SyncVault key={file.id} model={model} file={file} list={list} />)}
     </div>;
 }

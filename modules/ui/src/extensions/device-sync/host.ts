@@ -21,10 +21,13 @@ export function eligible(model: AppModel, file: FileModel) {
     return allowed(model) && file.active && !(file as FileModel & { readOnly?: boolean }).readOnly && !file.demo && !file.storage && !file.chalResp &&
         model.files.get(file.id) === file && getSessionAccess(model).state === 'open';
 }
-export function clean(model: AppModel, file: FileModel) {
+export function hasSavedVersion(model: AppModel, file: FileModel) {
     const info = model.fileInfos.get(file.id);
     return eligible(model, file) && !!info && !info.storage && !info.cacheInvalid && !file.created && !file.dirty &&
-        !file.modified && !file.syncing && !file.syncError && !blocksVaultReplacement(file.id);
+        !file.modified && !file.syncing && !file.syncError;
+}
+export function clean(model: AppModel, file: FileModel) {
+    return hasSavedVersion(model, file) && !blocksVaultReplacement(file.id);
 }
 
 // The only layer with access to the unlocked database. Stage and re-open changes
