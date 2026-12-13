@@ -73,8 +73,7 @@ export const connectStyles = `
 .kwx-connect .kwx-connect__checkbox:focus-visible { outline: 2px solid var(--kwx-connect-accent); outline-offset: 2px; }
 .kwx-connect .kwx-connect__header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .kwx-connect .kwx-connect__title { display: flex; align-items: center; gap: 9px; margin: 0; font-size: 17px; font-weight: 650; line-height: 1.4; }
-.kwx-connect .kwx-connect__key { display: block; width: 23px; height: 23px; flex: 0 0 auto; }
-.kwx-connect .kwx-connect__title .kwx-connect__key { width: 20px; height: 20px; color: var(--kwx-connect-accent); }
+.kwx-connect :is(.kwx-connect__title, .kwx-connect__toggle) > svg { display: block; flex: 0 0 auto; pointer-events: none; }
 .kwx-connect .kwx-connect__close { flex: 0 0 44px; width: 44px; padding: 0; border: 0; background: transparent; font-size: 25px; }
 .kwx-connect .kwx-connect__tabs { display: flex; gap: 4px; margin: 12px 0; padding: 3px; border-radius: 12px; background: var(--kwx-connect-soft); }
 .kwx-connect .kwx-connect__tab { flex: 1; border: 0; background: transparent; color: var(--kwx-connect-muted); }
@@ -110,7 +109,7 @@ export const connectStyles = `
 .kwx-connect .kwx-connect__log-text { width: 100%; margin-top: 8px; padding: 8px; color: var(--kwx-connect-ink); background: var(--kwx-connect-soft); border: 1px solid var(--kwx-connect-line); border-radius: 8px; font: 16px monospace; }
 .kwx-connect .kwx-connect__error { margin: 8px 0; color: var(--kwx-connect-danger); font-size: 12px; overflow-wrap: anywhere; }
 .kwx-connect .kwx-connect__version { margin-top: 12px; color: var(--kwx-connect-muted); font-size: 11px; text-align: end; overflow-wrap: anywhere; }
-.kwx-connect .kwx-connect__toggle { width: 44px; height: 44px; padding: 10px; border: 0; border-radius: 14px; background: var(--kwx-connect-accent); color: var(--kwx-connect-on-accent); box-shadow: 0 4px 14px #1769e033; }
+.kwx-connect .kwx-connect__toggle { width: 44px; height: 44px; padding: 0; border: 0; border-radius: 14px; background: transparent; box-shadow: 0 4px 14px #1769e033; }
 .kwx-connect[data-mode="app"] .kwx-connect__toggle[data-draggable] { touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; }
 .kwx-connect[data-mode="app"] .kwx-connect__toggle[data-dragging] { cursor: grabbing; }
 .kwx-connect .kwx-connect__move-hint { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

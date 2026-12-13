@@ -140,7 +140,7 @@ async function start(): Promise<void> {
             if (!unlocked) {
                 host.lock();
                 if (authorizing) { generation++; authorizing = false; bridge.reset(); ui.action('authorize', { disabled: false }); }
-                if (!revoked && (authorized || attempted || appUnlocked === false)) ui.state(State.ReadyToConnect, 'Unlock a vault in this tab to use Connect.');
+                if (!revoked && (authorized || attempted || appUnlocked === false)) ui.state(State.ReadyToConnect, 'KeeWebX is locked. Unlock a vault in this tab to use Connect.');
                 attempted = false; authorized = false; return;
             }
             if (!authorized && !revoked && !authorizing && host.unlock()) {

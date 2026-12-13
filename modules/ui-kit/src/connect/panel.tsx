@@ -1,24 +1,9 @@
 /** @jsxImportSource preact */
+import { Mark } from '../brand-mark';
 import { AccountList } from './account-list';
 import { ConnectionSettings } from './connection-settings';
 import { ConnectionStatus } from './connection-status';
 import type { ConnectPanelProps } from './types';
-
-function KeyIcon() {
-    return (
-        <svg
-            class="kwx-connect__key"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.8"
-            aria-hidden="true"
-            focusable="false"
-        >
-            <path d="M15 3a6 6 0 0 0-5.5 8.4L3 18v3h3l1.5-1.5V17H10l2.6-2.6A6 6 0 1 0 15 3Z M16.5 6.5h.01" />
-        </svg>
-    );
-}
 
 export function ConnectPanel({
     state,
@@ -47,7 +32,7 @@ export function ConnectPanel({
             >
                 <header class="kwx-connect__header">
                     <h2 class="kwx-connect__title" id={`${idPrefix}-title`}>
-                        <KeyIcon />
+                        <Mark size={22} />
                         <span>KeeWebX Connect</span>
                     </h2>
                     <button
@@ -135,7 +120,7 @@ export function ConnectPanel({
                 ref={draggable ? launcherRef : undefined}
                 onClick={callbacks.onToggle}
             >
-                <KeyIcon />
+                <Mark size={44} />
             </button>
             {draggable && <span class="kwx-connect__move-hint" id={`${idPrefix}-move-hint`}>
                 Drag to move. When focused, use arrow keys to move, or Shift and arrow keys to move farther. Enter or Space opens Connect.

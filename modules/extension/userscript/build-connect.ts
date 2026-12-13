@@ -15,11 +15,13 @@ const result = await Bun.build({
 if (!result.success) throw new AggregateError(result.logs, 'Userscripts Connect build failed');
 const license = await readFile(path.join(import.meta.dir, '../../..', 'LICENSE'), 'utf8');
 const preactLicense = await readFile(path.join(import.meta.dir, '../node_modules/preact/LICENSE'), 'utf8');
+const icon = await readFile(path.join(import.meta.dir, '../../ui/assets/icons/favicon-32x32.png'));
 const metadata = `// ==UserScript==
 // @name         KeeWebX Connect (experimental)
 // @namespace    https://keewebx.app/
 // @version      ${CONNECT_VERSION}
 // @description  Authorize KeeWebX once and fill accounts on all websites using the existing encrypted Connect protocol. Experimental iOS Safari support.
+// @icon         data:image/png;base64,${icon.toString('base64')}
 // @match        https://*/*
 // @noframes
 // @run-at       document-idle

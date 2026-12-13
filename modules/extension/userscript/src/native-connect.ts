@@ -571,7 +571,7 @@ export class NativeRpc {
             this.assertCurrent();
         } else { this.keys = await managerCall(() => identity()); this.route = await approvedRoute(this.endpoint); this.assertCurrent(); }
         if (!this.direct && !useMailbox && this.route?.messagePort === 1) throw new Error('Connection settings are loading. Tap Find accounts or Test connection again to connect directly.');
-        if (!this.route || !this.keys || this.route.publicKey !== toBase64(this.keys.publicKey)) throw new Error('In your saved KeeWebX tab, unlock a vault and tap the floating key → Authorize Connect. Then retry here.');
+        if (!this.route || !this.keys || this.route.publicKey !== toBase64(this.keys.publicKey)) throw new Error('In your saved KeeWebX tab, unlock a vault and tap the floating KeeWebX icon → Authorize Connect. Then retry here.');
         const route = this.route;
         const waitOnPreferredMailbox = waitForWebsite && isIOSUserscripts() && this.recoveryAttempt?.mailbox;
         const allowAppVisit = onAppVisit && (!this.recoveryAttempt?.mailbox || waitOnPreferredMailbox) ? onAppVisit : undefined;

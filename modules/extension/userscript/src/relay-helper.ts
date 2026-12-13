@@ -24,7 +24,7 @@ export function startRelayHelper(endpoint: URL): void {
     };
     const discover = () => {
         cleanup();
-        if (!siteOrigin || !opener || opener.closed) { ui.state(State.Error, 'Open this connection page from the key icon on your login website.'); return; }
+        if (!siteOrigin || !opener || opener.closed) { ui.state(State.Error, 'Open this connection page from the KeeWebX icon on your login website.'); return; }
         relay = new RelayClientBridge(endpoint, siteOrigin, (state, count) => {
             if (state === 'searching') ui.state(State.Connecting, 'Finding existing KeeWebX tabs. Open the app tab you want to connect.');
             if (state === 'available') { clearTimeout(fallback); ui.state(State.ReadyToConnect, `Found ${count} KeeWebX tab(s). Confirm Connect this tab in the app you want to use.`); }

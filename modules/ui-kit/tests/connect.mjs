@@ -23,6 +23,7 @@ const resultsPath = path.resolve(process.env.CONNECT_COMPONENT_RESULTS ||
     path.join(os.tmpdir(), 'keewebx-connect-component-results.json'));
 const inputs = ['index.ts', 'panel.tsx', 'account-list.tsx', 'connection-settings.tsx',
     'connection-status.tsx', 'styles.ts', 'types.ts'].map(file => `modules/ui-kit/src/connect/${file}`);
+inputs.push('modules/ui-kit/src/brand-mark.tsx');
 const hashes = async () => Object.fromEntries(await Promise.all(inputs.map(async file => [
     file, createHash('sha256').update(await readFile(path.join(repo, file))).digest('hex')
 ])));
@@ -209,6 +210,8 @@ async function run() {
                             getComputedStyle(document.querySelector('#outside')).letterSpacing === '4px' &&
                             getComputedStyle(root.querySelector('[data-action=lookup]')).letterSpacing === 'normal' &&
                             controls.every(element => element.getBoundingClientRect().height >= 44) &&
+                            root.querySelector('.kwx-connect__title > svg[aria-hidden="true"]')?.getAttribute('width') === '22' &&
+                            root.querySelector('[data-action=toggle] > svg[aria-hidden="true"]')?.getAttribute('width') === '44' &&
                             box.x >= 0 && box.right <= innerWidth && box.bottom <= innerHeight;
                     });
                     await page.locator('[data-action=entry-0]').click();

@@ -13,7 +13,7 @@ export async function identity(create = false): Promise<{ publicKey: Uint8Array;
         if (toBase64(keys.publicKey) !== stored.publicKey) throw new Error('The userscript identity data is inconsistent.');
         return keys;
     }
-    if (!create) throw new Error('Open your KeeWebX tab, unlock a vault and tap the floating key → Authorize Connect.');
+    if (!create) throw new Error('Open your KeeWebX tab, unlock a vault and tap the floating KeeWebX icon → Authorize Connect.');
     const keys = sign.keyPair();
     await GM.setValue(KEY, { publicKey: toBase64(keys.publicKey), secretKey: toBase64(keys.secretKey) });
     return keys;
