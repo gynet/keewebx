@@ -1515,6 +1515,8 @@
   "Use at least one shared relay. Leave STUN blank for local networks. A direct connection may not work on every network.": "Verwenden Sie mindestens ein gemeinsames Relay. Für lokale Netzwerke kann STUN leer bleiben. Direkte Verbindungen sind nicht in allen Netzwerken möglich.",
   "Nostr relays (wss://)": "Nostr-Relays (wss://)",
   "STUN servers (stun:)": "STUN-Server (stun:)",
+  "Restore defaults": "Standardwerte wiederherstellen",
+  "Sync uses your saved services until you save these changes.": "Bis zum Speichern dieser Änderungen verwendet die Synchronisierung die bisher gespeicherten Dienste.",
   "Save connection services": "Verbindungsdienste speichern",
   "Check the server addresses and browser storage.": "Prüfen Sie die Serveradressen und den Browserspeicher.",
   "Paired devices": "Gekoppelte Geräte",

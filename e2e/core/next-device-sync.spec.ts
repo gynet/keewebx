@@ -86,6 +86,52 @@ async function pair(a: Page, b: Page) {
     await expect(button(b, 'Remove device')).toBeVisible();
 }
 
+test('enabling uses the displayed services and changing them releases the old relay', async ({ browser, baseURL }) => {
+    const server = relay();
+    const context = await browser.newContext({ baseURL, serviceWorkers: 'block' });
+    try {
+        await server.install(context);
+        const p = await context.newPage();
+        await p.goto('/next.html');
+        await open(p, await vault('Travel'));
+        await settings(p);
+        await p.getByText('Connection services', { exact: true }).click();
+        const relays = p.locator('.device-sync textarea').first();
+        const stun = p.locator('.device-sync textarea').last();
+        const toggle = p.getByLabel('Enable P2P sync');
+        const save = button(p, 'Save connection services');
+        const initial = [await relays.inputValue(), await stun.inputValue()];
+        await expect(toggle).not.toBeChecked();
+        await relays.fill('wss://custom.example.test/path');
+        await stun.fill('');
+        // No separate Save click before enabling. Pairing must never try the preset.
+        await toggle.check();
+        await button(p, 'Pair a device').click();
+        await expect.poll(() => [...server.addresses]).toEqual(['wss://custom.example.test/path']);
+        await relays.fill('wss://next.example.test');
+        await save.click();
+        await expect.poll(() => server.clients.size).toBe(0);
+        await button(p, 'Pair a device').click();
+        await expect.poll(() => [...server.clients.keys()].map(ws => ws.url())).toEqual(['wss://next.example.test/']);
+        await relays.fill('ws://insecure.example.test');
+        await toggle.uncheck();
+        await expect.poll(() => server.clients.size).toBe(0);
+        await toggle.click();
+        await expect(toggle).not.toBeChecked();
+        await expect(p.locator('.device-sync [role=alert]')).toBeVisible();
+        await button(p, 'Restore defaults').click();
+        expect([await relays.inputValue(), await stun.inputValue()]).toEqual(initial);
+        await save.click();
+        await expect(toggle).not.toBeChecked();
+        await toggle.check();
+        await button(p, 'Pair a device').click();
+        await expect.poll(() => [...server.clients.keys()].map(ws => ws.url()).sort())
+            .toEqual(initial[0].split('\n').map(url => new URL(url).href).sort());
+        await toggle.uncheck();
+        await expect.poll(() => server.clients.size).toBe(0);
+    } finally { await context.close(); }
+});
+
 test('one pairing, explicit vault consent, interruption, conflict review and locking', async ({ browser, baseURL }) => {
     test.setTimeout(120000);
     const [personal, work] = await Promise.all([vault('Personal'), vault('Work')]);
@@ -94,6 +140,17 @@ test('one pairing, explicit vault consent, interruption, conflict review and loc
     try {
         const pages = await Promise.all(contexts.map(async (context, i) => {
             await server.install(context);
+            await context.addInitScript(() => {
+                const counts: number[] = [];
+                Object.assign(window, { syncIceCounts: counts });
+                window.RTCPeerConnection = new Proxy(window.RTCPeerConnection, {
+                    construct(target, args) {
+                        const connection = new target(...args);
+                        counts.push(connection.getConfiguration().iceServers?.length ?? 0);
+                        return connection;
+                    }
+                });
+            });
             const p = await context.newPage();
             await p.goto('/next.html');
             await open(p, personal);
@@ -141,6 +198,11 @@ test('one pairing, explicit vault consent, interruption, conflict review and loc
         await both(p => activateVaultUtility(p, 'Lock'));
         await expect.poll(() => server.clients.size).toBe(0);
         expect([...server.addresses]).toEqual(['wss://relay.example.test/']);
+        await both(async p => {
+            const counts = await p.evaluate(() => (window as Window & { syncIceCounts: number[] }).syncIceCounts);
+            expect(counts.length).toBeGreaterThan(0);
+            expect(new Set(counts)).toEqual(new Set([0]));
+        });
     } finally { await Promise.all(contexts.map(context => context.close())); }
 });
 

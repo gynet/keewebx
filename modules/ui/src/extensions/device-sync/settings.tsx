@@ -14,6 +14,7 @@ import type { CoreExtension } from 'core-extensions/registry';
 import { t } from '../../i18n';
 import { allowed, clean, eligible } from './host';
 import { runtime } from './runtime';
+import { defaultNetwork, parseServices, serviceFields } from './services';
 import { devices, Device, saved, state, VaultState } from './store';
 import './settings.css';
 
@@ -208,13 +209,14 @@ export function DeviceSyncSettings({ model, onManageLocalFile }: { model: AppMod
     }, [model, version]);
     const [error, setError] = useState(false);
     const { enabled, network } = sync.config;
-    const [relays, setRelays] = useState(network.relays.join('\n'));
-    const [stun, setStun] = useState(network.stun.join('\n'));
+    const [draft, setDraft] = useState<ReturnType<typeof serviceFields>>();
+    const fields = draft ?? serviceFields(network);
     useEffect(() => sync.subscribe(() => repaint(n => n + 1)), [sync]);
-    function configure(on: boolean, save = false) {
-        const list = (value: string) => value.split(/\s+/).filter(Boolean);
+    function configure(on: boolean, apply = on) {
         try {
-            sync.configure(on, save ? { relays: list(relays), stun: list(stun) } : network);
+            // Enabling always uses the visible addresses. Pausing must work even with an invalid draft.
+            sync.configure(on, apply ? parseServices(fields) : network);
+            if (apply) setDraft(undefined);
             setError(false);
         } catch { setError(true); repaint(n => n + 1); }
     }
@@ -226,7 +228,10 @@ export function DeviceSyncSettings({ model, onManageLocalFile }: { model: AppMod
             <label class="cardlist__row">
                 <span>{t('Enable P2P sync')}</span>
                 <input type="checkbox" checked={enabled} disabled={!enabled && !allowed(model)}
-                    onChange={e => configure(e.currentTarget.checked)} />
+                    onChange={e => {
+                        configure(e.currentTarget.checked);
+                        e.currentTarget.checked = sync.config.enabled;
+                    }} />
             </label>
         </div>
         {!enabled && <small class="muted">{t('P2P sync is paused. Your pairings are saved.')}</small>}
@@ -234,10 +239,21 @@ export function DeviceSyncSettings({ model, onManageLocalFile }: { model: AppMod
             <summary>{t('Connection services')}</summary>
             <small class="muted">{t('Relays exchange encrypted connection details. STUN helps devices connect directly. These services can see your IP address and connection time, but never receive your vault or master password.')}</small>
             <p>{t('Use at least one shared relay. Leave STUN blank for local networks. A direct connection may not work on every network.')}</p>
-            <label>{t('Nostr relays (wss://)')}<textarea rows={2} value={relays} onInput={e => setRelays(e.currentTarget.value)} /></label>
-            <label>{t('STUN servers (stun:)')}<textarea rows={2} value={stun} onInput={e => setStun(e.currentTarget.value)} /></label>
-            <button type="button" class="pill" onClick={() => configure(enabled, true)}>{t('Save connection services')}</button>
+            <label>{t('Nostr relays (wss://)')}<textarea rows={2} value={fields.relays}
+                onInput={e => setDraft({ ...fields, relays: e.currentTarget.value })} /></label>
+            <label>{t('STUN servers (stun:)')}<textarea rows={2} value={fields.stun}
+                onInput={e => setDraft({ ...fields, stun: e.currentTarget.value })} /></label>
+            <div class="device-sync__actions">
+                <button type="button" class="pill" disabled={!draft} onClick={() => configure(enabled, true)}>
+                    {t('Save connection services')}
+                </button>
+                <button type="button" class="link" onClick={() => {
+                    setDraft(serviceFields(defaultNetwork()));
+                    setError(false);
+                }}>{t('Restore defaults')}</button>
+            </div>
         </details>
+        {draft && enabled && <small role="status">{t('Sync uses your saved services until you save these changes.')}</small>}
         {error && <p role="alert">{t('Check the server addresses and browser storage.')}</p>}
         {list.length > 0 && <section>
             <h3>{t('Paired devices')} ({list.length})</h3>
@@ -250,7 +266,7 @@ export function DeviceSyncSettings({ model, onManageLocalFile }: { model: AppMod
                 }}>{t('Remove device')}</button>
             </div>)}
         </section>}
-        {allowed(model) && enabled && model.files.hasOpenFiles() && (list.length ?
+        {allowed(model) && enabled && !draft && model.files.hasOpenFiles() && (list.length ?
             <details><summary>{t('Pair another device')}</summary><Pairing model={model} /></details> : <Pairing model={model} />)}
         {list.length > 0 && files.some(file => !file.storage) &&
             <p>{t('Select the same vault on both devices. New vaults stay private until you select them.')}</p>}

@@ -11,10 +11,10 @@ import { pair, route } from 'comp/device-sync/pairing';
 import { connect, Session } from 'comp/device-sync/session';
 import { allowed, clean, eligible, vaultHost, reviewPlan } from './host';
 import { addDevice, Device, devices, removeDevice, deviceIdentity, Peer, state, update } from './store';
+import { readPreferences } from './services';
 import { trystero } from './trystero';
 
 const preference = storageKey('deviceSync.v1');
-const defaults = { relays: ['wss://relay.damus.io', 'wss://nos.lol'], stun: ['stun:stun.l.google.com:19302'] };
 const scope = (file: FileModel) => hash(encode('vault', file.db.getDefaultGroup().uuid.id).buffer);
 type Status = 'waiting' | 'syncing' | 'confirmed' | 'review' | 'failed';
 interface Link {
@@ -27,13 +27,7 @@ interface Link {
     stamp?: number;
     changed?(): void;
 }
-function preferences() {
-    try {
-        const raw = JSON.parse(localStorage.getItem(preference) || 'null');
-        if (raw) return { enabled: raw.enabled === true, network: validateNetwork(raw.network) };
-    } catch { /* Invalid settings cannot authorize a connection. */ }
-    return { enabled: false, network: defaults };
-}
+const preferences = () => readPreferences(() => localStorage.getItem(preference));
 
 class Runtime {
     config = preferences();
