@@ -1,4 +1,5 @@
 import { h, render, Fragment, type JSX } from 'preact';
+import { CONNECT_SETTINGS_ID } from '../../../ui-kit/src/connect/app-server';
 import { ConnectPanel, connectStyles } from 'ui-kit/connect';
 import type { ActionState, ConnectAction, ConnectMode, ConnectTab, ConnectViewState } from 'ui-kit/connect';
 import type { BackendConnectionState } from '../../src/common/backend-connection-state';
@@ -29,6 +30,7 @@ export class ConnectUI {
     readonly host = document.createElement('div');
     private readonly shadow = this.host.attachShadow({ mode: 'closed' });
     private view: ConnectViewState;
+    private settings?: ShadowRoot;
     private panel?: HTMLElement;
     private panelStyle?: JSX.CSSProperties;
     private appDrag?: ConnectLauncherDrag;
@@ -63,6 +65,23 @@ export class ConnectUI {
         document.body.append(this.host);
         this.paint();
         this.appDrag?.reposition();
+        if (mode === 'app') {
+            // The App supplies only a mount point. It never supplies the URL,
+            // reads manager storage or sends authorization commands.
+            const mounts = new WeakMap<HTMLElement, ShadowRoot>();
+            const mount = () => {
+                const slot = document.getElementById(CONNECT_SETTINGS_ID);
+                if (!slot) { this.settings = undefined; return; }
+                if (slot === this.settings?.host) return;
+                try {
+                    this.settings = mounts.get(slot) ?? slot.attachShadow({ mode: 'closed' });
+                    mounts.set(slot, this.settings);
+                    this.paintSettings();
+                } catch { this.settings = undefined; } // The floating panel still works.
+            };
+            new MutationObserver(mount).observe(document.body, { childList: true, subtree: true });
+            mount();
+        }
         if (mode === 'app' && this.panel) new ResizeObserver(() => this.place()).observe(this.panel);
         if (mode === 'website') {
             const reposition = () => { if (this.field?.isConnected) this.place(); };
@@ -73,6 +92,7 @@ export class ConnectUI {
     }
 
     get address(): string { return this.view.address; }
+    set address(address: string) { this.update({ address }); }
     on(action: ConnectAction, handler: ActionHandler): void { this.actions.set(action, handler); }
     action(action: ConnectAction, patch: Partial<ActionState>): void {
         this.update({ actions: { ...this.view.actions, [action]: { ...this.view.actions[action], ...patch } } });
@@ -119,7 +139,39 @@ export class ConnectUI {
     }
 
     private update(patch: Partial<ConnectViewState>): void { this.view = { ...this.view, ...patch }; this.paint(); }
+    private readonly dispatch = (action: ConnectAction, event: MouseEvent) => {
+        if (!event.isTrusted || this.isDisabled(action)) return;
+        if (action !== 'return' && action !== 'pair' && action !== 'decline') transportEvent({ action });
+        this.actions.get(action)?.(event);
+    };
+
+    private paintSettings(): void {
+        if (!this.settings) return;
+        const { address, status, message, actions, version } = this.view;
+        const button = (name: 'authorize' | 'revoke') => h('button', {
+            type: 'button', 'data-action': name, disabled: this.isDisabled(name),
+            onClick: (event: MouseEvent) => this.dispatch(name, event)
+        }, actions[name].label);
+        render(h(Fragment, null, h('style', null, `
+            :host { display:block; padding:12px 16px; overflow-wrap:anywhere; }
+            small, p { color:var(--kx-muted); font-size:13px; line-height:1.5; }
+            strong { display:block; margin-top:4px; font-size:14px; }
+            p { margin:6px 0 12px; }
+            [role=alert] { color:var(--kx-error); }
+            div { display:flex; gap:8px; flex-wrap:wrap; }
+            button { font:inherit; font-weight:600; font-size:14px; cursor:pointer; min-height:44px;
+                color:var(--kx-text); background:var(--kx-sub); border:none;
+                border-radius:var(--kx-radius-control); padding:10px 16px; }
+            button:first-child { background:var(--kx-acc); color:var(--kx-acc-text); }
+            button:disabled { opacity:0.65; cursor:default; }
+        `), h('small', null, 'App server · ', version),
+        h('strong', { dir: 'ltr' }, address),
+        h('p', { role: status === 'Error' ? 'alert' : 'status' }, message),
+        h('div', null, button('authorize'), button('revoke'))), this.settings);
+    }
+
     private paint(): void {
+        this.paintSettings();
         const state = this.connectionPending ? { ...this.view, busy: true, actions: { ...this.view.actions,
             lookup: { ...this.view.actions.lookup, disabled: true },
             probe: { ...this.view.actions.probe, disabled: true },
@@ -130,11 +182,7 @@ export class ConnectUI {
             connectionExtra: this.mode === 'relay' ? undefined : h(LocalConnectLog, {
                 mode: this.mode, snapshot: this.readLogSnapshot
             }),
-            onAction: (action, event) => { if (event.isTrusted && !this.isDisabled(action)) {
-                // Relay-only actions have no local connection log.
-                if (action !== 'return' && action !== 'pair' && action !== 'decline') transportEvent({ action });
-                this.actions.get(action)?.(event);
-            } },
+            onAction: this.dispatch,
             onSelectAccount: (id, event) => { if (event.isTrusted && !this.view.busy && !this.connectionPending) {
                 transportEvent({ action: 'select-account' }); this.selections.get(id)?.(event);
             } },

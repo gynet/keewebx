@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { fixturePack } from '../../extension-contract/tests/fixture';
-import { createThemeStore, directoryPreferencesKey, directoryThemeKey, readThemePreferences, selectedTheme } from '../src/extensions/themes/theme-store';
+import { createThemeStore, directoryPreferencesKey, directoryThemeKey, readThemePreferences, selectedTheme } from '../src/extensions/core/themes/theme-store';
 
 const hostVersion = '0.4.16';
 

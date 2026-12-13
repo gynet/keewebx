@@ -1,5 +1,5 @@
 import { test, expect } from 'bun:test';
-import { type Receipt, progressFor } from '../src/extensions/device-sync/progress';
+import { type Receipt, progressFor } from '../src/extensions/core/device-sync/progress';
 
 function receipt(key: string, fields: Partial<Receipt> = {}): Receipt {
     return { name: 'Phone', key, confirmed: 123, head: 'v1', pending: false, ...fields };

@@ -70,3 +70,39 @@ for (const width of [1280, 320]) test(`extension guidance and diagnostics are us
     await page.getByRole('button', { name: 'KeeWebX Connect', exact: true }).click();
     await expect(locked).not.toBeChecked(); await expect(empty).not.toBeChecked();
 });
+
+test('Connect stops receiver diagnostics when disabled and starts with an empty log', async ({ page }) => {
+    await page.goto('/next.html');
+    await page.locator('#open-demo').click();
+    await expect(page.locator('.entry-row').first()).toBeVisible();
+    await activateVaultUtility(page, 'Extensions');
+    await page.getByRole('button', { name: 'KeeWebX Connect', exact: true }).click();
+    const enabled = page.getByRole('checkbox', { name: 'Allow browser extension connections' });
+    const slot = page.locator('#keewebx-connect-userscript-settings');
+    await page.evaluate(() => document.documentElement.setAttribute('data-kwx-connect-local-log', 'true'));
+    const snapshot = () => page.evaluate(() => new Promise<number | null>(resolve => {
+        const marker = 'keewebx-connect-observer-v1', nonce = crypto.randomUUID();
+        const done = (started: number | null) => {
+            window.removeEventListener('message', receive);
+            clearTimeout(timer);
+            resolve(started);
+        };
+        const receive = (event: MessageEvent) => {
+            if (event.source !== window || event.data?.marker !== marker || event.data.nonce !== nonce ||
+                event.data.kind !== 'snapshot-reply') return;
+            done(event.data.records[0].at);
+        };
+        const timer = setTimeout(() => done(null), 400);
+        window.addEventListener('message', receive);
+        window.postMessage({ marker, kind: 'snapshot', nonce }, location.origin);
+    }));
+    await expect(slot).toBeAttached();
+    const before = await snapshot();
+    expect(before).not.toBeNull();
+    await enabled.uncheck();
+    await expect(slot).not.toBeAttached();
+    expect(await snapshot()).toBeNull();
+    await enabled.check();
+    await expect(slot).toBeAttached();
+    expect(await snapshot()).toBeGreaterThan(before!);
+});

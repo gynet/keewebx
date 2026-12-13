@@ -200,3 +200,26 @@ test('route notifications wake a fresh GM read after a canceled connection', asy
     expect(configured).toEqual(saved);
     expect((link as any).route.host).toBe(saved.host);
 });
+
+test('Violentmonkey remote changes wake a fresh manager read without trusting notification contents', async () => {
+    (globalThis as any).GM.info = { scriptHandler: 'Violentmonkey' };
+    let notify!: (key: string, old: unknown, next: unknown, remote: boolean) => void;
+    let removed = false;
+    replace('GM_addValueChangeListener', (key: string, listener: typeof notify) => {
+        expect(key).toBe(routeKey());
+        notify = listener;
+        return 'subscription';
+    });
+    replace('GM_removeValueChangeListener', (id: string) => { removed = id === 'subscription'; });
+    let reads = 0;
+    stop = watchApprovedRoute(endpoint, () => { reads++; });
+    notify(routeKey(), null, route, false);
+    expect(reads).toBe(0);
+    notify(routeKey(), null, { ...route, host: 'not a grant' }, true);
+    expect(reads).toBe(1);
+    expect(openDirect(endpoint)).toBeFalse();
+    await prepareDirect(endpoint);
+    expect(configured).toEqual(route);
+    stop();
+    expect(removed).toBeTrue();
+});

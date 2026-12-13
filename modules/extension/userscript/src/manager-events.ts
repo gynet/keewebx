@@ -1,11 +1,29 @@
 declare const GM: { info?: { scriptHandler?: string; script?: { filename?: string } } };
 
+declare function GM_addValueChangeListener(key: string, callback: (key: string, old: unknown, next: unknown, remote: boolean) => void): string | number;
+declare function GM_removeValueChangeListener(id: string | number): void;
+
 type StorageListener = (changes: Record<string, unknown>, area: string) => void;
 type StorageEvents = { addListener(listener: StorageListener): void; removeListener(listener: StorageListener): void };
 
 /** Userscripts injects content code in its extension world. Notifications only
  * wake the existing GM reader; no event payload is trusted or read here. */
 export function watchManagerStorage(keys: string[], changed: () => void, prefix = false): () => void {
+    // In Violentmonkey a visible tab may receive a remote write without a
+    // focus transition. Treat it only as a signal to read the manager again.
+    if (!prefix && GM.info?.scriptHandler === 'Violentmonkey' &&
+        typeof GM_addValueChangeListener === 'function' && typeof GM_removeValueChangeListener === 'function') {
+        const ids: (string | number)[] = [];
+        const remove = () => {
+            for (const id of ids.splice(0)) try { GM_removeValueChangeListener(id); } catch {}
+        };
+        try {
+            for (const key of keys) ids.push(GM_addValueChangeListener(key, (_key, _old, _next, remote) => {
+                if (remote) changed();
+            }));
+            return remove;
+        } catch { remove(); }
+    }
     const filename = GM.info?.script?.filename;
     if (GM.info?.scriptHandler !== 'Userscripts' || !filename) return () => {};
     const environment = globalThis as typeof globalThis & {

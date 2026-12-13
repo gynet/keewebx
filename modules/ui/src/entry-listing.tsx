@@ -1,7 +1,7 @@
 import { toChildArray, type ComponentChildren } from 'preact';
 import { useEffect, useLayoutEffect, useState } from 'preact/hooks';
 import type { EntryModel } from 'models/entry-model';
-import { summarizeEntry } from 'comp/extension/entry-list';
+import { summarizeEntry } from 'comp/app/entry-list';
 import { usePreferences, PreferenceCheck } from './app-preferences';
 import { EntryFlag } from './entry-appearance';
 import { PreferenceTile } from './preference-tile';

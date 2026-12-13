@@ -174,10 +174,10 @@ preserve old ports/scopes. Missing manager tab APIs limit owner continuity outsi
   session public keys under `kwx-pair-v1`. Ping/key exchange and outer routing metadata are not confidential.
   The App vault protocol and website client decrypt at their respective ends; helper/worker do not need keys.
 - **Vault authority:** [AppBridge](../src/app-bridge.ts) permits six Connect actions and passes the pinned
-  origin through same-window `kwConnect` messages. The [App connector](../../../vault/src/comp/extension/browser-extension-connector.ts)
-  serializes one web connection; [vault ProtocolImpl](../../../vault/src/comp/extension/protocol-impl.ts#L933)
+  origin through same-window `kwConnect` messages. The [App connector](../../../vault/src/core-extensions/connect/browser-extension-connector.ts)
+  serializes one web connection; [vault ProtocolImpl](../../../vault/src/core-extensions/connect/protocol-impl.ts#L933)
   enforces permissions, current database/access epoch, entry identity and handles. Website lists ignore
-  caller-supplied search/URL scope and use [App-side URL matching](../../../vault/src/comp/extension/website-matching.ts).
+  caller-supplied search/URL scope and use [App-side URL matching](../../../vault/src/core-extensions/connect/website-matching.ts).
   Matching checks hosts/ports, primary/additional URLs and a restricted leading `www.` alias, not URL paths.
 - **Trust limits:** same-window/origin messages do not isolate the App from compromised App-origin code.
   GM isolation, the manager, App origin and injected userscript are trusted. After authorized fill,

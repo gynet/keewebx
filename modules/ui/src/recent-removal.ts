@@ -1,5 +1,5 @@
 import type { AppModel } from 'models/app-model';
-import { queueRemovals } from './extensions/device-sync/store';
+import { queueRemovals } from './extensions/core/device-sync/store';
 import { Storage } from 'storage';
 import { getSessionAccess } from 'comp/app/session-access';
 import { linkedFileStorage } from 'storage/linked-local-file';

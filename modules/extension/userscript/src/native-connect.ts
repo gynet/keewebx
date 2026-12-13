@@ -91,6 +91,15 @@ export async function prepareDirect(endpoint: URL): Promise<void> {
         throw error;
     }
 }
+export function forgetDirect(endpoint: URL): void {
+    const client = directClients.get(endpoint.href);
+    if (!client) return;
+    client.revision++;
+    client.recovery.clear();
+    client.link.reset('The selected KeeWebX App changed.');
+    client.route = client.keys = client.attempt = undefined;
+}
+
 /** Storage events invalidate pending reads and wake a fresh authenticated read. */
 export function watchApprovedRoute(endpoint: URL, onChange: () => void): () => void {
     const client = directClient(endpoint);

@@ -17,7 +17,7 @@ import type { GroupModel } from 'models/group-model';
 import type { AttachmentModel } from 'models/attachment-model';
 import { Events } from 'framework/events';
 import { FileCollection } from 'collections/file-collection';
-import { entryFieldText, summarizeEntry } from 'comp/extension/entry-list';
+import { entryFieldText, summarizeEntry } from 'comp/app/entry-list';
 import { VaultApi } from 'comp/app/vault-api';
 import { fileSyncState } from 'comp/app/sync-scheduler';
 import { saveVault } from 'comp/app/vault-files';
@@ -33,9 +33,9 @@ import { usePanelLayout } from './panel-layout';
 import { SidebarToggle, SidebarPanelIcon, useSidebarCollapse } from './sidebar-collapse';
 import { t } from './i18n';
 import { confirmDiscardDrafts, hasPendingDrafts, savePendingDrafts } from './pending-drafts';
-import { useDeviceSyncEnabled } from './extensions/device-sync/runtime';
-import { VaultDeviceStatus } from './extensions/device-sync/vault-status';
-import { webDavSyncFailed } from './extensions/webdav/webdav-sync-alert';
+import { useDeviceSyncEnabled } from './extensions/core/device-sync/runtime';
+import { VaultDeviceStatus } from './extensions/core/device-sync/vault-status';
+import { webDavSyncFailed } from './extensions/core/webdav/webdav-sync-alert';
 import { Notes } from './notes';
 import { safeWebsiteUrl } from './website-url';
 import { prepareOtpDraft } from 'comp/app/entry-otp';
@@ -61,7 +61,7 @@ import './vault-switcher.css';
 import './mobile-toolbar.css';
 import { writableCreationGroup } from './creation-target';
 import { localVaultLocation, vaultLocationIcon } from './vault-location';
-import { LocalFileLink } from './extensions/linked-local-file/local-file-link';
+import { LocalFileLink } from './extensions/core/linked-local-file/local-file-link';
 
 
 const SYNC_LABELS: Record<string, string> = {

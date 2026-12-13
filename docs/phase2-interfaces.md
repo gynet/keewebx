@@ -13,7 +13,7 @@ All types below assume TypeScript strict mode (no implicit any, no `@ts-ignore`)
 
 The extension background SW already talks to the core web app via an encrypted NaCl channel (see `modules/extension/src/background/protocol/protocol-impl.ts`). We add four verbs to that channel. They are transport-agnostic; the encryption + nonce layer is unchanged.
 
-All types live in **`modules/extension/src/background/protocol/types.ts`** (extension side) and mirrored in **`modules/ui-classic/app/scripts/comp/extension/protocol-impl.ts`** (core side).
+All types live in **`modules/extension/src/background/protocol/types.ts`** (extension side) and mirrored in **`modules/vault/src/core-extensions/connect/protocol-impl.ts`** (core side).
 
 ```ts
 // --- passkey-create-entry ---

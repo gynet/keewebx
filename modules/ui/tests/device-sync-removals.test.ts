@@ -1,9 +1,9 @@
 import { expect, mock, test } from 'bun:test';
 import { nonce } from '../../vault/src/comp/device-sync/identity';
-import type { Removal, VaultState } from '../src/extensions/device-sync/store';
+import type { Removal, VaultState } from '../src/extensions/core/device-sync/store';
 
 mock.module('storage', () => ({ Storage: {} }));
-const { queueRemovals, removalId, inbox, stopGrant } = await import('../src/extensions/device-sync/store');
+const { queueRemovals, removalId, inbox, stopGrant } = await import('../src/extensions/core/device-sync/store');
 
 function notices(record?: VaultState) {
     const writes: { value: Removal; id: string[] }[] = [];

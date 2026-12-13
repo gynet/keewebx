@@ -1,5 +1,7 @@
 import { afterEach, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
+import { resolveAppEndpoint, loadEndpoint, saveEndpoint, watchEndpoint } from '../src/settings';
+import { connectInstallerUrl } from '../../../ui-kit/src/connect/app-server';
 import { sign } from 'tweetnacl';
 import { toBase64 } from '../../src/background/utils';
 import { AppBridge, appReceiptsSupported } from '../src/app-bridge';
@@ -15,17 +17,12 @@ else Reflect.deleteProperty(globalThis, 'addEventListener');
 
 const endpoint = new URL('https://keewebx.app/app');
 const routeKey = `keewebx-native-connect-v1:selected:${endpoint.href}`;
-// An optional source path permits a read-only negative control against git show.
-const source = readFileSync(
-    process.env.KWX_APP_AUTHORIZATION_SOURCE ?? new URL('../src/simple-connect.ts', import.meta.url), 'utf8'
-);
-const start = source.indexOf('async function start(): Promise<void> {');
-const website = source.indexOf('    let autoFillSingle = false;', start);
-if (start < 0 || website < 0) throw new Error('The App startup closure boundaries changed. Update this fixture.');
-// Execute the checked-in App branch verbatim, including its private lifecycle
-// variables and callbacks. Do not duplicate onClose/restoration logic here.
+// Run the actual controller with the fixture's protocol and UI adapters.
+const source = readFileSync(new URL('../src/app-authorization.ts', import.meta.url), 'utf8');
+const start = source.indexOf('function startAppAuthorization(');
+if (start < 0) throw new Error('Missing App authorization controller');
 const appStartup = new Bun.Transpiler({ loader: 'ts' }).transformSync(
-    source.slice(start, website) + '}\nawait start();'
+    source.slice(start) + '\nstartAppAuthorization(new ConnectUI(), endpoint, selected, runtime);'
 );
 const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
 
@@ -43,7 +40,12 @@ async function until(predicate: () => boolean): Promise<void> {
     expect(predicate()).toBe(true);
 }
 
-async function fixture(canList = true, holdStartupAction?: string) {
+const serverKey = 'keewebx-userscript-connect-settings-v1';
+const beta = new URL('https://beta.keewebx.app/app');
+
+async function fixture(canList = true, holdStartupAction?: string, page = endpoint, failSave = false) {
+    const endpoint = page;
+    const routeKey = `keewebx-native-connect-v1:selected:${endpoint.href}`;
     const originals = new Map<string, PropertyDescriptor | undefined>();
     const replace = (name: string, value: unknown) => {
         originals.set(name, Object.getOwnPropertyDescriptor(globalThis, name));
@@ -81,6 +83,7 @@ async function fixture(canList = true, holdStartupAction?: string) {
     replace('GM', {
         getValue: async (key: string) => structuredClone(storage.get(key)),
         setValue: async (key: string, value: unknown) => {
+            if (key === serverKey && failSave) throw new Error('Storage unavailable');
             if (key === routeKey) publications++;
             storage.set(key, structuredClone(value));
         },
@@ -151,7 +154,7 @@ async function fixture(canList = true, holdStartupAction?: string) {
         getEntries() { return this.adapter.request({ action: 'kwx-get-entries' }); }
     }
     const dependencies = {
-        claimRuntime: () => ({}), loadEndpoint: async () => endpoint, DEFAULT_ENDPOINT: endpoint.href,
+        endpoint, selected: (await loadEndpoint()).href === endpoint.href, loadEndpoint, saveEndpoint, watchEndpoint,
         ConnectUI: UI, NativeHost: CapturedHost, AppBridge, managerCall,
         identity: async () => keys, ProtocolImpl: Protocol, runtime: {}, appReceiptsSupported,
         State, message: (error: Error) => error.message,
@@ -172,7 +175,7 @@ async function fixture(canList = true, holdStartupAction?: string) {
         (host as any).direct?.dispose();
     });
     if (holdStartupAction) await until(() => held !== undefined);
-    else await until(() => ui.actionState.get('authorize')?.disabled === false);
+    else if (dependencies.selected) await until(() => ui.actionState.get('authorize')?.disabled === false);
 
     const direct = { origin: 'https://login.example.org', id: crypto.randomUUID() };
     const replies: any[] = [];
@@ -479,4 +482,62 @@ test('locking fences queued recovery and unlocking can restore the previous gran
     expect(f.host.diagnostics()).toMatchObject({ live: true, selected: true, locked: false });
     expect(f.permissionRequests()).toBe(0);
     await f.cycle();
+});
+
+test('official App detection is independent of the saved server and never captures navigation parameters', () => {
+    const custom = new URL('https://vault.example.test/custom/app?mode=team');
+    for (const official of [beta, endpoint]) {
+        for (const path of ['/app', '/app/', '/index.html', '/next.html']) {
+            expect(resolveAppEndpoint(new URL(path + '?x=1#private', official), custom)?.href).toBe(official.href);
+        }
+        expect(connectInstallerUrl(official.origin, '1')).toBe(official.origin + '/connect-port/keewebx-connect.user.js?v=1');
+    }
+    expect(resolveAppEndpoint(beta, endpoint)?.href).toBe(beta.href);
+    expect(resolveAppEndpoint(endpoint, beta)?.href).toBe(endpoint.href);
+    expect(resolveAppEndpoint(new URL('/custom/app/', custom), custom)?.href).toBe(custom.href);
+    expect(connectInstallerUrl(custom.origin, '1')).toStartWith(endpoint.origin + '/');
+    for (const url of ['http://beta.keewebx.app/app', 'https://beta.keewebx.app.example.test/app',
+        'https://staging.keewebx.app/app', 'https://beta.keewebx.app:8443/app', 'https://user@beta.keewebx.app/app',
+        'https://beta.keewebx.app/', 'https://beta.keewebx.app/app/other', 'https://beta.keewebx.app/connect.html',
+        'https://vault.example.test/app']) expect(resolveAppEndpoint(new URL(url), custom)).toBeUndefined();
+});
+
+test('Beta stays inactive until a trusted authorization has verified the App and published its grant', async () => {
+    const f = await fixture(true, undefined, beta);
+    f.foreground(); f.lockState(true); f.bodyMutation();
+    f.ui.actions.get('authorize')!({ isTrusted: false });
+    await settle();
+    expect(f.protocolRequests()).toBe(0);
+    expect(f.publications()).toBe(0);
+    expect(f.storage.has(serverKey)).toBeFalse();
+    await f.beginAuthorization();
+    expect(f.storage.has(serverKey)).toBeFalse();
+    f.lateReply();
+    await until(() => f.ui.status === State.Connected);
+    expect(f.storage.get(serverKey)).toEqual({ endpoint: beta.href });
+    expect(f.storage.has(routeKey)).toBeFalse();
+    await f.cycle();
+    f.storage.set(serverKey, { endpoint: endpoint.href });
+    f.foreground();
+    await settle();
+    expect(f.ui.status).toBe(State.ReadyToConnect);
+    expect(f.host.diagnostics().live).toBeFalse();
+});
+
+test('canceling a Beta authorization leaves the selected server unchanged', async () => {
+    const f = await fixture(true, undefined, beta);
+    await f.beginAuthorization();
+    f.ui.onClose(); f.lateReply(); f.foreground();
+    await settle();
+    expect(f.storage.has(serverKey)).toBeFalse();
+    expect(f.publications()).toBe(0);
+});
+
+test('a failed server change tears down the tentative grant', async () => {
+    const f = await fixture(true, undefined, beta, true);
+    f.ui.actions.get('authorize')!({ isTrusted: true });
+    await until(() => f.ui.status === State.Error);
+    expect(f.storage.has(serverKey)).toBeFalse();
+    expect(f.storage.has(`keewebx-native-connect-v1:selected:${beta.href}`)).toBeFalse();
+    expect(f.host.diagnostics().live).toBeFalse();
 });

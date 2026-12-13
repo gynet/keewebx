@@ -32,6 +32,8 @@ const metadata = `// ==UserScript==
 // @grant        GM.listValues
 // @grant        GM.getTab
 // @grant        GM.saveTab
+// @grant        GM_addValueChangeListener
+// @grant        GM_removeValueChangeListener
 // ==/UserScript==
 
 // MessagePorts carry signed, encrypted Connect requests after a temporary same-origin page hands them to the original App.

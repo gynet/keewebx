@@ -9,7 +9,7 @@ test('the production installer has no support upload capability or UI', () => {
 });
 
 test('the App connector and handoff worker have no support event hooks', () => {
-    const app = readFileSync(new URL('../../../vault/src/comp/extension/browser-extension-connector.ts', import.meta.url), 'utf8');
+    const app = readFileSync(new URL('../../../vault/src/core-extensions/connect/browser-extension-connector.ts', import.meta.url), 'utf8');
     const worker = readFileSync(new URL('../../../ui/connect-port/worker.js', import.meta.url), 'utf8');
     for (const source of [app, worker]) {
         expect(source).not.toContain('kwDiagnostics');

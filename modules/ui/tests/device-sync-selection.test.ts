@@ -2,7 +2,7 @@ import { beforeEach, expect, mock, spyOn, test } from 'bun:test';
 import { offerId } from '../../vault/src/comp/device-sync/catalog';
 import type { AppModel } from '../../vault/src/models/app-model';
 import type { FileModel } from '../../vault/src/models/file-model';
-import type { VaultState } from '../src/extensions/device-sync/store';
+import type { VaultState } from '../src/extensions/core/device-sync/store';
 
 const db = { getDefaultGroup: () => ({ uuid: { id: 'test' } }) };
 const work = { db, id: 'work', active: true } as FileModel;
@@ -17,9 +17,9 @@ async function state(id: string) {
 }
 
 mock.module('storage', () => ({ Storage: {} }));
-mock.module('../src/extensions/device-sync/trystero', () => ({ trystero: {} }));
-mock.module('../src/extensions/device-sync/services', () => ({ readPreferences: () => ({ enabled: false }) }));
-mock.module('../src/extensions/device-sync/store', () => ({
+mock.module('../src/extensions/core/device-sync/trystero', () => ({ trystero: {} }));
+mock.module('../src/extensions/core/device-sync/services', () => ({ readPreferences: () => ({ enabled: false }) }));
+mock.module('../src/extensions/core/device-sync/store', () => ({
     state, hasSyncRecord: async () => true, pendingRemovals: mock(), clearRemoval: mock(), removalId: mock(), inbox: mock(), withdraw: mock(), grantSecret: mock(), hasGrant: mock(), stopGrant: mock(),
     saved: mock(), addDevice: mock(), removeDevice: mock(), devices: mock(), deviceIdentity: mock(),
     async update(id: string, edit: (record: VaultState) => void) {
@@ -30,8 +30,8 @@ mock.module('../src/extensions/device-sync/store', () => ({
 }));
 mock.module('../src/i18n', () => ({ t: (key: string) => key }));
 mock.module('../src/vault-location', () => ({ vaultDisplayName: () => '' }));
-const { runtime } = await import('../src/extensions/device-sync/runtime');
-const { checkLocalFileChange } = await import('../src/vault-sync-method');
+const { runtime } = await import('../src/extensions/core/device-sync/runtime');
+const { checkLocalFileChange } = await import('../src/extensions/core/device-sync/vault-sync-method');
 const pauseVault = spyOn(runtime(app), 'pauseVault');
 
 beforeEach(() => {

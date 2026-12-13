@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { entryMatchesWebsite, matchesWebsiteUrl, validWebsiteOrigin } from '../src/comp/extension/website-matching';
+import { entryMatchesWebsite, matchesWebsiteUrl, validWebsiteOrigin } from '../src/core-extensions/connect/website-matching';
 
 describe('validWebsiteOrigin', () => {
     test.each([

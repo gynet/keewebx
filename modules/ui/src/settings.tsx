@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { AppSettingsModel } from 'models/app-settings-model';
 import { Icon } from 'ui-kit/mark';
 import { t } from './i18n';
-import { ThemeSelect } from './theme';
+import { ThemeSelect } from './extensions/core/themes/theme';
 import { ClipboardLockSetting } from './clipboard-lock-setting';
 import type { FileModel } from 'models/file-model';
 import type { AppModel } from 'models/app-model';
@@ -21,7 +21,7 @@ import { StandaloneReload } from './standalone-reload';
 import { DiagnosticsHelp } from './diagnostics-help';
 import { ProviderPreferences } from './provider-preferences';
 import { RegisteredStorageSettings } from './storage-extensions';
-import { AppearanceExtensionThemes } from './extensions/themes/theme-settings';
+import { AppearanceExtensionThemes } from './extensions/core/themes/theme-settings';
 
 const settings = AppSettingsModel as unknown as Record<string, unknown>;
 

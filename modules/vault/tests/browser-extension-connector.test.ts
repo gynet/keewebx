@@ -1,10 +1,16 @@
 import { afterEach, beforeEach, expect, mock, test } from 'bun:test';
-import type { ProtocolAccess } from '../src/comp/extension/protocol-access';
-import type { ProtocolUi } from '../src/comp/extension/protocol-ui';
+import { Events } from 'framework/events';
+import type { ProtocolAccess } from 'core-extensions/connect/protocol-access';
+import type { ProtocolUi } from 'core-extensions/connect';
 import type { AppModel } from '../src/models/app-model';
 
-const protocol = { init: mock(), cleanup: mock() };
-mock.module('../src/comp/extension/protocol-impl', () => ({ ProtocolImpl: protocol }));
+const protocol = {
+    init: mock(), cleanup: mock(),
+    sessions: [] as Array<{ clientId: string }>,
+    approvals: { identities: [] },
+    setClientPermissions: mock(), deleteConnection: mock(), forgetApproval: mock(), forgetLegacyApproval: mock()
+};
+mock.module('core-extensions/connect/protocol-impl', () => ({ ProtocolImpl: protocol }));
 mock.module('util/features', () => ({ Features: { isMac: false } }));
 mock.module('util/logger', () => ({
     Logger: class {
@@ -27,7 +33,7 @@ const access: ProtocolAccess = {
 };
 const model = {} as AppModel;
 const ui = {} as ProtocolUi;
-let connector: typeof import('../src/comp/extension/browser-extension-connector')['BrowserExtensionConnector'];
+let connector: typeof import('core-extensions/connect/browser-extension-connector')['BrowserExtensionConnector'];
 
 beforeEach(async () => {
     Object.defineProperties(globalThis, {
@@ -36,7 +42,7 @@ beforeEach(async () => {
         localStorage: { configurable: true, value: {} },
         postMessage: { configurable: true, value: postMessage }
     });
-    connector = (await import('../src/comp/extension/browser-extension-connector')).BrowserExtensionConnector;
+    connector = (await import('core-extensions/connect/browser-extension-connector')).BrowserExtensionConnector;
     for (const fn of [protocol.init, protocol.cleanup, listenerAdds, listenerRemoves, postMessage, unsubscribe]) fn.mockClear();
 });
 
@@ -46,6 +52,54 @@ afterEach(() => {
         if (descriptor) Object.defineProperty(globalThis, key, descriptor);
         else Reflect.deleteProperty(globalThis, key);
     }
+});
+
+test('the public server binds access to the supplied model and releases it on disposal', async () => {
+    const { startConnectServer } = await import('core-extensions/connect');
+    let open = false;
+    const app = { files: { hasOpenFiles: () => open } } as unknown as AppModel;
+    const before = Events.listenerCount('file-opened');
+    const dispose = startConnectServer(app, ui);
+    expect(protocol.init.mock.calls[0][0]).toMatchObject({ appModel: app, ui });
+    open = true;
+    Events.emit('file-opened');
+    expect(postMessage.mock.calls.map(([event]) => event.action)).toEqual(['database-locked', 'database-unlocked']);
+    dispose();
+    expect(Events.listenerCount('file-opened')).toBe(before);
+    expect(connector.started).toBe(false);
+});
+
+test('session management follows the active protocol without starting the server', async () => {
+    const { createExtensionSessionsApi } = await import('core-extensions/connect');
+    const app = { files: [] } as unknown as AppModel;
+    const api = createExtensionSessionsApi(app);
+    const changed = mock();
+    const unsubscribe = api.subscribe(changed);
+    expect(api.getSnapshot()).toEqual([]);
+    protocol.sessions = [{ clientId: 'client' }];
+    Events.emit('browser-extension-sessions-changed');
+    expect(api.getSnapshot()).toEqual(protocol.sessions);
+    expect(api.getApprovals()).toEqual(protocol.approvals);
+    unsubscribe();
+    Events.emit('browser-extension-sessions-changed');
+    expect(changed).toHaveBeenCalledTimes(1);
+
+    api.setPermissions('client', { canList: false });
+    api.disconnect(1);
+    api.forgetApproval('identity');
+    api.forgetLegacyApproval();
+    expect(protocol.setClientPermissions).toHaveBeenCalledWith('client', { canList: false });
+    expect(protocol.deleteConnection).toHaveBeenCalledWith(1);
+    expect(protocol.forgetApproval).toHaveBeenCalledWith('identity');
+    expect(protocol.forgetLegacyApproval).toHaveBeenCalledTimes(1);
+    expect(protocol.init).not.toHaveBeenCalled();
+
+    const { getSessionAccess } = await import('comp/app/session-access');
+    getSessionAccess(app).beginSecuring();
+    expect(() => api.setPermissions('client', { canList: true })).toThrow('access-denied');
+    expect(() => api.disconnect(1)).toThrow('access-denied');
+    expect(() => api.forgetApproval('identity')).toThrow('access-denied');
+    expect(() => api.forgetLegacyApproval()).toThrow('access-denied');
 });
 
 test('a replacement Connect session has one listener and owns its disposal', () => {

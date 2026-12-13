@@ -1,6 +1,6 @@
 import { test, expect } from 'bun:test';
 import { fixturePack } from '../../extension-contract/tests/fixture';
-import { communityPaletteTokens, palettes, palettePairs, paletteTokens, paletteChoice, palettePair } from '../src/extensions/themes/palette-controller';
+import { communityPaletteTokens, palettes, palettePairs, paletteTokens, paletteChoice, palettePair } from '../src/extensions/core/themes/palette-controller';
 const luminance = (hex: string) => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255)
     .map(c => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)
     .reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0);

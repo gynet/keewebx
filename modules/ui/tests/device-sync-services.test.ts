@@ -1,5 +1,5 @@
 import { test, expect } from 'bun:test';
-import { defaultNetwork, parseServices, readPreferences, serviceFields } from '../src/extensions/device-sync/services';
+import { defaultNetwork, parseServices, readPreferences, serviceFields } from '../src/extensions/core/device-sync/services';
 
 test('first start, storage denial and corrupt settings cannot enable public services', () => {
     const paused = { enabled: false, network: defaultNetwork() };

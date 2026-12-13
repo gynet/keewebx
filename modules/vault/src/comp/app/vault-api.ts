@@ -12,7 +12,7 @@ import { AppModel } from 'models/app-model';
 import { AppSettingsModel } from 'models/app-settings-model';
 import type { EntryModel } from 'models/entry-model';
 import type { FileModel } from 'models/file-model';
-import { entryFieldText, listEntries, summarizeEntry } from 'comp/extension/entry-list';
+import { entryFieldText, listEntries, summarizeEntry } from 'comp/app/entry-list';
 import { IdleTracker } from 'comp/browser/idle-tracker';
 import { UrlFormat } from 'util/formatting/url-format';
 import { webDavAddress } from './webdav-address';

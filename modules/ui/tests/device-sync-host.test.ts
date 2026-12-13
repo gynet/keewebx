@@ -3,7 +3,7 @@ import { CryptoEngine, Kdbx, Credentials, ProtectedValue } from 'kdbxweb';
 import { argon2 } from '../../db/test/test-support/argon2';
 import type { AppModel } from '../../vault/src/models/app-model';
 import type { FileModel } from '../../vault/src/models/file-model';
-import type { VaultState } from '../src/extensions/device-sync/store';
+import type { VaultState } from '../src/extensions/core/device-sync/store';
 import { offerId } from '../../vault/src/comp/device-sync/catalog';
 import { nonce, hash } from '../../vault/src/comp/device-sync/identity';
 
@@ -18,7 +18,7 @@ const cache = { enabled: true };
 mock.module('storage', () => ({ Storage: { cache } }));
 mock.module('comp/app/session-access', () => ({ getSessionAccess: () => access }));
 mock.module('../src/pending-drafts', () => ({ blocksVaultReplacement: (file: string) => draft === file }));
-mock.module('../src/extensions/device-sync/store', () => ({
+mock.module('../src/extensions/core/device-sync/store', () => ({
     devices: mock(),
     deviceIdentity: mock(),
     state: async () => structuredClone(record),
@@ -33,8 +33,8 @@ mock.module('../src/extensions/device-sync/store', () => ({
         if (next) disk = next;
     }
 }));
-const { allowed, canManageDevices, canPairDevice, clean, eligible, vaultHost, reviewPlan } = await import('../src/extensions/device-sync/host');
-const { listShared } = await import('../src/extensions/device-sync/discovery');
+const { allowed, canManageDevices, canPairDevice, clean, eligible, vaultHost, reviewPlan } = await import('../src/extensions/core/device-sync/host');
+const { listShared } = await import('../src/extensions/core/device-sync/discovery');
 
 function modelFixture() {
     const file = { id: 'personal', active: true, editSeq: 7, set(update: object) { Object.assign(this, update); },

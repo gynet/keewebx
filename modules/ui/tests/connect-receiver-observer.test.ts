@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from 'bun:test';
-import { startConnectReceiverObserver, type ConnectReceiverRecord } from '../src/connect-receiver-observer';
+import { startConnectReceiverObserver, type ConnectReceiverRecord } from '../src/extensions/core/connect/connect-receiver-observer';
 
 const ID = '12345678-1234-4234-8234-123456789abc';
 const MARK = 'keewebx-connect-observer-v1';

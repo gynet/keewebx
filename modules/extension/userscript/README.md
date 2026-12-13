@@ -1,4 +1,4 @@
-# KeeWebX Connect 0.6.32 for iOS Safari
+# KeeWebX Connect for iOS Safari
 
 Authorize the unlocked KeeWebX App once, then choose matching accounts beside
 login fields on other websites. A fresh lookup opens a temporary page to
@@ -8,35 +8,39 @@ can continue the lookup through the script manager's storage.
 Choose an account to fill, or enable the optional single-match shortcut below.
 Forms are never submitted automatically.
 
-[Install in Safari](https://keewebx.app/connect-port/keewebx-connect.user.js?v=0.6.32)
-· [Immutable source](https://raw.githubusercontent.com/gynet/keewebx/userscript-v0.6.32/modules/extension/userscript/keewebx-connect.user.js)
-· [Architecture and lifecycle](docs/messageport-connect.md)
+[Architecture and lifecycle](docs/messageport-connect.md)
 · [Current connection flow and diagrams](docs/connection-architecture.md)
 · [Technical analysis and failure timelines](docs/technical-analysis-0.6.21.md)
 · [State and recovery audit](docs/state-and-recovery.md)
-· [0.6.32 release notes](docs/release-0.6.32.md)
 · [0.6.11 transport acceptance](docs/release-0.6.11.md)
 
 ## Install or upgrade
 
-1. Open the installer in Safari, open the Userscripts extension menu, and choose
-   **Tap to Install**. Update the existing `keewebx-connect.user.js` filename.
-   Keep one enabled Connect script; disable MessagePort Lab and old probes.
-   Allow Userscripts on KeeWebX and your login websites, and allow the temporary
-   connection popup when Safari requests permission.
-2. Save any pending vault edits, then reload the KeeWebX App and the login
-   website to load the updated script in both tabs. The App provides the signed
-   receipt that lets the temporary page close independently. Unlock the App
-   again if needed.
-3. Unlock the original App. An existing grant resumes in the sole main New App
-   after a reload; its saved database permissions still apply. For first setup,
-   open the Connect key panel and choose **Authorize Connect**, then approve
-   account listing in the native permission dialog. Explicit disconnect still
-   requires authorization again.
-4. Tap the key beside a login field and select a matching account. On iPhone
-   and iPad, the key starts the lookup even when the input has no focus. If the
-   local connection fails, retry the action promptly
-   or choose **Reconnect to existing tab** in Connection to try a direct handoff.
+- [Install beta 0.6.35](https://beta.keewebx.app/connect-port/keewebx-connect.user.js?v=0.6.35)
+- [Install production 0.6.32](https://keewebx.app/connect-port/keewebx-connect.user.js?v=0.6.32)
+  · [Pinned 0.6.32 source](https://raw.githubusercontent.com/gynet/keewebx/userscript-v0.6.32/modules/extension/userscript/keewebx-connect.user.js)
+  · [0.6.32 release notes](docs/release-0.6.32.md)
+
+Connect 0.6.35 automatically recognizes both official App addresses,
+`https://beta.keewebx.app/app` and `https://keewebx.app/app`. Opening either
+address leaves your selected server unchanged. To switch, authorize Connect
+in the tab you want all login websites to use.
+
+1. Open one installer in Safari and choose **Tap to Install** in the Userscripts
+   menu. Keep the filename `keewebx-connect.user.js` and only one enabled
+   Connect script. Disable MessagePort Lab and old probes.
+2. Allow Userscripts on `beta.keewebx.app`, `keewebx.app` and your login
+   websites. Save any vault edits, then reload the App and login tabs.
+3. Unlock your vault in the KeeWebX tab you want to use. Open
+   **Extensions → KeeWebX Connect** and turn on **Allow browser extension connections**.
+   Choose **Authorize Connect** here or in the floating key panel.
+   Allow account listing when prompted.
+4. Keep the authorized tab open. On a login website, tap the key beside a
+   login field and select an account. Allow the temporary popup if Safari asks.
+
+Saved authorization resumes after a reload with the same vault permissions.
+If you disconnect, authorize again. If a lookup fails, retry or choose
+**Reconnect to existing tab** in **Connection**.
 
 ## Everyday use
 

@@ -1,4 +1,7 @@
-export const DEFAULT_ENDPOINT = 'https://keewebx.app/app';
+import { BETA_ORIGIN, OFFICIAL_ORIGIN } from '../../../ui-kit/src/connect/app-server';
+import { watchManagerStorage } from './manager-events';
+
+export const DEFAULT_ENDPOINT = OFFICIAL_ORIGIN + '/app';
 export const WINDOW_NAME = 'KeeWebXUserscriptConnect';
 declare const GM: { getValue(key: string): Promise<any>; setValue(key: string, value: any): Promise<void> };
 const KEY = 'keewebx-userscript-connect-settings-v1';
@@ -8,6 +11,23 @@ export function endpoint(value: string): URL {
     url.hash = '';
     return url;
 }
+// Recognizing an official App only makes the authorization controls available.
+// A visit must never retarget login sites or trust another deployment's grant.
+export function resolveAppEndpoint(page: URL, saved: URL): URL | undefined {
+    if (page.protocol !== 'https:' || page.username || page.password) return;
+    const path = page.pathname.replace(/\/$/, '');
+    const appPath = path === '/app' || page.pathname === '/next.html' || page.pathname === '/index.html';
+    if (page.origin === saved.origin && (path === saved.pathname.replace(/\/$/, '') ||
+        (saved.pathname === '/app' && appPath))) return saved;
+    if (appPath && (page.origin === OFFICIAL_ORIGIN || page.origin === BETA_ORIGIN)) {
+        return new URL('/app', page.origin);
+    }
+}
+
+export function watchEndpoint(changed: () => void): () => void {
+    return watchManagerStorage([KEY], changed);
+}
+
 export async function loadEndpoint(): Promise<URL> {
     const stored = await GM.getValue(KEY);
     return endpoint(typeof stored?.endpoint === 'string' ? stored.endpoint : DEFAULT_ENDPOINT);

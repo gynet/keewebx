@@ -17,6 +17,8 @@ const { sign } = require('tweetnacl');
 const engines = process.argv.slice(2).length ? process.argv.slice(2) : ['chromium', 'webkit'];
 assert(engines.every(name => ['chromium', 'webkit'].includes(name)));
 const endpoint = 'https://keewebx.app/app';
+const betaEndpoint = 'https://beta.keewebx.app/app';
+const helperOrigins = [endpoint, betaEndpoint].map(value => new URL(value).origin);
 const site = 'https://website-cancellation.example.test';
 const keys = sign.keyPair();
 const identity = { publicKey: Buffer.from(keys.publicKey).toString('base64'), secretKey: Buffer.from(keys.secretKey).toString('base64') };
@@ -24,6 +26,7 @@ const route = { host: crypto.randomUUID(), owner: crypto.randomUUID(), endpoint,
     messagePort: 1, readyProof: 1, authorizationRevision: 1 };
 const src = path.join(repo, 'modules/extension/userscript/src');
 const fixture = `
+    import { directCredentials } from ${JSON.stringify(path.join(src, 'native-connect.ts'))};
     import { watchTransport } from ${JSON.stringify(path.join(src, 'transport-events.ts'))};
     import { signPortReady } from ${JSON.stringify(path.join(src, 'port-auth.ts'))};
     import { sign } from ${JSON.stringify(require.resolve('tweetnacl'))};
@@ -32,12 +35,13 @@ const fixture = `
         ? Object.fromEntries(Object.keys(value).sort().filter(key => value[key] !== undefined).map(key => [key, canonical(value[key])])) : value;
     const record = data => window.fixture.events.push({ at: performance.now(), ...data });
     window.fixture = { events: [], peers: [], requests: [], releases: 0 };
+    window.fixture.hasCachedSelection = endpoint => !!directCredentials(new URL(endpoint));
     watchTransport(record);
     for (const type of ['pointerdown', 'focus']) addEventListener(type, event => {
         if (event.isTrusted) record({ event: type === 'focus' ? 'page-focus' : 'page-interaction', windowTarget: event.target === window });
     }, true);
     addEventListener('message', event => {
-        if (!event.isTrusted || event.origin !== 'https://keewebx.app' || !event.data?.fixturePeer || event.ports.length !== 1) return;
+        if (!event.isTrusted || !${JSON.stringify(helperOrigins)}.includes(event.origin) || !event.data?.fixturePeer || event.ports.length !== 1) return;
         const binding = event.data.binding, port = event.ports[0];
         const peer = { binding, port, closed: false };
         window.fixture.peers.push(peer);
@@ -160,7 +164,7 @@ for (const engine of engines) {
         await context.route('**/*', route => {
             const url = new URL(route.request().url());
             return route.fulfill(url.pathname === '/fixture.js' ? { contentType: 'application/javascript', body: bundle }
-                : { contentType: 'text/html', body: url.origin === 'https://keewebx.app' ? helper
+                : { contentType: 'text/html', body: helperOrigins.includes(url.origin) ? helper
                     : `<!doctype html><style>body{min-height:2000px}form{margin:30px}input{display:block;width:230px;height:30px;margin:8px}#outside{position:absolute;left:600px;top:30px}</style>
                         <button id="outside">Ordinary page button</button><form><input id="user" autocomplete="username"><input id="password" type="password"></form><script src="/fixture.js"></script>` });
         });
@@ -185,6 +189,24 @@ for (const engine of engines) {
         console.log(`${cases.at(-1).passed ? 'PASS' : 'FAIL'} ${engine}: ${name}`);
     }
     try {
+        await check('an open website follows the saved server on focus and drops the cached default selection', async page => {
+            const beta = { ...route, endpoint: betaEndpoint, host: crypto.randomUUID() };
+            assert.equal(await page.evaluate(() => window.testRoot.querySelector('input[type=url]').value), endpoint);
+            assert.equal(await page.evaluate(url => window.fixture.hasCachedSelection(url), endpoint), true);
+            await page.evaluate(async beta => {
+                await GM.setValue('keewebx-native-connect-v1:selected:' + beta.endpoint, beta);
+                await GM.setValue('keewebx-userscript-connect-settings-v1', { endpoint: beta.endpoint });
+                window.dispatchEvent(new Event('focus'));
+            }, beta);
+            await page.waitForFunction(url => window.testRoot.querySelector('input[type=url]').value === url &&
+                !window.testRoot.querySelector('[data-action=probe]').disabled, betaEndpoint);
+            assert.equal(await page.evaluate(url => window.fixture.hasCachedSelection(url), endpoint), false);
+            await pending(page);
+            const binding = await page.evaluate(() => window.fixture.peers.at(-1).binding);
+            assert.equal(binding.endpoint, betaEndpoint);
+            assert.equal(binding.appBoot, beta.host);
+            await completes(page);
+        });
         await check('switching informational tabs preserves pending probe and its eventual result', async page => {
             await pending(page);
             await click(page, 'accounts-tab'); await preserved(page);

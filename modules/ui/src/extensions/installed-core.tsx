@@ -5,14 +5,14 @@ import { coreStorageExtensions } from 'core-extensions/storage';
 import type { AppModel } from 'models/app-model';
 import { linkedFileStorage } from 'storage/linked-local-file';
 import { t } from '../i18n';
-import { coreConnectExtension, type BrowserConnectionControl, type ExtensionSessionsApi } from './connect/connect';
-import { CoreConnectSettings } from './connect/connect-settings';
-import { canLinkLocalFile } from './linked-local-file/local-file-link';
-import { LinkedLocalFileSettings } from './linked-local-file/local-file-settings';
-import { coreThemeExtensions } from './themes/palettes';
-import { CoreThemeSettings } from './themes/theme-settings';
-import { deviceSyncExtension, DeviceSyncSettings } from './device-sync/settings';
-import { WebDavSettings } from './webdav/webdav-settings';
+import { coreConnectExtension, type BrowserConnectionControl, type ExtensionSessionsApi } from './core/connect/connect';
+import { CoreConnectSettings } from './core/connect/connect-settings';
+import { canLinkLocalFile } from './core/linked-local-file/local-file-link';
+import { LinkedLocalFileSettings } from './core/linked-local-file/local-file-settings';
+import { coreThemeExtensions } from './core/themes/palettes';
+import { CoreThemeSettings } from './core/themes/theme-settings';
+import { deviceSyncExtension, DeviceSyncSettings } from './core/device-sync/settings';
+import { WebDavSettings } from './core/webdav/webdav-settings';
 
 declare const __KW_NEW_EXTENSION__: boolean;
 
