@@ -16,12 +16,12 @@ Forms are never submitted automatically.
 
 ## Install or upgrade
 
-- [Install beta 0.6.35](https://beta.keewebx.app/connect-port/keewebx-connect.user.js?v=0.6.35)
+- [Install beta 0.6.36](https://beta.keewebx.app/connect-port/keewebx-connect.user.js?v=0.6.36)
 - [Install production 0.6.32](https://keewebx.app/connect-port/keewebx-connect.user.js?v=0.6.32)
   · [Pinned 0.6.32 source](https://raw.githubusercontent.com/gynet/keewebx/userscript-v0.6.32/modules/extension/userscript/keewebx-connect.user.js)
   · [0.6.32 release notes](docs/release-0.6.32.md)
 
-Connect 0.6.35 automatically recognizes both official App addresses,
+Connect 0.6.36 automatically recognizes both official App addresses,
 `https://beta.keewebx.app/app` and `https://keewebx.app/app`. Opening either
 address leaves your selected server unchanged. To switch, authorize Connect
 in the tab you want all login websites to use.

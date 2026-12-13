@@ -3,7 +3,7 @@ import { AppSetupTimeoutError, AppPortReceiver, SitePortLink } from './direct-po
 import { signPortReady } from './port-auth';
 import { ReplyReceipt, type ReceiptBinding } from './reply-receipt';
 import { sign } from 'tweetnacl';
-import { fromBase64, toBase64 } from '../../src/background/utils';
+import { fromBase64, toBase64, utf8Bytes } from '../../src/background/utils';
 import { AppBridge, appReceiptsSupported } from './app-bridge';
 import { identity } from './identity';
 import { fromThisWindow, isId, object, SESSION_TTL, uuid } from './native-rpc';
@@ -32,7 +32,7 @@ export const isIOSUserscripts = () => GM.info?.scriptHandler === 'Userscripts' &
     (/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
 const canonical = (value: any): any => Array.isArray(value) ? value.map(canonical) : object(value)
     ? Object.fromEntries(Object.keys(value).sort().filter(key => value[key] !== undefined).map(key => [key, canonical(value[key])])) : value;
-const bytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(canonical(value)));
+const bytes = (value: unknown) => utf8Bytes(JSON.stringify(canonical(value)));
 const signed = (packet: Packet, keys: Keys): Signed => ({ packet: canonical(JSON.parse(JSON.stringify(packet))), signature: toBase64(sign.detached(bytes(packet), keys.secretKey)) });
 const verified = (value: unknown, key: Uint8Array): value is Signed => {
     if (!object(value) || !object(value.packet) || typeof value.signature !== 'string') return false;

@@ -1,5 +1,5 @@
 import { sign } from 'tweetnacl';
-import { fromBase64, toBase64 } from '../../src/background/utils';
+import { fromBase64, toBase64, utf8Bytes } from '../../src/background/utils';
 import { AppBridge } from './app-bridge';
 import { identity } from './identity';
 import { watchManagerStorage } from './manager-events';
@@ -26,7 +26,7 @@ const routeKey = (endpoint: URL) => `${ROOT}route-v2:${endpoint.href}`;
 // not the enumeration order returned by a particular storage implementation.
 const canonical = (value: any): any => Array.isArray(value) ? value.map(canonical) : object(value)
     ? Object.fromEntries(Object.keys(value).sort().filter(key => value[key] !== undefined).map(key => [key, canonical(value[key])])) : value;
-const bytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(canonical(value)));
+const bytes = (value: unknown) => utf8Bytes(JSON.stringify(canonical(value)));
 // Cleanup must never prevent a result, cancellation or timeout from settling.
 const bestEffort = (operation: () => unknown): void => { void Promise.resolve().then(operation).catch(() => {}); };
 export function managerCall<T>(operation: () => Promise<T>, description = 'Userscripts storage', timeout = 5000): Promise<T> {
@@ -46,7 +46,7 @@ const verified = (value: unknown, key: Uint8Array, legacy = false): value is Sig
     try {
         const signature = fromBase64(value.signature);
         return sign.detached.verify(bytes(value.packet), signature, key) ||
-            legacy && sign.detached.verify(new TextEncoder().encode(JSON.stringify(value.packet)), signature, key);
+            legacy && sign.detached.verify(utf8Bytes(JSON.stringify(value.packet)), signature, key);
     } catch { return false; }
 };
 export async function approvedRoute(endpoint: URL): Promise<Route | undefined> {

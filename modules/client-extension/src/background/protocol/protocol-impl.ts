@@ -22,7 +22,7 @@ import {
     KeeWebConnectGetAnyFieldRequestPayload,
     KeeWebConnectGetAnyFieldResponsePayload
 } from './types';
-import { fromBase64, randomBase64, randomBytes, toBase64 } from '../utils';
+import { fromBase64, randomBase64, randomBytes, toBase64, utf8Bytes } from '../utils';
 import { box as tweetnaclBox, sign as tweetnaclSign, BoxKeyPair } from 'tweetnacl';
 import { ProtocolError, ProtocolErrorCode } from './protocol-error';
 
@@ -105,7 +105,7 @@ class ProtocolImpl {
         }
 
         const json = JSON.stringify(payload);
-        const data = new TextEncoder().encode(json);
+        const data = utf8Bytes(json);
 
         const nonce = this.generateNonce();
 
@@ -372,7 +372,7 @@ class ProtocolImpl {
             throw new Error('KeeWeb public key is not set');
         }
         const signed = new Uint8Array([
-            ...new TextEncoder().encode('kwx-pair-v1'),
+            ...utf8Bytes('kwx-pair-v1'),
             ...this._keys.publicKey,
             ...this._keewebPublicKey
         ]);

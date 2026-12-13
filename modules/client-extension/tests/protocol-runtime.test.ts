@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from 'bun:test';
-import { box } from 'tweetnacl';
+import { runInNewContext } from 'node:vm';
+import { box, sign } from 'tweetnacl';
 import {
     ProtocolImpl,
     type KeeWebXFeatures,
@@ -119,6 +120,27 @@ afterEach(() => {
 });
 
 describe('ProtocolImpl runtime adapter', () => {
+    test('pairs when the userscript manager supplies another realm’s TextEncoder', async () => {
+        const app = new FakeAppBoxTransport();
+        app.payload = { known: true };
+        const protocol = new ProtocolImpl(app, runtime());
+        await protocol.changePublicKeys();
+
+        const ForeignBytes = runInNewContext('Uint8Array') as Uint8ArrayConstructor;
+        const encode = TextEncoder.prototype.encode;
+        const foreign = (text?: string) => new ForeignBytes(encode.call(new TextEncoder(), text));
+        expect(foreign('test') instanceof Uint8Array).toBe(false);
+        // The fake App encodes the response in its own realm.
+        const encoder = spyOn(TextEncoder.prototype, 'encode')
+            .mockImplementationOnce(foreign).mockImplementationOnce(foreign);
+        try {
+            expect(await protocol.pair(sign.keyPair())).toBe(true);
+            expect(app.payloads[0].action).toBe('kwx-pair');
+        } finally {
+            encoder.mockRestore();
+        }
+    });
+
     test('handshakes and exchanges encrypted features without Chrome', async () => {
         const app = new FakeAppBoxTransport();
         const protocol = new ProtocolImpl(app, runtime());

@@ -1,4 +1,5 @@
-import { afterEach, beforeEach, expect, test } from 'bun:test';
+import { afterEach, beforeEach, expect, spyOn, test } from 'bun:test';
+import { runInNewContext } from 'node:vm';
 import { sign } from 'tweetnacl';
 import { toBase64 } from '../../src/background/utils';
 import { signPortReady, verifyPortReady } from '../src/port-auth';
@@ -7,6 +8,23 @@ import { watchTransport } from '../src/transport-events';
 
 const endpoint = new URL('https://keewebx.app/app');
 const identity = () => ({ appBoot: crypto.randomUUID(), connectionId: crypto.randomUUID(), endpoint: endpoint.href, siteOrigin: 'https://login.example.org' });
+
+test('port proofs survive an encoder from another window without changing the signed bytes', () => {
+    const keys = sign.keyPair(), value = identity(), publicKey = toBase64(keys.publicKey);
+    const proof = signPortReady(value, keys.secretKey);
+    const ForeignBytes = runInNewContext('Uint8Array') as Uint8ArrayConstructor;
+    const encode = TextEncoder.prototype.encode;
+    const encoder = spyOn(TextEncoder.prototype, 'encode').mockImplementation(
+        text => new ForeignBytes(encode.call(new TextEncoder(), text))
+    );
+    try {
+        expect(signPortReady(value, keys.secretKey)).toBe(proof);
+        expect(verifyPortReady(value, proof, publicKey)).toBe(true);
+        expect(verifyPortReady({ ...value, siteOrigin: 'https://other.test' }, proof, publicKey)).toBe(false);
+    } finally {
+        encoder.mockRestore();
+    }
+});
 
 test('port receipts authenticate every routing field with a separate signature domain', () => {
     const keys = sign.keyPair(), value = identity(), proof = signPortReady(value, keys.secretKey), publicKey = toBase64(keys.publicKey);

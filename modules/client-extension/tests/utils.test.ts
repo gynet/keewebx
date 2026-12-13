@@ -1,21 +1,6 @@
 import { describe, test, expect } from 'bun:test';
 
-// Inline the pure utility functions from src/background/utils.ts
-function toBase64(bytes: Uint8Array): string {
-    return btoa(String.fromCharCode(...bytes));
-}
-
-function fromBase64(str: string): Uint8Array {
-    return Uint8Array.from(atob(str), (ch) => ch.charCodeAt(0));
-}
-
-function randomBytes(byteLength: number): Uint8Array {
-    return crypto.getRandomValues(new Uint8Array(byteLength));
-}
-
-function randomBase64(byteLength: number): string {
-    return toBase64(randomBytes(byteLength));
-}
+import { fromBase64, randomBase64, randomBytes, toBase64 } from '../src/background/utils';
 
 describe('toBase64', () => {
     test('encodes empty array', () => {

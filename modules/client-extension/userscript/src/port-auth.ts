@@ -1,5 +1,5 @@
 import { sign } from 'tweetnacl';
-import { fromBase64, toBase64 } from '../../src/background/utils';
+import { fromBase64, toBase64, utf8Bytes } from '../../src/background/utils';
 
 export interface PortIdentity {
     appBoot: string;
@@ -9,7 +9,7 @@ export interface PortIdentity {
 }
 
 // Domain separation prevents a transport receipt from being used as an RPC.
-const bytes = (value: PortIdentity) => new TextEncoder().encode(JSON.stringify([
+const bytes = (value: PortIdentity) => utf8Bytes(JSON.stringify([
     'keewebx-connect-port-ready-v1', value.appBoot, value.connectionId, value.endpoint, value.siteOrigin
 ]));
 
