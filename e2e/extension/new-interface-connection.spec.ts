@@ -12,6 +12,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { createHash } from 'node:crypto';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 /**
  * Real packaged-client acceptance against an already compiled app with
  * KEEWEBX_NEW_EXTENSION=1. Only the disposable destination site's HTML is
@@ -28,15 +30,17 @@ let context: BrowserContext, sw: Worker, id: string;
 let diagnostics: Array<{ url: string; kind: string; text: string }> = [];
 // Optional immutable build manifest verifies exactly the artifacts under test.
 // It is supplied by the release harness; ordinary local runs need no private file.
-test.beforeAll(() => {
+test.beforeAll(({}, info) => {
     expect(
         fs.existsSync(path.join(LEGACY_EXT, 'manifest.json')),
         'Build the standard Connect package first'
     ).toBe(true);
-    expect(
-        fs.existsSync(path.join(EXT, 'manifest.json')),
-        'Build the actual chrome-vault package first'
-    ).toBe(true);
+    if (info.project.name !== 'replay-connect') {
+        expect(
+            fs.existsSync(path.join(EXT, 'manifest.json')),
+            'Build the actual chrome-vault package first'
+        ).toBe(true);
+    }
     if (process.env.KW_E2E_FINGERPRINT) {
         const manifest = JSON.parse(fs.readFileSync(process.env.KW_E2E_FINGERPRINT, 'utf8'));
         for (const [file, hash] of Object.entries(manifest.sha256))
@@ -68,8 +72,12 @@ test.beforeEach(async ({}, info) => {
     context = await chromium.launchPersistentContext(profile, {
         channel: 'chromium',
         headless: true,
-        serviceWorkers: /hosted default|pairing survives/.test(info.title) ? 'block' : 'allow',
+        serviceWorkers: /hosted default|pairing survives|reopens a slow App tab/.test(info.title) ? 'block' : 'allow',
         viewport: { width: 1280, height: 800 },
+        ...(info.project.name === 'replay-connect' && {
+            recordVideo: { dir: info.outputPath('video'), size: { width: 1280, height: 800 } },
+            slowMo: 240
+        }),
         args: [`--disable-extensions-except=${packages}`, `--load-extension=${packages}`]
     });
     await context.tracing.start({
@@ -591,6 +599,72 @@ for (const path of ['/next.html', '/classic.html'])
         await expect(site.locator('#login_field')).toHaveValue('demouser');
         await expect(site.locator('#password')).not.toHaveValue('');
     });
+
+test('Legacy Connect reopens a slow App tab and fills a visible login', { tag: '@release-replay' }, async () => {
+    let pauseNavigation = false;
+    let navigationStarted = () => {};
+    let resumeNavigation = () => {};
+    const started = new Promise<void>(resolve => { navigationStarted = resolve; });
+    const paused = new Promise<void>(resolve => { resumeNavigation = resolve; });
+    const server = createServer(async (req, res) => {
+        try {
+            if (pauseNavigation && req.url === '/next.html') {
+                navigationStarted();
+                await paused;
+            }
+            const response = await fetch(ORIGIN + req.url);
+            res.writeHead(response.status, { 'Content-Type': response.headers.get('Content-Type') || 'application/octet-stream',
+                'Cache-Control': 'no-store' });
+            res.end(Buffer.from(await response.arrayBuffer()));
+        } catch { res.writeHead(502).end(); }
+    });
+    await new Promise<void>((resolve, reject) => {
+        server.once('error', reject);
+        server.listen(0, '127.0.0.1', resolve);
+    });
+    try {
+        const url = 'http://127.0.0.1:' + (server.address() as AddressInfo).port + '/next.html';
+        await sw.evaluate(url => chrome.storage.local.set({ keeWebUrl: url }), url);
+        const app = await appDemo(url);
+        const site = await sitePage();
+        const fillWithoutFocus = async () => {
+            expect(await site.evaluate(() => document.activeElement?.tagName)).toBe('BODY');
+            await sw.evaluate(async url => {
+                const tab = (await chrome.tabs.query({})).find(tab => tab.url === url);
+                if (!tab) throw new Error('Missing test login tab');
+                (chrome.action.onClicked as any).dispatch(tab);
+            }, site.url());
+        };
+        await fillWithoutFocus();
+        await app.getByRole('dialog', { name: 'Allow browser extension access', exact: true })
+            .getByRole('button', { name: 'Allow', exact: true }).click();
+        await expect(site.locator('#login_field')).toHaveValue('demouser');
+        await expect(site.locator('#password')).not.toHaveValue('');
+        for (const page of context.pages()) {
+            if (page.url().includes('/pages/options.html')) await page.close();
+        }
+        await app.close();
+        await site.reload();
+        pauseNavigation = true;
+        const reopened = context.waitForEvent('page');
+        await fillWithoutFocus();
+        await started;
+        await expect(site.locator('#login_field')).toHaveValue('');
+        expect(context.pages().some(page => page.url().includes('/pages/options.html'))).toBe(false);
+        resumeNavigation();
+        const newApp = await reopened;
+        await newApp.locator('#open-demo').click();
+        await expect(newApp.locator('.entry-row').first()).toBeVisible();
+        await expect(site.locator('#login_field')).toHaveValue('demouser');
+        await expect(site.locator('#password')).not.toHaveValue('');
+        expect(context.pages().filter(page => page.url() === url)).toHaveLength(1);
+        expect(context.pages().some(page => page.url().includes('/pages/options.html'))).toBe(false);
+    } finally {
+        resumeNavigation();
+        server.closeAllConnections();
+        await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+    }
+});
 
 
 for (const migrated of [false, true])

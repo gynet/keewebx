@@ -18,6 +18,7 @@ import { webDavAddress } from './webdav-address';
 import { getSessionAccess } from './session-access';
 import { Timeouts } from 'const/timeouts';
 import { clipboardExpiry } from 'comp/browser/clipboard-expiry';
+import { WebDavTransportError } from 'storage/webdav-errors';
 
 export type VaultRequest = Record<string, unknown>;
 
@@ -49,6 +50,7 @@ function openFile(params: Record<string, unknown>): Promise<string | undefined> 
             if (!err) {
                 return resolve(file?.id);
             }
+            if (err instanceof WebDavTransportError) return reject(err);
             const code = (err as { code?: string }).code;
             reject(new Error(code === 'InvalidKey' ? 'invalid-password' : String(err)));
         });

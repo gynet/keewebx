@@ -4,6 +4,7 @@ export interface ContentScriptMessageAutoFill {
     text?: string;
     password?: string;
     submit: boolean;
+    autoTarget?: string;
 }
 
 export interface ContentScriptMessageGetNextAutoFillCommand {
@@ -19,4 +20,5 @@ export type ContentScriptMessage =
 
 export interface ContentScriptReturn {
     nextCommand?: string;
+    autoTarget?: string;
 }

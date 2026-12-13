@@ -5,6 +5,7 @@ import type { AppModel } from 'models/app-model';
 import { canOpenProvider } from 'comp/app/vault-policy';
 import { VaultApi } from 'comp/app/vault-api';
 import { Storage } from 'storage';
+import { WebDavTransportError } from 'storage/webdav-errors';
 import { linkedFileIdentity, linkedFileMissing, linkedFilePermission, linkedFileStorage } from 'storage/linked-local-file';
 import type { LocalFileDestination } from 'storage/impl/storage-local-file';
 import { Locale } from 'util/locale';
@@ -28,6 +29,7 @@ import { StartTools } from './start-tools';
 import { removeRecent } from './recent-removal';
 import { webDavAddress } from 'comp/app/webdav-address';
 import { webDavError } from './extensions/webdav/webdav-error';
+import { WebDavConnectionHelp } from './extensions/webdav/webdav-connection-help';
 import { localVaultLocation, vaultLocationIcon } from './vault-location';
 import { canLinkLocalFile, changeLocalFileLink, LocalFileCheckbox, localFileChangeGuard, reportLocalFileLinkFailure, selectLocalFile } from './extensions/linked-local-file/local-file-link';
 import { confirmDatabasePassword } from './confirm-database-password';
@@ -423,10 +425,14 @@ function UnlockCard({ model, pane, onUnlock, onCancel, capturePasskeySetup, canO
         if (!busy && error === t('Wrong password') && document.activeElement === document.body) passwordInput.current?.focus();
     }, [busy, error]);
     const [diagnostic, setDiagnostic] = useState('');
+    const [connectionHelpAvailable, setConnectionHelpAvailable] = useState(false);
+    const [connectionHelpOpen, setConnectionHelpOpen] = useState(false);
+    const connectionHelpButton = useRef<HTMLButtonElement>(null);
     const errorDetails = useRef<HTMLDetailsElement>(null);
     const setMessage = (message: string) => {
         errorDetails.current?.removeAttribute('open');
         setDiagnostic('');
+        setConnectionHelpAvailable(false);
         setError(message);
     };
     const [keyFile, setKeyFile] = useState<{ name: string; data: string } | null>(pane.kind === 'file' ? pane.key ?? null : null);
@@ -541,6 +547,7 @@ function UnlockCard({ model, pane, onUnlock, onCancel, capturePasskeySetup, canO
             else {
                 const remote = pane.kind === 'webdav-unlock' || (pane.kind === 'recent' && pane.file.storage === 'webdav');
                 setMessage(remote ? webDavError(msg) : `${t(Locale.openErrorDescription)}. ${t('Try again or choose another file.')}`);
+                setConnectionHelpAvailable(remote && err instanceof WebDavTransportError && err.possibleCors);
                 setDiagnostic(msg);
             }
             setBusy(false);
@@ -572,7 +579,7 @@ function UnlockCard({ model, pane, onUnlock, onCancel, capturePasskeySetup, canO
         </div>
     );
 
-    return (
+    return (<>
         <form class="card unlock-card" onSubmit={event => passwordVisible ? unlock(event) : event.preventDefault()}>
             <Mark size={76} />
             <h1 class="card__title">{kdbxName(name)}</h1>
@@ -614,6 +621,8 @@ function UnlockCard({ model, pane, onUnlock, onCancel, capturePasskeySetup, canO
                 <summary>{t('Error details')}</summary>
                 <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', font: 'inherit' }}>{diagnostic}</pre>
             </details>}
+            {connectionHelpAvailable && <button ref={connectionHelpButton} type="button" class="pill"
+                onClick={() => setConnectionHelpOpen(true)}>{t('WebDAV connection help')}</button>}
             {error && (pane.kind === 'webdav-unlock' || (pane.kind === 'recent' && pane.file.storage === 'webdav')) &&
                 <button type="button" class="pill" onClick={() => onEditConnection(pane.kind === 'webdav-unlock' ? pane.url : pane.file.path ?? '')}>{t('Edit connection')}</button>}
             {localLinkAvailable && <LocalFileCheckbox checked={!!destinationName} busy={choosingLocalFile} disabled={busy || readingKey}
@@ -639,7 +648,12 @@ function UnlockCard({ model, pane, onUnlock, onCancel, capturePasskeySetup, canO
                 onCancel();
             }}>{t('Cancel unlock')}</button>
         </form>
-    );
+        {connectionHelpOpen && <WebDavConnectionHelp close={() => setConnectionHelpOpen(false)}
+            focus={() => connectionHelpButton.current} test={pane.kind === 'webdav-unlock' ? async signal => {
+                if (!admission() || getSessionAccess(model).state !== 'open') throw new Error('WebDAV request canceled');
+                await Storage.webdav.testConnection(webDavAddress(pane.url), { user: pane.user, password: pane.pass }, signal);
+            } : undefined} />}
+    </>);
 }
 
 function WebDavForm({ onNext, initialUrl }: {

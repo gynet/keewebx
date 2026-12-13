@@ -14,9 +14,22 @@ npx http-server . -a 127.0.0.1 -p 8080
 
 Open `http://127.0.0.1:8080/`. HTTPS and local loopback addresses enable offline caching and browser APIs that require a secure context. Browser and authenticator support determines passkey availability.
 
-On `file://`, the app reads its assets directly from the extracted directory. It does not contact `keewebx.app` or its subdomains, register a service worker, or check for updates. Configured WebDAV synchronization and other external services remain available. Website icons are downloaded directly instead of through an app server. Your remote server must allow the browser's file-origin CORS requests (`Origin: null`). Download a newer archive separately to update. Enable “Allow access to file URLs” in Chromium's extension settings if you use extension autofill with local files. Keep all files in the archive together.
+On `file://`, the app reads its assets directly from the extracted directory. It does not contact `keewebx.app` or its subdomains, register a service worker, or check for updates. Configured WebDAV synchronization and other external services remain available. Website icons are downloaded directly instead of through an app server. Serve KeeWebX on localhost when your WebDAV server needs a specific app origin. Download a newer archive separately to update. Enable “Allow access to file URLs” in Chromium's extension settings if you use extension autofill with local files. Keep all files in the archive together.
 
 Browser storage is not a backup. Keep an encrypted KDBX copy outside the browser before clearing site data or moving to a different origin. Remote storage and browser extensions require separate configuration.
+
+## WebDAV cross-origin access
+
+If the file is on a different origin, KeeWebX needs permission from the WebDAV server to read it. When the browser blocks a connection, open **WebDAV connection help**, choose your server, and copy the configuration for your app's origin. The origin includes the scheme, hostname, and port. For example, a GitHub Pages app at `https://gynet.github.io/keewebx/` uses `https://gynet.github.io`.
+
+Apply the configuration only to the DAV endpoint and keep its existing authentication. The browser sends an unauthenticated `OPTIONS` request first. The server should answer that request directly and send the same allowed origin on authenticated responses, including errors. KeeWebX needs the server's strong `ETag` for safe overwrites. Expose it to the browser along with `Last-Modified`.
+
+After updating the server, choose **Test again**. KeeWebX checks that it can reach the file with your WebDAV credentials. Then close the help and unlock the vault. For an app opened from a local HTML file, use the localhost command above to give it a specific origin.
+
+- [Nextcloud WebDAV addresses and app passwords](https://docs.nextcloud.com/server/latest/user_manual/en/files/access_webdav.html)
+- [Apache response headers](https://httpd.apache.org/docs/2.4/mod/mod_headers.html)
+- [Nginx response headers](https://nginx.org/en/docs/http/ngx_http_headers_module.html)
+- [Synology WebDAV Server](https://kb.synology.com/en-us/DSM/help/WebDAVServer/webdav_server?version=7)
 
 Release checks open both extracted archive formats over localhost HTTP, nested hosting paths and `file://`. The checks cover app startup, compatibility addresses, the offline service worker and offline reloads.
 

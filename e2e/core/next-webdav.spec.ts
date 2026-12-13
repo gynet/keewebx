@@ -37,6 +37,7 @@ async function startDav() {
     let revision = Date.UTC(2026, 10, 12);
     let rejectWrites = false;
     let unreachable = false;
+    let corsAllowed = true;
     let exposeEtag = true;
     let rejectConditionalMove = false;
     let ignoreNextMove = false;
@@ -68,7 +69,7 @@ async function startDav() {
             req.socket.destroy();
             return;
         }
-        res.setHeader('Access-Control-Allow-Origin', req.headers.origin || '*');
+        if (corsAllowed) res.setHeader('Access-Control-Allow-Origin', req.headers.origin || '*');
         res.setHeader('Access-Control-Allow-Methods', 'OPTIONS, GET, HEAD, PUT, MOVE, DELETE');
         res.setHeader('Access-Control-Allow-Headers', 'Authorization, Cache-Control, Content-Type, Destination, Overwrite, If-Match, If-None-Match, If');
         res.setHeader('Access-Control-Expose-Headers', exposeEtag ? 'Last-Modified, ETag' : 'Last-Modified');
@@ -169,6 +170,7 @@ async function startDav() {
         remote: () => files.get(VAULT_PATH)!,
         rejectWrites: (reject: boolean) => { rejectWrites = reject; },
         setUnreachable: (value: boolean) => { unreachable = value; },
+        allowCors: (value: boolean) => { corsAllowed = value; },
         hideEtag: () => { exposeEtag = false; },
         rejectConditionalMoves: () => { rejectConditionalMove = true; },
         acknowledgeWithoutMoving: () => { ignoreNextMove = true; },
@@ -219,7 +221,7 @@ const row = (page: Page, title: string) => page.locator('.entry-row').filter({
 const synced = (page: Page) => expect(page.locator('#sync-state')).toHaveText('Up to date', { timeout: SYNC_TIMEOUT });
 const cached = (page: Page) => expect(page.locator('#sync-state')).toHaveText('Offline, saved on this device', { timeout: SYNC_TIMEOUT });
 
-async function connect(page: Page, dav: Dav): Promise<void> {
+async function submitWebDavUnlock(page: Page, dav: Dav): Promise<void> {
     await page.goto(process.env.KW_LOCAL_HTML_ENTRY || '/next.html');
     await page.click('#open-webdav');
     await page.fill('#webdav-url', dav.url);
@@ -228,8 +230,63 @@ async function connect(page: Page, dav: Dav): Promise<void> {
     await page.click('#webdav-next');
     await page.fill('#password', PASSWORD);
     await page.click('#unlock');
+}
+
+async function connect(page: Page, dav: Dav): Promise<void> {
+    await submitWebDavUnlock(page, dav);
     await expect(page.locator('.entry-row').first()).toBeVisible({ timeout: 30_000 });
 }
+
+test('blocked WebDAV preflight provides server guidance and a read-only retry', { tag: '@release-replay' }, async ({ page, dav }, info) => {
+    test.skip(!!process.env.KW_LOCAL_HTML_ENTRY, 'A named web origin is required to copy CORS rules.');
+    await page.setViewportSize({ width: 1280, height: 1000 });
+    await page.addInitScript(() => {
+        Object.defineProperty(navigator.clipboard, 'writeText', {
+            value: async (text: string) => { document.documentElement.dataset.copiedConfig = text; }
+        });
+    });
+    dav.allowCors(false);
+    await submitWebDavUnlock(page, dav);
+    await expect(page.locator('#unlock-error')).toContainText('CORS settings');
+    expect(dav.requests.map(request => [request.method, request.status])).toEqual([['OPTIONS', 204]]);
+    const help = page.getByRole('button', { name: 'WebDAV connection help', exact: true });
+    await help.click();
+    const dialog = page.getByRole('dialog', { name: 'WebDAV connection help', exact: true });
+    await expect(dialog.getByRole('heading')).toBeFocused();
+    const copy = dialog.getByRole('button', { name: 'Copy configuration', exact: true });
+    const origin = new URL(page.url()).origin;
+    await expect(dialog.locator('pre')).toContainText('"/remote.php/dav/"');
+    await expect(dialog.locator('pre')).toContainText('Access-Control-Allow-Origin "' + origin + '"');
+    await dialog.screenshot({ path: info.outputPath('webdav-connection-help.png') });
+    await copy.click();
+    const copied = await page.locator('html').getAttribute('data-copied-config');
+    expect(copied).toContain('Header always set Access-Control-Allow-Origin "' + origin + '"');
+    expect(copied).toContain('ETag, Last-Modified');
+    expect(copied).not.toContain('dav-password');
+    expect(copied).not.toContain(dav.url);
+    await page.setViewportSize({ width: 320, height: 720 });
+    const nextcloud = dialog.getByRole('tab', { name: 'Nextcloud', exact: true });
+    await nextcloud.press('ArrowRight');
+    await expect(dialog.getByRole('tab', { name: 'Apache', exact: true })).toHaveAttribute('aria-selected', 'true');
+    await dialog.getByRole('tab', { name: 'Nginx', exact: true }).click();
+    await expect(dialog.locator('pre')).toContainText('if ($request_method = OPTIONS)');
+    await dialog.getByRole('tab', { name: 'Synology DSM', exact: true }).click();
+    await expect(dialog.getByRole('tabpanel')).toContainText('5006');
+    expect(await dialog.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+    const retry = dialog.getByRole('button', { name: 'Test again', exact: true });
+    await retry.click();
+    await expect(dialog.getByRole('status')).toContainText('CORS settings');
+    dav.allowCors(true);
+    await retry.click();
+    await expect(dialog.getByRole('status')).toContainText('The WebDAV file is reachable.');
+    expect(dav.requests.filter(request => request.method !== 'OPTIONS').map(request => request.method)).toEqual(['GET']);
+    expect(dav.requests.find(request => request.method === 'GET')?.authorization).toBe(AUTHORIZATION);
+    await expect(page.locator('.entry-row')).toHaveCount(0);
+    await dialog.getByRole('button', { name: 'Close connection help', exact: true }).click();
+    await expect(help).toBeFocused();
+    await page.click('#unlock');
+    await expect(page.locator('.entry-row').first()).toBeVisible();
+});
 
 async function createEntry(page: Page, title: string, notes = ''): Promise<void> {
     await page.getByRole('button', { name: 'New entry', exact: true }).click();

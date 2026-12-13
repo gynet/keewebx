@@ -1,0 +1,27 @@
+.webdav-connection-help {
+    padding-block: 8px 16px;
+    line-height: 1.45;
+}
+.webdav-connection-help__origin, .webdav-connection-help pre {
+    padding: 10px 12px;
+    border: 1px solid var(--kx-line);
+    border-radius: 8px;
+    background: var(--kx-sub);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+.webdav-connection-help pre { font-size: 12px; }
+.webdav-connection-help__tabs, .webdav-connection-help__actions {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    flex-wrap: wrap;
+}
+.webdav-connection-help__tabs [aria-selected="true"] {
+    border-color: var(--kx-acc);
+    font-weight: 600;
+}
+.webdav-connection-help__retry {
+    padding-block-end: 12px;
+    border-bottom: 1px solid var(--kx-line);
+}

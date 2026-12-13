@@ -88,14 +88,15 @@ class Backend extends TypedEmitter<BackendEvents> {
             return;
         }
 
-        if (this._transport) {
-            this._transport.removeAllListeners();
-            await this._transport.disconnect();
-            this._transport = undefined;
-        }
-
+        const transport = this._transport;
+        const connecting = this.state === BackendConnectionState.Connecting;
+        this._transport = undefined;
+        this._protocol = undefined;
+        transport?.removeAllListeners();
         this.resetStateByConfig();
         this.rejectPendingRequests('Config changed');
+        if (connecting) this.emit('connect-finished', new Error('Config changed'));
+        await transport?.disconnect();
     }
 
     async connect(): Promise<void> {
@@ -115,32 +116,39 @@ class Backend extends TypedEmitter<BackendEvents> {
         this._connectionError = undefined;
         this.setState(BackendConnectionState.Connecting);
 
+        let transport: TransportBase | undefined;
         try {
             this.initTransport();
 
-            if (!this._transport) {
+            transport = this._transport;
+            if (!transport) {
                 throw new Error('Transport not initialized');
             }
-            if (!this._protocol) {
+            const protocol = this._protocol;
+            if (!protocol) {
                 throw new Error('Protocol not initialized');
             }
 
-            await this._transport.connect();
-            await this._protocol.changePublicKeys();
+            await transport.connect();
+            if (transport !== this._transport) return;
+            await protocol.changePublicKeys();
+            if (transport !== this._transport) return;
 
             this.setState(BackendConnectionState.Connected);
 
             // Older apps do not know pairing; everything else still works.
-            const protocol = this._protocol;
-            this._paired = await getIdentity()
+            const paired = await getIdentity()
                 .then((identity) => protocol.pair(identity))
                 .then(
                     () => true,
                     () => false
                 );
 
+            if (transport !== this._transport) return;
+            this._paired = paired;
             this.emit('connect-finished');
         } catch (e) {
+            if (transport && transport !== this._transport) return;
             // eslint-disable-next-line no-console
             console.error('[KeeWebX Connect] backend.connect failed:', (<Error>e).message);
 
@@ -153,6 +161,7 @@ class Backend extends TypedEmitter<BackendEvents> {
 
     private resetStateByConfig() {
         this._connectionError = undefined;
+        this._paired = false;
 
         if (this._state !== undefined) {
             // eslint-disable-next-line no-console

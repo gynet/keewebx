@@ -1,5 +1,5 @@
 import { backend } from './backend';
-import { ContentScriptMessage, ContentScriptReturn } from 'common/content-script-interface';
+import { ContentScriptMessage, ContentScriptMessageAutoFill, ContentScriptReturn } from 'common/content-script-interface';
 import { BackendConnectionState } from 'common/backend-connection-state';
 import { activateTab } from './utils';
 import { isFullMode, vaultRequest } from './vault-host';
@@ -9,6 +9,7 @@ interface CommandArgs {
     tab: chrome.tabs.Tab;
     url?: string;
     frameId?: number;
+    autoTarget?: string;
     /**
      * A login picked in the popup, filled without submitting the form: the
      * entry id in full mode, the entry list handle in web mode.
@@ -53,6 +54,11 @@ function startCommandListener(): void {
 async function runCommand(args: CommandArgs): Promise<void> {
     if (args.command.includes('auto')) {
         const nextCommand = await getNextAutoFillCommand(args);
+        if (args.tab.id !== undefined && args.tab.url && isValidUrl(args.tab.url)) {
+            const tabId = args.tab.id;
+            void chrome.action.setBadgeText({ tabId, text: nextCommand ? '' : '!' }).catch(() => {});
+            void chrome.action.setTitle({ tabId, title: chrome.i18n.getMessage(nextCommand ? 'cmdSubmitAuto' : 'chooseLoginField') }).catch(() => {});
+        }
         if (nextCommand) {
             if (args.entryId) {
                 nextCommand.command = nextCommand.command.replace('submit', 'insert');
@@ -93,7 +99,7 @@ async function runCommand(args: CommandArgs): Promise<void> {
         if (!values) {
             return;
         }
-        await autoFill(args.url, args.tab, args.frameId, { ...values, submit: options.submit });
+        await autoFill(args.url, args.tab, args.frameId, { ...values, submit: options.submit, autoTarget: args.autoTarget });
         return;
     }
 
@@ -135,7 +141,8 @@ async function runCommand(args: CommandArgs): Promise<void> {
     await autoFill(args.url, args.tab, args.frameId, {
         text,
         password,
-        submit: options.submit
+        submit: options.submit,
+        autoTarget: args.autoTarget
     });
 }
 
@@ -227,7 +234,8 @@ async function getNextAutoFillCommand(args: CommandArgs): Promise<CommandArgs | 
                 command: resp.nextCommand,
                 tab: args.tab,
                 frameId: frame.id,
-                url: frame.url
+                url: frame.url,
+                autoTarget: resp.autoTarget
             };
         }
     }
@@ -250,7 +258,7 @@ async function autoFill(
     url: string,
     tab: chrome.tabs.Tab,
     frameId: number,
-    options: { text?: string; password?: string; submit: boolean }
+    options: Omit<ContentScriptMessageAutoFill, 'action' | 'url'>
 ): Promise<ContentScriptReturn | undefined> {
     return await sendMessageToTab(tab, frameId, {
         action: 'auto-fill',

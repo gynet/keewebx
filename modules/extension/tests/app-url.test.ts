@@ -99,4 +99,26 @@ describe('configured app tab identity', () => {
         } finally { if (previous) Object.defineProperty(globalThis, 'chrome', previous); else Reflect.deleteProperty(globalThis, 'chrome'); }
     });
 
+    test('a reopened tab that finished on another page is left untouched', async () => {
+        const previous = Object.getOwnPropertyDescriptor(globalThis, 'chrome');
+        let injected = false;
+        Object.defineProperty(globalThis, 'chrome', { configurable: true, value: {
+            runtime: { getURL: () => 'chrome-extension://fixture/' },
+            permissions: { contains: (_: unknown, callback: (allowed: boolean) => void) => callback(true) },
+            i18n: { getMessage: (key: string) => key },
+            tabs: {
+                query: (_: unknown, callback: (tabs: unknown[]) => void) => callback([]),
+                create: (_: unknown, callback: (tab: unknown) => void) => callback({ id: 10, url: 'about:blank' }),
+                get: async () => ({ id: 10, status: 'complete', url: 'https://vault.example:8443/login' })
+            },
+            scripting: { executeScript: () => { injected = true; } }
+        } });
+        try {
+            await expect(new TransportBrowserTab(configured).connect()).rejects.toThrow('errorAppTabUnexpected');
+            expect(injected).toBe(false);
+        } finally {
+            if (previous) Object.defineProperty(globalThis, 'chrome', previous);
+            else Reflect.deleteProperty(globalThis, 'chrome');
+        }
+    });
 });

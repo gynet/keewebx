@@ -15,8 +15,10 @@ class TransportBrowserTab extends TransportBase {
     private readonly _maxTabConnectionRetries = 10;
     private readonly _tabConnectionRetryMillis = 500;
     private readonly _tabConnectionTimeoutMillis = 500;
+    private readonly _appLoadTimeoutMillis = 120_000;
     private _tab: chrome.tabs.Tab | undefined;
     private _port: chrome.runtime.Port | undefined;
+    private _connecting: AbortController | undefined;
 
     constructor(keeWebUrl: string) {
         super();
@@ -24,13 +26,29 @@ class TransportBrowserTab extends TransportBase {
     }
 
     async connect(): Promise<void> {
+        const attempt = new AbortController();
+        this._connecting?.abort();
+        this._connecting = attempt;
+        try {
+            await this.openConnection(attempt.signal);
+        } finally {
+            if (this._connecting === attempt) this._connecting = undefined;
+        }
+    }
+
+    private async openConnection(signal: AbortSignal): Promise<void> {
         const hasPermissions = this.isEmbeddedApp || (await this.checkPermissions());
         if (!hasPermissions) {
             const msg = chrome.i18n.getMessage('errorBrowserTabNoPermissions', this._keeWebUrl);
             throw new Error(msg);
         }
 
-        this._tab = await this.findOrCreateTab();
+        if (signal.aborted) throw new Error('Connection canceled');
+        const tab = await this.findOrCreateTab();
+        if (tab.id === undefined) throw new Error(chrome.i18n.getMessage('errorBrowserCannotCreateTab'));
+        const ready = await this.waitForAppTab(tab.id, signal);
+        if (signal.aborted) throw new Error('Connection canceled');
+        this._tab = ready;
 
         // The packaged app page includes the bridge script itself; extension
         // pages cannot be targeted by chrome.scripting.
@@ -38,17 +56,23 @@ class TransportBrowserTab extends TransportBase {
             await this.injectContentScript();
         }
 
-        this._port = await this.connectToTab(this._maxTabConnectionRetries);
-        if (!this._port) {
+        const port = await this.connectToTab(this._maxTabConnectionRetries, signal);
+        if (signal.aborted) {
+            port?.disconnect();
+            throw new Error('Connection canceled');
+        }
+        if (!port) {
             throw new Error(chrome.i18n.getMessage('errorConnectionErrorWeb'));
         }
 
-        this._port.onDisconnect.addListener(() => this.portDisconnected());
-        this._port.onMessage.addListener((msg) => this.portMessage(msg)); // eslint-disable-line @typescript-eslint/no-unsafe-argument
+        this._port = port;
+        port.onDisconnect.addListener(() => this.portDisconnected());
+        port.onMessage.addListener((msg) => this.portMessage(msg)); // eslint-disable-line @typescript-eslint/no-unsafe-argument
     }
 
     disconnect(): Promise<void> {
         return new Promise((resolve) => {
+            this._connecting?.abort();
             this._tab = undefined;
             this._port?.disconnect();
             if (this._port) {
@@ -120,6 +144,25 @@ class TransportBrowserTab extends TransportBase {
         });
     }
 
+    private async waitForAppTab(tabId: number, signal: AbortSignal): Promise<chrome.tabs.Tab> {
+        const deadline = Date.now() + this._appLoadTimeoutMillis;
+        while (!signal.aborted && Date.now() < deadline) {
+            const tab = await chrome.tabs.get(tabId).catch(() => {
+                throw new Error(chrome.i18n.getMessage('errorAppTabClosed'));
+            });
+            if (signal.aborted) break;
+            if (tab.status === 'complete' && !tab.pendingUrl) {
+                if (matchesAppUrl(tab.url, this._keeWebUrl)) return tab;
+                if (tab.url && tab.url !== 'about:blank' && tab.url !== 'about:newtab') {
+                    throw new Error(chrome.i18n.getMessage('errorAppTabUnexpected'));
+                }
+            }
+            // Queries keep the MV3 worker alive while a server login prompt is open.
+            await new Promise(resolve => setTimeout(resolve, 500));
+        }
+        throw new Error(signal.aborted ? 'Connection canceled' : chrome.i18n.getMessage('errorAppTabLoadTimeout'));
+    }
+
     private portDisconnected() {
         this._tab = undefined;
         if (this._port) {
@@ -144,9 +187,9 @@ class TransportBrowserTab extends TransportBase {
         });
     }
 
-    private connectToTab(retriesLeft: number): Promise<chrome.runtime.Port | undefined> {
+    private connectToTab(retriesLeft: number, signal: AbortSignal): Promise<chrome.runtime.Port | undefined> {
         return new Promise((resolve) => {
-            if (retriesLeft <= 0 || !this._tab?.id) {
+            if (signal.aborted || retriesLeft <= 0 || !this._tab?.id) {
                 return resolve(undefined);
             }
 
@@ -162,7 +205,7 @@ class TransportBrowserTab extends TransportBase {
             const responseTimeout = setTimeout(() => {
                 cleanup();
                 port.disconnect();
-                this.connectToTab(retriesLeft - 1)
+                this.connectToTab(retriesLeft - 1, signal)
                     .then(resolve)
                     .catch(noop);
             }, this._tabConnectionTimeoutMillis);
@@ -177,7 +220,7 @@ class TransportBrowserTab extends TransportBase {
                 }
                 cleanup();
                 setTimeout(() => {
-                    this.connectToTab(retriesLeft - 1)
+                    this.connectToTab(retriesLeft - 1, signal)
                         .then(resolve)
                         .catch(noop);
                 }, this._tabConnectionRetryMillis);

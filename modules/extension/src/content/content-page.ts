@@ -1,4 +1,5 @@
-import { findLoginInput, getNextFormPasswordInput, setInputText } from './form-fill';
+import { getNextFormPasswordInput, setInputText } from './form-fill';
+import { findUnambiguousLoginInput, isFillable } from './desktop-form-target';
 import {
     ContentScriptMessage,
     ContentScriptMessageAutoFill,
@@ -13,6 +14,7 @@ declare global {
 
 if (!window.kwAutofillInstalled) {
     window.kwAutofillInstalled = true;
+    let automatic: { id: string; input: HTMLInputElement; password?: HTMLInputElement } | undefined;
 
     chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         if (sender.id !== chrome.runtime.id) {
@@ -38,34 +40,37 @@ if (!window.kwAutofillInstalled) {
         }
 
         function getNextAutoFillCommand(wholeForm: boolean) {
+            automatic = undefined;
             let input = <HTMLInputElement>document.activeElement;
+            let autoSelected = false;
             if (wholeForm && input?.tagName === 'INPUT' && input.type === 'password') {
                 // A login picked in the popup fills the form from its username.
-                const login = findLoginInput();
+                const login = findUnambiguousLoginInput(input);
                 if (login && login !== input && login.form === input.form) {
                     login.focus();
                     input = login;
                 }
             }
             if (input?.tagName !== 'INPUT') {
-                const found = findLoginInput();
+                if (input?.tagName === 'IFRAME') return;
+                const found = findUnambiguousLoginInput();
                 if (!found) {
                     return;
                 }
                 found.focus();
+                if (document.activeElement !== found) return;
                 input = found;
+                autoSelected = true;
             }
 
-            let nextCommand;
-            if (input.type === 'password') {
-                nextCommand = 'submit-password';
-            } else {
-                const passInput = getNextFormPasswordInput(input);
-                if (passInput) {
-                    nextCommand = 'submit-username-password';
-                } else {
-                    nextCommand = 'submit-username';
-                }
+            const password = input.type === 'password' ? undefined : getNextFormPasswordInput(input);
+            const nextCommand = input.type === 'password' ? 'submit-password'
+                : password ? 'submit-username-password' : 'submit-username';
+            if (autoSelected) {
+                // A later command after navigation must not match a target selected in the old document.
+                const id = crypto.getRandomValues(new Uint32Array(4)).join('-');
+                automatic = { id, input, password };
+                return { nextCommand, autoTarget: automatic.id };
             }
             return { nextCommand };
         }
@@ -82,13 +87,20 @@ if (!window.kwAutofillInstalled) {
                 return;
             }
 
+            const target = arg.autoTarget !== undefined ? automatic : undefined;
+            if (arg.autoTarget !== undefined) {
+                if (target?.id !== arg.autoTarget) return;
+                automatic = undefined;
+                if (input !== target.input || !isFillable(input) || (password &&
+                    (!target.password || !isFillable(target.password) || getNextFormPasswordInput(input) !== target.password))) return;
+            }
             setInputText(input, text);
 
             const form = input.form;
 
             if (password) {
                 input = getNextFormPasswordInput(input);
-                if (!input) {
+                if (!input || (target && (input !== target.password || !isFillable(input)))) {
                     return;
                 }
 

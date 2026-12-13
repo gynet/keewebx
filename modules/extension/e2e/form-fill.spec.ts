@@ -6,6 +6,7 @@ import * as ts from 'typescript';
 declare global {
     interface Window {
         formFill: typeof import('../src/content/form-fill');
+        desktopFormTarget: typeof import('../src/content/desktop-form-target');
     }
 }
 
@@ -17,12 +18,16 @@ function compile(file: string): string {
 }
 
 const helpers = compile('form-fill.ts');
+const desktopTargets = compile('desktop-form-target.ts');
 const contentPage = compile('content-page.ts');
 
 test.beforeEach(async ({ page }) => {
     await page.setContent('<!doctype html><html><body></body></html>');
     await page.addScriptTag({
         content: `(function () { const exports = {}; ${helpers}; window.formFill = exports; })();`
+    });
+    await page.addScriptTag({
+        content: `(function () { const exports = {}, require = () => window.formFill; ${desktopTargets}; window.desktopFormTarget = exports; })();`
     });
 });
 
@@ -66,6 +71,21 @@ test('does not select a username from another form', async ({ page }) => {
         '<form><input id="other"></form><form><input type="password" id="password"></form>'
     );
     expect(await page.evaluate(() => window.formFill.findLoginInput()?.id)).toBe('password');
+});
+
+test('desktop fallback selects one visible editable login and rejects ambiguous forms', async ({ page }) => {
+    await page.setContent(`
+        <form style="opacity:0"><input><input type="password"></form>
+        <form style="position:absolute;left:-1000px"><input><input type="password"></form>
+        <form><input><input type="password" autocomplete="new-password"></form>
+        <form><input><input type="password" disabled></form>
+        <form><input id="login"><input type="password" autocomplete="current-password"></form>
+    `);
+    expect(await page.evaluate(() => window.desktopFormTarget.findUnambiguousLoginInput()?.id)).toBe('login');
+    await page.locator('body').evaluate(body => {
+        body.insertAdjacentHTML('beforeend', '<form><input><input type="password"></form>');
+    });
+    expect(await page.evaluate(() => window.desktopFormTarget.findUnambiguousLoginInput()?.id)).toBeUndefined();
 });
 
 test('in a form, finds the following password across intervening controls', async ({ page }) => {
@@ -229,8 +249,9 @@ test('content script retains its guarded listener, form filling and submission',
             });
             const load = () =>
                 new Function('exports', 'require', source)({}, (name: string) => {
-                    if (name !== './form-fill') throw new Error(`Unexpected import: ${name}`);
-                    return window.formFill;
+                    if (name === './form-fill') return window.formFill;
+                    if (name === './desktop-form-target') return window.desktopFormTarget;
+                    throw new Error(`Unexpected import: ${name}`);
                 });
             load();
             load();
@@ -248,11 +269,19 @@ test('content script retains its guarded listener, form filling and submission',
             send({ action: 'get-next-auto-fill-command', url: 'https://wrong.example' });
             const ignored = responses.length === 0 && document.activeElement?.tagName === 'BODY';
             send({ action: 'get-next-auto-fill-command' });
-            send({ action: 'auto-fill', text: 'alice', password: 'secret', submit: true });
+            const { autoTarget } = responses[0] as { autoTarget: string };
+            document.querySelector<HTMLInputElement>('#password')!.focus();
+            send({ action: 'auto-fill', autoTarget, text: 'alice', password: 'secret', submit: true });
+            const changedFocusRejected = [...document.querySelectorAll('input')].every(input => !input.value);
+            document.querySelector<HTMLInputElement>('#password')!.blur();
+            send({ action: 'get-next-auto-fill-command' });
+            send({ action: 'auto-fill', autoTarget: (responses[1] as { autoTarget: string }).autoTarget,
+                text: 'alice', password: 'secret', submit: true });
             const values = [...document.querySelectorAll('input')].map((input) => input.value);
             send({ action: 'get-next-auto-fill-command', wholeForm: true });
             return {
                 ignored,
+                changedFocusRejected,
                 listeners: listeners.length,
                 responses,
                 values,
@@ -262,9 +291,11 @@ test('content script retains its guarded listener, form filling and submission',
         }, contentPage)
     ).toEqual({
         ignored: true,
+        changedFocusRejected: true,
         listeners: 1,
         responses: [
-            { nextCommand: 'submit-username-password' },
+            { nextCommand: 'submit-username-password', autoTarget: expect.any(String) },
+            { nextCommand: 'submit-username-password', autoTarget: expect.any(String) },
             { nextCommand: 'submit-username-password' }
         ],
         values: ['alice', 'secret'],

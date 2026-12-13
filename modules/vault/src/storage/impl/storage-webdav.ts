@@ -1,6 +1,6 @@
 import * as kdbxweb from 'kdbxweb';
 import { StorageBase } from 'storage/storage-base';
-import { webDavMoveRejected, webDavWriteNeedsEtag, webDavWriteUnverified } from 'storage/webdav-errors';
+import { WebDavTransportError, webDavMoveRejected, webDavWriteNeedsEtag, webDavWriteUnverified } from 'storage/webdav-errors';
 import { IdGenerator } from 'util/generators/id-generator';
 import { Locale } from 'util/locale';
 import {
@@ -18,8 +18,6 @@ interface WebDavStat {
 interface WebDavError {
     notFound?: boolean;
     revConflict?: boolean;
-    cors?: boolean;
-    serverUrl?: string;
     toString(): string;
 }
 
@@ -35,6 +33,7 @@ interface WebDavRequestConfig extends WebDavConnection {
     method: string;
     data?: ArrayBuffer;
     headers?: Record<string, string>;
+    discardBody?: boolean;
 }
 
 interface WebDavResponse {
@@ -61,8 +60,6 @@ function sameBytes(first: ArrayBuffer, second: ArrayBuffer): boolean {
     return new Uint8Array(first).every((byte, index) => byte === right[index]);
 }
 
-class WebDavTransportError extends Error {}
-
 interface FileOpts {
     user?: string;
     password?: string;
@@ -82,6 +79,11 @@ class StorageWebDav extends StorageBase {
     icon = 'server';
     enabled = true;
     uipos = 10;
+
+    /** Check the same read request used to open a vault without retaining its bytes. */
+    async testConnection(path: string, opts: FileOpts, signal: AbortSignal): Promise<void> {
+        await this.request({ ...connection(path, opts, signal), op: 'Test connection', method: 'GET', discardBody: true });
+    }
 
     /** A strong ETag binds explicit replacement consent to the inspected destination. */
     async inspectSaveDestination(path: string, opts: FileOpts, signal: AbortSignal): Promise<string | null> {
@@ -404,21 +406,24 @@ class StorageWebDav extends StorageBase {
         if (typeof window !== 'undefined') window.addEventListener('offline', abort, { once: true });
         const timer = setTimeout(abort, 30_000);
         this.logger!.debug(config.op);
+        let receivedResponse = false;
         try {
             const response = await fetch(url, {
                 method: config.method, headers, body, signal: controller.signal, redirect: 'error'
             });
+            receivedResponse = true;
+            if (config.discardBody) void response.body?.cancel().catch(() => {});
             if (response.status === 404) throw { notFound: true, toString: () => 'Not found' };
             if (response.status === 412) throw revisionConflict();
             if (![200, 201, 204].includes(response.status)) throw new Error('HTTP status ' + response.status);
-            const data = config.method === 'GET' ? await response.arrayBuffer() : undefined;
+            const data = config.method === 'GET' && !config.discardBody ? await response.arrayBuffer() : undefined;
             return { headers: response.headers, data };
         } catch (error) {
             if (controller.signal.aborted && !config.signal?.aborted) throw new WebDavTransportError('WebDAV request interrupted');
             if (error instanceof TypeError) {
-                const failure = new WebDavTransportError('Check the WebDAV URL, redirects and CORS permissions.');
-                if (url.origin !== location.origin) Object.assign(failure, { cors: true, serverUrl: config.path });
-                throw failure;
+                // A blocked preflight is indistinguishable from some network, TLS and redirect failures.
+                const possibleCors = !receivedResponse && url.origin !== globalThis.origin;
+                throw new WebDavTransportError('Check the WebDAV URL, redirects and CORS permissions.', possibleCors);
             }
             throw error;
         } finally {

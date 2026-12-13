@@ -62,3 +62,16 @@ Cache unit tests run with:
 ```sh
 bun test modules/ui/tests/sw/shell-cache.test.ts
 ```
+
+## Record the release journeys
+
+Run the release journeys with a disposable app profile, a fixture vault, and local test servers.
+
+```sh
+bun x playwright install chromium firefox
+bun run test:e2e:replay
+```
+
+The report and recordings are in `.cache/e2e-replay/`. Open the report with `bun x playwright show-report .cache/e2e-replay/report`. Use **Record E2E replays** in GitHub Actions to download the same videos and traces from a selected commit.
+
+The replay configuration selects tests tagged `@release-replay`. For a new journey, start with an observable failure, reproduce it with synthetic data, and assert the successful outcome after the fix. Capture the browser, host type, and build with any debugging notes.

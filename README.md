@@ -55,6 +55,15 @@ The original interface is available in the [Classic v0.4.12 archive](https://git
 - Save to WebDAV, see per-vault synchronization state, recover from offline or failed saves, and explicitly save or discard when closing a vault.
 - Use browser autofill with KeeWebX Connect, with explicit access approval and session controls.
 
+<details>
+<summary>WebDAV connection help</summary>
+
+If a browser blocks WebDAV, choose your server in **WebDAV connection help** to get settings for your app's origin. See the [self-host guide](docs/self-host.md#webdav-cross-origin-access).
+
+<img src="screenshots/webdav-connection-help.png" alt="WebDAV connection help with a Nextcloud configuration and a Test again button" width="520">
+
+</details>
+
 ## Browser extension
 
 [KeeWebX Connect releases](https://github.com/gynet/keewebx/releases) provide browser autofill. Choose the app location in the extension, open and unlock a vault, then approve the connection in KeeWebX. Access can be limited to selected vaults and revoked from the app's extension settings.

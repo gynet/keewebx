@@ -1,6 +1,10 @@
 Release notes
 -------------
 
+##### v1.0.5
+- Wait for the configured KeeWebX page to load when a tab needs to reopen, including self-hosted pages that require a server sign-in.
+- Fill an unambiguous visible login form from the toolbar. When a page has several password fields, select the field you want to fill.
+
 ##### v1.0.4
 - Add experimental KeeWebX Connect for iOS Safari with Userscripts, using native linked-window messaging and the existing encrypted protocol and permissions.
 - Share form filling helpers and allow the protocol runtime to run without desktop extension APIs.
