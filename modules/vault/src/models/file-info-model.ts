@@ -1,3 +1,4 @@
+import type { ShareSource } from 'comp/device-sync/catalog';
 import { Model } from 'framework/model';
 import { pick } from 'util/fn';
 import { getRegisteredFileInfoFields } from 'hooks/data-registry';
@@ -19,6 +20,7 @@ interface FileInfoProperties {
     keyFilePath: string | null;
     opts: Record<string, unknown> | null;
     backup: Record<string, unknown> | null;
+    shareSource: ShareSource | null;
     fingerprint: string | null;
     chalResp: Record<string, unknown> | null;
     encryptedPassword: string | null;
@@ -54,6 +56,7 @@ const DefaultProperties: FileInfoProperties = {
     keyFilePath: null,
     opts: null,
     backup: null,
+    shareSource: null,
     fingerprint: null, // obsolete
     chalResp: null,
     encryptedPassword: null,
@@ -80,6 +83,7 @@ class FileInfoModel extends Model {
     declare keyFilePath: string | null;
     declare opts: Record<string, unknown> | null;
     declare backup: Record<string, unknown> | null;
+    declare shareSource: ShareSource | null;
     declare fingerprint: string | null;
     declare chalResp: Record<string, unknown> | null;
     declare encryptedPassword: string | null;

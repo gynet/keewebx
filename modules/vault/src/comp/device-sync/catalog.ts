@@ -13,6 +13,11 @@ export interface CatalogState {
 
 // Never disclose a local storage ID or root UUID to a peer or a relay.
 export const offerId = (peer: Pair, root: string) => hash(encode('offer', peer.secret, root).buffer);
+// Local-only provenance. The original offer salts the device fingerprint.
+// Re-pairing rotates the transport secret and all grants, not the owner's identity.
+export interface ShareSource { id: string; owner: string }
+export const ownerTag = (peer: Pair, id: string) => hash(encode('copy-owner', id, peer.key).buffer);
+
 export function validName(name: string) {
     return name.length > 0 && name.length <= 120 && !!name.trim() &&
         !/[\x00-\x1f\x7f/\\:\u202a-\u202e\u2066-\u2069]/.test(name);

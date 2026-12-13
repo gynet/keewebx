@@ -30,6 +30,12 @@ export function eligible(model: AppModel, file: FileModel) {
     return allowed(model) && file.active && !(file as FileModel & { readOnly?: boolean }).readOnly && !file.demo && !file.storage && !file.chalResp &&
         model.files.get(file.id) === file && getSessionAccess(model).state === 'open';
 }
+// Only locally created/imported vaults can be offered to another device.
+// A received vault stays editable and can sync without becoming a new source.
+export function ownsVault(model: AppModel, file: FileModel) {
+    const info = model.fileInfos.get(file.id);
+    return !!info && !info.shareSource;
+}
 export function hasSavedVersion(model: AppModel, file: FileModel) {
     const info = model.fileInfos.get(file.id);
     return eligible(model, file) && !!info && !info.storage && !info.cacheInvalid && !file.created && !file.dirty &&

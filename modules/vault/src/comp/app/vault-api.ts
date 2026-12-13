@@ -5,6 +5,7 @@
  * Results are plain objects without secrets, except field reads.
  */
 import * as kdbxweb from 'kdbxweb';
+import { isDigest } from 'comp/device-sync/identity';
 import { assertVaultPolicy } from './vault-policy';
 import { Events } from 'framework/events';
 import { AppModel } from 'models/app-model';
@@ -173,12 +174,15 @@ const handlers: Record<string, (req: VaultRequest) => unknown> = {
     async openData(req) {
         assertVaultPolicy('open');
         const bytes = kdbxweb.ByteUtils.base64ToBytes(String(req.data));
+        const source = req.shareSource as { id?: unknown; owner?: unknown } | undefined;
+        if (source && (!isDigest(source.id) || !isDigest(source.owner))) throw Error('Invalid vault source');
         const openedFileId = await openFile({
             name: String(req.name || 'vault').replace(/\.kdbx$/i, ''),
             canOpen: typeof req.canOpen === 'function' ? req.canOpen as () => boolean : undefined,
             storage: null,
             path: null,
             fileData: kdbxweb.ByteUtils.arrayToBuffer(bytes),
+            shareSource: source && { id: source.id, owner: source.owner },
             ...keyFileParams(req),
             password: kdbxweb.ProtectedValue.fromString(String(req.password ?? ''))
         });

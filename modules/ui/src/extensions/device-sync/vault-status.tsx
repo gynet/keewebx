@@ -11,7 +11,8 @@ import { hasPendingDrafts } from '../../pending-drafts';
 import { hasSavedVersion, eligible } from './host';
 import { progressFor, type Receipt } from './progress';
 import { runtime } from './runtime';
-import { saved, state } from './store';
+import { devices, saved, state } from './store';
+import { offerId, ownerTag } from 'comp/device-sync/catalog';
 
 interface Report {
     file: FileModel;
@@ -21,6 +22,7 @@ interface Report {
     peers: Receipt[];
     head: string;
     previous: boolean;
+    sharing?: { source?: string; names: string[] };
     error?: boolean;
 }
 
@@ -59,6 +61,8 @@ export function useVaultReport(model: AppModel, file: FileModel) {
     const ready = hasSavedVersion(model, file) && !hasPendingDrafts(file.id);
     const revision = sync.receiptVersion(file);
     const { editSeq, syncDate } = file;
+    const received = model.fileInfos.get(file.id)?.shareSource;
+    const root = file.db.getDefaultGroup().uuid.id;
     const [report, setReport] = useState<Report>();
     useEffect(() => {
         let active = true;
@@ -68,18 +72,34 @@ export function useVaultReport(model: AppModel, file: FileModel) {
             const peers = record.peers.map(({ name, key, head, confirmed, paused, removed, pending }) =>
                 ({ name, key, head, confirmed, paused, removed, pending: !!pending }));
             const head = ready && peers.some(p => !p.paused && p.head) ? await saved(file.id).then(hash) : '';
-            if (active) setReport({ ...stamp, peers, head, previous: !!record.previous });
+            const sharing: Report['sharing'] = { names: [] };
+            if (received || record.copyGrants?.length) {
+                for (const device of await devices()) {
+                    if (received) {
+                        if (received.owner !== await ownerTag(device, received.id)) continue;
+                        sharing.source = device.key;
+                    } else {
+                        const id = await offerId(device, root);
+                        if (!record.copyGrants?.some(g => g.key === device.key && g.id === id)) continue;
+                    }
+                    sharing.names.push(deviceName(device));
+                }
+            }
+            if (active) setReport({ ...stamp, peers, head, sharing, previous: !!record.previous });
         }).catch(() => {
             if (active) setReport({ ...stamp, peers: [], head: '', previous: false, error: true });
         });
         return () => { active = false; };
-    }, [file, editSeq, syncDate, ready, revision]);
+    }, [file, editSeq, syncDate, ready, revision, received, root]);
     const record = report?.file === file ? report : undefined;
     const current = ready && record && record.editSeq === editSeq && record.syncDate === syncDate &&
         record.revision === revision;
     const peers = record?.peers ?? [];
     const progress = progressFor(peers, current ? record.head : '', peer => sync.status(file, peer));
-    return { ...progress, peers, ready, previous: record?.previous, error: record?.error };
+    const names = record?.sharing?.names.join(', ');
+    const direction = received ? t('Received') : names ? t('Shared') : '';
+    const description = names ? received ? t('Received from {}', names) : t('Shared with {}', names) : direction;
+    return { ...progress, peers, ready, direction, description, received, source: record?.sharing?.source, previous: record?.previous, error: record?.error };
 }
 
 export function DeviceReceipt({ model, file, peer, confirmed, ready }: {
@@ -104,11 +124,17 @@ export function DeviceReceipt({ model, file, peer, confirmed, ready }: {
 }
 
 function VaultStatus({ model, file }: { model: AppModel; file: FileModel }) {
-    const { selected, confirmed, review, ready, error, waiting } = useVaultReport(model, file);
+    const { selected, confirmed, review, ready, error, waiting, direction, description, received } = useVaultReport(model, file);
     if (error) return <small role="status">{t('Could not update sync data. Check browser storage and try again.')}</small>;
-    if (!selected.length) return null;
+    const badge = direction ? <span class="vault-share" data-direction={received ? 'in' : 'out'} title={description}>
+        <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 13 13 3M4 3h9v9" />
+        </svg>
+        {direction}
+    </span> : null;
+    if (!selected.length) return badge;
     const status = review ? 'review' : confirmed.length === selected.length ? 'confirmed' : 'waiting';
-    return <details class="vault-p2p" data-status={status}>
+    return <>{badge}<details class="vault-p2p" data-status={status}>
         <summary>
             <Icon name={review ? 'exclamation-triangle' : 'sync-alt'} size={15} />
             <span role="status">{review ? t('P2P · Review changes') :
@@ -122,7 +148,7 @@ function VaultStatus({ model, file }: { model: AppModel; file: FileModel }) {
             </div>)}
             <PauseVaultSync model={model} file={file} />
         </div>
-    </details>;
+    </details></>;
 }
 
 export function VaultDeviceStatus({ model, file }: { model: AppModel; file: FileModel }) {

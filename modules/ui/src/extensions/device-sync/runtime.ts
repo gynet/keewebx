@@ -6,11 +6,11 @@ import type { FileModel } from 'models/file-model';
 import { check, encode, hash } from 'comp/device-sync/identity';
 import { Permissions } from 'comp/device-sync/permissions';
 import { Network, PairTransport, validateNetwork } from 'comp/device-sync/transport';
-import { offerId } from 'comp/device-sync/catalog';
+import { offerId, ownerTag } from 'comp/device-sync/catalog';
 import { exchange } from 'comp/device-sync/exchange';
 import { pair, route } from 'comp/device-sync/pairing';
 import { connect, Session } from 'comp/device-sync/session';
-import { allowed, canManageDevices, canPairDevice, clean, eligible, vaultHost, reviewPlan } from './host';
+import { allowed, canManageDevices, canPairDevice, clean, eligible, ownsVault, vaultHost, reviewPlan } from './host';
 import { addDevice, Device, devices, removeDevice, deviceIdentity, Peer, grantSecret, removalId, state, stopGrant, update } from './store';
 import type { ConnectionState } from './progress';
 import { readPreferences } from './services';
@@ -118,15 +118,15 @@ class Runtime {
                 installed.some(d => d.key === device.key && d.secret === device.secret), 'stale device');
             const grants = (record.copyGrants || []).filter(g => g.key !== device.key);
             if (enabled) {
-                check(this.active(file) && clean(this.model, file), 'inactive');
+                check(ownsVault(this.model, file) && this.active(file) && clean(this.model, file), 'inactive');
                 grants.push({ key: device.key, id });
             }
             record.copyGrants = grants;
         });
         // A revocation invalidates this peer's pending reads.
         // A grant can still be picked up by the initial authenticated listing.
-        if (enabled) return;
-        this.catalogs.set(device.key, (this.catalogs.get(device.key) || 0) + 1);
+        if (!enabled) this.catalogs.set(device.key, (this.catalogs.get(device.key) || 0) + 1);
+        this.receiptVersions.set(file, (this.receiptVersions.get(file) ?? 0) + 1);
         this.notify();
     }
     async pauseVault(file: FileModel) {
@@ -154,12 +154,15 @@ class Runtime {
         const generation = this.generation;
         const vault = await scope(file);
         const secret = await grantSecret(vault, device.secret);
+        const source = this.model.fileInfos.get(file.id)?.shareSource;
+        if (enabled && source) check(source.owner === await ownerTag(device, source.id), 'not the source device');
         const installed = await devices();
         await update(file.id, (record, store) => {
             check(generation === this.generation && eligible(this.model, file) &&
                 installed.some(d => d.key === device.key && d.secret === device.secret), 'stale device');
             const existing = record.peers.find(p => p.key === device.key);
             if (enabled) {
+                check(this.model.fileInfos.get(file.id)?.shareSource === source, 'vault changed');
                 check(this.active(file) && clean(this.model, file), 'stale grant');
                 store.delete(removalId(device.key, vault));
                 if (existing) {

@@ -82,6 +82,21 @@
 .shared-vaults summary { font-weight: 500; min-height: 42px; }
 .shared-vaults details[open] { padding-bottom: 12px; }
 .shared-vaults details > div > small { display: block; margin-block: 4px; }
+.vault-share {
+    grid-column: 1 / -1;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    width: fit-content;
+    font-size: 12px;
+    font-weight: 600;
+    padding: 3px 8px;
+    margin: 2px 6px 6px;
+    border-radius: 999px;
+    color: var(--kx-link, var(--kx-acc));
+    background: color-mix(in srgb, currentColor 9%, transparent);
+}
+.vault-share[data-direction="in"] svg { transform: rotate(180deg); }
 .open-vaults__item > .vault-p2p { grid-column: 1 / -1; }
 .vault-p2p {
     min-width: 0;

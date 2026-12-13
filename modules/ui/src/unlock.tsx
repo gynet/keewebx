@@ -52,7 +52,7 @@ type Pane =
     | { kind: 'create' }
     | { kind: 'import'; file?: File }
     | { kind: 'recent'; file: RecentFile }
-    | { kind: 'file'; name: string; data: string; received?: boolean; key?: { name: string; data: string } }
+    | { kind: 'file'; name: string; data: string; received?: ReceivedVault['source']; key?: { name: string; data: string } }
     | { kind: 'webdav'; url?: string; auth?: BrowserAuth }
     | { kind: 'webdav-unlock'; url: string; user: string; pass: string; auth?: BrowserAuth }
     | { kind: 'provider'; provider: string }
@@ -165,7 +165,7 @@ export function Unlock({ model, showForm = true, extensionRequest = false, onCan
         for (let index = 2; model.fileInfos.getByName(name) || model.files.getByName(name); index++) {
             name = received.name + ' (' + index + ')';
         }
-        setPane({ kind: 'file', name: name + '.kdbx', data: toBase64(received.bytes), received: true });
+        setPane({ kind: 'file', name: name + '.kdbx', data: toBase64(received.bytes), received: received.source });
     }, [received]);
     const readFile = async (file: File, key?: File) => {
         if (!localAllowed() || busy) return;
@@ -563,7 +563,7 @@ function UnlockCard({ model, pane, onUnlock, onCancel, capturePasskeySetup, canO
                     result = await VaultApi.unlock({ id: pane.file.id, ...credentials });
                 } else if (pane.kind === 'file') {
                     if (pane.received && model.fileInfos.getByName(pane.name.replace(/\.kdbx$/i, ''))) throw Error('Duplicate file');
-                    result = await VaultApi.openData({ name: pane.name, data: pane.data, ...credentials });
+                    result = await VaultApi.openData({ name: pane.name, data: pane.data, shareSource: pane.received, ...credentials });
                 } else if (pane.kind === 'provider-unlock') {
                     result = await VaultApi.openProvider({ ...pane.item, storage: pane.provider, ...credentials });
                 } else {

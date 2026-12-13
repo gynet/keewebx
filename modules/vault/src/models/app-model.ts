@@ -154,6 +154,7 @@ interface AdvancedSearch {
 }
 
 interface OpenFileParams {
+    shareSource?: FileInfoModel['shareSource'];
     sessionEpoch?: number;
     /** Optional UI admission guard; Classic callers keep the existing behavior. */
     canOpen?: () => boolean;
@@ -760,6 +761,12 @@ class AppModel {
             ? this.fileInfos.get(params.id)
             : this.fileInfos.getMatch(params.storage, params.name, params.path);
 
+        // A received copy must have a fresh local slot, even if the name or
+        // the catalog changed while its password form was open.
+        if (params.shareSource && (fileInfo || this.fileInfos.some(info => info.shareSource?.id === params.shareSource?.id))) {
+            callback(new Error('Duplicate file'));
+            return;
+        }
         if (!params.opts && fileInfo && fileInfo.opts) {
             params.opts = fileInfo.opts;
         }
@@ -1059,7 +1066,7 @@ class AppModel {
                 const db = file.db, editSeq = file.editSeq;
                 // Imported local bytes are primary storage even when remote caching is off.
                 if (localData) file.dirty = true;
-                this.addToLastOpenFiles(file, rev, !!file.storage && !!updateCacheOnSuccess);
+                this.addToLastOpenFiles(file, rev, !!file.storage && !!updateCacheOnSuccess, params.shareSource);
                 if (updateCacheOnSuccess && file.storage && !this.settings.disableOfflineStorage) {
                     logger.info('Save loaded file to cache');
                     Storage.cache.save(file.id, null, data, (error) => {
@@ -1134,7 +1141,7 @@ class AppModel {
         });
     }
 
-    addToLastOpenFiles(file: FileModel, rev: string | null, cacheInvalid = false): void {
+    addToLastOpenFiles(file: FileModel, rev: string | null, cacheInvalid = false, shareSource?: FileInfoModel['shareSource']): void {
         this.appLogger.debug(
             'Add last open file',
             file.id,
@@ -1166,6 +1173,7 @@ class AppModel {
                 opts: storeOpts,
                 modified: file.modified,
                 cacheInvalid,
+                shareSource: shareSource ?? existingFileInfo?.shareSource ?? null,
                 editState: file.getLocalEditState(),
                 rev,
                 syncDate: file.syncDate || dt,

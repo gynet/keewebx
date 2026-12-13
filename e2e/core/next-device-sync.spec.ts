@@ -388,9 +388,8 @@ test('P2P and a linked file are exclusive per vault without losing the pairing',
         await settings(a);
         await expect(a.getByText('Unlink to use P2P. Your browser copy and the file on disk are kept.')).toBeVisible();
         await expect(checkbox(a, 'Travel')).toHaveCount(0);
-        await a.locator('.shared-vaults summary').click();
-        await expect(a.getByRole('checkbox', { name: 'Allow a copy of Travel on Phone' })).toHaveCount(0);
-        await expect(a.getByRole('checkbox', { name: 'Allow a copy of Work on Phone' })).toBeVisible();
+        await expect(a.getByRole('checkbox', { name: 'Share Travel with Phone' })).toHaveCount(0);
+        await expect(a.getByRole('checkbox', { name: 'Share Work with Phone' })).toBeVisible();
         await expect(button(a, 'Remove device')).toBeVisible();
         await button(a, 'Back to vault').click();
         await local.click();
@@ -407,8 +406,8 @@ test('P2P and a linked file are exclusive per vault without losing the pairing',
     } finally { await Promise.all(contexts.map(context => context.close())); }
 });
 
-test('empty device can get a shared copy without another approval, then opt into sync separately', async ({ browser, baseURL }) => {
-    test.setTimeout(145000);
+test('empty device can open a shared vault and sync with its owner but cannot forward it', async ({ browser, baseURL }) => {
+    test.setTimeout(185000);
     const server = relay();
     const contexts = await Promise.all([0, 1].map(() => browser.newContext({ baseURL, serviceWorkers: 'block' })));
     try {
@@ -422,24 +421,25 @@ test('empty device can get a shared copy without another approval, then opt into
         }));
         await b.emulateMedia({ colorScheme: 'dark' });
         await b.setViewportSize({ width: 390, height: 844 });
-        const browse = (p: Page) => p.locator('.shared-vaults summary').click();
-        const reveal = a.getByRole('checkbox', { name: 'Allow a copy of Travel on Phone' });
-        const request = button(b, 'Get a copy');
+        const reveal = a.getByRole('checkbox', { name: 'Share Travel with Phone' });
+        const openShared = button(b, 'Open shared vault');
         await pair(a, b);
         await Promise.all([a, b].map(p => expect(p.locator('.shared-vaults details')).toHaveAttribute('open', '')));
         await expect(reveal).not.toBeChecked();
         await expect(b.getByText('No vaults shared yet.')).toBeVisible({ timeout: 30000 });
         await reveal.click();
         await expect(reveal).toBeChecked();
-        await expect(request).toBeVisible({ timeout: 30000 });
+        await expect(a.getByText('Shared with Phone', { exact: true })).toBeVisible();
+        await expect(openShared).toBeVisible({ timeout: 30000 });
         expect(await b.locator('.device-sync').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
         await expect(b.locator('#password')).not.toBeVisible();
         await reveal.click();
         await expect(reveal).not.toBeChecked();
-        await expect(request).toHaveCount(0, { timeout: 10000 });
+        await expect(a.getByText('Shared with Phone', { exact: true })).toHaveCount(0);
+        await expect(openShared).toHaveCount(0, { timeout: 10000 });
         await reveal.click();
-        await expect(request).toBeVisible({ timeout: 30000 });
-        await request.click();
+        await expect(openShared).toBeVisible({ timeout: 30000 });
+        await openShared.click();
         await expect(b.locator('#password')).toBeVisible();
         await expect(button(a, 'Send encrypted copy')).toHaveCount(0);
         await b.locator('#password').fill('not-the-password');
@@ -452,14 +452,52 @@ test('empty device can get a shared copy without another approval, then opt into
         await b.setViewportSize({ width: 1200, height: 800 });
         await expect(b.locator('#sync-state')).toHaveText(/Saved in browser|Up to date/);
         await settings(b);
-        await browse(b);
         await expect(b.getByText(/Already here/)).toBeVisible({ timeout: 30000 });
-        await expect(request).toHaveCount(0);
+        await expect(openShared).toHaveCount(0);
+        await expect(b.getByText('Received from Laptop')).toBeVisible();
+        const reverse = b.getByRole('checkbox', { name: 'Share Travel with Laptop' });
+        await expect(reverse).toHaveCount(0);
+        // Removing the original offer must not turn the recipient into an owner.
+        await reveal.click();
+        await expect(b.getByText('No vaults shared yet.')).toBeVisible({ timeout: 30000 });
+        await expect(reverse).toHaveCount(0);
+        await button(b, 'Back to vault').click();
+        await expect(b.locator('.vault-share')).toHaveText('Received');
+        await activateVaultUtility(b, 'Lock');
+        await b.reload();
+        await b.locator('#password').fill(password);
+        await b.locator('#unlock').click();
+        await expect(b.locator('.vault-share')).toHaveText('Received');
+        await settings(b);
+        await expect(b.getByText('Received from Laptop')).toBeVisible();
+        await expect(reverse).toHaveCount(0);
+        await reveal.click();
+        await expect(b.getByText(/Already here/)).toBeVisible({ timeout: 30000 });
+        await expect(openShared).toHaveCount(0);
         await expect(checkbox(a, 'Travel')).not.toBeChecked();
         await expect(checkbox(b, 'Travel')).not.toBeChecked();
         await checkbox(a, 'Travel').click();
         await checkbox(b, 'Travel').click();
         await expect(a.getByText('1 selected · 1 synced before · 1 confirmed this version')).toBeVisible({ timeout: 30000 });
+        await button(a, 'Back to vault').click();
+        await expect(a.locator('.vault-share')).toHaveText('Shared');
+        await expect(a.locator('.vault-p2p summary')).toHaveText('P2P · 1 of 1 confirmed');
+
+        // Pairing a third device grants no rights over someone else's vault.
+        const third = await browser.newContext({ baseURL, serviceWorkers: 'block' });
+        contexts.push(third);
+        await server.install(third);
+        const tablet = await third.newPage();
+        await tablet.goto('/next.html');
+        await configure(tablet, 'Phone', true);
+        await b.getByText('Pair another device', { exact: true }).click();
+        await b.getByLabel('Other device name').fill('Tablet');
+        await pair(b, tablet);
+        await expect(button(b, 'Remove device')).toHaveCount(2);
+        await expect(tablet.getByText('No vaults shared yet.')).toBeVisible({ timeout: 30000 });
+        await expect(b.getByRole('checkbox', { name: 'Share Travel with Tablet' })).toHaveCount(0);
+        await expect(b.getByRole('checkbox', { name: 'Sync Travel with Tablet' })).toHaveCount(0);
+        await expect(b.getByRole('checkbox', { name: 'Sync Travel with Laptop' })).toBeChecked();
         expect([...server.addresses]).toEqual(['wss://relay.example.test/']);
     } finally { await Promise.all(contexts.map(context => context.close())); }
 });
@@ -492,15 +530,15 @@ test('either peer can share, and unrelated vaults with the same name stay separa
             };
         }));
         await expect(b.locator('body')).toHaveAttribute('data-negotiating', 'true', { timeout: 20000 });
-        const share = b.getByRole('checkbox', { name: 'Allow a copy of Travel on Laptop' });
+        const share = b.getByRole('checkbox', { name: 'Share Travel with Laptop' });
         await share.click();
         await expect(share).toBeChecked();
         await b.evaluate(() => { window.dispatchEvent(new Event('resume-ice')); });
         await expect(b.locator('body')).toHaveAttribute('data-resumed', 'active');
-        const request = button(a, 'Get a copy');
-        await expect(request).toBeVisible({ timeout: 30000 });
-        await expect(button(b, 'Get a copy')).toHaveCount(0);
-        await request.click();
+        const openShared = button(a, 'Open shared vault');
+        await expect(openShared).toBeVisible({ timeout: 30000 });
+        await expect(button(b, 'Open shared vault')).toHaveCount(0);
+        await openShared.click();
         await expect(button(b, 'Send encrypted copy')).toHaveCount(0);
         const dialog = a.locator('.multi-vault-open');
         await expect(dialog.getByText(/Travel \(2\)/).first()).toBeVisible();
@@ -513,6 +551,11 @@ test('either peer can share, and unrelated vaults with the same name stay separa
         await expect(row(a, 'Travel Maps')).toBeVisible();
         await expect(row(a, 'Phone maps')).toHaveCount(0);
         await expect(a.locator('.vault-p2p')).toHaveCount(0);
+        await expect(a.locator('.open-vaults__item').filter({ hasText: 'Travel (2)' }).locator('.vault-share')).toHaveText('Received');
+        await settings(a);
+        await expect(a.getByRole('checkbox', { name: 'Share Travel with Phone' })).toBeVisible();
+        await expect(a.getByRole('checkbox', { name: 'Share Travel (2) with Phone' })).toHaveCount(0);
+        await button(a, 'Back to vault').click();
         await activateVaultUtility(a, 'Lock');
         await expect(a.locator('#password')).toBeVisible();
         await expect(button(a, 'Pair a device')).toBeVisible();
@@ -568,7 +611,7 @@ test('offline vault removal and unpair notify the peer without deleting other co
             };
         }));
         await pair(a, b);
-        const share = b.getByRole('checkbox', { name: 'Allow a copy of Travel on Laptop' });
+        const share = b.getByRole('checkbox', { name: 'Share Travel with Laptop' });
         await share.click();
         await expect(share).toBeChecked();
         await Promise.all([a, b].map(async p => {
@@ -612,7 +655,6 @@ test('offline vault removal and unpair notify the peer without deleting other co
         await settings(b);
         await expect(checkbox(b, 'Travel')).not.toBeChecked();
         await expect(checkbox(b, 'Work')).toBeChecked();
-        await b.locator('.shared-vaults summary').click();
         await expect(share).not.toBeChecked();
         await expect(button(b, 'Remove device')).toHaveCount(1);
         // A cancelled unpair cannot revoke either side. A committed unpair

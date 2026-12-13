@@ -162,6 +162,20 @@ test('listShared does not transfer copy access to a replacement database under t
     record.copyGrants = [{ key: device.key, id }];
     expect((await listShared(model, device)).offers).toEqual([{ id, name: 'Personal' }]);
 });
+test('received vaults match the owner but cannot be offered back or forwarded, even with stale grants', async () => {
+    const { model, file, info, device, id } = await sharedFixture();
+    Object.assign(info, { shareSource: { id, owner: nonce() } });
+    file.name = 'Renamed';
+    const tablet = { key: nonce(), secret: nonce(), name: 'Tablet' };
+    const other = await offerId(tablet, file.db.getDefaultGroup().uuid.id);
+    expect(other).not.toBe(id);
+    record.copyGrants!.push({ key: tablet.key, id: other });
+    const local = await listShared(model, device);
+    expect(local.files.get(id)).toBe(file);
+    expect(local.offers).toEqual([]);
+    expect((await listShared(model, tablet)).offers).toEqual([]);
+});
+
 test('listShared excludes linked and WebDAV files even with a matching grant', async () => {
     const { model, file, device } = await sharedFixture();
     for (const storage of ['local-file', 'webdav']) {

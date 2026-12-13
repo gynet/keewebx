@@ -3,19 +3,19 @@ import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { Icon } from 'ui-kit/mark';
 import type { AppModel } from 'models/app-model';
 import type { FileModel } from 'models/file-model';
-import { offerId, validName, type CatalogState } from 'comp/device-sync/catalog';
+import { offerId, ownerTag, validName, type ShareSource, type CatalogState } from 'comp/device-sync/catalog';
 import { getSessionAccess } from 'comp/app/session-access';
 import { t } from '../../i18n';
 import { vaultDisplayName } from '../../vault-location';
 import { openCatalog } from './discovery';
-import { clean, eligible } from './host';
+import { clean, eligible, ownsVault } from './host';
 import { runtime } from './runtime';
 import { state, type Device } from './store';
 import { deviceName } from './vault-status';
 
 type Channel = Awaited<ReturnType<typeof openCatalog>>;
 type View = CatalogState & { matches: Map<string, FileModel | null>; channel: Channel };
-export interface ReceivedVault { name: string; bytes: ArrayBuffer }
+export interface ReceivedVault { source: ShareSource; name: string; bytes: ArrayBuffer }
 
 export const ReceiveVault = createContext<((copy: ReceivedVault) => void) | undefined>(undefined);
 
@@ -31,12 +31,13 @@ export function SharedVaults({ model, device, initialOpen, receive }: {
     const awaitingList = useRef(false);
     const [revision, refresh] = useState(0);
     const opened = model.files.filter(file => eligible(model, file));
+    const owned = opened.filter(file => ownsVault(model, file));
     const roots = opened.map(f => f.db.getDefaultGroup().uuid.id);
     const ambiguous = (file: FileModel) => {
         const root = file.db.getDefaultGroup().uuid.id;
         return roots.indexOf(root) !== roots.lastIndexOf(root);
     };
-    const fileKey = JSON.stringify(opened.map(f => [f.id, f.name, f.db.getDefaultGroup().uuid.id, clean(model, f)]));
+    const fileKey = JSON.stringify(opened.map(f => [f.id, f.name, f.db.getDefaultGroup().uuid.id, ownsVault(model, f), clean(model, f)]));
     const name = deviceName(device);
     const config = sync.config;
     const version = sync.catalogVersion(device.key);
@@ -67,7 +68,7 @@ export function SharedVaults({ model, device, initialOpen, receive }: {
         };
         async function start() {
             const selected = new Set<string>();
-            for (const file of opened) {
+            for (const file of owned) {
                 const id = await offerId(device, file.db.getDefaultGroup().uuid.id);
                 if ((await state(file.id)).copyGrants?.some(g => g.key === device.key && g.id === id)) selected.add(file.id);
             }
@@ -85,7 +86,10 @@ export function SharedVaults({ model, device, initialOpen, receive }: {
                     if (current() && channel) setView({ ...value, matches, channel });
                 },
                 received(offer, bytes) {
-                    if (current()) receive({ name: offer.name, bytes });
+                    const { id, name } = offer;
+                    void ownerTag(device, id).then(owner => {
+                        if (current()) receive({ source: { id, owner }, name, bytes });
+                    }).catch(() => { if (current()) setError(true); });
                 },
                 closed: retry
             });
@@ -126,17 +130,21 @@ export function SharedVaults({ model, device, initialOpen, receive }: {
         if (awaitingList.current) setShared(previous => new Set(previous).add(file.id));
         else refresh(n => n + 1);
     }
+    // Older copies have no provenance. Suppress the reverse offer when
+    // the peer already offers that root, but keep existing grants revocable.
+    const shareable = owned.filter(file => shared?.has(file.id) ||
+        !view?.available.some(offer => view.matches.get(offer.id) === file));
     return <div class="shared-vaults">
         <details open={browse} onToggle={event => setBrowse(event.currentTarget.open)}>
             <summary><Icon name="folder" />{t('Shared vaults')} {shared?.size ? <span class="muted">({shared.size})</span> : null}</summary>
-            {opened.length > 0 && <div>
+            {shareable.length > 0 && <div>
                 <strong>{t('Share with {}', name)}</strong>
-                <small class="muted">{t('{} can get an encrypted copy while the vault is unlocked and Device Sync is open. Uncheck to stop sharing.', name)}</small>
-                {opened.map(file => <label class="cardlist__row" key={file.id}>
+                <small class="muted">{t('{} can open an encrypted copy while this vault is unlocked and Device Sync is open.', name)}</small>
+                {shareable.map(file => <label class="cardlist__row" key={file.id}>
                     <span>{vaultDisplayName(model, file)}
                         {ambiguous(file) && <small>{t('Multiple local copies')}</small>}
                     </span>
-                    <input type="checkbox" aria-label={t('Allow a copy of {} on {}', vaultDisplayName(model, file), name)}
+                    <input type="checkbox" aria-label={t('Share {} with {}', vaultDisplayName(model, file), name)}
                         checked={!!shared?.has(file.id)}
                         disabled={busy || !shared || (!shared.has(file.id) &&
                             (ambiguous(file) || !clean(model, file) || !validName(file.name.replace(/\.kdbx$/i, ''))))}
@@ -153,22 +161,24 @@ export function SharedVaults({ model, device, initialOpen, receive }: {
                     : !view.available.length && <small class="muted">{t('No vaults shared yet.')}</small>}
                 {view?.available.map(offer => {
                     const existing = view.matches.get(offer.id);
+                    const stored = model.fileInfos.some(info => info.shareSource?.id === offer.id);
                     const requested = view.requested === offer;
                     return <div key={offer.id} class="cardlist__row">
                         <span>{offer.name}</span>
                         {existing === null ? <small>{t('Multiple local copies')}</small> : existing ?
                             <small>{t('Already here. Manage sync below.')}</small> :
+                            stored ? <small>{t('Saved in this browser. Unlock it from your vaults.')}</small> :
                             requested ? <>
-                                <small role="status">{t('Getting copy…')}</small>
+                                <small role="status">{t('Opening shared vault…')}</small>
                                 <button type="button" class="link" onClick={() => refresh(n => n + 1)}>{t('Cancel')}</button>
                             </> :
                             <button type="button" class="pill" disabled={busy || !!view.requested}
                                 onClick={() => void run(() => view.channel.request(offer))}>
-                                {t('Get a copy')}
+                                {t('Open shared vault')}
                             </button>}
                     </div>;
                 })}
-                {view?.declined && <small role="status">{t('Copy request declined.')}</small>}
+                {view?.declined && <small role="status">{t('This vault is no longer available.')}</small>}
             </div>
         </details>
         {error && <small role="alert">{t('Could not update sync data. Check browser storage and try again.')}</small>}

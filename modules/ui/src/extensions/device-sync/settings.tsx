@@ -188,11 +188,13 @@ function SyncVault({ model, file, list }: Props & { list: Device[] }) {
     const label = vaultDisplayName(model, file);
     return <section class="device-sync__vault" aria-label={label}>
         <h3><Icon name="browser" size={18} />{label}</h3>
+        {report.description && <small class="muted">{report.description}</small>}
         {!selected.length ? <small class="muted">{t('Browser storage · P2P off')}</small> :
             <small role="status">{t('{} selected · {} synced before · {} confirmed this version', String(selected.length), String(synced), String(confirmed.length))}</small>}
         {!ready && <p>{t('Save changes in browser storage before syncing.')}</p>}
         {list.map(device => {
             const peer = report.peers.find(p => p.key === device.key);
+            if (report.received && report.source !== device.key && (!peer || peer.paused)) return null;
             return <label class="cardlist__row" key={device.key}>
                 <span>{deviceName(device)}
                     {peer && <DeviceReceipt model={model} file={file} peer={peer}
@@ -295,7 +297,7 @@ export function DeviceSyncSettings({ model, onManageLocalFile }: { model: AppMod
                     }}>{t('Remove device')}</button>
                 </div>
                 {receive && enabled && <SharedVaults model={model} device={device}
-                    initialOpen={device.key === paired?.key || (!files.length && list.length === 1)} receive={receive} />}
+                    initialOpen={device.key === paired?.key || list.length === 1} receive={receive} />}
             </div>)}
         </section>}
         {pairing && (list.length ?

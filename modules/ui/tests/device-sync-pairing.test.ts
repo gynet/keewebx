@@ -1,5 +1,5 @@
 import { test, expect } from 'bun:test';
-import { catalog, offerId, validName, type CatalogState, type Offer } from '../../vault/src/comp/device-sync/catalog';
+import { catalog, offerId, ownerTag, validName, type CatalogState, type Offer } from '../../vault/src/comp/device-sync/catalog';
 import { generateIdentity, identity, nonce } from '../../vault/src/comp/device-sync/identity';
 import { pair, route, type Pair } from '../../vault/src/comp/device-sync/pairing';
 import { Permissions } from '../../vault/src/comp/device-sync/permissions';
@@ -182,6 +182,18 @@ test('catalog offer IDs are stable for one pairing and vault only', async () => 
     expect(await offerId(peer, root)).toBe(id);
     expect(await offerId(peer, nonce())).not.toBe(id);
     expect(await offerId({ ...peer, secret: nonce() }, root)).not.toBe(id);
+});
+
+test('a fresh pairing with the same owner cannot restore old grants or change a copy into an original', async () => {
+    const owner = { key: nonce(), secret: nonce() };
+    const root = nonce();
+    const id = await offerId(owner, root);
+    const fingerprint = await ownerTag(owner, id);
+    const pairedAgain = { ...owner, secret: nonce() };
+    expect(await offerId(pairedAgain, root)).not.toBe(id);
+    expect(await ownerTag(pairedAgain, id)).toBe(fingerprint);
+    expect(await ownerTag({ ...owner, key: nonce() }, id)).not.toBe(fingerprint);
+    expect(await ownerTag(owner, nonce())).not.toBe(fingerprint);
 });
 
 test('catalog names allow Unicode and up to 120 characters but reject paths, controls and bidi overrides', () => {
