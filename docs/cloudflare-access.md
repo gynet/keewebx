@@ -53,8 +53,8 @@ Send the allowed origin and credentials headers on actual responses, including e
 
 ## Connect from KeeWebX
 
-1. Open **WebDAV**, enter the HTTPS file URL and your WebDAV credentials, then expand **Additional authentication**.
-2. Enable **Cloudflare Access**. Use the protected landing page as the sign-in URL. Sign in on the new tab and complete any MFA challenge there.
+1. Open **WebDAV**, enter the HTTPS file URL and your WebDAV credentials, then check **Also sign in through your browser**.
+2. Set **Sign-in URL** to the protected landing page, such as `https://dav.example.com/sign-in`. Select **Open sign-in page** and complete any MFA challenge in the new tab.
 3. Return to KeeWebX and select **Check and continue**. This read-only check looks for a KDBX header. Only unlocking verifies the encrypted database.
 4. Unlock the test vault, edit a test entry, save, and reopen the remote file from a fresh browser session. Confirm that the change reached the server. Test expiration and recovery before using the connection for important data.
 

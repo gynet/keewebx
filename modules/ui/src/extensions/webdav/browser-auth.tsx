@@ -1,11 +1,11 @@
 import { useState } from 'preact/hooks';
 import { Icon } from 'ui-kit/mark';
-import { authInvalid, browserAuth, cloudflareAccess, type BrowserAuth } from 'core-extensions/authentication';
+import { authInvalid, browserAuth, browserSession, type BrowserAuth } from 'core-extensions/authentication';
 import { webDavAddress } from 'comp/app/webdav-address';
 import { t } from '../../i18n';
 import './browser-auth.css';
 
-const guide = 'https://github.com/gynet/keewebx/blob/master/docs/cloudflare-access.md';
+const guide = 'https://github.com/gynet/keewebx/blob/master/docs/webdav-browser-sign-in.md';
 
 export function savedAuth(path: string, config: unknown) {
     try { return browserAuth(new URL(path), config); }
@@ -15,8 +15,9 @@ export function savedAuth(path: string, config: unknown) {
 export function SignInLinks({ auth, retry = false }: { auth: BrowserAuth; retry?: boolean }) {
     const [opened, setOpened] = useState(false);
     return <div class="dav-session__links">
-        <a class="link" href={auth.loginUrl} target="_blank" rel="noopener noreferrer" onClick={() => setOpened(true)}>
-            {t(retry ? 'Sign in again' : 'Sign in with Cloudflare')} <Icon name="external" size={14} />
+        <a class={retry ? 'link' : 'pill pill--tinted'} href={auth.loginUrl} target="_blank" rel="noopener noreferrer" onClick={() => setOpened(true)}>
+            {!retry && <Icon name="user-lock" size={17} />}
+            {t(retry ? 'Sign in again' : 'Open sign-in page')} <Icon name="external" size={14} />
         </a>
         <a class="link" href={guide} target="_blank" rel="noopener noreferrer">{t('Setup guide')} <Icon name="external" size={14} /></a>
         {opened && <p role="status">{t('Sign in on the new tab, then return here. If it didn’t open, open the sign-in link manually.')}</p>}
@@ -29,8 +30,7 @@ export function useWebDavFields(initialUrl = '', initialAuth?: BrowserAuth, dest
     const [user, setUser] = useState('');
     const [password, setPassword] = useState('');
     const [enabled, setEnabled] = useState(!!initialAuth);
-    const [expanded, setExpanded] = useState(!!initialAuth);
-    const [override, setOverride] = useState(initialAuth?.loginUrl ?? '');
+    const [override, setOverride] = useState(initialAuth?.loginUrl);
     let addressError = '', loginError = '', defaultUrl = '';
     let auth: BrowserAuth | undefined;
     try {
@@ -38,17 +38,17 @@ export function useWebDavFields(initialUrl = '', initialAuth?: BrowserAuth, dest
         if (enabled) {
             defaultUrl = resource.origin + '/';
             try {
-                const loginUrl = cloudflareAccess.loginUrl(resource, override.trim() || undefined);
-                auth = { type: cloudflareAccess.type, version: cloudflareAccess.version, loginUrl };
+                const loginUrl = browserSession.loginUrl(resource, override?.trim() || undefined);
+                auth = { type: browserSession.type, version: browserSession.version, loginUrl };
             } catch { loginError = t(authInvalid); }
         }
     } catch (error) { addressError = error instanceof Error ? error.message : 'Enter a valid WebDAV file address.'; }
 
     function changeAddress(value: string) {
-        if (enabled && (user || password || override)) {
+        if (override !== undefined || (enabled && (user || password))) {
             let same = false;
             try { same = new URL(url).origin === new URL(value).origin; } catch { /* New or incomplete server. */ }
-            if (!same) { setUser(''); setPassword(''); setOverride(''); }
+            if (!same) { setUser(''); setPassword(''); setOverride(undefined); }
         }
         setUrl(value);
     }
@@ -65,23 +65,22 @@ export function useWebDavFields(initialUrl = '', initialAuth?: BrowserAuth, dest
             <input id="webdav-pass" class="input" type="password" autoComplete="new-password"
                 value={password} onInput={event => setPassword(event.currentTarget.value)} />
         </label>
-        <details class="dav-session" open={expanded} onToggle={event => setExpanded(event.currentTarget.open)}>
-            <summary>{t('Additional authentication')}{enabled && !expanded && ' · Cloudflare Access'}</summary>
+        <div class="dav-session">
             <label class="dav-session__choice">
                 <input type="checkbox" checked={enabled} onInput={event => setEnabled(event.currentTarget.checked)} />
-                {cloudflareAccess.name}
+                {t('Also sign in through your browser')}
             </label>
             {enabled && <div class="dav-session__body">
-                <p>{t('Use your browser session for this vault. Cross-site cookie restrictions can block access even after sign-in.')}</p>
-                <label class="field-label">{t('Sign-in page')}
-                    <input class="input" type="url" value={override} placeholder={defaultUrl || 'https://cloud.example.com/'}
+                <p>{t('Use this if your server requires a separate sign-in page. Your WebDAV credentials still apply.')}</p>
+                <label class="field-label">{t('Sign-in URL')}
+                    <input class="input" type="url" value={override ?? defaultUrl} placeholder={defaultUrl || 'https://cloud.example.com/'}
                         onInput={event => setOverride(event.currentTarget.value)} autoComplete="off" />
                 </label>
                 {loginError && <p role="alert">{loginError}</p>}
                 {auth ? <SignInLinks key={auth.loginUrl} auth={auth} /> :
                     <a class="link" href={guide} target="_blank" rel="noopener noreferrer">{t('Setup guide')} <Icon name="external" size={14} /></a>}
             </div>}
-        </details>
+        </div>
         {url && addressError && <p role="alert">{t(addressError)}</p>}
     </>;
     return { fields, url: url.trim(), user, password, auth, valid: !addressError && !loginError };

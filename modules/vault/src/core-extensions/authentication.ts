@@ -2,7 +2,7 @@ import { defineCoreExtensions, type CoreExtension } from './registry';
 
 /** Only the non-secret, origin-bound configuration belongs in recent vaults. */
 export interface BrowserAuth {
-    type: 'cloudflare-access';
+    type: 'browser-session';
     version: 1;
     loginUrl: string;
 }
@@ -22,8 +22,8 @@ export const authUnreachable = 'Unable to reach the protected server.';
 
 // This is a policy, not a fetch wrapper. It never sees headers, vault bytes or credentials.
 const plugins = defineCoreExtensions([{
-    id: 'core.authentication.cloudflare-access', kind: 'authentication', name: 'Cloudflare Access',
-    type: 'cloudflare-access', version: 1, credentials: 'include',
+    id: 'core.authentication.browser-session', kind: 'authentication', name: 'Browser sign-in',
+    type: 'browser-session', version: 1, credentials: 'include',
     loginUrl(resource: URL, override?: string) {
         const address = override === undefined ? resource.origin + '/' : override.trim();
         if (resource.protocol !== 'https:' || resource.username || resource.password || resource.hash ||
@@ -38,11 +38,13 @@ const plugins = defineCoreExtensions([{
     }
 }] as const satisfies readonly BrowserAuthPlugin[]);
 
-export const [cloudflareAccess] = plugins;
+export const [browserSession] = plugins;
 
 function resolve(resource: URL, config: unknown) {
-    const saved = config as Partial<BrowserAuth> | null;
-    const plugin = plugins.find(p => p.type === saved?.type && p.version === saved.version);
+    const saved = config as { type?: unknown; version?: unknown; loginUrl?: unknown } | null;
+    // The first beta stored this policy under a gateway-specific name.
+    const type = saved?.type === 'cloudflare-access' && saved.version === 1 ? browserSession.type : saved?.type;
+    const plugin = plugins.find(p => p.type === type && p.version === saved?.version);
     if (!plugin || typeof saved?.loginUrl !== 'string' || !saved.loginUrl) throw new Error(authInvalid);
     return { plugin, loginUrl: plugin.loginUrl(resource, saved.loginUrl) };
 }

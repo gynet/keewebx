@@ -625,16 +625,17 @@ test.describe('Protected WebDAV', () => {
         await page.fill('#webdav-url', gateway.url);
         await page.fill('#webdav-user', 'alice');
         await page.fill('#webdav-pass', 'dav-password');
-        const choice = page.getByRole('checkbox', { name: 'Cloudflare Access' });
-        await expect(choice).toBeHidden();
-        await page.locator('.dav-session summary').click();
+        const choice = page.getByRole('checkbox', { name: 'Also sign in through your browser' });
+        await expect(choice).not.toBeChecked();
+        await expect(page.getByLabel('Sign-in URL')).toBeHidden();
         await choice.check();
-        await page.getByLabel('Sign-in page').fill(gateway.origin + '/sign-in');
+        await expect(page.getByLabel('Sign-in URL')).toHaveValue(gateway.origin + '/');
+        await page.getByLabel('Sign-in URL').fill(gateway.origin + '/sign-in');
     }
 
     async function signIn(page: Page, retry = false) {
         const popup = page.context().waitForEvent('page');
-        await page.getByRole('link', { name: retry ? 'Sign in again' : 'Sign in with Cloudflare' }).click();
+        await page.getByRole('link', { name: retry ? 'Sign in again' : 'Open sign-in page' }).click();
         const tab = await popup;
         await expect(tab.getByRole('heading')).toHaveText('Test session started');
         expect(await tab.evaluate(() => !window.opener && !document.cookie)).toBe(true);
@@ -706,8 +707,14 @@ test.describe('Protected WebDAV', () => {
             await page.fill('#webdav-url', 'https://other.example.com/db.kdbx');
             await expect(page.locator('#webdav-user')).toHaveValue('');
             await expect(page.locator('#webdav-pass')).toHaveValue('');
-            await expect(page.getByLabel('Sign-in page')).toHaveValue('');
-            await expect(page.getByRole('link', { name: 'Sign in with Cloudflare' })).toHaveAttribute('href', 'https://other.example.com/');
+            await expect(page.getByLabel('Sign-in URL')).toHaveValue('https://other.example.com/');
+            await expect(page.getByRole('link', { name: 'Open sign-in page' })).toHaveAttribute('href', 'https://other.example.com/');
+            const choice = page.getByRole('checkbox', { name: 'Also sign in through your browser' });
+            await page.getByLabel('Sign-in URL').fill('https://other.example.com/login');
+            await choice.uncheck();
+            await page.fill('#webdav-url', gate.url);
+            await choice.check();
+            await expect(page.getByLabel('Sign-in URL')).toHaveValue(gate.origin + '/');
         } finally { gate.close(); }
     });
 
@@ -718,7 +725,7 @@ test.describe('Protected WebDAV', () => {
             await page.setViewportSize({ width: 375, height: 790 });
             await setup(page, gate);
             expect(await page.locator('form.card').evaluate(e => e.scrollWidth <= e.clientWidth)).toBe(true);
-            const address = page.getByLabel('Sign-in page');
+            const address = page.getByLabel('Sign-in URL');
             await address.fill(gate.appOrigin + '/sign-in');
             await expect(page.locator('#webdav-next')).toBeDisabled();
             await address.fill(gate.origin + '/sign-in');
@@ -734,9 +741,39 @@ test.describe('Protected WebDAV', () => {
             expect(gate.calls.some(c => c.method === 'GET' && !c.cookie && c.basic)).toBe(true);
             expect(gate.calls.some(c => c.method === 'OPTIONS' && !c.cookie && !c.basic)).toBe(true);
             expect(dav.requests).toHaveLength(0);
-            await page.getByRole('checkbox', { name: 'Cloudflare Access' }).uncheck();
+            await page.getByRole('checkbox', { name: 'Also sign in through your browser' }).uncheck();
+            await expect(address).toBeHidden();
             await page.click('#webdav-next');
             await expect(page.locator('#password')).toBeVisible();
+        } finally { gate.close(); }
+    });
+
+    test('a previous browser sign-in profile reopens with the same protected URL', async ({ page, dav, baseURL }) => {
+        const gate = await accessGateway(baseURL!, dav.url, 'same-site');
+        try {
+            await setup(page, gate);
+            await signIn(page);
+            await page.click('#webdav-next');
+            await reopen(page);
+            await page.click('#lock');
+            const recent = page.locator('.vault-row[data-vault="vault"]');
+            await expect(recent).toBeVisible();
+            // Simulate a connection persisted by the previous beta.
+            await page.evaluate(url => {
+                const files = JSON.parse(localStorage.getItem('fileInfo') || '[]');
+                const file = files.find((item: { path: string }) => item.path === url);
+                file.opts.auth.type = 'cloudflare-access';
+                localStorage.setItem('fileInfo', JSON.stringify(files));
+            }, gate.url);
+            await page.reload();
+            await recent.click();
+            await reopen(page);
+            await synced(page);
+            await expect.poll(() => page.evaluate(url => {
+                const files = JSON.parse(localStorage.getItem('fileInfo') || '[]');
+                return files.find((item: { path: string }) => item.path === url)?.opts.auth;
+            }, gate.url)).toEqual({ type: 'browser-session', version: 1, loginUrl: gate.origin + '/sign-in' });
+            expect(gate.calls.some(c => c.method === 'HEAD' && c.cookie && c.basic)).toBe(true);
         } finally { gate.close(); }
     });
 });

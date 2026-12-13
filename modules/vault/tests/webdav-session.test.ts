@@ -7,7 +7,7 @@ Object.assign(globalThis, { window: new EventTarget(), location: new URL('https:
 const { StorageWebDav } = await import('../src/storage/impl/storage-webdav');
 const storage = new StorageWebDav().init();
 const url = 'https://dav.example.com/db.kdbx';
-const auth = { type: 'cloudflare-access', version: 1, loginUrl: 'https://dav.example.com/' } as const;
+const auth = { type: 'browser-session', version: 1, loginUrl: 'https://dav.example.com/' } as const;
 const login = { user: 'alice', password: 'test' };
 const opts = { ...login, auth };
 const signal = new AbortController().signal;

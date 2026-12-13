@@ -65,19 +65,19 @@ If a browser blocks WebDAV, choose your server in **WebDAV connection help** to 
 </details>
 
 <details>
-<summary>WebDAV with Cloudflare Access (preview)</summary>
+<summary>WebDAV with browser sign-in (preview)</summary>
 
-Keep your WebDAV server behind Cloudflare Access. Sign in through your identity provider, then unlock the vault locally in KeeWebX. You can enable this separately for each WebDAV connection.
+If your server has a separate sign-in page, enable **Also sign in through your browser** for that WebDAV connection. Complete any MFA prompts there, then unlock the vault locally in KeeWebX.
 
 ```mermaid
 flowchart LR
-    A["KeeWebX in your browser"] -->|Encrypted KDBX| B["Cloudflare Access"]
-    B -->|Optional Tunnel| C["Your WebDAV server"]
+    A["KeeWebX in your browser"] -->|Encrypted KDBX| B["Your sign-in gateway"]
+    B --> C["Your WebDAV server"]
 ```
 
-Cross-site sync depends on credentialed CORS and the browser's cookie policy. See the [setup guide](docs/cloudflare-access.md) for Cloudflare Tunnel, same-site hosting and session recovery.
+Cross-site sync depends on your browser’s cookie policy and your server’s CORS settings. See the [browser sign-in guide](docs/webdav-browser-sign-in.md) or the [Cloudflare Access and Tunnel example](docs/cloudflare-access.md).
 
-<img src="screenshots/webdav-access.png" alt="KeeWebX WebDAV form with the optional Cloudflare Access sign-in page and read-only connection check" width="390">
+<img src="screenshots/webdav-access.png" alt="WebDAV connection with browser sign-in enabled and a separate sign-in URL" width="390">
 
 </details>
 

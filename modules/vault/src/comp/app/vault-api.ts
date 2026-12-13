@@ -117,13 +117,17 @@ const handlers: Record<string, (req: VaultRequest) => unknown> = {
             throw new Error('Unknown vault');
         }
         if (fileInfo.storage) assertVaultPolicy('provider', fileInfo.storage);
+        const opts = fileInfo.opts;
+        const connection = fileInfo.storage === 'webdav' && opts?.auth !== undefined
+            ? { ...opts, auth: browserAuth(new URL(webDavAddress(fileInfo.path ?? '')), opts.auth) }
+            : opts;
         const openedFileId = await openFile({
             id: fileInfo.id,
             canOpen: typeof req.canOpen === 'function' ? req.canOpen as () => boolean : undefined,
             name: fileInfo.name,
             storage: fileInfo.storage,
             path: fileInfo.path,
-            opts: fileInfo.opts,
+            opts: connection,
             keyFileName: fileInfo.keyFileName,
             ...keyFileParams(req),
             password: kdbxweb.ProtectedValue.fromString(String(req.password ?? ''))
