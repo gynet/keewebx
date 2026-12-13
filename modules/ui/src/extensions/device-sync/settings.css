@@ -73,15 +73,6 @@
 .shared-vaults summary { font-weight: 500; min-height: 42px; }
 .shared-vaults details[open] { padding-bottom: 12px; }
 .shared-vaults details > div > small { display: block; margin-block: 4px; }
-.shared-vaults__request {
-    display: grid;
-    gap: 8px;
-    margin-top: 12px;
-    border-inline-start: 3px solid var(--kx-acc);
-    padding: 12px;
-    border-radius: var(--kx-radius-control);
-    background: var(--kx-sel);
-}
 .open-vaults__item > .vault-p2p { grid-column: 1 / -1; }
 .vault-p2p {
     min-width: 0;
@@ -157,3 +148,25 @@
 :is(.device-sync__network, .device-sync__more) > summary::-webkit-details-marker { display: none; }
 :is(.device-sync__network, .device-sync__more)[open] > summary svg { transform: rotate(180deg); }
 .device-sync__network > small { display: block; line-height: 1.5; }
+
+.device-sync-notice {
+    position: fixed;
+    z-index: 1200;
+    inset: auto 16px calc(64px + env(safe-area-inset-bottom));
+    margin: auto;
+    width: fit-content;
+    max-width: min(480px, calc(100vw - 32px));
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 10px 16px;
+    border-radius: var(--kx-radius-control);
+    background: var(--kx-bg);
+    border: 1px solid var(--kx-line);
+    color: var(--kx-text);
+    box-shadow: 0 4px 18px #0002;
+    overflow-wrap: anywhere;
+    pointer-events: none;
+}
+.device-sync-notice button { pointer-events: auto; flex: none; color: var(--kx-link, var(--kx-acc)); }

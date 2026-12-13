@@ -1,11 +1,14 @@
 import { Storage } from 'storage';
-import { check, generateIdentity, identity, Identity } from 'comp/device-sync/identity';
+import { check, generateIdentity, identity, Identity, isDigest, nonce, hash, encode } from 'comp/device-sync/identity';
 import type { Pair } from 'comp/device-sync/pairing';
 import { sameBytes } from 'comp/app/vault-merge';
 
 export interface Peer extends Pair {
     name: string;
     paused?: boolean;
+    removed?: boolean;
+    awaitingConsent?: boolean;
+    scope?: string;
     confirmed?: number;
     head?: string;
     base?: ArrayBuffer;
@@ -14,10 +17,12 @@ export interface Peer extends Pair {
     pendingHead?: string;
     resolved?: { head: string; replaces: string };
 }
+interface LegacyRecord { visibleTo?: unknown }
 export interface VaultState {
     peers: Peer[];
-    // Both the pairing and the vault root must still match after a re-import.
-    visibleTo?: { key: string; id: string }[];
+    // Legacy visibleTo records granted name discovery only. Never migrate them
+    // into copy grants, even if both the pairing and root still match.
+    copyGrants?: { key: string; id: string }[];
     previous?: ArrayBuffer;
 }
 const recordKey = (id: string) => ['device-sync', id];
@@ -88,15 +93,16 @@ export async function saved(id: string) {
     check(bytes instanceof ArrayBuffer && bytes.byteLength, 'not saved');
     return bytes;
 }
-export async function update(id: string, edit: (record: VaultState) => void, expected?: ArrayBuffer, next?: ArrayBuffer, validate?: () => void) {
+export async function update(id: string, edit: (record: VaultState, store: IDBObjectStore) => void, expected?: ArrayBuffer, next?: ArrayBuffer, validate?: () => void) {
     const key = recordKey(id);
     await transaction<VaultState>(key, (record = { peers: [] }, store) => {
-        edit(record);
+        delete (record as VaultState & LegacyRecord).visibleTo;
+        edit(record, store);
         if (next && expected) {
             record.previous = expected;
             store.put(next, id);
         }
-        if (!record.peers.length && !record.visibleTo?.length) store.delete(key);
+        if (!record.peers.length && !record.copyGrants?.length) store.delete(key);
         else store.put(record, key);
     }, expected && { id, bytes: expected, validate });
 }
@@ -108,24 +114,124 @@ export const devices = async (): Promise<Device[]> => await transaction<Device[]
 export async function addDevice(device: Device, current: () => boolean) {
     await transaction<Device[]>(devicesKey, (list = [], store) => {
         check(current() && !list.some(d => d.key === device.key), 'invalid pairing');
+        store.delete(removalRange(device.key));
         store.put([...list, device], devicesKey);
     });
 }
 
-// Removing a device drops all its local grants, including grants for closed vaults.
-export async function removeDevice(key: string) {
+// A one-way notification address is scoped to this pairing and recipient.
+// Once unpaired, it cannot derive the old sync, catalog or reverse address.
+export const inbox = (device: Device, recipient: string) => hash(encode('inbox', device.secret, recipient).buffer);
+
+export async function removeDevice(device: Device) {
+    const address = await inbox(device, device.key);
+    await withdraw(device, '', () => true, address);
+}
+
+// An empty scope means unpair. The inbound path never queues a reply notice
+// and never touches the KDBX record. Check the pairing again inside the write.
+export async function withdraw(device: Device, scope: string, current: () => boolean, outgoing?: string) {
+    const secret = scope && await grantSecret(scope, device.secret);
+    let fileId: string | undefined;
+    const { key } = device;
     await transaction<Device[]>(devicesKey, (list = [], store) => {
-        store.put(list.filter(d => d.key !== key), devicesKey);
+        check(current() && list.some(d => d.key === key && d.secret === device.secret), 'stale pairing');
+        if (!scope) {
+            store.put(list.filter(d => d.key !== key), devicesKey);
+            store.delete(removalRange(key));
+            if (outgoing) enqueue(store, key, '', outgoing);
+        }
         const req = store.openCursor(IDBKeyRange.bound(['device-sync'], ['device-sync', []], false, true));
         req.onsuccess = () => {
             const cursor = req.result;
             if (!cursor) return;
             const record: VaultState = cursor.value;
-            record.peers = record.peers.filter(peer => peer.key !== key);
-            record.visibleTo = record.visibleTo?.filter(grant => grant.key !== key);
-            if (record.peers.length || record.visibleTo?.length) cursor.update(record);
-            else cursor.delete();
+            if (scope) {
+                const grant = record.peers.find(peer => peer.key === key && peer.secret === secret);
+                if (grant && !grant.removed) {
+                    fileId = (cursor.key as string[])[1];
+                    grant.paused = grant.removed = true;
+                    cursor.update(record);
+                }
+            } else if (record.peers.some(p => p.key === key) || record.copyGrants?.some(g => g.key === key)) {
+                delete (record as VaultState & LegacyRecord).visibleTo;
+                record.peers = record.peers.filter(peer => peer.key !== key);
+                record.copyGrants = record.copyGrants?.filter(grant => grant.key !== key);
+                if (record.peers.length || record.copyGrants?.length || record.previous) cursor.update(record);
+                else cursor.delete();
+            }
             cursor.continue();
         };
+    });
+    return fileId;
+}
+
+export const grantSecret = (scope: string, secret: string) => hash(encode('grant', scope, secret).buffer);
+
+// Check persisted consent even when the vault is closed. A locked tab,
+// a failed read or an offline peer is never evidence that a grant was removed.
+export async function hasGrant(device: Device, scope: string) {
+    const secret = await grantSecret(scope, device.secret);
+    const db = await cacheDb();
+    return new Promise<boolean>((resolve, reject) => {
+        const tx = db.transaction('files', 'readonly');
+        const store = tx.objectStore('files');
+        const request = store.openCursor(IDBKeyRange.bound(['device-sync'], ['device-sync', []], false, true));
+        let found = false;
+        request.onsuccess = () => {
+            const cursor = request.result;
+            if (!cursor) return;
+            const record: VaultState = cursor.value;
+            found = record.peers.some(p => p.key === device.key && p.secret === secret && !p.paused);
+            if (!found) cursor.continue();
+        };
+        tx.oncomplete = () => resolve(found);
+        tx.onabort = () => reject(tx.error || Error('storage'));
+    });
+}
+
+// An explicit local removal queues a signed disconnect, never a remote delete.
+// No filename, local ID, grant secret or vault bytes survive in the notice.
+const removalKey = 'device-sync-removal';
+export interface Removal { key: string; scope: string; token: string; expires: number; address?: string }
+export const removalId = (key: string, scope: string) => [removalKey, key, scope];
+const removalRange = (key: string) => IDBKeyRange.bound([removalKey, key], [removalKey, key, []], false, true);
+function enqueue(store: IDBObjectStore, key: string, scope: string, address?: string) {
+    const notice: Removal = { key, scope, token: nonce(), expires: Date.now() + 30 * 86400000 };
+    if (address) notice.address = address;
+    store.put(notice, removalId(key, scope));
+}
+// Explicitly stopping a vault is bilateral. Suspending the app or disconnecting
+// the network never invokes this path. Keep the merge baseline for a later opt-in.
+export function stopGrant(store: IDBObjectStore, peer: Peer, scope: string) {
+    if (peer.paused) return;
+    peer.paused = true;
+    peer.scope = scope;
+    enqueue(store, peer.key, scope);
+}
+export function queueRemovals(store: IDBObjectStore, id: string) {
+    const request = store.get(recordKey(id));
+    request.onsuccess = () => {
+        const record: VaultState | undefined = request.result;
+        for (const { key, scope, removed } of record?.peers || []) {
+            if (removed || !isDigest(scope)) continue;
+            enqueue(store, key, scope);
+        }
+    };
+}
+export async function pendingRemovals(): Promise<Removal[]> {
+    const db = await cacheDb();
+    return new Promise((resolve, reject) => {
+        const tx = db.transaction('files', 'readonly');
+        const range = IDBKeyRange.bound([removalKey], [removalKey, []], false, true);
+        const request = tx.objectStore('files').getAll(range);
+        tx.oncomplete = () => resolve(request.result);
+        tx.onabort = () => reject(tx.error || Error('storage'));
+    });
+}
+export async function clearRemoval(notice: Removal) {
+    const id = removalId(notice.key, notice.scope);
+    await transaction<Removal>(id, (current, store) => {
+        if (current?.token === notice.token) store.delete(id);
     });
 }

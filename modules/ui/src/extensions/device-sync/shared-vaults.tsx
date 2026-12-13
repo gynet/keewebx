@@ -3,7 +3,7 @@ import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { Icon } from 'ui-kit/mark';
 import type { AppModel } from 'models/app-model';
 import type { FileModel } from 'models/file-model';
-import { offerId, validName, type CatalogState, type Offer } from 'comp/device-sync/catalog';
+import { offerId, validName, type CatalogState } from 'comp/device-sync/catalog';
 import { getSessionAccess } from 'comp/app/session-access';
 import { t } from '../../i18n';
 import { vaultDisplayName } from '../../vault-location';
@@ -24,7 +24,7 @@ export function SharedVaults({ model, device, initialOpen, receive }: {
 }) {
     const sync = runtime(model);
     const [view, setView] = useState<View>();
-    const [visible, setVisible] = useState<Set<string>>();
+    const [shared, setShared] = useState<Set<string>>();
     const [error, setError] = useState(false);
     const [busy, setBusy] = useState(false);
     const [browse, setBrowse] = useState(initialOpen);
@@ -69,10 +69,10 @@ export function SharedVaults({ model, device, initialOpen, receive }: {
             const selected = new Set<string>();
             for (const file of opened) {
                 const id = await offerId(device, file.db.getDefaultGroup().uuid.id);
-                if ((await state(file.id)).visibleTo?.some(g => g.key === device.key && g.id === id)) selected.add(file.id);
+                if ((await state(file.id)).copyGrants?.some(g => g.key === device.key && g.id === id)) selected.add(file.id);
             }
             if (!active) return;
-            setVisible(selected);
+            setShared(selected);
             // Do not contact a device merely because it appears in the paired list.
             if (!current() || (!browse && !selected.size)) return;
             deadline = window.setTimeout(() => { channel?.stop(); retry(); }, 30000);
@@ -116,43 +116,34 @@ export function SharedVaults({ model, device, initialOpen, receive }: {
         catch { setError(true); refresh(n => n + 1); }
         finally { setBusy(false); }
     }
-    async function show(file: FileModel, checked: boolean) {
-        await sync.discover(file, device, checked);
+    async function share(file: FileModel, checked: boolean) {
+        // Stop pending transfers immediately, before waiting for IndexedDB.
+        if (!checked) view?.channel.stop();
+        await sync.allowCopy(file, device, checked);
         if (!checked) return;
         // Restarting ICE mid-negotiation strands the other peer on the old offer.
         // Until list() starts, the same connection will read the committed grant.
-        if (awaitingList.current) setVisible(previous => new Set(previous).add(file.id));
+        if (awaitingList.current) setShared(previous => new Set(previous).add(file.id));
         else refresh(n => n + 1);
     }
-    const incoming = view?.incoming;
-    const answer = (offer: Offer, accept: boolean) => view && void run(() => view.channel.respond(offer, accept));
     return <div class="shared-vaults">
-        {incoming && <div class="shared-vaults__request" role="status">
-            <strong>{t('Send {} to {}?', incoming.name + '.kdbx', name)}</strong>
-            <small>{t('Only the encrypted file is sent. Your password and key file stay here.')}</small>
-            <div class="device-sync__actions">
-                <button type="button" class="pill pill--primary" disabled={busy}
-                    onClick={() => answer(incoming, true)}>{t('Send encrypted copy')}</button>
-                <button type="button" class="pill" disabled={busy} onClick={() => answer(incoming, false)}>{t('Decline')}</button>
-            </div>
-        </div>}
         <details open={browse} onToggle={event => setBrowse(event.currentTarget.open)}>
-            <summary><Icon name="folder" />{t('Shared vaults')} {visible?.size ? <span class="muted">({visible.size})</span> : null}</summary>
+            <summary><Icon name="folder" />{t('Shared vaults')} {shared?.size ? <span class="muted">({shared.size})</span> : null}</summary>
             {opened.length > 0 && <div>
-                <strong>{t('Visible to {}', name)}</strong>
-                <small class="muted">{t('Only vault names are shared. You approve each copy request.')}</small>
+                <strong>{t('Share with {}', name)}</strong>
+                <small class="muted">{t('{} can get an encrypted copy while the vault is unlocked and Device Sync is open. Uncheck to stop sharing.', name)}</small>
                 {opened.map(file => <label class="cardlist__row" key={file.id}>
                     <span>{vaultDisplayName(model, file)}
                         {ambiguous(file) && <small>{t('Multiple local copies')}</small>}
                     </span>
-                    <input type="checkbox" aria-label={t('Show {} to {}', vaultDisplayName(model, file), name)}
-                        checked={!!visible?.has(file.id)}
-                        disabled={busy || !visible || (!visible.has(file.id) &&
+                    <input type="checkbox" aria-label={t('Allow a copy of {} on {}', vaultDisplayName(model, file), name)}
+                        checked={!!shared?.has(file.id)}
+                        disabled={busy || !shared || (!shared.has(file.id) &&
                             (ambiguous(file) || !clean(model, file) || !validName(file.name.replace(/\.kdbx$/i, ''))))}
                         onChange={event => {
                             const checked = event.currentTarget.checked;
                             event.currentTarget.checked = !checked;
-                            void run(() => show(file, checked));
+                            void run(() => share(file, checked));
                         }} />
                 </label>)}
             </div>}
@@ -168,12 +159,12 @@ export function SharedVaults({ model, device, initialOpen, receive }: {
                         {existing === null ? <small>{t('Multiple local copies')}</small> : existing ?
                             <small>{t('Already here. Manage sync below.')}</small> :
                             requested ? <>
-                                <small role="status">{t('Waiting for approval…')}</small>
+                                <small role="status">{t('Getting copy…')}</small>
                                 <button type="button" class="link" onClick={() => refresh(n => n + 1)}>{t('Cancel')}</button>
                             </> :
                             <button type="button" class="pill" disabled={busy || !!view.requested}
                                 onClick={() => void run(() => view.channel.request(offer))}>
-                                {t('Request copy')}
+                                {t('Get a copy')}
                             </button>}
                     </div>;
                 })}

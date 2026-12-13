@@ -4,8 +4,9 @@ import type { AppModel } from '../../vault/src/models/app-model';
 import type { FileModel } from '../../vault/src/models/file-model';
 import type { VaultState } from '../src/extensions/device-sync/store';
 
-const work = { id: 'work', active: true } as FileModel;
-const travel = { id: 'travel', active: true } as FileModel;
+const db = { getDefaultGroup: () => ({ uuid: { id: 'test' } }) };
+const work = { db, id: 'work', active: true } as FileModel;
+const travel = { db, id: 'travel', active: true } as FileModel;
 const app = { files: new Map([[work.id, work], [travel.id, travel]]) } as unknown as AppModel;
 const phone = { key: 'phone', secret: 'secret', name: 'Phone' };
 const records = new Map<string, VaultState>();
@@ -19,7 +20,7 @@ mock.module('storage', () => ({ Storage: {} }));
 mock.module('../src/extensions/device-sync/trystero', () => ({ trystero: {} }));
 mock.module('../src/extensions/device-sync/services', () => ({ readPreferences: () => ({ enabled: false }) }));
 mock.module('../src/extensions/device-sync/store', () => ({
-    state, hasSyncRecord: async () => true,
+    state, hasSyncRecord: async () => true, pendingRemovals: mock(), clearRemoval: mock(), removalId: mock(), inbox: mock(), withdraw: mock(), grantSecret: mock(), hasGrant: mock(), stopGrant: mock(),
     saved: mock(), addDevice: mock(), removeDevice: mock(), devices: mock(), deviceIdentity: mock(),
     async update(id: string, edit: (record: VaultState) => void) {
         const record = await state(id);
@@ -37,7 +38,7 @@ beforeEach(() => {
     pauseVault.mockClear();
     const paused = { key: 'tablet', secret: 'tablet-secret', name: 'Tablet', paused: true };
     records.set(work.id, { peers: [paused, phone] });
-    records.set(travel.id, { peers: [paused], visibleTo: [] });
+    records.set(travel.id, { peers: [paused], copyGrants: [] });
 });
 
 test('one selected device prevents linking, including during a global pause', async () => {
@@ -46,16 +47,16 @@ test('one selected device prevents linking, including during a global pause', as
     expect(pauseVault).not.toHaveBeenCalled();
 });
 
-test('linking a vault with only discovery grants clears visibility before returning', async () => {
+test('linking a vault with only copy grants clears sharing before returning', async () => {
     const grant = { key: phone.key, id: await offerId(phone, 'travel-root') };
-    records.set(travel.id, { peers: [], visibleTo: [grant] });
+    records.set(travel.id, { peers: [], copyGrants: [grant] });
     await checkLocalFileChange(app, travel, true, () => false);
-    expect((await state(travel.id)).visibleTo).toEqual([grant]);
+    expect((await state(travel.id)).copyGrants).toEqual([grant]);
     expect(pauseVault).not.toHaveBeenCalled();
 
     await checkLocalFileChange(app, travel, true, () => true);
     expect(pauseVault.mock.calls).toEqual([[travel]]);
-    expect((await state(travel.id)).visibleTo).toBeUndefined();
+    expect((await state(travel.id)).copyGrants).toBeUndefined();
 });
 
 test('unlinking a legacy mixed vault pauses its grants before it returns to browser storage', async () => {

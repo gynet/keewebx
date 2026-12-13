@@ -57,7 +57,7 @@ async function sharedFixture() {
     file.db = Kdbx.create(new Credentials(null), 'Personal');
     const device = { key: nonce(), secret: nonce(), name: 'Phone' };
     const id = await offerId(device, file.db.getDefaultGroup().uuid.id);
-    record = { peers: [], visibleTo: [{ key: device.key, id }] };
+    record = { peers: [], copyGrants: [{ key: device.key, id }] };
     return { ...fixture, device, id };
 }
 async function hostFixture() {
@@ -135,7 +135,13 @@ test('disabled offline storage blocks discovery and device management, even on a
     files.length = fileInfos.length = 0;
     expect(canManageDevices(model)).toBe(false);
 });
-test('listShared requires the device key and offer ID together in an explicit visibility grant', async () => {
+test('an old name-only grant does not grant access to a copy', async () => {
+    const { model, device, id } = await sharedFixture();
+    record = Object.assign({ peers: [] }, { visibleTo: [{ key: device.key, id }] });
+    expect((await listShared(model, device)).offers).toEqual([]);
+});
+
+test('listShared requires the device key and offer ID together in an explicit copy grant', async () => {
     const { model, file, device, id } = await sharedFixture();
     const other = { key: nonce(), secret: nonce(), name: device.name };
     const otherId = await offerId(other, file.db.getDefaultGroup().uuid.id);
@@ -143,17 +149,17 @@ test('listShared requires the device key and offer ID together in an explicit vi
     expect((await listShared(model, other)).offers).toEqual([]);
     record = { peers: [device] };
     expect((await listShared(model, device)).offers).toEqual([]);
-    record.visibleTo = [{ key: other.key, id }, { key: device.key, id: otherId }];
+    record.copyGrants = [{ key: other.key, id }, { key: device.key, id: otherId }];
     expect((await listShared(model, device)).offers).toEqual([]);
 });
-test('listShared does not transfer visibility to a replacement database under the same file ID', async () => {
+test('listShared does not transfer copy access to a replacement database under the same file ID', async () => {
     const { model, file, device } = await sharedFixture();
     file.db = Kdbx.create(new Credentials(null), 'Personal');
     const id = await offerId(device, file.db.getDefaultGroup().uuid.id);
     const { files, offers } = await listShared(model, device);
     expect(files.get(id)).toBe(file);
     expect(offers).toEqual([]);
-    record.visibleTo = [{ key: device.key, id }];
+    record.copyGrants = [{ key: device.key, id }];
     expect((await listShared(model, device)).offers).toEqual([{ id, name: 'Personal' }]);
 });
 test('listShared excludes linked and WebDAV files even with a matching grant', async () => {

@@ -1,4 +1,5 @@
 import type { AppModel } from 'models/app-model';
+import { queueRemovals } from './extensions/device-sync/store';
 import { Storage } from 'storage';
 import { getSessionAccess } from 'comp/app/session-access';
 import { linkedFileStorage } from 'storage/linked-local-file';
@@ -15,7 +16,7 @@ export async function removeRecent(model: AppModel, id: string): Promise<void> {
             if (error) reject(error);
             else if (!current()) reject(new Error('The vault changed during removal. Check its local copy before retrying.'));
             else resolve();
-        }, current);
+        }, current, info?.storage ? undefined : store => queueRemovals(store, id));
     });
     if (!current()) throw new Error('The vault changed during removal. Check its local copy before retrying.');
     if (info?.storage === linkedFileStorage && info.path) {

@@ -6,27 +6,40 @@ export interface Pair {
     key: string;
     secret: string;
 }
-export const newInvitation = () => JSON.stringify(['kwx1', Date.now() + 120000, nonce()]);
-export async function route(secret: string, network: Network, purpose: 'pair' | 'sync' | 'catalog') {
+// Bind a scan to the device that issued the invitation. Two holders of a
+// copied QR code must never be able to pair with each other.
+const issuerTag = (secret: string, expiry: number, key: string) =>
+    hash(encode('kwx2', secret, expiry, key).buffer);
+
+async function newInvitation(me: Identity) {
+    const expiry = Date.now() + 120000, secret = nonce();
+    return JSON.stringify(['kwx2', expiry, secret, await issuerTag(secret, expiry, me.publicKey)]);
+}
+
+export async function route(secret: string, network: Network, purpose: 'pair' | 'sync' | 'catalog' | 'notice') {
     check(isDigest(secret), 'secret');
     const derive = (label: string) => hash(encode(purpose, label, secret).buffer);
     return { ...network, room: await derive('room'), secret: await derive('password') };
 }
 
 export async function pair(transport: PairTransport, me: Identity, scope: string, network: Network,
-    invitation: string, events: {
+    invitation: string | undefined, events: {
+        invite(text: string): void;
         current(): boolean;
         compare(code: string): void;
         paired(pair: Pair): Promise<void>;
         complete(): void;
         failed(): void;
     }) {
-    check(invitation.length < 256, 'invitation');
-    const parsed = JSON.parse(invitation);
-    check(Array.isArray(parsed) && parsed.length === 3, 'invitation');
-    const [version, expiry, secret] = parsed;
+    const issuing = invitation === undefined;
+    const text = invitation ?? await newInvitation(me);
+    check(text.length < 256, 'invitation');
+    const parsed = JSON.parse(text);
+    check(Array.isArray(parsed) && parsed.length === 4, 'invitation');
+    const [version, expiry, secret, issuer] = parsed;
+    check(version === 'kwx2' && isDigest(issuer), 'invitation');
     function current() {
-        check(events.current() && version === 'kwx1' && Number.isSafeInteger(expiry) &&
+        check(events.current() && Number.isSafeInteger(expiry) &&
             Date.now() < expiry && expiry - Date.now() <= 120000, 'expired');
     }
     current();
@@ -68,32 +81,42 @@ export async function pair(transport: PairTransport, me: Identity, scope: string
         complete();
     }
     try {
-        session = connect(transport, address, me, scope, undefined, {
+        const context = JSON.stringify([scope, version, expiry, issuer]);
+        session = connect(transport, address, me, context, undefined, {
             check: current,
-            async ready(peer, code) { key = peer; events.compare(code); },
+            async ready(peer, code) {
+                if (!issuing) check(await issuerTag(secret, expiry, peer) === issuer, 'issuer');
+                current();
+                check(!finished, 'closed');
+                key = peer;
+                events.compare(code);
+            },
             async message(fields, bytes) {
                 if (!bytes && remote && local && fields.length === 1 && fields[0] === 'saved') {
                     received = true;
                     complete();
                     return;
                 }
-                check(!bytes && !remote && fields.length === 2 && fields[0] === 'accept' && isDigest(fields[1]), 'pair');
+                check(!bytes && key && !remote && fields.length === 2 && isDigest(fields[1]), 'pair');
+                check(issuing ? local && fields[0] === 'join' : !local && fields[0] === 'approve', 'approval');
                 remote = fields[1];
+                if (!issuing) {
+                    local = nonce();
+                    await session.send(['join', local]);
+                }
                 await finish();
             },
             closed: fail
         });
-    } catch (e) { clearTimeout(timeout); throw e; }
-    return {
-        stop,
-        async accept() {
-            try {
-                current();
-                check(!finished && !local && key, 'approval');
-                local = nonce();
-                await session.send(['accept', local]);
-                await finish();
-            } catch { fail(); }
-        }
-    };
+        if (issuing) events.invite(text);
+    } catch (e) { stop(); throw e; }
+    async function accept() {
+        try {
+            current();
+            check(issuing && !finished && !local && key, 'approval');
+            local = nonce();
+            await session.send(['approve', local]);
+        } catch { fail(); }
+    }
+    return { stop, accept: issuing ? accept : undefined };
 }

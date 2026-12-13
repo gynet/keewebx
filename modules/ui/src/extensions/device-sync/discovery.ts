@@ -15,7 +15,7 @@ export async function listShared(model: AppModel, peer: Device) {
         const id = await offerId(peer, file.db.getDefaultGroup().uuid.id);
         if (files.has(id)) duplicates.add(id);
         files.set(id, file);
-        if (!clean(model, file) || !(await state(file.id)).visibleTo?.some(g => g.key === peer.key && g.id === id)) continue;
+        if (!clean(model, file) || !(await state(file.id)).copyGrants?.some(g => g.key === peer.key && g.id === id)) continue;
         const name = file.name.replace(/\.kdbx$/i, '');
         if (validName(name)) offers.push({ id, name });
     }
@@ -55,11 +55,11 @@ export async function openCatalog(model: AppModel, transport: PairTransport, net
             check(file && clean(model, file), 'inactive');
             const { db, editSeq, syncDate } = file;
             const id = await offerId(device, db.getDefaultGroup().uuid.id);
+            const allowed = async () => (await state(file.id)).copyGrants?.some(g => g.key === device.key && g.id === id);
+            check(id === offer.id && await allowed() && current(), 'no longer shared');
             const snapshot = await saved(file.id);
-            const grants = await state(file.id);
-            check(current() && id === offer.id && clean(model, file) && file.db === db && file.editSeq === editSeq &&
-                file.syncDate === syncDate && file.name.replace(/\.kdbx$/i, '') === offer.name &&
-                grants.visibleTo?.some(g => g.key === device.key && g.id === id), 'no longer shared');
+            check(await allowed() && current() && clean(model, file) && file.db === db && file.editSeq === editSeq &&
+                file.syncDate === syncDate && file.name.replace(/\.kdbx$/i, '') === offer.name, 'no longer shared');
             return snapshot;
         },
         changed: value => hooks.changed(value, matches),

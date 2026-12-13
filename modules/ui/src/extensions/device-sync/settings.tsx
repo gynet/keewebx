@@ -6,7 +6,6 @@ import jsQR from 'jsqr';
 import { useLinkedFileName } from '../../database-details';
 import { linkedFilePermission, linkedFileStorage } from 'storage/linked-local-file';
 import { getSessionAccess } from 'comp/app/session-access';
-import { newInvitation } from 'comp/device-sync/pairing';
 import type { AppModel } from 'models/app-model';
 import type { FileModel } from 'models/file-model';
 import type { CoreExtension } from 'core-extensions/registry';
@@ -84,11 +83,10 @@ function Pairing({ model, onPaired }: { model: AppModel; onPaired(device: Device
         const current = () => attempt === generation.current;
         const failed = () => { if (current()) { cancel(); setError(true); } };
         try {
-            const text = source ? await readInvite(source) : newInvitation();
+            const text = source ? await readInvite(source) : undefined;
             if (!current()) return;
-            if (!source) setInvite(text);
             const result = await sync.request(text, name, {
-                current, compare: setCode, failed, paired: device => {
+                current, invite: setInvite, compare: setCode, failed, paired: device => {
                     if (current()) { cancel(); setName(''); onPaired(device); }
                 }
             });
@@ -103,7 +101,7 @@ function Pairing({ model, onPaired }: { model: AppModel; onPaired(device: Device
     }
     return <div class="device-sync__pair">
         {!busy && <>
-            <small class="muted">{t('Pair once, then choose which vaults to sync.')}</small>
+            <small class="muted">{t('Only scan a code or open an invitation from your own device.')}</small>
             <label>{t('Other device name (optional)')}
                 <input type="text" maxLength={50} value={name} onInput={e => setName(e.currentTarget.value)} />
             </label>
@@ -117,15 +115,16 @@ function Pairing({ model, onPaired }: { model: AppModel; onPaired(device: Device
         </>}
         {busy && <>
             {code ? <>
-                <p>{t('Check that both devices show the same code.')}</p>
+                <p>{invite ? t('Check that both devices show the same code.') :
+                    t('If the codes match, confirm on the other device.')}</p>
                 <strong class="device-sync__code">{code.slice(0, 5)} {code.slice(5)}</strong>
-                {accepted ? <p role="status">{t('Waiting for approval on the other device…')}</p> :
+                {invite && (accepted ? <p role="status">{t('Pairing…')}</p> :
                     <button type="button" class="pill pill--tinted" onClick={() => {
-                        setAccepted(true); void job.current?.accept();
-                    }}>{t('Codes match. Pair devices')}</button>}
+                        setAccepted(true); void job.current?.accept?.();
+                    }}>{t('Codes match. Pair devices')}</button>)}
             </> : invite ? <>
                 <p>{t('On the other device, open Device Sync and take a photo of this code or use the invitation file. The invitation expires in two minutes.')}</p>
-                <img src={image} width="212" height="212" alt={t('Private pairing code')} />
+                <img src={image} width="244" height="244" alt={t('Private pairing code')} />
                 <button type="button" class="pill" onClick={() => download('invite.kwx-pair', invite)}>{t('Download invitation')}</button>
             </> : <p role="status">{t('Connecting to the other device…')}</p>}
             <button type="button" class="pill" onClick={cancel}>{t('Cancel')}</button>
@@ -199,7 +198,11 @@ export function DeviceSyncSettings({ model, onManageLocalFile }: { model: AppMod
     const list = canManage ? known : paired && canPair ? [paired] : [];
     useEffect(() => {
         let active = true;
-        if (canManage) void devices().then(value => { if (active) setList(value); }).catch(() => setError(true));
+        if (canManage) void devices().then(value => {
+            if (!active) return;
+            setList(value);
+            setPaired(previous => previous && value.some(d => d.key === previous.key) ? previous : undefined);
+        }).catch(() => setError(true));
         return () => { active = false; };
     }, [model, version, canManage]);
     const [error, setError] = useState(false);
@@ -237,8 +240,8 @@ export function DeviceSyncSettings({ model, onManageLocalFile }: { model: AppMod
                 <div class="cardlist__row">
                     <strong><Icon name="user-lock" />{deviceName(device)}</strong>
                     <button type="button" class="link" onClick={() => {
-                        if (confirm(t('Remove this device from all vaults? Copies already sent remain on the other device.'))) {
-                            void sync.revoke(device.key).then(() => {
+                        if (confirm(t('Unpair {}? Sharing and sync stop for all vaults. Both devices keep their copies.', deviceName(device)))) {
+                            void sync.revoke(device).then(() => {
                                 if (paired?.key === device.key) setPaired(undefined);
                             }).catch(() => setError(true));
                         }

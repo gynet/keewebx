@@ -35,7 +35,7 @@ export async function checkLocalFileChange(model: AppModel, file: FileModel, lin
     current: () => boolean) {
     const record = await state(file.id);
     const selected = record.peers.some(peer => !peer.paused);
-    if (!current() || (!selected && !record.visibleTo?.length)) return;
+    if (!current() || (!selected && !record.copyGrants?.length)) return;
     if (linking && selected) throw Error('Stop P2P for this vault before linking a local file.');
     // An older build may have linked a vault with grants still attached.
     // Unlinking must never silently reactivate them.
@@ -46,7 +46,7 @@ export function PauseVaultSync({ model, file }: { model: AppModel; file: FileMod
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState(false);
     async function pause() {
-        if (busy || !confirm(t('Stop P2P for {} on this device? Your vault copies and paired devices will be kept.',
+        if (busy || !confirm(t('Stop syncing {} with all paired devices? Each device keeps its copy and stays paired.',
             vaultDisplayName(model, file)))) return;
         setBusy(true);
         try { await runtime(model).pauseVault(file); }

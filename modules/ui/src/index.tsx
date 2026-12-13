@@ -24,6 +24,7 @@ import { LinkedFileSync } from './extensions/linked-local-file/linked-file-sync'
 import { LocalFileLinkNotice } from './extensions/linked-local-file/local-file-link';
 import { LockDecision } from './lock-decision';
 import { SaveVerificationWarning } from './save-verification-warning';
+import { DeviceSyncNotice } from './extensions/device-sync/vault-status';
 import { DeviceSyncConflicts } from './extensions/device-sync/conflicts';
 import { useDeviceSync } from './extensions/device-sync/runtime';
 import { useCoreConnect, NewProtocolUiHost } from './extensions/connect/connect';
@@ -254,6 +255,7 @@ function App({ model }: { model: AppModel }) {
     return (
         <>
         <PreferenceEffects />
+        {!gate && <DeviceSyncNotice model={model} />}
         {connect.enabled && <NewProtocolUiHost controller={connect.prompts} />}
         <SaveVerificationWarning model={model} version={version} suspended={!!gate} />
         {canUseAppUpdates() && <UpdateNotice canReload={!model.files.hasOpenFiles() && !gate} />}

@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'preact/hooks';
 import type { AppModel } from 'models/app-model';
 import type { FileModel } from 'models/file-model';
+import { getSessionAccess } from 'comp/app/session-access';
+import { vaultDisplayName } from '../../vault-location';
 import { hash } from 'comp/device-sync/identity';
 import { Icon } from 'ui-kit/mark';
 import { t } from '../../i18n';
@@ -26,6 +28,29 @@ export function deviceName(device: Pick<Receipt, 'name' | 'key'>) {
     return device.name || t('Device {}', device.key.slice(-6));
 }
 
+export function DeviceSyncNotice({ model }: { model: AppModel }) {
+    const [notice, setNotice] = useState('');
+    useEffect(() => {
+        let timer: number | undefined;
+        const clear = () => { clearTimeout(timer); setNotice(''); };
+        const unsubscribe = getSessionAccess(model).subscribeInvalidation(clear);
+        const disconnect = runtime(model).onDisconnect((device, id) => {
+            const name = deviceName(device);
+            const file = id && model.files.get(id);
+            clearTimeout(timer);
+            setNotice(!id ? t('{} ended the pairing. Your vaults are unchanged.', name) :
+                file && eligible(model, file) ? t('{} stopped syncing {}. Your copy is unchanged.', name, vaultDisplayName(model, file)) :
+                t('{} stopped syncing a vault. Your copy is unchanged.', name));
+            timer = window.setTimeout(clear, 12000);
+        });
+        return () => { unsubscribe(); disconnect(); clearTimeout(timer); };
+    }, [model]);
+    return notice ? <div class="device-sync-notice">
+        <span role="status">{notice}</span>
+        <button type="button" class="link" onClick={() => setNotice('')}>{t('Dismiss')}</button>
+    </div> : null;
+}
+
 // Both surfaces subscribe to runtime changes through their parent. Only read
 // IndexedDB when this vault's saved version, grants or receipts change.
 export function useVaultReport(model: AppModel, file: FileModel) {
@@ -40,8 +65,8 @@ export function useVaultReport(model: AppModel, file: FileModel) {
         const stamp = { file, editSeq, syncDate, revision };
         void state(file.id).then(async record => {
             if (!active) return;
-            const peers = record.peers.map(({ name, key, head, confirmed, paused, pending }) =>
-                ({ name, key, head, confirmed, paused, pending: !!pending }));
+            const peers = record.peers.map(({ name, key, head, confirmed, paused, removed, pending }) =>
+                ({ name, key, head, confirmed, paused, removed, pending: !!pending }));
             const head = ready && peers.some(p => !p.paused && p.head) ? await saved(file.id).then(hash) : '';
             if (active) setReport({ ...stamp, peers, head, previous: !!record.previous });
         }).catch(() => {
@@ -53,7 +78,7 @@ export function useVaultReport(model: AppModel, file: FileModel) {
     const current = ready && record && record.editSeq === editSeq && record.syncDate === syncDate &&
         record.revision === revision;
     const peers = record?.peers ?? [];
-    const progress = progressFor(peers, current ? record.head : '');
+    const progress = progressFor(peers, current ? record.head : '', peer => sync.status(file, peer));
     return { ...progress, peers, ready, previous: record?.previous, error: record?.error };
 }
 
@@ -62,9 +87,9 @@ export function DeviceReceipt({ model, file, peer, confirmed, ready }: {
 }) {
     const sync = runtime(model);
     const status = sync.status(file, peer);
-    const message = peer.paused ? t('Paused') : peer.pending ? t('Review changes in the vault') :
+    const message = peer.removed ? t('Sync stopped on the other device') : peer.paused ? t('Paused') : peer.pending ? t('Review changes in the vault') :
         !sync.config.enabled ? t('Paused') : !ready ? t('Unsaved changes') :
-        confirmed ? t('Current version confirmed') : status === 'failed' ? t('Could not sync. Retrying…') :
+        confirmed ? t('Current version confirmed') :
         status === 'syncing' ? t('Syncing…') : t('Waiting for the other device');
     const date = peer.confirmed ? new Date(peer.confirmed) : undefined;
     const last = date && t('Last confirmed {}', date.toLocaleString());
@@ -79,14 +104,15 @@ export function DeviceReceipt({ model, file, peer, confirmed, ready }: {
 }
 
 function VaultStatus({ model, file }: { model: AppModel; file: FileModel }) {
-    const { selected, confirmed, review, ready, error } = useVaultReport(model, file);
+    const { selected, confirmed, review, ready, error, waiting } = useVaultReport(model, file);
     if (error) return <small role="status">{t('Could not update sync data. Check browser storage and try again.')}</small>;
     if (!selected.length) return null;
     const status = review ? 'review' : confirmed.length === selected.length ? 'confirmed' : 'waiting';
     return <details class="vault-p2p" data-status={status}>
         <summary>
             <Icon name={review ? 'exclamation-triangle' : 'sync-alt'} size={15} />
-            <span role="status">{review ? t('P2P · Review changes') : t('P2P · {} of {} confirmed', String(confirmed.length), String(selected.length))}</span>
+            <span role="status">{review ? t('P2P · Review changes') :
+                waiting ? t('P2P · Waiting for device') : t('P2P · {} of {} confirmed', String(confirmed.length), String(selected.length))}</span>
         </summary>
         <div>
             {selected.map(peer => <div key={peer.key}>

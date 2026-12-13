@@ -6,7 +6,6 @@ import { maxBytes, type Network, type PairTransport } from './transport';
 export interface Offer { id: string; name: string }
 export interface CatalogState {
     available: Offer[];
-    incoming?: Offer;
     requested?: Offer;
     declined?: boolean;
     ready: boolean;
@@ -24,8 +23,8 @@ function validate(bytes: ArrayBuffer) {
     check(header.getUint32(0, true) === 0x9aa2d903 && header.getUint32(4, true) === 0xb54bfb67, 'KDBX');
 }
 
-// An authenticated, temporary listing. A request never reads a vault. Only a
-// second, local approval can read and send the exact item shown in the prompt.
+// Only list vaults the owner has explicitly authorized this peer to copy.
+// The host rechecks the grant and the vault before releasing encrypted bytes.
 export async function catalog(transport: PairTransport, me: Identity, network: Network, peer: Pair,
     events: {
         current(): boolean;
@@ -36,12 +35,12 @@ export async function catalog(transport: PairTransport, me: Identity, network: N
         closed(): void;
     }) {
     const address = await route(peer.secret, network, 'catalog');
-    let active = true, sending = false;
+    let active = true;
     const guard = () => check(active && events.current(), 'inactive');
     guard();
     const local = new Map<string, Offer>(), remote = new Map<string, Offer>();
-    let incoming: Offer | undefined, requested: Offer | undefined, ready = false;
-    const notify = (declined = false) => events.changed({ available: [...remote.values()], incoming, requested, declined, ready });
+    let requested: Offer | undefined, ready = false;
+    const notify = (declined = false) => events.changed({ available: [...remote.values()], requested, declined, ready });
     const session = connect(transport, address, me, 'catalog-v1', peer.key, {
         check: guard,
         async ready() {
@@ -71,12 +70,19 @@ export async function catalog(transport: PairTransport, me: Identity, network: N
             }
             check(fields.length === 2 && isDigest(id), 'invalid action');
             if (kind === 'request') {
-                check(!bytes && !incoming && local.has(id), 'not offered');
-                incoming = local.get(id);
-                notify();
+                const offer = local.get(id);
+                check(!bytes && offer, 'not offered');
+                // Consume this offer before the asynchronous read. Retrying
+                // requires a fresh authenticated listing and grant check.
+                local.delete(id);
+                const snapshot = await events.read(offer);
+                guard();
+                validate(snapshot);
+                await session.send(['copy', id], snapshot);
                 return;
             }
             check(requested && requested.id === id, 'unsolicited');
+            // Older senders can still decline an individual transfer.
             if (kind === 'decline' && !bytes) {
                 requested = undefined;
                 notify(true);
@@ -98,22 +104,6 @@ export async function catalog(transport: PairTransport, me: Identity, network: N
             requested = offer;
             notify();
             await session.send(['request', offer.id]);
-        },
-        async respond(offer: Offer, accept: boolean) {
-            guard();
-            check(!sending && offer === incoming && local.get(offer.id) === offer, 'stale approval');
-            sending = true;
-            try {
-                if (accept) {
-                    const bytes = await events.read(offer);
-                    guard();
-                    validate(bytes);
-                    await session.send(['copy', offer.id], bytes);
-                } else await session.send(['decline', offer.id]);
-                guard();
-                incoming = undefined;
-                notify();
-            } finally { sending = false; }
         },
         stop() { active = false; void session.close(); }
     };

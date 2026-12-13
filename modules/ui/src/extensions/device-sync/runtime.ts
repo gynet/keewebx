@@ -10,10 +10,11 @@ import { offerId } from 'comp/device-sync/catalog';
 import { exchange } from 'comp/device-sync/exchange';
 import { pair, route } from 'comp/device-sync/pairing';
 import { connect, Session } from 'comp/device-sync/session';
-import { allowed, canPairDevice, clean, eligible, vaultHost, reviewPlan } from './host';
-import { addDevice, Device, devices, removeDevice, deviceIdentity, Peer, state, update } from './store';
+import { allowed, canManageDevices, canPairDevice, clean, eligible, vaultHost, reviewPlan } from './host';
+import { addDevice, Device, devices, removeDevice, deviceIdentity, Peer, grantSecret, removalId, state, stopGrant, update } from './store';
 import type { ConnectionState } from './progress';
 import { readPreferences } from './services';
+import { RemovalDelivery, type GrantCheck, type Disconnected } from './removals';
 import { trystero } from './trystero';
 
 const preference = storageKey('deviceSync.v1');
@@ -26,17 +27,24 @@ interface Link {
     retry?: number;
     timer?: number;
     stamp?: number;
+    checkAfter?: number;
     changed?(): void;
 }
 const preferences = () => readPreferences(() => localStorage.getItem(preference));
 
 class Runtime {
     config = preferences();
+    private removals = new RemovalDelivery();
     private permissions = new Permissions();
     private links = new Map<string, Link>();
     private generation = 0;
     private catalogs = new Map<string, number>();
     private receiptVersions = new WeakMap<FileModel, number>();
+    private disconnects = new Set<Disconnected>();
+    onDisconnect(listener: Disconnected) {
+        this.disconnects.add(listener);
+        return () => { this.disconnects.delete(listener); };
+    }
     private listeners = new Set<() => void>();
     private stopped = false;
     private loading = new Set<FileModel>();
@@ -74,10 +82,11 @@ class Runtime {
         return !this.stopped && this.config.enabled && !document.hidden && navigator.onLine !== false &&
             eligible(this.model, file);
     }
-    private reset() {
+    private reset(resetNotices = true) {
         this.generation++;
         this.catalogs.clear();
         this.permissions.suspend();
+        if (resetNotices) this.removals.reset();
         for (const link of this.links.values()) {
             clearTimeout(link.timer);
             void link.session?.close();
@@ -91,15 +100,14 @@ class Runtime {
         this.tick();
         this.notify();
     }
-    async revoke(key: string) {
+    async revoke(device: Device) {
         this.reset();
-        await removeDevice(key);
-        this.refresh();
+        try { await removeDevice(device); } finally { this.refresh(); }
     }
     catalogVersion(key: string) {
         return this.generation + '/' + (this.catalogs.get(key) || 0);
     }
-    async discover(file: FileModel, device: Device, visible: boolean) {
+    async allowCopy(file: FileModel, device: Device, enabled: boolean) {
         const version = this.catalogVersion(device.key);
         const root = file.db.getDefaultGroup().uuid.id;
         const id = await offerId(device, root);
@@ -108,16 +116,16 @@ class Runtime {
             check(version === this.catalogVersion(device.key) && eligible(this.model, file) &&
                 file.db.getDefaultGroup().uuid.id === root &&
                 installed.some(d => d.key === device.key && d.secret === device.secret), 'stale device');
-            const grants = (record.visibleTo || []).filter(g => g.key !== device.key);
-            if (visible) {
+            const grants = (record.copyGrants || []).filter(g => g.key !== device.key);
+            if (enabled) {
                 check(this.active(file) && clean(this.model, file), 'inactive');
                 grants.push({ key: device.key, id });
             }
-            record.visibleTo = grants;
+            record.copyGrants = grants;
         });
-        // A revocation invalidates this peer's pending reads and approvals immediately.
+        // A revocation invalidates this peer's pending reads.
         // A grant can still be picked up by the initial authenticated listing.
-        if (visible) return;
+        if (enabled) return;
         this.catalogs.set(device.key, (this.catalogs.get(device.key) || 0) + 1);
         this.notify();
     }
@@ -128,10 +136,11 @@ class Runtime {
         check(current(), 'inactive');
         this.reset();
         try {
-            await update(file.id, record => {
+            const vault = await scope(file);
+            await update(file.id, (record, store) => {
                 check(current(), 'inactive');
-                for (const peer of record.peers) peer.paused = true;
-                delete record.visibleTo;
+                for (const peer of record.peers) stopGrant(store, peer, vault);
+                delete record.copyGrants;
             });
         } finally { this.refresh(); }
     }
@@ -144,23 +153,29 @@ class Runtime {
         this.reset();
         const generation = this.generation;
         const vault = await scope(file);
-        const secret = await hash(encode('grant', vault, device.secret).buffer);
+        const secret = await grantSecret(vault, device.secret);
         const installed = await devices();
-        await update(file.id, record => {
+        await update(file.id, (record, store) => {
             check(generation === this.generation && eligible(this.model, file) &&
                 installed.some(d => d.key === device.key && d.secret === device.secret), 'stale device');
             const existing = record.peers.find(p => p.key === device.key);
             if (enabled) {
                 check(this.active(file) && clean(this.model, file), 'stale grant');
+                store.delete(removalId(device.key, vault));
                 if (existing) {
                     check(existing.secret === secret, 'invalid device');
+                    existing.scope = vault;
+                    // A new selection is an invitation to resume, not proof
+                    // the other device has already opted back in.
+                    if (existing.paused) existing.awaitingConsent = true;
+                    delete existing.removed;
                     delete existing.paused;
                     return;
                 }
-                record.peers.push({ key: device.key, name: device.name, secret });
+                record.peers.push({ key: device.key, name: device.name, secret, scope: vault });
             } else if (existing) {
-                // Keep the common ancestor and any unresolved branch for a safe resume.
-                existing.paused = true;
+                check(existing.secret === secret, 'invalid device');
+                stopGrant(store, existing, vault);
             }
         });
         this.refresh();
@@ -180,7 +195,8 @@ class Runtime {
             await host.install(local, merged);
         } finally { this.refresh(); }
     }
-    async request(invitation: string, name: string, events: {
+    async request(invitation: string | undefined, name: string, events: {
+        invite(text: string): void;
         current(): boolean; failed(): void; compare(code: string): void; paired(device: Device): void;
     }) {
         const generation = this.generation;
@@ -226,7 +242,19 @@ class Runtime {
             const me = await deviceIdentity();
             const vault = await scope(file);
             const device = (await devices()).find(d => d.key === peer.key);
-            check(device && await hash(encode('grant', vault, device.secret).buffer) === peer.secret, 'grant');
+            check(device && await grantSecret(vault, device.secret) === peer.secret, 'grant');
+            // Older grants predate removal notices. Bind the scope while this
+            // exact vault is open, never by inspecting a locked database.
+            if (!peer.scope) {
+                await update(file.id, record => {
+                    verify();
+                    const grant = record.peers.find(p => p.key === peer.key && p.secret === peer.secret);
+                    check(grant && !grant.paused, 'stale grant');
+                    grant.scope = vault;
+                });
+                peer.scope = vault;
+            }
+            if (peer.confirmed && !peer.awaitingConsent) link.checkAfter = Date.now() + 10000;
             const config = await route(peer.secret, this.config.network, 'sync');
             verify();
             const first = me.publicKey < peer.key;
@@ -241,6 +269,10 @@ class Runtime {
                     verify();
                     clearTimeout(link.timer);
                     this.receiptVersions.set(file, (this.receiptVersions.get(file) ?? 0) + 1);
+                    if (status === 'confirmed') {
+                        peer.confirmed = Date.now();
+                        delete peer.awaitingConsent;
+                    }
                     link.status = status;
                     link.stamp = file.editSeq;
                     round = undefined;
@@ -273,9 +305,28 @@ class Runtime {
             });
         } catch { fail(); }
     }
+    private pendingCheck(): GrantCheck | undefined {
+        for (const [key, link] of this.links) {
+            if (!link.checkAfter || link.checkAfter > Date.now() || link.status !== 'waiting' || !link.peer.scope) continue;
+            link.checkAfter = Date.now() + 60000;
+            return {
+                key: link.peer.key, scope: link.peer.scope,
+                current: () => this.links.get(key) === link && link.status === 'waiting' && this.active(link.file)
+            };
+        }
+    }
     private tick = () => {
         if (!this.config.enabled || this.stopped) return;
         if ([...this.loaded, ...this.loading].some(file => !this.active(file))) this.reset();
+        const deliver = () => !document.hidden && navigator.onLine !== false && canPairDevice(this.model);
+        if (deliver()) this.removals.tick(this.transport, this.config.network, deliver, () => canManageDevices(this.model), this.pendingCheck(), (device, id) => {
+            // Stop data channels immediately, keeping the signed receipt channel
+            // open until the sender acknowledges durable delivery by leaving.
+            this.reset(false);
+            this.disconnects.forEach(listener => listener(device, id));
+            this.tick();
+            this.notify();
+        });
         for (const file of this.model.files) {
             if (!this.active(file) || !clean(this.model, file)) continue;
             if (this.loaded.has(file)) {

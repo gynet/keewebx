@@ -33,6 +33,7 @@ import { webDavError } from './extensions/webdav/webdav-error';
 import { WebDavConnectionHelp } from './extensions/webdav/webdav-connection-help';
 import { canPairDevice } from './extensions/device-sync/host';
 import type { ReceivedVault } from './extensions/device-sync/shared-vaults';
+import { runtime as deviceSync } from './extensions/device-sync/runtime';
 import { useDeviceSelection } from './vault-sync-method';
 import { localVaultLocation, vaultLocationIcon } from './vault-location';
 import { canLinkLocalFile, changeLocalFileLink, LocalFileCheckbox, localFileChangeGuard, reportLocalFileLinkFailure, selectLocalFile } from './extensions/linked-local-file/local-file-link';
@@ -300,13 +301,14 @@ export function Unlock({ model, showForm = true, extensionRequest = false, onCan
                                     ? 'Forget the link to {} and its browser copy? The original file will stay on disk.'
                                     : file.storage
                                     ? 'Forget {} on this browser? Its cached copy and saved connection details will be removed. The remote database will not be deleted.'
-                                    : 'Remove {} from this browser? Its encrypted local copy and recent entry will be deleted. Download a backup first if this is your only copy. Original files on disk are not deleted.';
+                                    : 'Remove {} from this browser? This deletes the local copy and stops sync for this vault. Paired devices keep their copies. Back up your vault first if this is your only copy.';
                                 if (!window.confirm(t(message, kdbxName(file.name)))) return;
                                 if (!model.settings.canRemoveLatest) return;
                                 removal.current = true; setRemoving(true);
                                 const access = getSessionAccess(model), epoch = access.epoch;
                                 try {
                                     await removeRecent(model, file.id);
+                                    if (!file.storage) deviceSync(model).refresh();
                                     if (access.state === 'open' && access.isCurrent(epoch)) selectPane({ kind: 'none' });
                                 } catch {
                                     if (access.state === 'open' && access.isCurrent(epoch)) setFileError({ message: t('The local copy could not be removed. Its recent entry is retained. Retry, or unlock and download a backup before removing it.') });

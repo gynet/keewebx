@@ -142,6 +142,7 @@ export function vaultHost(model: AppModel, file: FileModel, pair: Peer, current:
                 delete peer.resolved;
                 peer.head = local.head;
                 peer.base = local.bytes;
+                delete peer.awaitingConsent;
                 peer.confirmed = Date.now();
             }, local.bytes);
         }

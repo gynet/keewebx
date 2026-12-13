@@ -25,8 +25,9 @@ class StorageCache extends StorageBase {
         this.io!.load(id, callback);
     }
 
-    remove(id: string, opts?: unknown, callback?: CacheCallback, canRemove?: () => boolean): void {
-        this.io!.remove(id, callback, canRemove);
+    remove(id: string, opts?: unknown, callback?: CacheCallback, canRemove?: () => boolean,
+        beforeDelete?: (store: IDBObjectStore) => void): void {
+        this.io!.remove(id, callback, canRemove, beforeDelete);
     }
 }
 
