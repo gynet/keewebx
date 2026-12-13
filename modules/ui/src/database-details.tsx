@@ -24,16 +24,7 @@ export function DatabaseDetails({ model, file }: { model: AppModel; file: FileMo
         offline: 'Remote save pending', error: 'Save failed' };
     const state = fileSyncState(file);
     const linked = file.storage === linkedFileStorage;
-    const [linkedName, setLinkedName] = useState('');
-    useEffect(() => {
-        setLinkedName('');
-        if (!linked || !file.path) return;
-        let active = true;
-        void Storage[linkedFileStorage].fileName(file.path).then(name => {
-            if (active) setLinkedName(name);
-        }, () => {});
-        return () => { active = false; };
-    }, [file.id, file.path, linked]);
+    const linkedName = useLinkedFileName(file);
     return <section aria-label={t('Database details')} style={{ overflowWrap: 'anywhere' }}>
         <dl>
             <dt>{t('Source')}</dt><dd>{file.demo ? t('Demo') : localVaultLocation(file.storage) ?? file.storage}</dd>
@@ -49,4 +40,19 @@ export function DatabaseDetails({ model, file }: { model: AppModel; file: FileMo
             ? t('Browser storage is disabled. Keep an encrypted copy outside this browser.')
             : t('Browser storage is enabled. It is separate from your external or remote copy and can be cleared by the browser.')}</p>}
     </section>;
+}
+
+export function useLinkedFileName(file: FileModel) {
+    const linked = file.storage === linkedFileStorage;
+    const [linkedName, setLinkedName] = useState('');
+    useEffect(() => {
+        setLinkedName('');
+        if (!linked || !file.path) return;
+        let active = true;
+        void Storage[linkedFileStorage].fileName(file.path).then(name => {
+            if (active) setLinkedName(name);
+        }, () => {});
+        return () => { active = false; };
+    }, [file.id, file.path, linked]);
+    return linkedName;
 }

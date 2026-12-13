@@ -1,0 +1,202 @@
+import { test, expect, type BrowserContext, type Page, type WebSocketRoute } from '@playwright/test';
+import * as kdbx from '../../modules/db/lib';
+import { argon2 } from '../../modules/db/test/test-support/argon2';
+import { activateVaultUtility } from './vault-utilities';
+
+// Only discovery is simulated. Both isolated browser profiles use real WebRTC,
+// Web Crypto, IndexedDB, the normal KDBX editor and the production transport.
+function relay() {
+    const clients = new Map<WebSocketRoute, Map<string, { kinds: number[]; '#x': string[] }>>();
+    const addresses = new Set<string>();
+    const install = (context: BrowserContext) => context.routeWebSocket('**/*', socket => {
+        addresses.add(socket.url());
+        const filters = new Map();
+        clients.set(socket, filters);
+        socket.onClose(() => { clients.delete(socket); });
+        socket.onMessage(raw => {
+            const [type, id, filter] = JSON.parse(String(raw));
+            if (type === 'REQ') {
+                filters.set(id, filter);
+                socket.send(JSON.stringify(['EOSE', id]));
+            } else if (type === 'CLOSE') filters.delete(id);
+            else if (type === 'EVENT') {
+                socket.send(JSON.stringify(['OK', id.id, true, '']));
+                for (const [subscriber, queries] of clients) for (const [sub, query] of queries) {
+                    if (query.kinds.includes(id.kind) && query['#x'].includes(id.tags[0][1])) {
+                        subscriber.send(JSON.stringify(['EVENT', sub, id]));
+                    }
+                }
+            }
+        });
+    });
+    return { install, clients, addresses };
+}
+const button = (p: Page, name: string) => p.getByRole('button', { name, exact: true }).filter({ visible: true });
+const row = (p: Page, title: string) => p.locator('.entry-row').filter({ hasText: title });
+const checkbox = (p: Page, vault: string) => p.getByRole('checkbox', { name: new RegExp('Sync ' + vault + ' with') });
+const password = 'test-only';
+async function vault(name: string) {
+    kdbx.CryptoEngine.setArgon2Impl(argon2);
+    const db = kdbx.Kdbx.create(new kdbx.Credentials(kdbx.ProtectedValue.fromString(password)), name);
+    for (const title of ['Maps', 'Transit']) {
+        db.createEntry(db.getDefaultGroup()).fields.set('Title', name + ' ' + title);
+    }
+    return { name: name + '.kdbx', mimeType: 'application/octet-stream', buffer: Buffer.from(await db.save()) };
+}
+async function open(page: Page, file: Awaited<ReturnType<typeof vault>>) {
+    await page.locator('#open-file-input').setInputFiles(file);
+    await page.locator('#password').fill(password);
+    await page.locator('#unlock').click();
+    await expect(row(page, file.name.split('.')[0] + ' Maps')).toBeVisible();
+}
+async function settings(p: Page) {
+    await activateVaultUtility(p, 'Extensions');
+    await button(p, 'Device Sync').click();
+    await expect(p.locator('.device-sync')).toBeVisible();
+}
+async function edit(p: Page, before: string, after: string) {
+    await row(p, before).click();
+    await button(p, 'Edit').click();
+    const editor = p.locator('.entry-editor');
+    await editor.getByLabel('Title', { exact: true }).fill(after);
+    await editor.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(row(p, after)).toBeVisible();
+    await expect(p.locator('#sync-state')).toHaveText(/Saved in browser|Up to date/);
+}
+
+async function configure(p: Page, name: string) {
+    await settings(p);
+    await p.getByText('Connection services', { exact: true }).click();
+    const inputs = p.locator('.device-sync textarea');
+    await inputs.first().fill('wss://relay.example.test');
+    await inputs.last().fill('');
+    await button(p, 'Save connection services').click();
+    await p.getByLabel('Enable P2P sync').check();
+    await p.getByLabel('Other device name').fill(name);
+}
+async function pair(a: Page, b: Page) {
+    await button(a, 'Pair a device').click();
+    const image = await a.locator('.device-sync img').screenshot();
+    await b.locator('.device-sync input[type=file]').last().setInputFiles({ name: 'invite.png', mimeType: 'image/png', buffer: image });
+    await Promise.all([a, b].map(p => expect(p.locator('.device-sync__code')).toBeVisible({ timeout: 20000 })));
+    expect(await a.locator('.device-sync__code').textContent()).toEqual(await b.locator('.device-sync__code').textContent());
+    await button(a, 'Codes match. Pair devices').click();
+    await expect(button(b, 'Remove device')).toHaveCount(0);
+    await button(b, 'Codes match. Pair devices').click();
+    await expect(button(b, 'Remove device')).toBeVisible();
+}
+
+test('one pairing, explicit vault consent, interruption, conflict review and locking', async ({ browser, baseURL }) => {
+    test.setTimeout(120000);
+    const [personal, work] = await Promise.all([vault('Personal'), vault('Work')]);
+    const server = relay();
+    const contexts = await Promise.all([0, 1].map(() => browser.newContext({ baseURL, serviceWorkers: 'block' })));
+    try {
+        const pages = await Promise.all(contexts.map(async (context, i) => {
+            await server.install(context);
+            const p = await context.newPage();
+            await p.goto('/next.html');
+            await open(p, personal);
+            await activateVaultUtility(p, 'Open another vault');
+            await open(p, work);
+            await configure(p, i ? 'Laptop' : 'Phone');
+            return p;
+        }));
+        const [a, b] = pages;
+        const both = (fn: (page: Page) => Promise<unknown>) => Promise.all(pages.map(fn));
+        const back = () => both(p => button(p, 'Back to vault').click());
+        const enabled = (value: boolean) => both(p => p.getByLabel('Enable P2P sync').setChecked(value));
+        const confirmed = () => both(p => expect(p.getByText('1 selected · 1 synced before · 1 confirmed this version')).toBeVisible({ timeout: 25000 }));
+        expect(server.addresses.size).toBe(0);
+        await pair(a, b);
+        await both(async p => {
+            await expect(button(p, 'Remove device')).toBeVisible();
+            await expect(checkbox(p, 'Work')).not.toBeChecked();
+            await expect(checkbox(p, 'Personal')).not.toBeChecked();
+        });
+        await checkbox(a, 'Personal').click();
+        await expect(checkbox(a, 'Personal')).toBeChecked();
+        await expect(checkbox(b, 'Personal')).not.toBeChecked();
+        await checkbox(b, 'Personal').click();
+        await expect(checkbox(b, 'Personal')).toBeChecked();
+        await confirmed();
+        await enabled(false);
+        await expect.poll(() => server.clients.size).toBe(0);
+        await back();
+        await Promise.all([edit(a, 'Personal Maps', 'Map A'), edit(b, 'Personal Maps', 'Map B')]);
+        await edit(a, 'Work Maps', 'Private map');
+        await both(settings);
+        await enabled(true);
+        await back();
+        await both(p => expect(button(p, 'Review changes')).toBeVisible({ timeout: 25000 }));
+        await button(a, 'Review changes').click();
+        await a.getByText('This device', { exact: true }).click();
+        await button(a, 'Save and sync').click();
+        await expect(row(b, 'Map A')).toBeVisible({ timeout: 25000 });
+        await expect(row(b, 'Work Maps')).toBeVisible();
+        await expect(row(b, 'Private map')).toHaveCount(0);
+        await both(settings);
+        await confirmed();
+        await back();
+        await both(p => activateVaultUtility(p, 'Lock'));
+        await expect.poll(() => server.clients.size).toBe(0);
+        expect([...server.addresses]).toEqual(['wss://relay.example.test/']);
+    } finally { await Promise.all(contexts.map(context => context.close())); }
+});
+
+test('three profiles reconnect, protect an active draft and pause one device independently', async ({ browser, baseURL }) => {
+    test.setTimeout(150000);
+    const file = await vault('Travel');
+    const server = relay();
+    const contexts = await Promise.all([0, 1, 2].map(() => browser.newContext({ baseURL, serviceWorkers: 'block' })));
+    try {
+        const pages = await Promise.all(contexts.map(async (context, i) => {
+            await server.install(context);
+            const p = await context.newPage();
+            await p.goto('/next.html');
+            await open(p, file);
+            await configure(p, i ? 'Laptop' : 'Phone');
+            return p;
+        }));
+        const [laptop, phone, tablet] = pages;
+        const confirmed = (n: number) => expect(laptop.getByText(n + ' selected · ' + n + ' synced before · ' + n + ' confirmed this version'))
+            .toBeVisible({ timeout: 30000 });
+        await pair(laptop, phone);
+        await checkbox(laptop, 'Travel').click();
+        await checkbox(phone, 'Travel').click();
+        await confirmed(1);
+        await laptop.getByText('Pair another device', { exact: true }).click();
+        await laptop.getByLabel('Other device name').fill('Tablet');
+        await pair(laptop, tablet);
+        const tabletGrant = laptop.getByRole('checkbox', { name: 'Sync Travel with Tablet' });
+        await expect(tabletGrant).not.toBeChecked();
+        await tabletGrant.click();
+        await checkbox(tablet, 'Travel').click();
+        await confirmed(2);
+        await expect(button(phone, 'Remove device')).toHaveCount(1);
+        await expect(button(tablet, 'Remove device')).toHaveCount(1);
+        await Promise.all(pages.map(p => button(p, 'Back to vault').click()));
+        await contexts[2].setOffline(true);
+        await row(tablet, 'Travel Transit').click();
+        await button(tablet, 'Edit').click();
+        const editor = tablet.locator('.entry-editor');
+        const title = editor.getByLabel('Title', { exact: true });
+        await title.fill('New tickets');
+        await edit(phone, 'Travel Maps', 'Hiking maps');
+        await expect(row(laptop, 'Hiking maps')).toBeVisible({ timeout: 25000 });
+        await contexts[2].setOffline(false);
+        await expect(title).toHaveValue('New tickets');
+        await editor.getByRole('button', { name: 'Save', exact: true }).click();
+        await expect(row(tablet, 'Hiking maps')).toBeVisible({ timeout: 30000 });
+        await expect(row(phone, 'New tickets')).toBeVisible({ timeout: 30000 });
+        await settings(laptop);
+        await confirmed(2);
+        await tabletGrant.click();
+        await confirmed(1);
+        await button(laptop, 'Back to vault').click();
+        await edit(laptop, 'Hiking maps', 'Maps for phone only');
+        await expect(row(phone, 'Maps for phone only')).toBeVisible({ timeout: 25000 });
+        await expect(row(tablet, 'Hiking maps')).toBeVisible();
+        await expect(row(tablet, 'Maps for phone only')).toHaveCount(0);
+    } finally { await Promise.all(contexts.map(context => context.close())); }
+});

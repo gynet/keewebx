@@ -1,0 +1,302 @@
+import { useEffect, useState } from 'preact/hooks';
+import { getSessionAccess } from 'comp/app/session-access';
+import { storageKey } from 'comp/settings/storage-namespace';
+import type { AppModel } from 'models/app-model';
+import type { FileModel } from 'models/file-model';
+import { check, encode, hash } from 'comp/device-sync/identity';
+import { Permissions } from 'comp/device-sync/permissions';
+import { Network, PairTransport, validateNetwork } from 'comp/device-sync/transport';
+import { exchange } from 'comp/device-sync/exchange';
+import { pair, route } from 'comp/device-sync/pairing';
+import { connect, Session } from 'comp/device-sync/session';
+import { allowed, clean, eligible, vaultHost, reviewPlan } from './host';
+import { addDevice, Device, devices, removeDevice, deviceIdentity, Peer, state, update } from './store';
+import { trystero } from './trystero';
+
+const preference = storageKey('deviceSync.v1');
+const defaults = { relays: ['wss://relay.damus.io', 'wss://nos.lol'], stun: ['stun:stun.l.google.com:19302'] };
+const scope = (file: FileModel) => hash(encode('vault', file.db.getDefaultGroup().uuid.id).buffer);
+type Status = 'waiting' | 'syncing' | 'confirmed' | 'review' | 'failed';
+interface Link {
+    file: FileModel;
+    peer: Peer;
+    status: Status;
+    session?: Session;
+    retry?: number;
+    timer?: number;
+    stamp?: number;
+    changed?(): void;
+}
+function preferences() {
+    try {
+        const raw = JSON.parse(localStorage.getItem(preference) || 'null');
+        if (raw) return { enabled: raw.enabled === true, network: validateNetwork(raw.network) };
+    } catch { /* Invalid settings cannot authorize a connection. */ }
+    return { enabled: false, network: defaults };
+}
+
+class Runtime {
+    config = preferences();
+    private permissions = new Permissions();
+    private links = new Map<string, Link>();
+    private generation = 0;
+    private listeners = new Set<() => void>();
+    private stopped = false;
+    private loading = new Set<FileModel>();
+    private loaded = new Set<FileModel>();
+    private index(file: FileModel, key: string) { return file.id + '/' + key; }
+    private notify() { this.listeners.forEach(listener => listener()); }
+    constructor(private model: AppModel, private transport: PairTransport) {}
+    subscribe(fn: () => void) {
+        this.listeners.add(fn);
+        return () => { this.listeners.delete(fn); };
+    }
+    status(file: FileModel, peer: Peer) { return this.links.get(this.index(file, peer.key))?.status; }
+    progress(file: FileModel) {
+        const links = [...this.links.values()].filter(link => link.file === file);
+        if (!this.config.enabled || !links.length || !eligible(this.model, file)) return;
+        const count = clean(this.model, file) ?
+            links.filter(link => link.status === 'confirmed' && link.stamp === file.editSeq).length : 0;
+        return { count, total: links.length };
+    }
+    configure(enabled: boolean, network: Network) {
+        check(!enabled || allowed(this.model), 'disabled by policy');
+        const next = { enabled, network: validateNetwork(network) };
+        this.reset();
+        this.config = { ...next, enabled: false };
+        localStorage.setItem(preference, JSON.stringify(next));
+        this.config = next;
+        this.tick();
+        this.notify();
+    }
+    active(file: FileModel) {
+        return !this.stopped && this.config.enabled && !document.hidden && navigator.onLine !== false &&
+            eligible(this.model, file);
+    }
+    private reset() {
+        this.generation++;
+        this.permissions.suspend();
+        for (const link of this.links.values()) {
+            clearTimeout(link.timer);
+            void link.session?.close();
+        }
+        this.links.clear();
+        this.loaded.clear();
+        this.loading.clear();
+    }
+    refresh() {
+        this.reset();
+        this.tick();
+        this.notify();
+    }
+    async revoke(key: string) {
+        this.reset();
+        await removeDevice(key);
+        this.refresh();
+    }
+    async pause(file: FileModel, peer: Peer) {
+        const device = (await devices()).find(d => d.key === peer.key);
+        check(device, 'device removed');
+        await this.share(file, device, false);
+    }
+    async share(file: FileModel, device: Device, enabled: boolean) {
+        this.reset();
+        const generation = this.generation;
+        const vault = await scope(file);
+        const secret = await hash(encode('grant', vault, device.secret).buffer);
+        const installed = await devices();
+        await update(file.id, record => {
+            check(generation === this.generation && eligible(this.model, file) &&
+                installed.some(d => d.key === device.key && d.secret === device.secret), 'stale device');
+            const existing = record.peers.find(p => p.key === device.key);
+            if (enabled) {
+                check(this.active(file) && clean(this.model, file), 'stale grant');
+                if (existing) {
+                    check(existing.secret === secret, 'invalid device');
+                    delete existing.paused;
+                    return;
+                }
+                record.peers.push({ key: device.key, name: device.name, secret });
+            } else if (existing) {
+                // Keep the common ancestor and any unresolved branch for a safe resume.
+                existing.paused = true;
+            }
+        });
+        this.refresh();
+    }
+    async resolve(file: FileModel, peer: Peer, expected: string, picks: ('local' | 'remote')[]) {
+        this.reset();
+        const generation = this.generation;
+        const current = () => check(this.active(file) && generation === this.generation && clean(this.model, file), 'changed');
+        const host = vaultHost(this.model, file, peer, current, true);
+        try {
+            const local = await host.read();
+            check(local.head === expected && local.pending === peer.pendingHead, 'changed');
+            const plan = await reviewPlan(file, peer, local, picks);
+            current();
+            const merged = await plan.apply();
+            current();
+            await host.install(local, merged);
+        } finally { this.refresh(); }
+    }
+    async request(invitation: string, name: string, events: {
+        current(): boolean; failed(): void; compare(code: string): void; paired(): void;
+    }) {
+        const generation = this.generation;
+        const valid = () => generation === this.generation && !this.stopped && this.config.enabled && !document.hidden &&
+            allowed(this.model) && getSessionAccess(this.model).state === 'open' && this.model.files.hasOpenFiles() && events.current();
+        check(valid(), 'inactive');
+        return pair(this.transport, await deviceIdentity(), 'device', this.config.network, invitation, {
+            ...events, current: valid,
+            paired: peer => addDevice({ ...peer, name: name.trim().slice(0, 50) }, valid),
+            complete: () => {
+                events.paired();
+                this.refresh();
+            }
+        });
+    }
+    private async start(link: Link) {
+        const { file, peer } = link;
+        const key = this.index(file, peer.key);
+        const generation = this.generation;
+        const current = () => this.links.get(key) === link && generation === this.generation && this.active(file);
+        const guard = this.permissions.grant(file.id, peer.key, ['announce', 'send', 'receive', 'apply']);
+        const verify = () => { check(current(), 'inactive'); guard('announce'); };
+        const fail = () => {
+            if (!current() || link.retry) return;
+            this.permissions.revoke(file.id, peer.key);
+            clearTimeout(link.timer);
+            link.retry = Date.now() + 3000 + Math.random() * 2000;
+            link.status = 'failed';
+            void link.session?.close();
+            this.notify();
+        };
+        const watch = () => {
+            clearTimeout(link.timer);
+            link.timer = window.setTimeout(fail, 60000);
+        };
+        watch();
+        try {
+            const me = await deviceIdentity();
+            const vault = await scope(file);
+            const device = (await devices()).find(d => d.key === peer.key);
+            check(device && await hash(encode('grant', vault, device.secret).buffer) === peer.secret, 'grant');
+            const config = await route(peer.secret, this.config.network, 'sync');
+            verify();
+            const first = me.publicKey < peer.key;
+            let round: ReturnType<typeof exchange> | undefined;
+            const begin = async () => {
+                verify();
+                if (round || link.status === 'review') return;
+                link.status = 'syncing';
+                watch();
+                this.notify();
+                round = exchange(first, vaultHost(this.model, file, peer, verify), guard, link.session!.send, status => {
+                    verify();
+                    clearTimeout(link.timer);
+                    link.status = status;
+                    link.stamp = file.editSeq;
+                    round = undefined;
+                    this.notify();
+                });
+                await round.start();
+            };
+            link.session = connect(this.transport, config, me, vault, peer.key, {
+                check: verify, closed: fail,
+                async ready() {
+                    link.changed = () => {
+                        if (round || link.status !== 'confirmed') return;
+                        link.stamp = file.editSeq;
+                        if (first) void begin().catch(fail);
+                        else {
+                            watch();
+                            void link.session!.send(['changed']).catch(fail);
+                        }
+                    };
+                    await begin();
+                },
+                async message(fields, bytes) {
+                    if (first && fields.length === 1 && fields[0] === 'changed' && !bytes) return begin();
+                    if (!round && !first) await begin();
+                    check(round, 'unexpected frame');
+                    await round.receive(fields, bytes);
+                }
+            });
+        } catch { fail(); }
+    }
+    private tick = () => {
+        if (!this.config.enabled || this.stopped) return;
+        if ([...this.loaded, ...this.loading].some(file => !this.active(file))) this.reset();
+        for (const file of this.model.files) {
+            if (!this.active(file) || !clean(this.model, file)) continue;
+            if (this.loaded.has(file)) {
+                for (const [key, link] of this.links) {
+                    if (link.file !== file || link.status === 'review') continue;
+                    if (link.retry && Date.now() >= link.retry) {
+                        const replacement: Link = { file, peer: link.peer, status: 'waiting' };
+                        this.links.set(key, replacement);
+                        void this.start(replacement);
+                    } else if (!link.retry && link.stamp !== file.editSeq) link.changed?.();
+                }
+                continue;
+            }
+            if (this.loading.has(file)) continue;
+            this.loading.add(file);
+            const generation = this.generation;
+            void state(file.id).then(record => {
+                if (generation !== this.generation || !this.active(file)) return;
+                this.loaded.add(file);
+                for (const peer of record.peers) {
+                    if (peer.paused) continue;
+                    const link: Link = { file, peer, status: 'waiting' };
+                    this.links.set(this.index(file, peer.key), link);
+                    void this.start(link);
+                }
+                this.notify();
+            }).catch(() => this.notify()).finally(() => { if (generation === this.generation) this.loading.delete(file); });
+        }
+    };
+    attach() {
+        this.stopped = false;
+        const suspend = () => { this.reset(); this.notify(); };
+        const resume = () => { if (document.hidden) suspend(); else this.tick(); };
+        const changes = (event: StorageEvent) => {
+            if (event.key === preference || !event.key) { this.config = preferences(); this.refresh(); }
+        };
+        const unsubscribe = getSessionAccess(this.model).subscribeInvalidation(suspend);
+        window.addEventListener('pagehide', suspend);
+        window.addEventListener('pageshow', resume);
+        window.addEventListener('offline', suspend);
+        window.addEventListener('online', resume);
+        window.addEventListener('storage', changes);
+        document.addEventListener('visibilitychange', resume);
+        const timer = setInterval(this.tick, 2000);
+        this.tick();
+        return () => {
+            this.stopped = true;
+            this.reset();
+            clearInterval(timer);
+            unsubscribe();
+            window.removeEventListener('pagehide', suspend);
+            window.removeEventListener('pageshow', resume);
+            window.removeEventListener('offline', suspend);
+            window.removeEventListener('online', resume);
+            window.removeEventListener('storage', changes);
+            document.removeEventListener('visibilitychange', resume);
+        };
+    }
+}
+const installations = new WeakMap<AppModel, Runtime>();
+export function runtime(model: AppModel) {
+    if (!installations.has(model)) installations.set(model, new Runtime(model, trystero));
+    return installations.get(model)!;
+}
+export function useDeviceSyncProgress(model: AppModel) {
+    const sync = runtime(model);
+    const [, refresh] = useState(0);
+    useEffect(() => sync.subscribe(() => refresh(n => n + 1)), [sync]);
+    return (file: FileModel) => sync.progress(file);
+}
+export function useDeviceSync(model: AppModel) {
+    useEffect(() => runtime(model).attach(), [model]);
+}

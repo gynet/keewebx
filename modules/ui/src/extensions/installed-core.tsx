@@ -11,6 +11,7 @@ import { canLinkLocalFile } from './linked-local-file/local-file-link';
 import { LinkedLocalFileSettings } from './linked-local-file/local-file-settings';
 import { coreThemeExtensions } from './themes/palettes';
 import { CoreThemeSettings } from './themes/theme-settings';
+import { deviceSyncExtension, DeviceSyncSettings } from './device-sync/settings';
 import { WebDavSettings } from './webdav/webdav-settings';
 
 declare const __KW_NEW_EXTENSION__: boolean;
@@ -23,6 +24,7 @@ const storagePanels = {
 const coreExtensions = [
     { id: 'themes', name: 'Themes', icon: 'sun', settings: CoreThemeSettings },
     ...coreStorageExtensions.map(({ id, name, providerId }) => ({ id, name, ...storagePanels[providerId] })),
+    { ...deviceSyncExtension, icon: 'sync-alt', settings: DeviceSyncSettings },
     { ...coreConnectExtension, icon: 'browser', settings: CoreConnectSettings }
 ] as const;
 
@@ -39,6 +41,7 @@ export function InstalledCoreExtensions({ model, selected, onSelect }: {
         themes: coreThemeExtensions.map(extension => t(extension.name)).join(' · '),
         'core.storage.webdav': t(canOpenProvider('webdav') ? 'Save to your WebDAV server' : 'Unavailable'),
         'core.storage.local-file': t(canLinkLocalFile(model) ? 'Save back to a file you select' : 'Unavailable'),
+        [deviceSyncExtension.id]: t('Peer-to-peer sync for encrypted vaults'),
         [coreConnectExtension.id]: t(__KW_NEW_EXTENSION__ ? 'Fill website logins from your vault' : 'Unavailable')
     };
     return <section aria-labelledby="built-in-extensions-title">
@@ -65,6 +68,7 @@ export function CoreExtensionSettings({ id, ...props }: {
     sessions?: ExtensionSessionsApi;
     control: BrowserConnectionControl;
     onBrowse(): void;
+    onManageLocalFile(): void;
 }) {
     const { name, icon, settings: Panel } = coreExtensions.find(extension => extension.id === id)!;
     return <>

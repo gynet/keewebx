@@ -1,3 +1,4 @@
+import { vaultDisplayName } from './vault-location';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { AppModel } from 'models/app-model';
 import type { FileModel } from 'models/file-model';
@@ -47,8 +48,7 @@ export function KeyChangeReminder({ model, enabled, version, change }: {
         return () => { observer.disconnect(); element.close(); };
     }, [file, db, stamp, enabled, version, epoch, tick]);
     if (!file) return null;
-    const name = model.files.filter(candidate => candidate.name === file.name).length > 1
-        ? t('{} (vault {})', file.name, String(model.files.indexOf(file) + 1)) : file.name;
+    const name = vaultDisplayName(model, file);
     return <dialog ref={dialog} class="close-vault" aria-label={t('Master key change reminder')}
         onCancel={event => { event.preventDefault(); dismiss(); }}
         onKeyDown={event => { IdleTracker.regUserAction(); event.stopPropagation(); }}

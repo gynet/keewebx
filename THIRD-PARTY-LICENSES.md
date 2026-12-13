@@ -5,15 +5,21 @@ Production dependencies bundled into the KeeWebX app and browser extension. Each
 | Package | Version | License | Used in | Copyright |
 |---|---|---|---|---|
 | [@noble/hashes](https://github.com/paulmillr/noble-hashes) | 2.4.0 | MIT | vault | Copyright (c) 2022 Paul Miller (https://paulmillr.com) |
+| [@noble/secp256k1](https://github.com/paulmillr/noble-secp256k1) | 3.3.0 | MIT | ui | Copyright (c) 2019 Paul Miller (https://paulmillr.com) |
 | [@phosphor-icons/core](https://github.com/phosphor-icons/core) | 2.1.1 | MIT | ui-kit (New UI and extension) | Copyright (c) 2023 Phosphor Icons |
+| [@trystero-p2p/core](https://github.com/dmotz/trystero) | 0.27.0 | MIT | ui | Copyright (c) 2021 Dan Motzenbecker |
+| [@trystero-p2p/nostr](https://github.com/dmotz/trystero) | 0.27.0 | MIT | ui | Copyright (c) 2021 Dan Motzenbecker |
 | [@xmldom/xmldom](git://github.com/xmldom/xmldom) | 0.8.13 | MIT | db | Copyright 2019 - present Christopher J. Brody and other contributors, as listed in: https://github.com/xmldom/xmldom/graphs/contributors |
 | [dompurify](git://github.com/cure53/DOMPurify) | 2.5.9 | (MPL-2.0 OR Apache-2.0) | ui-kit | Copyright 2025 Dr.-Ing. Mario Heiderich, Cure53 |
 | [fflate](https://github.com/101arrowz/fflate) | 0.7.4 | MIT | db | Copyright (c) 2020 Arjun Barrett |
 | [hash-wasm](https://github.com/Daninet/hash-wasm) | 4.12.0 | MIT | vault | Copyright (c) 2020 Dani Biró |
+| [jsQR](https://github.com/cozmo/jsQR) | 1.4.0 | Apache-2.0 | ui | Cosmo Wolfe and contributors |
 | [jsqrcode](https://antelle@github.com/antelle/jsqrcode) | 0.1.3 | Apache-2.0 | ui | "Licensor" shall mean the copyright owner or entity authorized by |
 | [marked](git://github.com/markedjs/marked) | 2.1.3 | MIT | ui-kit | Copyright (c) 2018+, MarkedJS (https://github.com/markedjs/) |
 | [preact](preactjs/preact) | 10.29.1 | MIT | ui, ui-kit, extension | Copyright (c) 2015-present Jason Miller |
+| [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) | 2.0.4 | MIT | ui | Copyright (c) 2009 Kazuhiko Arase |
 | [tiny-typed-emitter](https://github.com/binier/tiny-typed-emitter) | 2.1.0 | MIT | extension | Copyright (c) 2020 Zurab Benashvili (binier) <zura.bena@gmail.com> |
+| [trystero](https://github.com/dmotz/trystero) | 0.27.0 | MIT | ui | Copyright (c) 2021 Dan Motzenbecker |
 | [tweetnacl](https://github.com/dchest/tweetnacl-js) | 1.0.3 | Unlicense | vault, extension | In jurisdictions that recognize copyright laws, the author or authors |
 
 KeeWebX is forked from [KeeWeb](https://github.com/keeweb/keeweb) by Antelle (MIT). `modules/db` is forked from [kdbxweb](https://github.com/keeweb/kdbxweb) (MIT) and `modules/extension` from [KeeWeb Connect](https://github.com/keeweb/keeweb-connect) (MIT); their original notices are kept in each package's LICENSE file.
@@ -22,9 +28,9 @@ KeeWebX is forked from [KeeWeb](https://github.com/keeweb/keeweb) by Antelle (MI
 
 The demo uses [Dashboard Icons](https://github.com/homarr-labs/dashboard-icons) for Amazon, Apple, Dropbox, eBay, GitHub, Gmail, Google Drive, Jira, PagerDuty, Proton Mail, Slack and X. The other service icons come from AWS, Backblaze, Coinbase, Reddit, Synology, Xfinity and the IRS. The bank and Wi-Fi symbols come from Phosphor Icons. KeeWebX resized and formatted the images as 128 × 128 PNGs for the demo. Brand marks belong to their respective owners and identify the example services.
 
-## Phosphor Icons
+## MIT license
 
-The SVG icons imported from `@phosphor-icons/core` 2.1.1 are distributed under the following license:
+The following terms apply to the MIT packages and respective copyright holders listed above, including the SVG icons from `@phosphor-icons/core`.
 
 MIT License
 

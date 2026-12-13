@@ -167,6 +167,7 @@ export function ExtensionManager({ model, initialRoute, sessions, control, pageT
                     <Icon name="back" size={16} /> {t('Back to extensions')}
                 </button>
                 {coreId && <CoreExtensionSettings key={coreId} id={coreId} model={model} sessions={sessions} control={control}
+                    onManageLocalFile={() => showDetail({ kind: 'core', id: 'core.storage.local-file' })}
                     onBrowse={() => {
                         selectView('browse');
                         requestAnimationFrame(() => browseButton.current?.focus());

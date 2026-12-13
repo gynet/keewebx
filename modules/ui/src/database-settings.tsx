@@ -1,3 +1,4 @@
+import { vaultDisplayName } from './vault-location';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { AppModel } from 'models/app-model';
 import type { FileModel } from 'models/file-model';
@@ -18,8 +19,7 @@ import { DatabaseDetails } from './database-details';
 import { confirmDatabasePassword } from './confirm-database-password';
 
 export function DatabaseSettingsEditor({ model, file, onCancel, onClose }: { model: AppModel; file: FileModel; onCancel: () => void; onClose?: () => void }) {
-    const name = model.files.filter(candidate => candidate.name === file.name).length > 1
-        ? t('{} (vault {})', file.name, String(model.files.indexOf(file) + 1)) : file.name;
+    const name = vaultDisplayName(model, file);
     const [draft, setDraft] = useState(() => readDatabaseSettings(file));
     const [baseline, setBaseline] = useState(() => JSON.stringify(draft));
     const [message, setMessage] = useState('');

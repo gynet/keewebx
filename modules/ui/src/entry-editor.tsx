@@ -183,7 +183,7 @@ export function EntryEditor({ model, entry, group, tags = [], draftSource, onSav
         }
         catch { setError(t('Could not save. Check the OTP configuration and reopen the editor if this entry changed.')); return false; }
     };
-    usePendingDraft(JSON.stringify(draft) !== cleanDraft.current, retain => save(true, retain), onCancel, undefined, file?.id);
+    usePendingDraft(JSON.stringify(draft) !== cleanDraft.current, retain => save(true, retain), onCancel, undefined, file?.id, true);
 
     return (
         <main class="detail entry-editor" aria-label={entry ? t('Edit entry') : t('New entry')}>

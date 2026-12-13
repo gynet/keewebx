@@ -23,6 +23,8 @@ import { LinkedFileSync } from './extensions/linked-local-file/linked-file-sync'
 import { LocalFileLinkNotice } from './extensions/linked-local-file/local-file-link';
 import { LockDecision } from './lock-decision';
 import { SaveVerificationWarning } from './save-verification-warning';
+import { DeviceSyncConflicts } from './extensions/device-sync/conflicts';
+import { useDeviceSync } from './extensions/device-sync/runtime';
 import { useCoreConnect, NewProtocolUiHost } from './extensions/connect/connect';
 import { EmbeddedVault } from 'comp/extension/embedded-vault';
 import { waitForPendingOperations } from './pending-operations';
@@ -228,6 +230,7 @@ function App({ model }: { model: AppModel }) {
         };
     }, [model]);
 
+    useDeviceSync(model);
     const connect = useCoreConnect(model, showUnlockView);
     useThemeStorageSync();
     const workspaceTheme = useWorkspaceTheme();
@@ -283,6 +286,7 @@ function App({ model }: { model: AppModel }) {
             }} />}
         <div ref={surface} hidden={!!gate} class="app-workspace">
         {!gate && <WebDavSyncAlert notices={syncNotices} model={model} />}
+        {!gate && !showExtensions && !showSettings && <DeviceSyncConflicts model={model} />}
         {!gate && <LinkedFileSync model={model} />}
         {!gate && <LocalFileLinkNotice model={model} />}
         <div class="app-workspace__body">

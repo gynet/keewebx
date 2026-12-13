@@ -121,7 +121,11 @@ class IoBrowserCache {
 
     remove(id: string, callback?: CacheCallback, canRemove?: () => boolean): void {
         this.logger.debug('Remove', id);
-        this.write(id, (store) => store.delete(id), callback, canRemove);
+        this.write(id, (store) => {
+            // Removing a vault also removes its pair grants and encrypted recovery copies.
+            store.delete(['device-sync', id]);
+            return store.delete(id);
+        }, callback, canRemove);
     }
 }
 

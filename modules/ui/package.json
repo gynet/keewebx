@@ -10,10 +10,13 @@
     "test": "bun ../../scripts/test-isolated.ts"
   },
   "dependencies": {
+    "@keewebx/ui-kit": "workspace:*",
+    "jsqr": "1.4.0",
     "jsqrcode": "antelle/jsqrcode",
-    "preact": "^10.5.13",
     "kdbxweb": "workspace:@keewebx/db@*",
-    "@keewebx/ui-kit": "workspace:*"
+    "preact": "^10.5.13",
+    "qrcode-generator": "2.0.4",
+    "trystero": "0.27.0"
   },
   "devDependencies": {
     "webpack": "^5.36.2",

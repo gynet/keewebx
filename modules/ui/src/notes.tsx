@@ -48,7 +48,7 @@ export function Notes({ model, entry }: { model: AppModel; entry: EntryModel }) 
         if (retain) baseline.current = draft ?? value;
         else setDraft(null);
     };
-    usePendingDraft(draft !== null && draft !== value, save, () => setDraft(null), undefined, (entry.file as FileModel).id);
+    usePendingDraft(draft !== null && draft !== value, save, () => setDraft(null), undefined, (entry.file as FileModel).id, draft !== null);
 
     return (
         <section class="entry-notes" aria-label={t('Notes')}>

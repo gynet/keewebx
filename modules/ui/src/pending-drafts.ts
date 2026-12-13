@@ -6,15 +6,16 @@ interface PendingDraft {
     scope?: string;
     fileId?: string;
     dirty: boolean;
+    editing: boolean;
     save: (retain?: boolean) => boolean | void;
     discard: () => void;
 }
 
 const pending = new Set<{ current: PendingDraft }>();
 
-export function usePendingDraft(dirty: boolean, save: PendingDraft['save'], discard: () => void, scope?: string, fileId?: string): void {
-    const reference = useRef<PendingDraft>({ dirty, save, discard });
-    reference.current = { dirty, save, discard, scope, fileId };
+export function usePendingDraft(dirty: boolean, save: PendingDraft['save'], discard: () => void, scope?: string, fileId?: string, editing = false): void {
+    const reference = useRef<PendingDraft>({ dirty, save, discard, editing });
+    reference.current = { dirty, save, discard, scope, fileId, editing };
     useEffect(() => {
         pending.add(reference);
         return () => { pending.delete(reference); Events.emit('draft-changed'); };
@@ -24,6 +25,13 @@ export function usePendingDraft(dirty: boolean, save: PendingDraft['save'], disc
 
 export function hasPendingDrafts(fileId?: string): boolean {
     return [...pending].some(({ current }) => current.dirty && (!fileId || current.fileId === fileId));
+}
+
+// A pristine open editor can still reference the database about to be replaced.
+// Hold incoming replacements without treating the untouched form as unsaved.
+export function blocksVaultReplacement(fileId: string): boolean {
+    return [...pending].some(({ current }) => (current.dirty || current.editing) &&
+        (!current.fileId || current.fileId === fileId));
 }
 
 export function savePendingDrafts(fileId?: string, retain = false): void {
