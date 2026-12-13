@@ -300,3 +300,33 @@
         grid-template-columns: minmax(235px, 0.85fr) minmax(0, 1.15fr);
     }
 }
+
+.theme-library {
+    padding: 0;
+    margin: 0;
+    list-style: none;
+}
+.theme-library > li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 46px;
+    border-bottom: 1px solid var(--kx-line);
+}
+.theme-library__preview {
+    display: flex;
+    flex: none;
+    border: 1px solid var(--kx-line);
+    border-radius: 8px;
+    overflow: hidden;
+}
+.theme-library__preview > span { padding: 7px 12px; }
+.theme-library__preview > span::before {
+    display: block;
+    width: 12px;
+    height: 12px;
+    background: currentColor;
+    border-radius: 50%;
+    content: '';
+}

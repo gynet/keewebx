@@ -10,7 +10,7 @@
     .vault[data-toolbar-dock="top"] .mobile-toolbar { top: max(6px, env(safe-area-inset-top)); bottom: auto; }
     .vault:not([data-toolbar-dock="floating"]):not([data-toolbar-dragging="true"]) .mobile-toolbar { width: 100%; max-width: none; bottom: 0; padding: 4px max(6px, env(safe-area-inset-right)) calc(4px + env(safe-area-inset-bottom)) max(6px, env(safe-area-inset-left)); border-inline: 0; border-bottom: 0; border-radius: 0; box-shadow: none; }
     .vault[data-toolbar-dock="top"]:not([data-toolbar-dragging="true"]) .mobile-toolbar { top: 0; bottom: auto; padding-top: calc(4px + env(safe-area-inset-top)); padding-bottom: 4px; border-top: 0; border-bottom: 1px solid var(--kx-line); }
-    .mobile-toolbar > .round, .mobile-toolbar > .entry-more > .round { flex: 0 0 36px; width: 36px; height: 36px; min-width: 36px; min-height: 36px; border: 0; background: transparent; }
+    .mobile-toolbar > .round, .mobile-toolbar > .entry-more > .round { flex: 0 0 36px; width: 36px; height: 36px; min-width: 36px; min-height: 36px; padding: 0; border: 0; background: transparent; }
     .mobile-toolbar > .round > svg { width: 22px; height: 22px; }
     .mobile-toolbar > .entry-more > .round > span { font-size: 26px; line-height: 1; }
     .vault:not([data-toolbar-dock="floating"]):not([data-toolbar-dragging="true"]) .mobile-toolbar > :is(.round, .entry-more) { flex: 1 1 0; width: auto; }

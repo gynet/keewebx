@@ -144,3 +144,16 @@
     font-size: inherit;
     color: var(--kx-link, var(--kx-acc));
 }
+.device-sync__network { border-top: 1px solid var(--kx-line); }
+:is(.device-sync__network, .device-sync__more) > summary {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    font-size: 13px;
+    color: var(--kx-muted);
+    list-style: none;
+}
+:is(.device-sync__network, .device-sync__more) > summary::-webkit-details-marker { display: none; }
+:is(.device-sync__network, .device-sync__more)[open] > summary svg { transform: rotate(180deg); }
+.device-sync__network > small { display: block; line-height: 1.5; }

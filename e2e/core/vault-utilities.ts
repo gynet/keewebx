@@ -40,10 +40,18 @@ export async function activateVaultUtility(page: Page, name: string, options: { 
     } else await action.click();
 }
 
-/** Theme uses the same picker on the phone toolbar and desktop footer. */
-export async function revealVaultTheme(page: Page) {
-    await activateVaultUtility(page, 'Theme');
-    return page.getByRole('dialog', { name: 'Theme', exact: true }).getByRole('combobox', { name: 'Theme', exact: true });
+export async function expectNoThemeShortcut(page: Page) {
+    const theme = { name: 'Theme', exact: true, includeHidden: true };
+    await expect(page.getByRole('button', theme)).toHaveCount(0);
+    await expect(page.getByRole('dialog', theme)).toHaveCount(0);
+}
+
+export async function openThemeSettings(page: Page, options: { start?: boolean; touch?: boolean } = {}) {
+    await activateVaultUtility(page, 'Settings', options);
+    const appearance = page.getByRole('tabpanel', { name: 'Appearance', exact: true });
+    await expect(appearance).toBeVisible();
+    await expectNoThemeShortcut(page);
+    return appearance.getByRole('combobox', { name: 'Theme', exact: true });
 }
 
 export async function openStartAutoSave(page: Page) {

@@ -11,7 +11,6 @@ import type { LocalFileDestination } from 'storage/impl/storage-local-file';
 import { Locale } from 'util/locale';
 import { Icon, Mark } from 'ui-kit/mark';
 import { t } from './i18n';
-import { ThemeToggle } from './theme';
 import { ImportVault } from './import-vault';
 import { CreateVault } from './create-vault';
 import { SwipeVaultRow } from './swipe-vault-row';
@@ -248,22 +247,19 @@ export function Unlock({ model, showForm = true, extensionRequest = false, onCan
                 if (event.dataTransfer?.files.length) dropFiles([...event.dataTransfer.files]);
             }}>
             <aside class="start__side" aria-label={t('Your vaults')}>
-                <SidebarToggle collapsed={sidebar.collapsed} toggle={sidebar.toggle} controls="start-sidebar-content" label={t('Your vaults')} />
+                <div class="start__brand">
+                    <span><Mark size={30} />KeeWebX</span>
+                    <SidebarToggle collapsed={sidebar.collapsed} toggle={sidebar.toggle} controls="start-sidebar-content" label={t('Your vaults')} />
+                </div>
                 <div class="sidebar-rail">
                     {model.settings.canOpen && <button type="button" class="round" disabled={busy}
                         aria-label={localFileAction} title={localFileAction} onClick={() => {
                             if (!localAllowed()) return;
                             sidebar.toggle();
                             fileInput.current?.click();
-                        }}><Icon name={vaultLocationIcon(null)} size={18} /></button>}
-                    <ThemeToggle />
+                        }}><Icon name="folder-open" size={18} /></button>}
                 </div>
                 <div id="start-sidebar-content" class="start-sidebar-content">
-                <div class="start__tools">
-                    {!additional && onSettings && model.settings.canOpenSettings && <button type="button" class="link" onClick={() => { if (model.settings.canOpenSettings) onSettings(); }}>{t('Settings')}</button>}
-                    {!additional && <StartTools model={model} disabled={busy} beforeOpen={cancelFileRead} onSettings={onSettings} />}
-                    <ThemeToggle />
-                </div>
                 {recent.length > 0 && <h2 class="start__heading">{t('Your vaults')}</h2>}
                 {recent.map((file) => {
                     const on = pane.kind === 'recent' && pane.file.id === file.id;
@@ -320,16 +316,11 @@ export function Unlock({ model, showForm = true, extensionRequest = false, onCan
                     );
                 })}
                 <h2 class={recent.length ? 'start__heading start__gap' : 'start__heading'}>{t('Add a vault')}</h2>
-                {model.settings.canCreate && <button class="add-row" id="create-vault" disabled={busy} onClick={() => selectPane({ kind: 'create' })}>
-                    <span class="add-row__icon"><Icon name="plus" /></span>{t('Create a vault')}
-                </button>}
-                {(model.settings.canImportXml || model.settings.canImportCsv) && <button class="add-row" disabled={busy} onClick={() => selectPane({ kind: 'import' })}>{t('Import XML or CSV')}</button>}
                 {model.settings.canOpen && <><input ref={fileInput} type="file" accept={databaseFileAccept(navigator)} disabled={busy} hidden onChange={chooseFile} id="open-file-input" />
                 <button type="button" class="add-row" id="open-file" disabled={busy}
                     onClick={() => { if (localAllowed()) fileInput.current?.click(); }}>
-                    <span class="add-row__icon"><Icon name={vaultLocationIcon(null)} /></span>{localFileAction}
-                </button>
-                <p class="start-flow-drop">{t('Drop a database here to open it. You can include its key file.')}</p></>}
+                    <span class="add-row__icon"><Icon name="folder-open" /></span>{localFileAction}
+                </button></>}
                 {readingFile && <p role="status">{t('Reading file…')}</p>}
                 {fileError && <div role="alert" id="open-file-error">
                     <p class="error">{fileError.message}</p>
@@ -338,11 +329,9 @@ export function Unlock({ model, showForm = true, extensionRequest = false, onCan
                         else fileInput.current?.click();
                     }}>{fileError.retry ? t('Retry reading file') : t('Choose another file')}</button>
                 </div>}
-                {!additional && onDeviceSync && !extensionRequest && canPairDevice(model) &&
-                    <button type="button" class="add-row" disabled={busy}
-                        onClick={event => { if (admitted() && !busy) { leaveForExtensions(); onDeviceSync(event.currentTarget); } }}>
-                        <span class="add-row__icon"><Icon name="sync-alt" /></span>{t('Pair a device')}
-                    </button>}
+                {model.settings.canCreate && <button class="add-row" id="create-vault" disabled={busy} onClick={() => selectPane({ kind: 'create' })}>
+                    <span class="add-row__icon"><Icon name="plus" /></span>{t('Create a vault')}
+                </button>}
                 {canOpenProvider('webdav') && <button class="add-row" id="open-webdav" disabled={busy} onClick={() => selectPane({ kind: 'webdav' })}>
                     <span class="add-row__icon">
                         <Icon name="cloud" />
@@ -352,6 +341,15 @@ export function Unlock({ model, showForm = true, extensionRequest = false, onCan
                 {providers.map(provider => <button key={provider.name} class="add-row" disabled={busy} onClick={() => selectPane({ kind: 'provider', provider: provider.name })}>
                     <span class="add-row__icon"><Icon name="cloud" /></span>{providerTitle(provider.name)}
                 </button>)}
+                {!additional && onDeviceSync && !extensionRequest && canPairDevice(model) &&
+                    <button type="button" class="add-row" disabled={busy}
+                        onClick={event => { if (admitted() && !busy) { leaveForExtensions(); onDeviceSync(event.currentTarget); } }}>
+                        <span class="add-row__icon"><Icon name="mobile" /></span>{t('Pair a device')}
+                    </button>}
+                {(model.settings.canImportXml || model.settings.canImportCsv) &&
+                    <button type="button" class="add-row" id="import-vault" disabled={busy} onClick={() => selectPane({ kind: 'import' })}>
+                        <span class="add-row__icon"><Icon name="file" /></span>{t('Import XML or CSV')}
+                    </button>}
                 {!additional && model.settings.canOpenDemo && <button class="add-row" id="open-demo" disabled={busy} onClick={openDemo}>
                     <span class="add-row__icon">
                         <Icon name="play" />
@@ -359,17 +357,12 @@ export function Unlock({ model, showForm = true, extensionRequest = false, onCan
                     {t('Try the demo')}
                 </button>}
                 </div>
-                {!additional && onExtensions && model.settings.canOpenSettings &&
-                    <button type="button" id="open-extensions" class="nav-row side__extensions"
-                        aria-label={t('Extensions')} title={t('Extensions')} disabled={busy}
-                        onClick={event => {
-                            if (busy || !admitted() || !model.settings.canOpenSettings) return;
-                            leaveForExtensions();
-                            onExtensions(event.currentTarget);
-                        }}>
-                        <Icon name="puzzle-piece" size={18} />
-                        <span class="nav-row__label">{t('Extensions')}</span>
-                    </button>}
+                {!additional && <StartTools model={model} disabled={busy} beforeOpen={cancelFileRead} onSettings={onSettings}
+                    onExtensions={onExtensions && (trigger => {
+                        if (busy || !admitted() || !model.settings.canOpenSettings) return;
+                        leaveForExtensions();
+                        onExtensions(trigger);
+                    })} />}
             </aside>
             <PanelResizer label={t('Resize Your vaults panel')} value={sidebar.width} min={240} max={sidebar.max}
                 onChange={sidebar.setWidth} onReset={() => sidebar.setWidth(360)} />
@@ -388,10 +381,15 @@ export function Unlock({ model, showForm = true, extensionRequest = false, onCan
                     <WebDavForm initialUrl={pane.url} initialAuth={pane.auth} canCheck={remoteAllowed}
                         onNext={(url, user, pass, auth) => selectPane({ kind: 'webdav-unlock', url, user, pass, auth })} />
                 ) : pane.kind === 'none' ? (
-                    <div class="card">
-                        <Mark size={76} />
+                    <div class="card start__welcome">
+                        <Mark size={64} />
                         <h1 class="card__title">{t('Open a vault')}</h1>
-                        <p class="card__sub">{t(additional ? 'Open a KeePass file, connect to WebDAV, or create a vault.' : 'Open a KeePass file, connect to WebDAV, or try the demo.')}</p>
+                        {model.settings.canOpen && <button type="button" class="start-flow-drop" disabled={busy}
+                            onClick={() => { if (localAllowed()) fileInput.current?.click(); }}>
+                            <Icon name="file-lock" size={26} />
+                            <strong>{t('Drop a KeePass file or click to browse')}</strong>
+                            <span>{t('You can include its key file.')}</span>
+                        </button>}
                     </div>
                 ) : (
                     <UnlockCard key={JSON.stringify(pane)} model={model} pane={pane} canOpen={canOpen} onBusyChange={setUnlocking} onOpened={onOpened} onUnlock={cancelFileRead}

@@ -1,6 +1,8 @@
 import { expect, test } from '@playwright/test';
 import { fixturePack } from '../../modules/extension-contract/tests/fixture';
-import { activateVaultUtility, revealVaultTheme } from './vault-utilities';
+import { activateVaultUtility, expectNoThemeShortcut, openThemeSettings } from './vault-utilities';
+
+const importRequirement = 'Local theme pack tests require a build with KEEWEBX_THEME_PACK_IMPORT=1';
 
 for (const width of [320, 1280]) test('offline theme preview, safe apply, pause, reload and removal at ' + width + 'px', async ({ page }) => {
     const remote: string[] = [];
@@ -17,8 +19,8 @@ for (const width of [320, 1280]) test('offline theme preview, safe apply, pause,
     await page.goto('/next.html');
     await page.locator('#open-demo').click();
     await expect(page.locator('.entry-row').first()).toBeVisible();
-    await activateVaultUtility(page, 'Settings');
-    await page.getByRole('combobox', { name: 'Theme', exact: true }).selectOption('sl');
+    const picker = await openThemeSettings(page);
+    await picker.selectOption('sl');
     const pageRoot = page.locator('html');
     const workspace = page.locator('.community-workspace-theme');
     const browse = page.getByRole('button', { name: 'Browse', exact: true });
@@ -30,8 +32,12 @@ for (const width of [320, 1280]) test('offline theme preview, safe apply, pause,
 
     // Block network access while preserving WebKit's local File and blob loading.
     offline = true;
-    await page.getByRole('button', { name: 'Browse themes', exact: true }).click();
+    const browseThemes = page.getByRole('button', { name: 'Browse themes', exact: true });
+    await expect(browseThemes, importRequirement).toBeVisible();
+    await browseThemes.click();
     await expect(browse).toHaveAttribute('aria-pressed', 'true');
+    await expectNoThemeShortcut(page);
+    await expect(packInput, importRequirement).toBeAttached();
     const pack = fixturePack();
     await upload({ ...pack, unsupported: true });
     await expect(page.getByRole('alert')).toContainText('unsupported theme data');
@@ -55,15 +61,34 @@ for (const width of [320, 1280]) test('offline theme preview, safe apply, pause,
     }
     await page.screenshot({ path: test.info().outputPath('installed-theme.png') });
     await page.getByRole('button', { name: 'Back to Settings', exact: true }).click();
-    await expect(page.getByRole('button', { name: 'Browse themes', exact: true })).toBeFocused();
+    await expect(browseThemes).toBeFocused();
     await backToVault.click();
     await expect(workspace).toHaveCSS('background-color', 'rgb(245, 251, 250)');
     await page.emulateMedia({ colorScheme: 'dark' });
     await expect(workspace).toHaveCSS('background-color', 'rgb(16, 33, 43)');
-    const trustedPicker = await revealVaultTheme(page);
-    await expect(trustedPicker).toHaveValue('sl');
-    await expect(page.getByRole('dialog', { name: 'Theme', exact: true })).toHaveCSS('background-color', 'rgb(253, 246, 227)');
+    // A dialog inside the themed workspace must still use the trusted Solarized palette.
+    await page.getByRole('button', { name: 'Entry templates…', exact: true }).click();
+    const dialog = workspace.getByRole('dialog', { name: 'Entry templates', exact: true });
+    await expect(dialog).toHaveCSS('background-color', 'rgb(253, 246, 227)');
     await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+
+    await openThemeSettings(page);
+    await expect(picker).toHaveValue('sl');
+    await expect(picker).toHaveCSS('--kx-bg', '#fdf6e3');
+    await expect(picker).toHaveCSS('color', 'rgb(50, 75, 80)');
+    const workspacePicker = page.getByRole('combobox', { name: 'Vault workspace theme', exact: true });
+    await expect(workspacePicker.locator('option:checked')).toHaveText('Harbor');
+    await workspacePicker.selectOption({ label: 'Built-in theme' });
+    await backToVault.click();
+    await expect(workspace).toHaveCount(0);
+    await expect(pageRoot).toHaveAttribute('data-kx-palette', 'sl');
+
+    await openThemeSettings(page);
+    await expect(workspacePicker.locator('option:checked')).toHaveText('Built-in theme');
+    await workspacePicker.selectOption({ label: 'Harbor' });
+    await backToVault.click();
+    await expect(workspace).toHaveCSS('background-color', 'rgb(16, 33, 43)');
 
     await activateVaultUtility(page, 'Extensions');
     await page.getByRole('button', { name: 'Pause community extensions', exact: true }).click();
@@ -101,7 +126,9 @@ test('small vault actions and Markdown links stay readable with a community them
     const pack = fixturePack();
     const [pair] = pack.contributes;
     const accent = { accent: '#438481', accentText: '#000000' };
-    await page.getByLabel('Theme pack file', { exact: true }).setInputFiles({
+    const packInput = page.getByLabel('Theme pack file', { exact: true });
+    await expect(packInput, importRequirement).toBeAttached();
+    await packInput.setInputFiles({
         name: 'harbor.kwx.json',
         mimeType: 'application/json',
         buffer: Buffer.from(JSON.stringify({
@@ -128,12 +155,12 @@ test('small vault actions and Markdown links stay readable with a community them
         await expect(page.locator('.community-workspace-theme')).toHaveCSS('--kx-acc', accent.accent);
     }
 
-    const picker = await revealVaultTheme(page);
-    const dialog = page.getByRole('dialog', { name: 'Theme', exact: true });
-    await expect(picker).toBeVisible();
-    const colors = await dialog.evaluate(el => {
-        const style = getComputedStyle(el);
-        return [style.getPropertyValue('--kx-link'), style.getPropertyValue('--kx-core-acc')];
-    });
-    expect(colors[0]).toBe(colors[1]);
+    await page.locator('.entry-icon-trigger').click();
+    const dialog = page.locator('.community-workspace-theme').getByRole('dialog', { name: 'Entry appearance', exact: true });
+    await expect(dialog).toBeVisible();
+    const coreAccent = await page.locator('html').evaluate(el => getComputedStyle(el).getPropertyValue('--kx-core-acc'));
+    expect(coreAccent).toBeTruthy();
+    expect(coreAccent).not.toBe(accent.accent);
+    await expect(dialog).toHaveCSS('--kx-link', coreAccent);
+    await expect(dialog).toHaveCSS('--kx-acc', coreAccent);
 });

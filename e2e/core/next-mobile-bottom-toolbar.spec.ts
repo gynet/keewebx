@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { activateVaultUtility } from './vault-utilities';
+import { activateVaultUtility, expectNoThemeShortcut, openThemeSettings } from './vault-utilities';
 
 async function demo(page: Page) {
     await page.goto('/next.html'); await page.locator('#open-demo').click();
@@ -16,7 +16,7 @@ async function menu(page: Page) {
 }
 for (const width of [320,390]) test.describe(`${width}px touch bottom toolbar`, () => {
     test.use({ hasTouch: true, viewport: { width, height: 740 } });
-    test('one in-layout bar, one utility instance, generator and theme picker, hide reclaims its full row', async ({page}) => {
+    test('one toolbar with keyboard access to Settings, hide reclaims its full row', async ({page}) => {
         await demo(page);
         const bar=page.locator('.mobile-toolbar'), list=page.locator('.list');
         await expect(bar).toHaveCount(1);await expect(page.locator('.mobile-vault-header, .side__close, .side__foot')).toHaveCount(0);
@@ -28,22 +28,34 @@ for (const width of [320,390]) test.describe(`${width}px touch bottom toolbar`, 
         await expect(page.locator('.vault-mobile-title')).toHaveCount(0);
         await expect(page.locator('.side__vault-name')).toHaveText('Demo.kdbx');
         await expect(bar.locator('.mobile-toolbar__title')).toHaveCount(0);
-        for(const control of await bar.locator(':scope > button, :scope > .entry-more > button').all()) {
-            const b=(await control.boundingBox())!;expect(b.width).toBeGreaterThanOrEqual(36);expect(b.height).toBeGreaterThanOrEqual(44);
+        await expectNoThemeShortcut(page);
+        const buttons = bar.locator(':scope > button, :scope > .entry-more > button');
+        await expect(buttons).toHaveCount(7);
+        for (const control of await buttons.all()) {
+            const b = (await control.boundingBox())!;
+            expect(b.width).toBeGreaterThanOrEqual(44);
+            expect(b.height).toBeGreaterThanOrEqual(44);
+            await expect(control).toBeInViewport({ ratio: 1 });
         }
         for(const name of ['Settings','Lock','Open another vault','Password generator']) await expect(page.getByRole('button',{name,exact:true,includeHidden:true})).toHaveCount(1);
-        const buttons=bar.locator(':scope > button, :scope > .entry-more > button');
         await expect(buttons.first()).toHaveAttribute('aria-label','Browse vault');
         await expect(buttons.last()).toHaveAttribute('aria-label','Database actions');
         await screenshot(page,`bottom-default-${width}`);
         await activateVaultUtility(page,'Password generator',{touch:true});
         const generator=page.getByRole('dialog',{name:'Generate password',exact:true});await expect(generator).toBeVisible();await page.keyboard.press('Escape');
         await expect(page.getByRole('button',{name:'Password generator',exact:true})).toBeFocused();
-        await activateVaultUtility(page,'Theme',{touch:true});
-        const theme=page.getByRole('dialog',{name:'Theme',exact:true});
-        await expect(theme).toBeVisible();
-        await theme.getByRole('combobox',{name:'Theme',exact:true}).selectOption('dark');
-        await page.keyboard.press('Escape');
+        const settings = bar.getByRole('button', { name: 'Settings', exact: true });
+        await page.keyboard.press('Tab');
+        await expect(settings).toBeFocused();
+        await page.keyboard.press('Tab');
+        await expect(bar.getByRole('button', { name: 'Lock', exact: true })).toBeFocused();
+        await page.keyboard.press('Shift+Tab');
+        await expect(settings).toBeFocused();
+        const picker = await openThemeSettings(page, { touch: true });
+        await picker.selectOption('dark');
+        await page.getByRole('button', { name: 'Back to vault', exact: true }).tap();
+        await expect(bar).toBeVisible();
+        await expect(page.locator('html')).toHaveAttribute('data-kx-palette', 'dark');
         await screenshot(page,`bottom-menu-dark-${width}`);
         const actions=await menu(page);
         await actions.getByRole('button',{name:'Hide toolbar',exact:true}).tap();
@@ -52,7 +64,10 @@ for (const width of [320,390]) test.describe(`${width}px touch bottom toolbar`, 
         expect((await list.boundingBox())!.height-content.height).toBeGreaterThanOrEqual(bounds.height);
         await screenshot(page,`bottom-hidden-${width}`);
         await page.getByRole('button',{name:'Show toolbar',exact:true}).tap();await expect(bar).toBeVisible();
-        await activateVaultUtility(page,'Settings',{touch:true});await expect(page.getByRole('tab',{name:'Appearance',exact:true})).toBeVisible();
+        await expect(bar.getByRole('button', { name: 'Browse vault', exact: true })).toBeFocused();
+        await openThemeSettings(page, { touch: true });
+        await expect(page.getByRole('tab', { name: 'Appearance', exact: true })).toBeVisible();
+        await expect(picker).toHaveValue('dark');
     });
     test('native touch drag docks and persists, hide/reveal survives reload, drawer trap and unsaved draft survive', async({page,context,browserName})=>{
         test.skip(browserName!=='chromium','Native touch injection uses CDP');await demo(page);
@@ -90,12 +105,14 @@ for (const width of [320,390]) test.describe(`${width}px touch bottom toolbar`, 
 test('desktop keeps the existing footer, responsive changes never duplicate utility actions',async({page})=>{
     await page.setViewportSize({width:1280,height:800});await demo(page);
     await expect(page.locator('.mobile-toolbar')).toHaveCount(0);await expect(page.locator('.side__foot')).toHaveCount(1);
+    await expectNoThemeShortcut(page);
     await screenshot(page,'desktop-unchanged-1280');
     for(const width of [390,1280,320,1280]){
         await page.setViewportSize({width,height:800});
         for(const name of ['Settings','Lock','Open another vault','Password generator'])await expect(page.getByRole('button',{name,exact:true,includeHidden:true})).toHaveCount(1);
         await expect(page.locator('.mobile-toolbar')).toHaveCount(width<=760?1:0);
         await expect(page.locator('.side__foot')).toHaveCount(width<=760?0:1);
+        await expectNoThemeShortcut(page);
     }
 });
 test('generator returns focus to its visible launcher after responsive replacement', async ({ page }) => {

@@ -4,7 +4,7 @@ import { ExtensionDataError } from 'extension-contract/strict-json';
 import { ThemeDirectoryError } from 'extension-contract/theme-directory';
 import { isThemePackCompatible } from 'extension-contract/theme-pack';
 import { t } from '../../i18n';
-import { ThemeSelect } from '../../theme';
+import { coreThemeExtensions } from './palettes';
 import { canBrowseThemes, communityThemes, useCommunityThemes } from './theme-runtime';
 import { installedThemes, ThemeSettingsError } from './theme-store';
 
@@ -41,13 +41,19 @@ export function themeSettingsError(error: unknown) {
 }
 
 export function CoreThemeSettings({ onBrowse }: { onBrowse(): void }) {
-    return <section class="cardlist">
-        <div class="cardlist__row">
-            <span>{t('Theme')}</span>
-            <ThemeSelect />
-        </div>
-        <AppearanceExtensionThemes onBrowse={onBrowse} />
-    </section>;
+    return <>
+        <p class="muted">{t('Choose your theme in Settings → Appearance.')}</p>
+        <ul class="theme-library" aria-label={t('Themes')}>
+            {coreThemeExtensions.map(pack => <li key={pack.id}>
+                <span>{t(pack.name)}</span>
+                <span class="theme-library__preview" aria-hidden="true">
+                    {[pack.light, pack.dark].map(({ id, colors }) =>
+                        <span key={id} style={{ background: colors[0], color: colors[3] }} />)}
+                </span>
+            </li>)}
+        </ul>
+        {canBrowseThemes() && <button type="button" class="pill" onClick={onBrowse}>{t('Browse themes')}</button>}
+    </>;
 }
 
 export function AppearanceExtensionThemes({ onBrowse }: { onBrowse(trigger: HTMLButtonElement): void }) {

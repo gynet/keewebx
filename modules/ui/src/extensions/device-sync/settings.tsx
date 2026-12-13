@@ -231,26 +231,6 @@ export function DeviceSyncSettings({ model, onManageLocalFile }: { model: AppMod
             </label>
         </div>
         {!enabled && list.length > 0 && <small class="muted">{t('P2P sync is paused. Your pairings are saved.')}</small>}
-        <details>
-            <summary>{t('Connection services')}</summary>
-            <small class="muted">{t('Relays exchange encrypted connection details. STUN helps devices connect directly. These services can see your IP address and connection time, but never receive your vault or master password.')}</small>
-            <p>{t('Use at least one shared relay. Leave STUN blank for local networks. A direct connection may not work on every network.')}</p>
-            <label>{t('Nostr relays (wss://)')}<textarea rows={2} value={fields.relays}
-                onInput={e => setDraft({ ...fields, relays: e.currentTarget.value })} /></label>
-            <label>{t('STUN servers (stun:)')}<textarea rows={2} value={fields.stun}
-                onInput={e => setDraft({ ...fields, stun: e.currentTarget.value })} /></label>
-            <div class="device-sync__actions">
-                <button type="button" class="pill" disabled={!draft} onClick={() => configure(enabled, true)}>
-                    {t('Save connection services')}
-                </button>
-                <button type="button" class="link" onClick={() => {
-                    setDraft(serviceFields(defaultNetwork()));
-                    setError(false);
-                }}>{t('Restore defaults')}</button>
-            </div>
-        </details>
-        {draft && enabled && <small role="status">{t('Sync uses your saved services until you save these changes.')}</small>}
-        {error && <p role="alert">{t('Check the server addresses and browser storage.')}</p>}
         {canPair && list.length > 0 && <section class="device-sync__devices">
             <h3>{t('Paired devices')}{canManage && ' (' + list.length + ')'}</h3>
             {list.map(device => <div key={device.key} class="device-sync__peer">
@@ -269,7 +249,7 @@ export function DeviceSyncSettings({ model, onManageLocalFile }: { model: AppMod
             </div>)}
         </section>}
         {pairing && (list.length ?
-            <details><summary>{t('Pair another device')}</summary>{pairing}</details> : pairing)}
+            <details key="pair" class="device-sync__more"><summary>{t('Pair another device')}<Icon name="chevron" /></summary>{pairing}</details> : pairing)}
         {list.length > 0 && files.some(file => !file.storage) &&
             <div class="device-sync__heading">
                 <h3>{t('Keep in sync')}</h3>
@@ -278,5 +258,25 @@ export function DeviceSyncSettings({ model, onManageLocalFile }: { model: AppMod
         {canPair && !canManage && <small class="muted">{t('Unlock a vault to share it or manage previously paired devices.')}</small>}
         {!files.length && !canPair && <p>{t('Pairing is unavailable in this session.')}</p>}
         {files.map(file => file.storage ? <ExistingStorage key={file.id} model={model} file={file} onManageLocalFile={onManageLocalFile} /> : <SyncVault key={file.id} model={model} file={file} list={list} />)}
+        <details key="network" class="device-sync__network">
+            <summary>{t('Connection services')}<Icon name="chevron" /></summary>
+            <p>{t('Use at least one shared relay. Leave STUN blank for local networks. A direct connection may not work on every network.')}</p>
+            <label>{t('Nostr relays (wss://)')}<textarea rows={2} value={fields.relays}
+                onInput={e => setDraft({ ...fields, relays: e.currentTarget.value })} /></label>
+            <label>{t('STUN servers (stun:)')}<textarea rows={2} value={fields.stun}
+                onInput={e => setDraft({ ...fields, stun: e.currentTarget.value })} /></label>
+            <div class="device-sync__actions">
+                <button type="button" class="pill" disabled={!draft} onClick={() => configure(enabled, true)}>
+                    {t('Save connection services')}
+                </button>
+                <button type="button" class="link" onClick={() => {
+                    setDraft(serviceFields(defaultNetwork()));
+                    setError(false);
+                }}>{t('Restore defaults')}</button>
+            </div>
+            <small class="muted">{t('Relays exchange encrypted connection details. STUN helps devices connect directly. These services can see your IP address and connection time, but never receive your vault or master password.')}</small>
+        </details>
+        {draft && enabled && <small role="status">{t('Sync uses your saved services until you save these changes.')}</small>}
+        {error && <p role="alert">{t('Check the server addresses and browser storage.')}</p>}
     </div>;
 }

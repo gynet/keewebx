@@ -98,7 +98,7 @@ for (const mobile of [false, true]) test.describe(mobile ? 'Settings tabs at 320
         await expect(tab(page, 'Extensions')).toHaveCount(0);
         await expect(builtIn).toContainText('Default · Solarized · Blue · Brown · Terminal · High contrast');
         for (const [name, control] of [
-            ['Themes', page.getByRole('combobox', { name: 'Theme', exact: true })],
+            ['Themes', page.getByRole('list', { name: 'Themes', exact: true })],
             ['WebDAV', page.locator('#provider-webdav')],
             ['Linked local file', page.getByRole('region', { name: 'Linked local file', exact: true }).locator('p').first()],
             ['KeeWebX Connect', page.getByRole('checkbox', { name: 'Allow browser extension connections', exact: true })]
@@ -108,6 +108,10 @@ for (const mobile of [false, true]) test.describe(mobile ? 'Settings tabs at 320
             const settings = page.getByRole('region', { name, exact: true });
             await expect(settings).toBeFocused();
             await expect(control).toBeVisible();
+            if (name === 'Themes') {
+                await expect(control.getByRole('listitem')).toHaveCount(6);
+                await expect(settings.getByRole('combobox')).toHaveCount(0);
+            }
             expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
             await activate(page.getByRole('button', { name: 'Back to extensions', exact: true }), mobile);
             await expect(item).toBeFocused();

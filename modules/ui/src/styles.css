@@ -155,7 +155,7 @@ button {
 .start__side {
     width: 360px;
     flex: none;
-    padding: 30px 18px;
+    padding: 20px 18px 16px;
     background: var(--kx-side);
     border-right: 1px solid var(--kx-line);
     display: flex;
@@ -829,14 +829,12 @@ button {
 }
 
 /* Phone: one pane at a time */
-.start__tools,
 .settings__titlebar {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 12px;
 }
-.start__tools { margin: 0 10px 16px; }
 .settings__phone-back { display: none; }
 .mobile-vault-header {
     display: none;

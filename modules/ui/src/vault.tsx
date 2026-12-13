@@ -32,7 +32,6 @@ import { PanelResizer } from 'ui-kit/panel-resizer';
 import { usePanelLayout } from './panel-layout';
 import { SidebarToggle, SidebarPanelIcon, useSidebarCollapse } from './sidebar-collapse';
 import { t } from './i18n';
-import { ThemeToggle } from './theme';
 import { confirmDiscardDrafts, hasPendingDrafts, savePendingDrafts } from './pending-drafts';
 import { useDeviceSyncEnabled } from './extensions/device-sync/runtime';
 import { VaultDeviceStatus } from './extensions/device-sync/vault-status';
@@ -536,7 +535,7 @@ export function Vault(props: {
             onKeyDown={(event) => {
                 IdleTracker.regUserAction();
                 if (!navigationOpen) return;
-                if (event.key === 'Escape' && !document.querySelector(':popover-open')) { event.preventDefault(); closeNavigation(); }
+                if (event.key === 'Escape') { event.preventDefault(); closeNavigation(); }
                 if (event.key === 'Tab') {
                     const controls = [navigation.current, toolbar.current].flatMap(root => [...(root?.querySelectorAll<HTMLInputElement>('button, summary, select, input, a[href], [tabindex="0"]') ?? [])])
                         .filter((button) => !button.disabled && button.getClientRects().length);
@@ -643,7 +642,6 @@ export function Vault(props: {
                     {model.settings.canOpenGenerator && <button type="button" class="round sidebar-generator"
                         aria-label={t('Password generator')} title={t('Password generator')}
                         onClick={() => { closeNavigation(); props.onGenerator(); }}><Icon name="key" size={17} /></button>}
-                    <ThemeToggle />
                     <button hidden={!model.settings.canOpenSettings} class="round" aria-label={t('Settings')} title={t('Settings')} id="open-settings" onClick={() => { setNavigationOpen(false); props.onSettings(); }}>
                         <Icon name="gear" size={17} />
                     </button>
@@ -788,7 +786,6 @@ export function Vault(props: {
                             onClick={() => { closeNavigation(); props.onOpenAnother?.(); }}><Icon name="plus" size={17} /></button>}
                         {model.settings.canOpenGenerator && <button type="button" class="round sidebar-generator" aria-label={t('Password generator')} title={t('Password generator')}
                             onClick={() => { closeNavigation(); props.onGenerator(); }}><Icon name="key" size={17} /></button>}
-                        <ThemeToggle />
                         {model.settings.canOpenSettings && <button type="button" class="round" id="open-settings" aria-label={t('Settings')} title={t('Settings')}
                             onClick={() => { closeNavigation(); props.onSettings(); }}><Icon name="gear" size={17} /></button>}
                         <button type="button" class="round" id="lock" aria-label={t('Lock')} title={t(model.settings.autoSave ? 'Save all vaults and lock' : 'Lock vaults')}

@@ -22,10 +22,10 @@ const storagePanels = {
 } as const;
 
 const coreExtensions = [
-    { id: 'themes', name: 'Themes', icon: 'sun', settings: CoreThemeSettings },
     ...coreStorageExtensions.map(({ id, name, providerId }) => ({ id, name, ...storagePanels[providerId] })),
     { ...deviceSyncExtension, icon: 'sync-alt', settings: DeviceSyncSettings },
-    { ...coreConnectExtension, icon: 'browser', settings: CoreConnectSettings }
+    { ...coreConnectExtension, icon: 'browser', settings: CoreConnectSettings },
+    { id: 'themes', name: 'Themes', icon: 'sun', settings: CoreThemeSettings }
 ] as const;
 
 export type CoreExtensionId = typeof coreExtensions[number]['id'];

@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { AppSettingsModel } from 'models/app-settings-model';
 import { Icon } from 'ui-kit/mark';
 import { t } from './i18n';
-import { ThemeToggle, ThemeSelect } from './theme';
+import { ThemeSelect } from './theme';
 import { ClipboardLockSetting } from './clipboard-lock-setting';
 import type { FileModel } from 'models/file-model';
 import type { AppModel } from 'models/app-model';
@@ -92,7 +92,6 @@ export function Settings({ onBack, model, onExtensions, hidden, initialSection =
                             <Icon name="back" />
                         </button>
                         <h1 class="settings__title">{t('Settings')}</h1>
-                        <ThemeToggle />
                     </div>
 
                     <div class="settings__tabs" role="tablist" aria-label={t('Settings categories')}>

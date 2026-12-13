@@ -233,7 +233,11 @@ test('three profiles reconnect, protect an active draft and pause one device ind
         await checkbox(laptop, 'Travel').click();
         await checkbox(phone, 'Travel').click();
         await confirmed(1);
+        // The expanded network settings must keep their own disclosure state across pairing.
+        await expect(laptop.locator('.device-sync__network textarea').first()).toBeVisible();
+        await expect(laptop.getByLabel('Other device name')).toBeHidden();
         await laptop.getByText('Pair another device', { exact: true }).click();
+        await expect(laptop.getByLabel('Other device name')).toBeVisible();
         await laptop.getByLabel('Other device name').fill('Tablet');
         await pair(laptop, tablet);
         const tabletGrant = laptop.getByRole('checkbox', { name: 'Sync Travel with Tablet' });

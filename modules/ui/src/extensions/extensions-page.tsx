@@ -2,7 +2,6 @@ import { useRef } from 'preact/hooks';
 import { Icon } from 'ui-kit/mark';
 import type { AppModel } from 'models/app-model';
 import { t } from '../i18n';
-import { ThemeToggle } from '../theme';
 import type { BrowserConnectionControl, ExtensionSessionsApi } from './connect/connect';
 import { ExtensionManager } from './extension-manager';
 import type { ExtensionRoute } from './installed-core';
@@ -26,7 +25,6 @@ export function ExtensionsPage({ model, route, fromSettings, sessions, control, 
                             <Icon name="back" />
                         </button>
                         <h1 ref={title} id="extensions-title" class="settings__title" tabIndex={-1}>{t('Extensions')}</h1>
-                        <ThemeToggle />
                     </div>
                 </header>
                 <ExtensionManager key={route} model={model} initialRoute={route} sessions={sessions} control={control} pageTitle={title} />
