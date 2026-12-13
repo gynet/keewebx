@@ -2,7 +2,8 @@ import { vaultDisplayName } from '../../vault-location';
 import { download } from './download';
 import { useContext, useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import qr from 'qrcode-generator';
-import jsQR from 'jsqr';
+import { parseInvitation } from 'comp/device-sync/pairing';
+import { readInvitation } from './invitation';
 import { useLinkedFileName } from '../../database-details';
 import { linkedFilePermission, linkedFileStorage } from 'storage/linked-local-file';
 import { getSessionAccess } from 'comp/app/session-access';
@@ -30,24 +31,13 @@ function invitationImage(invite: string) {
     image.make();
     return image.createDataURL(6);
 }
-async function readInvite(file: File) {
-    if (file.size <= 256) return file.text();
-    if (file.size > 18 * 1024 * 1024 || !/^image\/(png|jpeg|webp|heif|heic)$/i.test(file.type)) throw Error('image');
-    const img = new Image();
-    img.src = URL.createObjectURL(file);
-    try {
-        await img.decode();
-        const scale = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight));
-        const canvas = document.createElement('canvas');
-        canvas.width = Math.round(img.naturalWidth * scale);
-        canvas.height = Math.round(img.naturalHeight * scale);
-        const ctx = canvas.getContext('2d')!;
-        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-        const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height);
-        const result = jsQR(pixels.data, pixels.width, pixels.height);
-        if (!result) throw Error('qr');
-        return result.data;
-    } finally { URL.revokeObjectURL(img.src); }
+function inviteError(error: unknown) {
+    const reason = error instanceof Error ? error.message : '';
+    if (reason === 'qr') return t('No QR code found. Center the code, move closer and keep all four corners in the photo.');
+    if (reason === 'size') return t('Choose a photo smaller than 18 MB or use the invitation file.');
+    if (reason === 'expired') return t('This invitation is outside its two-minute window. Check both device clocks and create a new code.');
+    if (reason === 'invitation' || error instanceof SyntaxError) return t('Use the pairing code or invitation file from Device Sync.');
+    return t('Could not open the photo. Try a JPEG, PNG or the invitation file.');
 }
 
 type Props = { model: AppModel; file: FileModel };
@@ -58,7 +48,9 @@ function Pairing({ model, onPaired }: { model: AppModel; onPaired(device: Device
     const [name, setName] = useState('');
     const [busy, setBusy] = useState(false);
     const [accepted, setAccepted] = useState(false);
-    const [error, setError] = useState(false);
+    const [error, setError] = useState('');
+    const [reading, setReading] = useState(false);
+    const pending = useRef<() => void>();
     const camera = useRef<HTMLInputElement>(null);
     const picker = useRef<HTMLInputElement>(null);
     const generation = useRef(0);
@@ -66,25 +58,43 @@ function Pairing({ model, onPaired }: { model: AppModel; onPaired(device: Device
     const image = useMemo(() => invitationImage(invite), [invite]);
     function cancel() {
         generation.current++;
+        pending.current = undefined;
+        setReading(false);
         job.current?.stop();
         job.current = undefined;
         setInvite(''); setBusy(false); setCode(''); setAccepted(false);
     }
     useEffect(() => {
-        const hide = () => { if (document.hidden) cancel(); };
+        const visibility = () => {
+            if (document.hidden) cancel();
+            else pending.current?.();
+        };
         const unsubscribe = getSessionAccess(model).subscribeInvalidation(cancel);
-        document.addEventListener('visibilitychange', hide);
-        return () => { unsubscribe(); document.removeEventListener('visibilitychange', hide); cancel(); };
+        document.addEventListener('visibilitychange', visibility);
+        return () => { unsubscribe(); document.removeEventListener('visibilitychange', visibility); cancel(); };
     }, [model, sync.config]);
     async function start(source?: File) {
         cancel();
-        setBusy(true); setError(false);
+        setBusy(true); setError('');
         const attempt = generation.current;
         const current = () => attempt === generation.current;
-        const failed = () => { if (current()) { cancel(); setError(true); } };
+        const failed = () => {
+            if (current()) { cancel(); setError(t('Pairing failed. Check your connection settings and try a new invitation.')); }
+        };
+        let text: string | undefined;
+        if (source) {
+            setReading(true);
+            try {
+                text = await readInvitation(source, current);
+                if (!current()) return;
+                parseInvitation(text);
+                setReading(false);
+            } catch (error) {
+                if (current()) { cancel(); setError(inviteError(error)); }
+                return;
+            }
+        }
         try {
-            const text = source ? await readInvite(source) : undefined;
-            if (!current()) return;
             const result = await sync.request(text, name, {
                 current, invite: setInvite, compare: setCode, failed, paired: device => {
                     if (current()) { cancel(); setName(''); onPaired(device); }
@@ -97,7 +107,11 @@ function Pairing({ model, onPaired }: { model: AppModel; onPaired(device: Device
     function selected(input: HTMLInputElement) {
         const file = input.files?.[0];
         input.value = '';
-        if (file) void start(file);
+        if (!file) return;
+        // A native camera picker can return a file before the page is visible.
+        // Only resume this selection. Hiding an active handshake still cancels it.
+        if (document.hidden) pending.current = () => void start(file);
+        else void start(file);
     }
     return <div class="device-sync__pair">
         {!busy && <>
@@ -114,7 +128,7 @@ function Pairing({ model, onPaired }: { model: AppModel; onPaired(device: Device
             </div>
         </>}
         {busy && <>
-            {code ? <>
+            {reading ? <p role="status">{t('Reading invitation…')}</p> : code ? <>
                 <p>{invite ? t('Check that both devices show the same code.') :
                     t('If the codes match, confirm on the other device.')}</p>
                 <strong class="device-sync__code">{code.slice(0, 5)} {code.slice(5)}</strong>
@@ -124,12 +138,12 @@ function Pairing({ model, onPaired }: { model: AppModel; onPaired(device: Device
                     }}>{t('Codes match. Pair devices')}</button>)}
             </> : invite ? <>
                 <p>{t('On the other device, open Device Sync and take a photo of this code or use the invitation file. The invitation expires in two minutes.')}</p>
-                <img src={image} width="244" height="244" alt={t('Private pairing code')} />
+                <img src={image} width="305" height="305" alt={t('Private pairing code')} />
                 <button type="button" class="pill" onClick={() => download('invite.kwx-pair', invite)}>{t('Download invitation')}</button>
             </> : <p role="status">{t('Connecting to the other device…')}</p>}
             <button type="button" class="pill" onClick={cancel}>{t('Cancel')}</button>
         </>}
-        {error && <p role="alert">{t('Pairing failed. Check your connection settings and try a new invitation.')}</p>}
+        {error && <p role="alert">{error}</p>}
     </div>;
 }
 

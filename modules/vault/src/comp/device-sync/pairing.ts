@@ -16,6 +16,19 @@ async function newInvitation(me: Identity) {
     return JSON.stringify(['kwx2', expiry, secret, await issuerTag(secret, expiry, me.publicKey)]);
 }
 
+// Validate a scanned invitation locally before opening storage or discovery.
+export function parseInvitation(text: string) {
+    check(text.length < 256, 'invitation');
+    const parsed = JSON.parse(text);
+    check(Array.isArray(parsed) && parsed.length === 4, 'invitation');
+    const [version, expiry, secret, issuer] = parsed;
+    check(version === 'kwx2' && isDigest(secret) && isDigest(issuer), 'invitation');
+    check(Number.isSafeInteger(expiry), 'invitation');
+    const remaining = expiry - Date.now();
+    check(remaining > 0 && remaining <= 120000, 'expired');
+    return { version, expiry, secret, issuer };
+}
+
 export async function route(secret: string, network: Network, purpose: 'pair' | 'sync' | 'catalog' | 'notice') {
     check(isDigest(secret), 'secret');
     const derive = (label: string) => hash(encode(purpose, label, secret).buffer);
@@ -33,14 +46,9 @@ export async function pair(transport: PairTransport, me: Identity, scope: string
     }) {
     const issuing = invitation === undefined;
     const text = invitation ?? await newInvitation(me);
-    check(text.length < 256, 'invitation');
-    const parsed = JSON.parse(text);
-    check(Array.isArray(parsed) && parsed.length === 4, 'invitation');
-    const [version, expiry, secret, issuer] = parsed;
-    check(version === 'kwx2' && isDigest(issuer), 'invitation');
+    const { version, expiry, secret, issuer } = parseInvitation(text);
     function current() {
-        check(events.current() && Number.isSafeInteger(expiry) &&
-            Date.now() < expiry && expiry - Date.now() <= 120000, 'expired');
+        check(events.current() && Date.now() < expiry && expiry - Date.now() <= 120000, 'expired');
     }
     current();
     const address = await route(secret, network, 'pair');

@@ -699,3 +699,54 @@ for (const legacy of [false, true]) {
         } finally { await Promise.all(contexts.map(context => context.close())); }
     });
 }
+
+test('mobile photo returns before visibility and a small QR survives camera downscaling', async ({ browser, baseURL }) => {
+    test.setTimeout(105000);
+    const server = relay();
+    const desktop = await browser.newContext({ baseURL, serviceWorkers: 'block' });
+    const mobile = await browser.newContext({ baseURL, serviceWorkers: 'block', viewport: { width: 390, height: 844 }, hasTouch: true });
+    try {
+        const [a, b] = await Promise.all([desktop, mobile].map(async (ctx, i) => {
+            await server.install(ctx);
+            const p = await ctx.newPage();
+            await p.goto('/next.html');
+            await configure(p, i ? 'Laptop' : 'Phone', true);
+            return p;
+        }));
+        const camera = b.locator('.device-sync input[capture]');
+        const error = b.locator('.device-sync__pair [role=alert]');
+        await camera.setInputFiles({ name: 'broken.jpg', mimeType: 'image/jpeg', buffer: Buffer.alloc(128) });
+        await expect(error).toContainText('Could not open the photo');
+        const blank = await b.evaluate(() => document.createElement('canvas').toDataURL().split(',')[1]);
+        await camera.setInputFiles({ name: 'blank.png', mimeType: 'image/png', buffer: Buffer.from(blank, 'base64') });
+        await expect(error).toContainText('No QR code found');
+        expect(server.addresses.size).toBe(0);
+        await button(a, 'Pair a device').click();
+        // Simulate a small, tilted pairing code in a 12 MP portrait photo.
+        const photo = await a.locator('.device-sync img').evaluate(async (image: HTMLImageElement) => {
+            await image.decode();
+            const canvas = document.createElement('canvas');
+            canvas.width = 3024;
+            canvas.height = 4032;
+            const ctx = canvas.getContext('2d')!;
+            ctx.fillStyle = '#eee';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.translate(1512, 2016);
+            ctx.rotate(0.06);
+            ctx.drawImage(image, -125, -125, 250, 250);
+            return canvas.toDataURL('image/jpeg', 0.86).split(',')[1];
+        });
+        await b.evaluate(() => Object.defineProperty(document, 'hidden', { value: true, configurable: true }));
+        await camera.setInputFiles({ name: 'camera.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(photo, 'base64') });
+        await expect(button(b, 'Take a QR photo')).toBeVisible();
+        await b.evaluate(() => {
+            Reflect.deleteProperty(document, 'hidden');
+            document.dispatchEvent(new Event('visibilitychange'));
+        });
+        const code = (p: Page) => p.locator('.device-sync__code');
+        await expect(code(b)).toBeVisible({ timeout: 30000 });
+        expect(await code(a).textContent()).toBe(await code(b).textContent());
+        await button(a, 'Codes match. Pair devices').click();
+        await expect(button(b, 'Remove device')).toBeVisible({ timeout: 15000 });
+    } finally { await Promise.all([desktop.close(), mobile.close()]); }
+});
