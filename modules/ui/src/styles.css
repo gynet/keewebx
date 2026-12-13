@@ -416,17 +416,27 @@ button {
     max-width: 100%;
     display: inline-flex;
     align-items: center;
-    gap: 6px;
     border: 0;
-    padding: 3px 10px;
+    padding: 0;
     border-radius: var(--kx-radius-control);
     font-size: 12px;
     font-weight: 600;
-    background: hsla(var(--tag-hue, 200), 24%, 55%, 0.1);
+    background: transparent;
     color: var(--kx-text);
+}
+.tag__text {
+    display: inline-flex;
+    align-items: center;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    text-align: left;
+    gap: 6px;
+    padding: 3px 10px;
+    border-radius: inherit;
+    background: hsla(var(--tag-hue, 200), 24%, 55%, 0.1);
     border: 1px solid hsla(var(--tag-hue, 200), 24%, 55%, 0.16);
 }
-.tag::before {
+.tag__text::before {
     content: '';
     width: 7px;
     height: 7px;
@@ -434,8 +444,7 @@ button {
     border-radius: 50%;
     background: hsl(var(--tag-hue, 200), 35%, 55%);
 }
-.tag__text { min-width: 0; overflow-wrap: anywhere; text-align: left; }
-.tag--on {
+.tag--on .tag__text {
     outline: 2px solid hsl(var(--tag-hue, 200), 35%, 55%);
     outline-offset: 1px;
 }
@@ -499,6 +508,7 @@ button {
     font-size: 12px;
     color: var(--kx-muted);
 }
+.list__results { display: contents; }
 .list__items {
     flex-grow: 1;
     overflow: auto;
@@ -930,14 +940,20 @@ button {
         width: 100%;
         flex: 1 1 0;
         border-right: 0;
+    }
+    /* Keep search in the layout so it never covers a focused row. */
+    .list__results {
+        display: block;
+        flex: 1 1 0;
+        min-height: 0;
         overflow-y: auto;
-        box-sizing: border-box;
         padding-bottom: max(16px, env(safe-area-inset-bottom));
         scroll-padding-block: 12px 16px;
     }
-    /* Keep the navigation toggle above a single scroll surface for list tools and rows. */
-    .list > * { flex-shrink: 0; }
-    .list > .list__items { flex: 0 0 auto; overflow: visible; min-height: 120px; }
+    .list__meta { line-height: 18px; }
+    .list__items { overflow: visible; }
+    .entry-row__title { font-size: 15px; line-height: max(20px, 1.25em); }
+    .entry-row__sub { font-size: 13px; line-height: max(18px, 1.3em); }
     .detail__head .round {
         display: flex !important;
     }

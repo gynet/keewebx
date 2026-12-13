@@ -41,6 +41,7 @@ for (const width of [320, 390, 1280]) test.describe(`Entry actions at ${width}px
         await expect(page.locator('#sync-state')).toHaveText('Up to date', { timeout: 30_000 });
         await expect(page.locator('.detail').getByRole('img', { name: saved === 'red' ? 'Red flag' : 'Blue flag', exact: true })).toBeVisible();
         if (width < 761) await activate(page.getByRole('button', { name: 'Back', exact: true }));
+        if (width < 761) await activate(page.locator('.search-options > summary'));
         const filter = page.getByRole('combobox', { name: 'Filter by color', exact: true });
         await filter.selectOption(saved);
         await expect(github).toHaveCount(1);

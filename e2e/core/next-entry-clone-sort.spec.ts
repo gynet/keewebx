@@ -148,6 +148,7 @@ test.describe('New entry clone and sort', () => {
         test.use({ viewport: mobile ? { width: 320, height: 350 } : { width: 1280, height: 800 }, hasTouch: mobile, colorScheme });
         test('sort and clone remain reachable; new UUID/current protected content survives export and independent edit', async ({ page, browser }) => {
             const source = await fixture(); await open(page, source);
+            if (mobile) await page.locator('.search-options > summary').click();
             await page.getByRole('combobox', { name: 'Sort entries', exact: true }).selectOption('-title');
             await expect(page.locator('.entry-row__title')).toHaveText(['needle', 'Beta', 'Alpha']);
             await page.screenshot({ path: test.info().outputPath('sort-list.png'), fullPage: true });

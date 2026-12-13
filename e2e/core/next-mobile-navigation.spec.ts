@@ -14,7 +14,9 @@ async function openFixture(page: Page) {
     const tagged = db.createEntry(work);
     tagged.fields.set('Title', 'Tagged work entry');
     tagged.tags = [longTag];
-    db.createEntry(personal).fields.set('Title', 'Personal entry');
+    const home = db.createEntry(personal);
+    home.fields.set('Title', 'Personal entry');
+    home.tags = ['A', 'Home'];
     const removed = db.createEntry(work);
     removed.fields.set('Title', 'Trashed entry');
     db.remove(removed);
@@ -107,6 +109,18 @@ for (const width of [320, 390]) {
         await expectClosed();
         await expect(page.locator('.entry-row')).toHaveCount(1);
         await expect(page.locator('.entry-row')).toHaveAttribute('data-entry', 'Tagged work entry');
+
+        await openNavigation();
+        const shortTag = navigation.getByRole('button', { name: 'A', exact: true });
+        const target = (await shortTag.boundingBox())!;
+        const chip = (await shortTag.locator('.tag__text').boundingBox())!;
+        expect(target.height).toBeGreaterThanOrEqual(44);
+        expect(target.width).toBeGreaterThanOrEqual(44);
+        expect(chip.height).toBeLessThanOrEqual(32);
+        expect(chip.y).toBeGreaterThan(target.y + 2);
+        await shortTag.click({ position: { x: 12, y: 2 } });
+        await expectClosed();
+        await expect(page.locator('.entry-row')).toHaveAttribute('data-entry', 'Personal entry');
 
         await openNavigation();
         const tag = navigation.getByRole('button', { name: longTag, exact: true });

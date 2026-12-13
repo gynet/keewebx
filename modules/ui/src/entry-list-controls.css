@@ -23,6 +23,45 @@
 
 .vault .side__foot { gap: 1px; padding: 10px 0 0; flex-wrap: wrap; }
 @media (max-width: 760px) {
+    /* Leave room for results when multiple vaults or advanced filters are open. */
+    .entry-list-controls {
+        max-height: 65%;
+        overflow-y: auto;
+        scroll-padding-top: 104px;
+        border-bottom: 1px solid var(--kx-line);
+    }
+    .entry-list-controls__primary {
+        position: sticky;
+        top: 0;
+        z-index: 2;
+        background: var(--kx-bg);
+        box-shadow: 0 -8px var(--kx-bg), 0 6px var(--kx-bg);
+    }
+    .entry-list-controls .search input { font-size: max(16px, 1em); }
+    .entry-list-controls .search input::placeholder { color: var(--kx-muted); opacity: 1; }
+    .entry-list-controls .search svg { width: 18px; height: 18px; }
+    .entry-list-controls__secondary > .entry-list__create { font-size: 13px; }
+    .entry-list-controls .search-options summary {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        list-style: none;
+        font-size: 13px;
+        font-weight: 600;
+    }
+    .entry-list-controls .search-options summary::-webkit-details-marker { display: none; }
+    .entry-list-controls details[open] > summary > svg { transform: rotate(180deg); }
+    .entry-list-controls .search-options > summary {
+        position: sticky;
+        top: 50px;
+        z-index: 1;
+        background: var(--kx-bg);
+    }
+    .entry-list-controls .search-options__body { max-height: none; overflow: visible; }
+    .search-options__filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+    .search-options__filters > label { grid-template-columns: minmax(0, 1fr); }
+    .search-options__filters .entry-color-filter select { background: var(--kx-sub); color: var(--kx-text); }
+    .entry-list-controls .search-options__fields { margin-block: 6px 12px; border-block: 1px solid var(--kx-line); }
     .vault .side__foot { gap: 0; margin-inline: -1px; }
     .vault .side__foot .round { width: 44px; min-width: 44px; height: 44px; min-height: 44px; }
 }

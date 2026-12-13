@@ -35,6 +35,16 @@
 @media (max-width: 760px) {
     .vault--navigation .nav-row,
     .vault--navigation button.tag { min-height: 44px; }
+    /* Keep the full touch target around a compact chip. */
+    .vault--navigation .tags:not(.tags--dots) { align-items: center; row-gap: 0; }
+    .vault--navigation .tags:not(.tags--dots) .tag__text {
+        min-width: 44px;
+        justify-content: center;
+        gap: 5px;
+        padding: 5px 8px;
+        font-size: 13px;
+        line-height: 18px;
+    }
     .group-branch__toggle, .group-branch__spacer { width: 44px; flex-basis: 44px; }
     .group-branch__toggle { height: 44px; }
     .group-branch__row .nav-row { min-height: 44px; padding: 8px 4px; }

@@ -250,6 +250,7 @@ export function Vault(props: {
     const [options, setOptions] = useState<SearchOptions>(() => ({ ...searchDefaults, ...model.advancedSearch }));
     const vaultSurface = useRef<HTMLDivElement>(null);
     const search = useRef<HTMLInputElement>(null);
+    const results = useRef<HTMLDivElement>(null);
     const [vaultId, setVaultId] = useState('');
     const [navigationError, setNavigationError] = useState('');
     const [saving, setSaving] = useState<string[]>([]);
@@ -322,6 +323,10 @@ export function Vault(props: {
         sortEntries(result, sort, prepared);
         return [...(result as unknown as EntryModel[])].filter(entry => (entry.file as FileModel).active && (!filter.file || (entry.file as FileModel).id === filter.file));
     }, [query, filter, options, sort, scopeId, props.version]);
+    // Start a new result set at the top, but retain the scroll position on return from an entry.
+    useLayoutEffect(() => {
+        if (mobile && results.current) results.current.scrollTop = 0;
+    }, [mobile, query, filter, options, sort, scopeId]);
     const historyFilter = options.history && query && !searchError ? { ...prepared, advanced: { ...prepared.advanced, history: false } } : undefined;
 
     const liveEntry = entries.find((e) => e.id === selected) ?? null;
@@ -522,6 +527,14 @@ export function Vault(props: {
         return () => window.removeEventListener('keydown', keydown);
     });
 
+    const sortControl = <EntrySort value={sort} onChange={next => {
+        const access = getSessionAccess(model);
+        if (access.state !== 'open' || !access.isCurrent(viewEpoch)) return false;
+        // Sorting changes presentation only: retain selection and the mounted draft.
+        setSort(next); return true;
+    }} />;
+    const colorControl = <EntryColorFilter value={filter.color === true ? 'any' : filter.color || undefined} onChange={color => changeFilter({ ...filter, color: color === 'any' ? true : color || undefined })} />;
+
     return (
         <div ref={vaultSurface}
             onKeyDownCapture={(event) => {
@@ -692,48 +705,46 @@ export function Vault(props: {
                         {t('New entry')}
                     </button>}
                     error={searchError && <p id="search-error" class="error" role="alert" style={{ margin: '0 14px 6px' }}>{searchError}</p>}
-                    sort={<EntrySort value={sort} onChange={next => {
-                        const access = getSessionAccess(model);
-                        if (access.state !== 'open' || !access.isCurrent(viewEpoch)) return false;
-                        // Sorting changes presentation only: retain selection and the mounted draft.
-                        setSort(next); return true;
-                    }} />}
-                    color={<EntryColorFilter value={filter.color === true ? 'any' : filter.color || undefined} onChange={color => changeFilter({ ...filter, color: color === 'any' ? true : color || undefined })} />}
-                    options={<SearchControls model={model} files={files} options={options} scope={filter} change={changeSearch}
+                    sort={!mobile && sortControl}
+                    color={!mobile && colorControl}
+                    options={<SearchControls mobileFilters={mobile && <div class="search-options__filters">{sortControl}{colorControl}</div>}
+                        model={model} files={files} options={options} scope={filter} change={changeSearch}
                         reset={() => { if (changeSearch({ ...searchDefaults, ...model.advancedSearch }, {})) setQuery(''); }} />}
                     templates={<EntryTemplates model={model} groupId={filter.group || creationGroup?.id} fileId={scopeId || filter.file} onCloseVault={props.onCloseVault} onCreated={entry => {
                         setEditing(null); setFilter({ group: (entry.group as GroupModel).id }); setQuery(''); setSelected(entry.id);
                     }} />}
                 />
-                {filter.trash && <TrashGroups model={model} onChanged={lifecycleChanged} />}
-                {filter.tag && <TagActions key={filter.tag} model={model} tag={filter.tag} onChanged={tag => {
-                    setEditing(null); setSelected(undefined); setFilter(tag ? { tag } : {}); setQuery('');
-                }} />}
-                <p class="list__meta">{t('{} items', String(entries.length))}</p>
-                <EntryListing entries={entries} selected={selected} choose={chooseEntry} historyMatch={entry => !!historyFilter && !entry.matches(historyFilter)}>
-                    {entries.map((e) => {
-                        const s = summarizeEntry(e);
-                        const subtitle = historyFilter && !e.matches(historyFilter) ? t('Match in history — open History') : s.user || s.url;
-                        return (
-                            <button
-                                key={e.id}
-                                class={e.id === selected ? 'entry-row entry-row--on' : 'entry-row'}
-                                data-entry={s.title}
-                                data-entry-id={e.id}
-                                aria-current={e.id === selected ? 'true' : undefined}
-                                onClick={() => chooseEntry(e.id)}
-                            >
-                                <EntryFlag color={e.color} />
-                                <PreferenceTile title={s.title} icon={s.icon} customIcon={e.customIcon} url={s.url}
-                                    list large={(e.file as FileModel).demo} />
-                                <span class="entry-row__text">
-                                    <span class="entry-row__title" title={s.title || t('(no title)')}>{s.title || t('(no title)')}</span>
-                                    <span class="entry-row__sub">{files.length > 1 ? [vaultLabel(e.file as FileModel), subtitle].filter(Boolean).join(' · ') : subtitle}</span>
-                                </span>
-                            </button>
-                        );
-                    })}
-                </EntryListing>
+                <div class="list__results" ref={results}>
+                    {filter.trash && <TrashGroups model={model} onChanged={lifecycleChanged} />}
+                    {filter.tag && <TagActions key={filter.tag} model={model} tag={filter.tag} onChanged={tag => {
+                        setEditing(null); setSelected(undefined); setFilter(tag ? { tag } : {}); setQuery('');
+                    }} />}
+                    <p class="list__meta">{t('{} items', String(entries.length))}</p>
+                    <EntryListing entries={entries} selected={selected} choose={chooseEntry} historyMatch={entry => !!historyFilter && !entry.matches(historyFilter)}>
+                        {entries.map((e) => {
+                            const s = summarizeEntry(e);
+                            const subtitle = historyFilter && !e.matches(historyFilter) ? t('Match in history — open History') : s.user || s.url;
+                            return (
+                                <button
+                                    key={e.id}
+                                    class={e.id === selected ? 'entry-row entry-row--on' : 'entry-row'}
+                                    data-entry={s.title}
+                                    data-entry-id={e.id}
+                                    aria-current={e.id === selected ? 'true' : undefined}
+                                    onClick={() => chooseEntry(e.id)}
+                                >
+                                    <EntryFlag color={e.color} />
+                                    <PreferenceTile title={s.title} icon={s.icon} customIcon={e.customIcon} url={s.url}
+                                        list large={(e.file as FileModel).demo} />
+                                    <span class="entry-row__text">
+                                        <span class="entry-row__title" title={s.title || t('(no title)')}>{s.title || t('(no title)')}</span>
+                                        <span class="entry-row__sub">{files.length > 1 ? [vaultLabel(e.file as FileModel), subtitle].filter(Boolean).join(' · ') : subtitle}</span>
+                                    </span>
+                                </button>
+                            );
+                        })}
+                    </EntryListing>
+                </div>
             </section>
 
             <PanelResizer label={t('Resize entries panel')} value={layout.list} min={240} max={layout.listMax}
