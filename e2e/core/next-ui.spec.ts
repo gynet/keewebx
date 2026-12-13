@@ -12,6 +12,24 @@ async function openDemo(page: Page): Promise<void> {
 }
 
 test.describe('New interface', () => {
+    test('the demo opens with a distinct high-resolution vault icon for every entry without network access', async ({ page }) => {
+        const requests: string[] = [];
+        await page.goto('/next.html');
+        await expect(page.locator('#open-demo')).toBeVisible();
+        // Block HTTP(S) only. WebKit's offline emulation also blocks the local Argon2 blob worker.
+        await page.route(/^https?:/, route => {
+            requests.push(route.request().url());
+            return route.abort();
+        });
+        await page.locator('#open-demo').click();
+        const icons = page.locator('.entry-row .tile img[src^="data:image/png;base64,"]');
+        await expect(icons).toHaveCount(21, { timeout: 15000 });
+        await expect(icons.first()).toHaveCSS('width', '36px');
+        await expect.poll(() => icons.evaluateAll(images => new Set((images as HTMLImageElement[])
+            .filter(img => img.naturalWidth >= 128 && img.naturalHeight >= 128).map(img => img.src)).size)).toBe(21);
+        expect(requests).toEqual([]);
+    });
+
     test('opens the demo, shows an entry, copies a field, searches and filters', async ({ page, context, browserName }) => {
         if (browserName === 'chromium') await context.grantPermissions(['clipboard-read', 'clipboard-write']);
         await openDemo(page);

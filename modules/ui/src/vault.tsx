@@ -705,7 +705,8 @@ export function Vault(props: {
                                 onClick={() => chooseEntry(e.id)}
                             >
                                 <EntryFlag color={e.color} />
-                                <PreferenceTile title={s.title} icon={s.icon} customIcon={e.customIcon} url={s.url} list />
+                                <PreferenceTile title={s.title} icon={s.icon} customIcon={e.customIcon} url={s.url}
+                                    list large={(e.file as FileModel).demo} />
                                 <span class="entry-row__text">
                                     <span class="entry-row__title" title={s.title || t('(no title)')}>{s.title || t('(no title)')}</span>
                                     <span class="entry-row__sub">{files.length > 1 ? `${vaultLabel(e.file as FileModel)} · ` : ''}{historyFilter && !e.matches(historyFilter) ? t('Match in history — open History') : s.user || s.url}</span>
