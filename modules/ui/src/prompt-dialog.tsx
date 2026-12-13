@@ -28,7 +28,12 @@ export function PromptDialog({ title, icon, cancel, children, confirm, confirmLa
             else if (focusHeading) { heading.current?.focus({ preventScroll: true }); element.scrollTop = 0; }
             else cancelButton.current?.focus();
         } catch { callbacks.current.cancel(); }
+        // close() queues an event. Detach before teardown so an old dialog cannot
+        // cancel a newer one opened by the same launcher on the next keystroke.
+        const closed = () => { if (!element.open) callbacks.current.cancel(); };
+        element.addEventListener('close', closed);
         return () => {
+            element.removeEventListener('close', closed);
             if (element.open) element.close();
             requestAnimationFrame(() => {
                 const target = previous?.getClientRects().length ? previous : getReturnFocus?.();
@@ -42,7 +47,7 @@ export function PromptDialog({ title, icon, cancel, children, confirm, confirmLa
         <Icon name={icon} /><span>{title}</span>
     </h2>;
     return <dialog ref={dialog} class={closeLabel ? 'prompt-dialog--closable' : undefined} data-extension-prompt aria-labelledby={titleId} aria-modal="true"
-        onCancel={(event) => { event.preventDefault(); cancel(); }} onClose={cancel}
+        onCancel={(event) => { event.preventDefault(); cancel(); }}
         onKeyDown={(event) => { IdleTracker.regUserAction(); event.stopPropagation(); }}
         onClick={(event) => { IdleTracker.regUserAction(); event.stopPropagation(); }}
         style={{ width: 'min(520px, calc(100vw - 24px))', maxHeight: 'calc(100dvh - 24px)',

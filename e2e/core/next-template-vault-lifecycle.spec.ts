@@ -50,7 +50,7 @@ async function scope(page: Page, name: string) {
     }
     await browse(page);
     await page.getByRole('region', { name: 'Open vaults', exact: true }).getByRole('button')
-        .filter({ has: page.getByText(label, { exact: true }) }).click();
+        .filter({ has: page.getByText(`${name}.kdbx`, { exact: true }) }).click();
 }
 async function decrypt(bytes: Buffer) {
     return kdbx.Kdbx.load(new Uint8Array(bytes).buffer, new kdbx.Credentials(kdbx.ProtectedValue.fromString(password)));

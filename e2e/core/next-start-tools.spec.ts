@@ -39,3 +39,23 @@ for (const width of [320, 390, 1280]) test(`vault actions and direct utilities a
     await expect(network.getByText(/Relays exchange/)).toBeVisible();
     await expect(network.locator('textarea')).toHaveCount(2);
 });
+
+test('a previous generator close cannot cancel the next dialog', async ({ page }) => {
+    await page.goto('/next.html');
+    const generator = page.getByRole('button', { name: 'Password generator', exact: true });
+    const dialog = page.getByRole('dialog', { name: 'Generate password', exact: true });
+    await generator.focus();
+    await generator.press('Enter');
+    await dialog.evaluate(async previous => {
+        const closed = new Promise<void>(resolve => previous.addEventListener('close', () => resolve(), { once: true }));
+        previous.querySelector<HTMLButtonElement>('.prompt-dialog__close')!.click();
+        // Let Preact unmount before the browser delivers the queued close event.
+        await Promise.resolve();
+        document.querySelector<HTMLButtonElement>('.start__utilities button[aria-label="Password generator"]')!.click();
+        await closed;
+    });
+    await expect(dialog).toBeVisible();
+    await dialog.evaluate(element => (element as HTMLDialogElement).close());
+    await expect(page.locator('dialog.prompt-dialog--closable')).toHaveCount(0);
+    await expect(generator).toBeFocused();
+});
