@@ -1,9 +1,9 @@
 {
-  "sourceSha": "e80d20d52fc59e2e8655f6d1949c5fc07505d04a",
-  "bundleSha256": "f15b3a3eb19f953d7dbee5b8e6c3ffa94a3c27bd47c99772b9318b8110d0f191",
-  "bundleUrl": "http://localhost:39231/js/next.js",
-  "appUrl": "http://localhost:39231/next.html",
-  "capturedAt": "2026-11-15T15:45:30.562Z",
+  "sourceSha": "34dd84f9fa0aa31b37384c600c5f805edc51c3a3",
+  "bundleSha256": "252e40bc9479e6dda63ef80c1a6bfa37fd9e1e3a600c84b3cdccd1d41bceae69",
+  "bundleUrl": "https://keewebx.app/js/next.js",
+  "appUrl": "https://keewebx.app/app",
+  "capturedAt": "2026-12-13T07:30:16.250Z",
   "fixture": "bundled disposable demo; GitHub entry",
   "realUserData": false,
   "applicationHttpMocks": false,
@@ -14,8 +14,8 @@
       "height": 900,
       "theme": "light",
       "screen": "start",
-      "sourceSha": "e80d20d52fc59e2e8655f6d1949c5fc07505d04a",
-      "sha256": "5d8bc3b008896f9f70d1d3ee9324cde4925055b94507d0b3cb77662815d7d29b"
+      "sourceSha": "34dd84f9fa0aa31b37384c600c5f805edc51c3a3",
+      "sha256": "3c3ce16f9996a3199cc1ac9e9b12593ffd1cf2c5e0d3a5adca104c657725da71"
     },
     {
       "file": "colorful-tags.png",
@@ -23,8 +23,8 @@
       "height": 900,
       "theme": "light",
       "screen": "demo-entry",
-      "sourceSha": "e80d20d52fc59e2e8655f6d1949c5fc07505d04a",
-      "sha256": "419bb6e1c55ab3a82fc23b8ff9bc146ad6e7ec5e5a90e5d21d815924d22b9b00"
+      "sourceSha": "34dd84f9fa0aa31b37384c600c5f805edc51c3a3",
+      "sha256": "a4581a2c39bf915a523387a2667bc3f2d014206815f8275cb953bb27429e8c82"
     },
     {
       "file": "new-start-phone-light.png",
@@ -32,8 +32,8 @@
       "height": 844,
       "theme": "light",
       "screen": "start",
-      "sourceSha": "e80d20d52fc59e2e8655f6d1949c5fc07505d04a",
-      "sha256": "9044ba61bc5854e43704745ff0097ece32477ed5f79e8386031f21a7b57ee8b9"
+      "sourceSha": "34dd84f9fa0aa31b37384c600c5f805edc51c3a3",
+      "sha256": "c14accd8a0f9e777d1e61867e7ea2c2fbb264bc1e68693bff8922dd8406d9268"
     },
     {
       "file": "phone-demo.png",
@@ -41,17 +41,17 @@
       "height": 844,
       "theme": "light",
       "screen": "demo-entry",
-      "sourceSha": "e80d20d52fc59e2e8655f6d1949c5fc07505d04a",
+      "sourceSha": "34dd84f9fa0aa31b37384c600c5f805edc51c3a3",
       "toolbarDefault": "bottom-visible",
       "toolbar": {
         "x": 0,
-        "y": 788,
+        "y": 791,
         "width": 390,
-        "height": 56,
+        "height": 53,
         "bottom": 844,
         "viewport": 844
       },
-      "sha256": "9d4daa6530172150127c8304e3a53d3622e6b50a7e898fd30fde6a5d091b668c"
+      "sha256": "b15a1e18ef39cf806c0609933757e90a484d099a163b5aa353d703fb5fd5adfd"
     },
     {
       "file": "new-start-desktop-dark.png",
@@ -59,8 +59,8 @@
       "height": 900,
       "theme": "dark",
       "screen": "start",
-      "sourceSha": "e80d20d52fc59e2e8655f6d1949c5fc07505d04a",
-      "sha256": "7ee4890d170b21ff5c7521aa9cfcef1e5ca8274d96a04b4e31de24785830c97f"
+      "sourceSha": "34dd84f9fa0aa31b37384c600c5f805edc51c3a3",
+      "sha256": "9cd2e0a23090cb6d5acf13e4c7ca99b8bb94f0a1bcb5e202cbd90ee06bd518f8"
     },
     {
       "file": "new-desktop-dark.png",
@@ -68,8 +68,8 @@
       "height": 900,
       "theme": "dark",
       "screen": "demo-entry",
-      "sourceSha": "e80d20d52fc59e2e8655f6d1949c5fc07505d04a",
-      "sha256": "c42d0e18474549b706e449d7e593c893f5da4130bfa104c7d6639bb31cc38601"
+      "sourceSha": "34dd84f9fa0aa31b37384c600c5f805edc51c3a3",
+      "sha256": "05923a7707078b56ada4f3a4f074a17ea8c51ce826ac90a46cae603b2951fda0"
     },
     {
       "file": "new-start-phone-dark.png",
@@ -77,8 +77,8 @@
       "height": 844,
       "theme": "dark",
       "screen": "start",
-      "sourceSha": "e80d20d52fc59e2e8655f6d1949c5fc07505d04a",
-      "sha256": "4595e29db93e3a9a300e6d6443885f2083912801dce655669fe0f58d561fd7b7"
+      "sourceSha": "34dd84f9fa0aa31b37384c600c5f805edc51c3a3",
+      "sha256": "7a4d461e3321ee1b5c34758a0eec93ff7bb41e00b3361cbd7f66cb9f982ee489"
     },
     {
       "file": "new-phone-dark.png",
@@ -86,17 +86,17 @@
       "height": 844,
       "theme": "dark",
       "screen": "demo-entry",
-      "sourceSha": "e80d20d52fc59e2e8655f6d1949c5fc07505d04a",
+      "sourceSha": "34dd84f9fa0aa31b37384c600c5f805edc51c3a3",
       "toolbarDefault": "bottom-visible",
       "toolbar": {
         "x": 0,
-        "y": 788,
+        "y": 791,
         "width": 390,
-        "height": 56,
+        "height": 53,
         "bottom": 844,
         "viewport": 844
       },
-      "sha256": "1f8ef75caad0f21457affe9640383c5b07f5cad6e3e5efc89f022cd8c2886aa7"
+      "sha256": "a2c0968ce5d96b3dcf4c947af88bcf9c66266a6179cdf82353a16c25ebd5a813"
     }
   ]
 }

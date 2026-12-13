@@ -11,9 +11,15 @@
 Want to run KeeWebX offline? Grab the release ZIP, unzip it, and double-click `index.html`. You're good to go. You can serve the same files from any static host. Save your vault as a standard `.kdbx` file you can back up, move between devices, and reopen in KeePass or KeePassXC. If you want to sync, pick your own WebDAV server.
 
 <p align="center">
-  <img src="screenshots/colorful-tags.png" alt="KeeWebX with the demo vault open on desktop" width="72%">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="screenshots/new-desktop-dark.png">
+    <img src="screenshots/colorful-tags.png" alt="KeeWebX with the demo vault open on desktop" width="72%">
+  </picture>
   &nbsp;
-  <img src="screenshots/phone-demo.png" alt="KeeWebX showing the same demo entry on a phone" width="22%">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="screenshots/new-phone-dark.png">
+    <img src="screenshots/phone-demo.png" alt="KeeWebX showing the same demo entry on a phone" width="22%">
+  </picture>
 </p>
 
 - **Web-centric by design.** The app was rewritten in TypeScript and Preact. The same editor runs on desktop and mobile, from the official site, your static host, or a downloaded copy.
