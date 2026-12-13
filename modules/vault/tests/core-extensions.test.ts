@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { defineCoreExtensions, type CoreExtension } from '../src/core-extensions/registry';
+import { defineCoreExtensions, type CoreExtension } from '../src/extensions/core/registry';
 
 const theme = { id: 'core.theme.example', kind: 'theme', name: 'Example' } as const;
 

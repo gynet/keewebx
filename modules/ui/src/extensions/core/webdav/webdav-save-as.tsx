@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { authFailure } from 'core-extensions/authentication';
+import { authFailure } from 'vault/extensions/core/authentication';
 import type { AppModel } from 'models/app-model';
 import type { FileModel } from 'models/file-model';
 import { Storage } from 'storage';

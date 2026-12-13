@@ -2,7 +2,7 @@ import { useRef } from 'preact/hooks';
 import { Icon } from 'ui-kit/mark';
 import type { AppModel } from 'models/app-model';
 import { t } from '../i18n';
-import type { BrowserConnectionControl, ExtensionSessionsApi } from './core/connect/connect';
+import type { BrowserConnectionControl, ExtensionSessionsApi } from './core/connect';
 import { ExtensionManager } from './extension-manager';
 import type { ExtensionRoute } from './installed-core';
 

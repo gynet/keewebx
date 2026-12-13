@@ -22,7 +22,7 @@ let listener: any;
     onMessage: { addListener(fn: any) { listener = fn; }, removeListener(fn: any) { if (listener === fn) listener = undefined; } },
     sendMessage: async () => undefined
 } };
-const { EmbeddedVault } = await import('../src/comp/extension/embedded-vault');
+const { EmbeddedVault } = await import('../src/comp/browser/embedded-vault');
 let dispose: (() => void) | undefined;
 afterEach(() => { dispose?.(); callbacks.clear(); open = false; state = 'open'; field.mockClear(); (globalThis as any).location.search = ''; });
 const sender = { id: 'test-extension', url: 'chrome-extension://test-extension/js/background.js' };

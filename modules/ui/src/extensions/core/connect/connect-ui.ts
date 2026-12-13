@@ -3,7 +3,7 @@ import type { EntryModel } from 'models/entry-model';
 import { getSessionAccess } from 'comp/app/session-access';
 import type {
     ProtocolUi, ConnectPrompt, ConnectDecision, SavePrompt, SaveDecision, CreateGroupPrompt
-} from 'core-extensions/connect';
+} from 'vault/extensions/core/connect';
 
 type PromptContent =
     | { kind: 'connect'; input: ConnectPrompt; complete(value: ConnectDecision | null): void }

@@ -11,7 +11,7 @@ import { linkedFilePermission, linkedFileStorage } from 'storage/linked-local-fi
 import { getSessionAccess } from 'comp/app/session-access';
 import type { AppModel } from 'models/app-model';
 import type { FileModel } from 'models/file-model';
-import type { CoreExtension } from 'core-extensions/registry';
+import type { CoreExtension } from 'vault/extensions/core/registry';
 import { t } from '../../../i18n';
 import { allowed, canManageDevices, canPairDevice, clean, eligible } from './host';
 import { runtime } from './runtime';

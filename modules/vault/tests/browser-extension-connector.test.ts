@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, mock, test } from 'bun:test';
 import { Events } from 'framework/events';
-import type { ProtocolAccess } from 'core-extensions/connect/protocol-access';
-import type { ProtocolUi } from 'core-extensions/connect';
+import type { ProtocolAccess } from 'vault/extensions/core/connect/protocol-access';
+import type { ProtocolUi } from 'vault/extensions/core/connect';
 import type { AppModel } from '../src/models/app-model';
 
 const protocol = {
@@ -10,7 +10,7 @@ const protocol = {
     approvals: { identities: [] },
     setClientPermissions: mock(), deleteConnection: mock(), forgetApproval: mock(), forgetLegacyApproval: mock()
 };
-mock.module('core-extensions/connect/protocol-impl', () => ({ ProtocolImpl: protocol }));
+mock.module('vault/extensions/core/connect/protocol-impl', () => ({ ProtocolImpl: protocol }));
 mock.module('util/features', () => ({ Features: { isMac: false } }));
 mock.module('util/logger', () => ({
     Logger: class {
@@ -33,7 +33,7 @@ const access: ProtocolAccess = {
 };
 const model = {} as AppModel;
 const ui = {} as ProtocolUi;
-let connector: typeof import('core-extensions/connect/browser-extension-connector')['BrowserExtensionConnector'];
+let connector: typeof import('vault/extensions/core/connect/browser-extension-connector')['BrowserExtensionConnector'];
 
 beforeEach(async () => {
     Object.defineProperties(globalThis, {
@@ -42,7 +42,7 @@ beforeEach(async () => {
         localStorage: { configurable: true, value: {} },
         postMessage: { configurable: true, value: postMessage }
     });
-    connector = (await import('core-extensions/connect/browser-extension-connector')).BrowserExtensionConnector;
+    connector = (await import('vault/extensions/core/connect/browser-extension-connector')).BrowserExtensionConnector;
     for (const fn of [protocol.init, protocol.cleanup, listenerAdds, listenerRemoves, postMessage, unsubscribe]) fn.mockClear();
 });
 
@@ -55,7 +55,7 @@ afterEach(() => {
 });
 
 test('the public server binds access to the supplied model and releases it on disposal', async () => {
-    const { startConnectServer } = await import('core-extensions/connect');
+    const { startConnectServer } = await import('vault/extensions/core/connect');
     let open = false;
     const app = { files: { hasOpenFiles: () => open } } as unknown as AppModel;
     const before = Events.listenerCount('file-opened');
@@ -70,7 +70,7 @@ test('the public server binds access to the supplied model and releases it on di
 });
 
 test('session management follows the active protocol without starting the server', async () => {
-    const { createExtensionSessionsApi } = await import('core-extensions/connect');
+    const { createExtensionSessionsApi } = await import('vault/extensions/core/connect');
     const app = { files: [] } as unknown as AppModel;
     const api = createExtensionSessionsApi(app);
     const changed = mock();

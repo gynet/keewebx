@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { authChallenge, authDenied, authFailure, authUnreachable, browserAuth, browserSession, sessionPolicy } from '../src/core-extensions/authentication';
+import { authChallenge, authDenied, authFailure, authUnreachable, browserAuth, browserSession, sessionPolicy } from '../src/extensions/core/authentication';
 
 const resource = new URL('https://dav.example.com:8443/dav/private.kdbx?discard=token');
 const profile = { type: 'browser-session', version: 1, loginUrl: 'https://dav.example.com:8443/login' };

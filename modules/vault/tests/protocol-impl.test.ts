@@ -3,13 +3,13 @@ import { box as naclBox } from 'tweetnacl';
 import type { AppModel } from 'models/app-model';
 import type { EntryModel } from 'models/entry-model';
 import { Timeouts } from 'const/timeouts';
-import type { ProtocolUi } from 'core-extensions/connect';
+import type { ProtocolUi } from 'vault/extensions/core/connect';
 
 /**
  * Protocol-impl integration tests.
  *
  * These exercise the KeePassXC-Browser NaCl box protocol implemented in
- * modules/vault/src/core-extensions/connect/protocol-impl.ts:
+ * modules/vault/src/extensions/core/connect/protocol-impl.ts:
  *
  *   - Curve25519 key exchange (change-public-keys handshake)
  *   - XSalsa20 + Poly1305 encrypted request/response via tweetnacl.box
@@ -78,10 +78,10 @@ mock.module('models/app-settings-model', () => ({
 // Shared ranking detects browser collation at module load; no DOM is needed.
 const previousWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
 if (!previousWindow) Object.defineProperty(globalThis, 'window', { value: {}, configurable: true });
-const protocolModule = await import('core-extensions/connect/protocol-impl');
+const protocolModule = await import('vault/extensions/core/connect/protocol-impl');
 if (!previousWindow) Reflect.deleteProperty(globalThis, 'window');
 const { ProtocolImpl } = protocolModule;
-const { createSessionProtocolAccess } = await import('core-extensions/connect/protocol-access');
+const { createSessionProtocolAccess } = await import('vault/extensions/core/connect/protocol-access');
 const { getSessionAccess } = await import('../src/comp/app/session-access');
 const { Events } = await import('framework/events');
 const { SettingsStore } = await import('comp/settings/settings-store');
@@ -1074,7 +1074,7 @@ describe('ProtocolImpl — explicit UI decisions', () => {
     });
 
     test('Classic facade and shared import expose one engine, and init requires UI', async () => {
-        const shared = await import('core-extensions/connect/protocol-impl');
+        const shared = await import('vault/extensions/core/connect/protocol-impl');
         expect(shared.ProtocolImpl).toBe(ProtocolImpl);
         const { model } = fixture();
         expect(() => ProtocolImpl.init({ appModel: model, logger, sendEvent() {} } as Parameters<typeof ProtocolImpl.init>[0]))
@@ -1400,7 +1400,7 @@ describe('ProtocolImpl — explicit UI decisions', () => {
 
 describe('extension transport lifecycle', () => {
     const realProtocol = { ...ProtocolImpl };
-    let connector: typeof import('core-extensions/connect/browser-extension-connector').BrowserExtensionConnector;
+    let connector: typeof import('vault/extensions/core/connect/browser-extension-connector').BrowserExtensionConnector;
     let originalGlobals: Map<string, PropertyDescriptor | undefined>;
     const listeners = new Set<unknown>();
     const fakeWindow = { location: { origin: 'https://vault.example' },
@@ -1426,7 +1426,7 @@ describe('extension transport lifecycle', () => {
             navigator: { platform: '', userAgent: '' }, screen: { width: 1280 } })) {
             Object.defineProperty(globalThis, name, { value, configurable: true });
         }
-        connector = (await import('core-extensions/connect/browser-extension-connector')).BrowserExtensionConnector;
+        connector = (await import('vault/extensions/core/connect/browser-extension-connector')).BrowserExtensionConnector;
         init = spyOn(ProtocolImpl, 'init').mockImplementation(() => {});
         cleanup = spyOn(ProtocolImpl, 'cleanup').mockImplementation(() => {});
         handle = spyOn(ProtocolImpl, 'handleRequest').mockImplementation(async () => ({ action: 'get-logins', message: 'ciphertext' }));
@@ -1597,7 +1597,7 @@ describe('extension transport lifecycle', () => {
         expect(posted.mock.calls[1][0]).toMatchObject({ action: 'database-unlocked', kwConnection: 'current-port' });
     });
     test('competing AppBridge instances fail promptly and can rebind with a fresh handshake', async () => {
-        const { AppBridge } = await import('../../extension/userscript/src/app-bridge');
+        const { AppBridge } = await import('../../client-extension/userscript/src/app-bridge');
         const bridgeListeners = new Set<(event: MessageEvent) => void>();
         const previous = new Map(['addEventListener', 'removeEventListener'].map(name =>
             [name, Object.getOwnPropertyDescriptor(globalThis, name)]));

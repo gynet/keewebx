@@ -1,5 +1,5 @@
 import { t } from '../../../i18n';
-import { authChallenge, authDenied, authInvalid } from 'core-extensions/authentication';
+import { authChallenge, authDenied, authInvalid } from 'vault/extensions/core/authentication';
 
 /** Browsers intentionally cannot distinguish CORS, TLS and network failures. */
 export function webDavError(message: string, protectedServer = false): string {

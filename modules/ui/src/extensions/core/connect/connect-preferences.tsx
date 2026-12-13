@@ -20,7 +20,7 @@ export function ExtensionPreferences({ enabled }: { enabled: boolean }) {
         <details class="preference-help">
             <summary>{t('Install and connect KeeWebX Connect')}</summary>
             <p>{t('Download the extension package for your browser from KeeWebX releases. Store listings are not available yet.')}</p>
-            <p><a href={Links.Releases} target="_blank" rel="noopener noreferrer">{t('Extension downloads')}</a> · <a href={`${Links.Repo}/tree/master/modules/extension#installation`} target="_blank" rel="noopener noreferrer">{t('Extension installation guide')}</a></p>
+            <p><a href={Links.Releases} target="_blank" rel="noopener noreferrer">{t('Extension downloads')}</a> · <a href={`${Links.Repo}/tree/master/modules/client-extension#installation`} target="_blank" rel="noopener noreferrer">{t('Extension installation guide')}</a></p>
             <label class="vault-form__field">{t('Browser')}<select class="input" value={family} onChange={event => setFamily(event.currentTarget.value as Family)}>
                 <option value="chrome">Chrome / Chromium</option><option value="edge">Microsoft Edge</option>
                 <option value="firefox">Firefox</option><option value="other">{t('Other browser')}</option>
@@ -39,7 +39,7 @@ export function ExtensionPreferences({ enabled }: { enabled: boolean }) {
         <details class="preference-help">
             <summary>{t('iOS Safari with Userscripts (experimental)')}</summary>
             <p>{t('Install the Userscripts app, open the Connect userscript link below in Safari, then choose Tap to Install in the Userscripts extension menu. Keep the filename keewebx-connect.user.js and only one enabled Connect script. Disable old connection probes and allow Userscripts on KeeWebX and your login websites.')}</p>
-            <p><a href={connectInstallerUrl(location.origin, __KEEWEBX_CONNECT_INSTALLER_VERSION__)} target="_blank" rel="noopener noreferrer">{t('Download Connect userscript')}</a> · <a href={`${Links.Repo}/tree/master/modules/extension/userscript#readme`} target="_blank" rel="noopener noreferrer">{t('Userscripts setup guide')}</a></p>
+            <p><a href={connectInstallerUrl(location.origin, __KEEWEBX_CONNECT_INSTALLER_VERSION__)} target="_blank" rel="noopener noreferrer">{t('Download Connect userscript')}</a> · <a href={`${Links.Repo}/tree/master/modules/client-extension/userscript#readme`} target="_blank" rel="noopener noreferrer">{t('Userscripts setup guide')}</a></p>
             <ol>
                 <li>{t('In the KeeWebX tab you want to use, unlock a database, open KeeWebX Connect, choose Authorize Connect and select Allow for account listing once. All login websites then use this tab.')}</li>
                 <li>{t('On a login website, focus a login field and tap the key. The first connection on each page opens a temporary page that closes after connecting the website to your existing app. The website then verifies the app before showing accounts. Further requests on the same page reuse the connection; other websites reuse the authorization. Select an account to fill; forms are not submitted automatically.')}</li>

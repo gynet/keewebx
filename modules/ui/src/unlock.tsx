@@ -27,7 +27,7 @@ import { readStartLink } from './start-link';
 import { StartTools } from './start-tools';
 import { removeRecent } from './recent-removal';
 import { webDavAddress } from 'comp/app/webdav-address';
-import type { BrowserAuth } from 'core-extensions/authentication';
+import type { BrowserAuth } from 'vault/extensions/core/authentication';
 import { savedAuth, SignInLinks, useWebDavFields } from './extensions/core/webdav/browser-auth';
 import { webDavError } from './extensions/core/webdav/webdav-error';
 import { WebDavConnectionHelp } from './extensions/core/webdav/webdav-connection-help';

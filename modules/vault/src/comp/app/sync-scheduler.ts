@@ -13,7 +13,7 @@ import {
     linkedFileMissing, linkedFilePermission, linkedFileStorage
 } from 'storage/linked-local-file';
 import { webDavMoveRejected } from 'storage/webdav-errors';
-import { authFailure } from 'core-extensions/authentication';
+import { authFailure } from 'vault/extensions/core/authentication';
 import { windowMessageTargetOrigin } from 'util/window-message-origin';
 
 export type SyncState = 'saved' | 'pending' | 'syncing' | 'offline' | 'error';

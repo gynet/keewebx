@@ -1,7 +1,7 @@
 import type { AppModel } from 'models/app-model';
 import type { FileModel } from 'models/file-model';
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
-import { authFailure, type BrowserAuth } from 'core-extensions/authentication';
+import { authFailure, type BrowserAuth } from 'vault/extensions/core/authentication';
 import { getSessionAccess } from 'comp/app/session-access';
 import { saveVault } from 'comp/app/vault-files';
 import { Storage } from 'storage';

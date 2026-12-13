@@ -1,6 +1,6 @@
 import { useState } from 'preact/hooks';
 import { Icon } from 'ui-kit/mark';
-import { authInvalid, browserAuth, browserSession, type BrowserAuth } from 'core-extensions/authentication';
+import { authInvalid, browserAuth, browserSession, type BrowserAuth } from 'vault/extensions/core/authentication';
 import { webDavAddress } from 'comp/app/webdav-address';
 import { t } from '../../../i18n';
 import './browser-auth.css';

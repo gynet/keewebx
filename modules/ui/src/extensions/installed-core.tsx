@@ -1,12 +1,11 @@
 import { Icon } from 'ui-kit/mark';
 import { RuntimeInfo } from 'const/runtime-info';
 import { canOpenProvider } from 'comp/app/vault-policy';
-import { coreStorageExtensions } from 'core-extensions/storage';
+import { coreStorageExtensions } from 'vault/extensions/core/storage';
 import type { AppModel } from 'models/app-model';
 import { linkedFileStorage } from 'storage/linked-local-file';
 import { t } from '../i18n';
-import { coreConnectExtension, type BrowserConnectionControl, type ExtensionSessionsApi } from './core/connect/connect';
-import { CoreConnectSettings } from './core/connect/connect-settings';
+import { coreConnectExtension, CoreConnectSettings, type BrowserConnectionControl, type ExtensionSessionsApi } from './core/connect';
 import { canLinkLocalFile } from './core/linked-local-file/local-file-link';
 import { LinkedLocalFileSettings } from './core/linked-local-file/local-file-settings';
 import { coreThemeExtensions } from './core/themes/palettes';

@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { AppSettingsModel } from 'models/app-settings-model';
 import { Icon } from 'ui-kit/mark';
 import { t } from './i18n';
+import { coreConnectExtension } from './extensions/core/connect';
 import { ThemeSelect } from './extensions/core/themes/theme';
 import { ClipboardLockSetting } from './clipboard-lock-setting';
 import type { FileModel } from 'models/file-model';
@@ -149,7 +150,7 @@ export function Settings({ onBack, model, onExtensions, hidden, initialSection =
                     <h2 class="group-title">{t('Browser extension access')}</h2>
                     <div class="cardlist">
                         <button type="button" class="cardlist__row settings__shortcut"
-                            onClick={event => onExtensions('core.connect', event.currentTarget)}>
+                            onClick={event => onExtensions(coreConnectExtension.id, event.currentTarget)}>
                             <span>KeeWebX Connect</span><Icon name="browser" size={18} />
                         </button>
                     </div>

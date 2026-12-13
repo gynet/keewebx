@@ -16,7 +16,7 @@ import { entryFieldText, listEntries, summarizeEntry } from 'comp/app/entry-list
 import { IdleTracker } from 'comp/browser/idle-tracker';
 import { UrlFormat } from 'util/formatting/url-format';
 import { webDavAddress } from './webdav-address';
-import { browserAuth } from 'core-extensions/authentication';
+import { browserAuth } from 'vault/extensions/core/authentication';
 import { getSessionAccess } from './session-access';
 import { Timeouts } from 'const/timeouts';
 import { clipboardExpiry } from 'comp/browser/clipboard-expiry';

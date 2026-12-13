@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test';
 import { sign } from 'tweetnacl';
 import type { AppModel } from 'models/app-model';
-import type { ProtocolUi } from 'core-extensions/connect';
-import type { ConnectionInfo, ProtocolRequest, ProtocolResponse } from 'core-extensions/connect/protocol-impl';
-import type { KeeWebConnectResponse } from '../../extension/src/background/protocol/types';
+import type { ProtocolUi } from 'vault/extensions/core/connect';
+import type { ConnectionInfo, ProtocolRequest, ProtocolResponse } from 'vault/extensions/core/connect/protocol-impl';
+import type { KeeWebConnectResponse } from '../../client-extension/src/background/protocol/types';
 
 // The vault test runner starts each spec in its own process. Only App dependencies
 // are replaced: matching, listing, handles, access policy and both NaCl protocol
@@ -24,11 +24,11 @@ mock.module('util/locale', () => ({ Locale: {
 // during import; the protocol itself does not need a DOM.
 const previousWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
 if (!previousWindow) Object.defineProperty(globalThis, 'window', { value: {}, configurable: true });
-const { ProtocolImpl: appProtocol } = await import('core-extensions/connect/protocol-impl');
-const { createSessionProtocolAccess } = await import('core-extensions/connect/protocol-access');
+const { ProtocolImpl: appProtocol } = await import('vault/extensions/core/connect/protocol-impl');
+const { createSessionProtocolAccess } = await import('vault/extensions/core/connect/protocol-access');
 const { Model } = await import('framework/model');
 if (!previousWindow) Reflect.deleteProperty(globalThis, 'window');
-const { ProtocolImpl: ClientProtocol } = await import('../../extension/src/background/protocol/protocol-impl');
+const { ProtocolImpl: ClientProtocol } = await import('../../client-extension/src/background/protocol/protocol-impl');
 const kdbx = await import('kdbxweb');
 
 class FixtureEntry extends Model {}

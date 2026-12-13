@@ -61,13 +61,15 @@ export default defineConfig({
     {
       // Extension E2E — loads the built KeeWebX Connect extension as
       // unpacked and drives it via chrome.* APIs from the test. Needs
-      // `cd modules/extension && bun run build-chrome` first. Does NOT
+      // `cd modules/client-extension && bun run build-chrome` first. Does NOT
       // use the top-level webServer because the tests launch their own
       // persistent Chromium context with --load-extension, which is
       // incompatible with the headless webServer-driven projects above.
-      // See e2e/extension/*.spec.ts.
+      // See e2e/client-extension/*.spec.ts.
       name: 'extension',
-      testDir: './e2e/extension',
+      testDir: './e2e/client-extension',
+      // The command client uses its own fixture build and Playwright config.
+      testIgnore: '**/command-client/**',
       use: {
         ...devices['Desktop Chrome'],
       },

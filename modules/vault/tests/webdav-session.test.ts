@@ -1,5 +1,5 @@
 import { afterAll, afterEach, expect, test } from 'bun:test';
-import { authChallenge, authInvalid, authUnreachable } from '../src/core-extensions/authentication';
+import { authChallenge, authInvalid, authUnreachable } from '../src/extensions/core/authentication';
 
 const originals = ['window', 'location', 'fetch'].map(key =>
     [key, Object.getOwnPropertyDescriptor(globalThis, key)] as const);

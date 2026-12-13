@@ -3,7 +3,7 @@ import { Icon } from 'ui-kit/mark';
 import { RuntimeInfo } from 'const/runtime-info';
 import type { AppModel } from 'models/app-model';
 import { isThemePackCompatible, type ThemePack } from 'extension-contract/theme-pack';
-import type { BrowserConnectionControl, ExtensionSessionsApi } from './core/connect/connect';
+import type { BrowserConnectionControl, ExtensionSessionsApi } from './core/connect';
 import { CoreExtensionSettings, InstalledCoreExtensions, type CoreExtensionId, type ExtensionRoute } from './installed-core';
 import { PromptDialog } from '../prompt-dialog';
 import { t } from '../i18n';

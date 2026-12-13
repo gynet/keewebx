@@ -2,7 +2,7 @@ import { describe, test, expect, mock } from 'bun:test';
 import type { AppModel } from 'models/app-model';
 import { getSessionAccess } from 'comp/app/session-access';
 import { createNewProtocolUi } from '../src/extensions/core/connect/connect-ui';
-import type { ConnectPrompt } from 'core-extensions/connect';
+import type { ConnectPrompt } from 'vault/extensions/core/connect';
 
 const input: ConnectPrompt = {
     extensionName: 'Test extension', identityVerified: true,

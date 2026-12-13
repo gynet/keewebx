@@ -6,7 +6,7 @@ import path from 'node:path';
 const require = createRequire(new URL('../modules/ui/package.json', import.meta.url));
 const ts: typeof import('../modules/ui/node_modules/typescript') = require('typescript');
 const root = path.resolve(import.meta.dir, '..');
-const packages = ['ui', 'vault', 'ui-kit', 'db', 'diagnostics', 'extension-contract', 'extension-sdk'] as const;
+const packages = ['ui', 'vault', 'ui-kit', 'db', 'diagnostics', 'extension-contract', 'extension-sdk', 'client-extension'] as const;
 type Package = typeof packages[number];
 const allowed: Record<Package, readonly Package[]> = {
     ui: ['ui', 'vault', 'ui-kit', 'db', 'extension-contract'],
@@ -15,11 +15,15 @@ const allowed: Record<Package, readonly Package[]> = {
     db: ['db'],
     diagnostics: ['diagnostics'],
     'extension-contract': ['extension-contract'],
-    'extension-sdk': ['extension-sdk', 'extension-contract']
+    'extension-sdk': ['extension-sdk', 'extension-contract'],
+    'client-extension': ['client-extension', 'ui-kit', 'diagnostics', 'extension-contract']
 };
 
 function owner(file: string): Package | undefined {
-    return packages.find((name) => file.startsWith(path.join(root, 'modules', name) + path.sep));
+    return packages.find((name) => {
+        const directory = path.join(root, 'modules', name);
+        return file === directory || file.startsWith(directory + path.sep);
+    });
 }
 
 function files(directory: string): string[] {
@@ -31,33 +35,51 @@ function files(directory: string): string[] {
 }
 
 const internalAliases = new Set([
-    'app', 'boot', 'collections', 'comp', 'const', 'core-extensions', 'extension-contract', 'framework', 'hbs-helpers',
+    'app', 'boot', 'collections', 'comp', 'const', 'extension-contract', 'framework', 'hbs-helpers',
     'hooks', 'locales', 'models', 'presenters', 'storage', 'templates', 'ui-kit',
-    'util', 'views'
+    'util', 'vault', 'views'
 ]);
 
 function literal(node: import('../modules/ui/node_modules/typescript').Node): string | undefined {
     return ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node) ? node.text : undefined;
 }
 
-function assetTarget(specifier: string): Package | undefined {
+function unresolvedTargetFile(specifier: string, file: string): string | undefined {
+    if (specifier.startsWith('.')) return path.resolve(path.dirname(file), specifier);
+    if (specifier.startsWith('@keewebx/')) return path.resolve(root, 'modules', specifier.slice('@keewebx/'.length));
     const candidate = specifier.startsWith('ui-kit/')
         ? path.resolve(root, 'modules/ui-kit/src', specifier.slice('ui-kit/'.length))
         : undefined;
-    return candidate && existsSync(candidate) ? owner(realpathSync(candidate)) : undefined;
+    return candidate && existsSync(candidate) ? realpathSync(candidate) : undefined;
+}
+
+const connectDirectories = ['ui', 'vault'].map((name) =>
+    path.join(root, 'modules', name, 'src', 'extensions', 'core', 'connect') + path.sep
+);
+
+function importsConnectImplementation(file: string, targetFile: string): boolean {
+    return connectDirectories.some((directory) =>
+        targetFile.startsWith(directory) && targetFile !== path.join(directory, 'index.ts') &&
+        !file.startsWith(directory)
+    );
 }
 
 let errors = 0;
 let checked = 0;
 for (const name of packages) {
     const directory = path.join(root, 'modules', name);
+    checkSource(name, directory);
+    if (name === 'client-extension') checkSource(name, path.join(directory, 'userscript'));
+}
+
+function checkSource(name: Package, directory: string) {
     const source = path.join(directory, name === 'db' ? 'lib' : 'src');
     let options: import('../modules/ui/node_modules/typescript').CompilerOptions = {};
     if (name !== 'ui-kit' && name !== 'diagnostics') {
         const configPath = path.join(directory, 'tsconfig.json');
         const config = ts.readConfigFile(configPath, ts.sys.readFile);
         if (config.error) throw new Error(ts.flattenDiagnosticMessageText(config.error.messageText, '\n'));
-        options = ts.parseJsonConfigFileContent(config.config, ts.sys, directory).options;
+        options = ts.parseJsonConfigFileContent(config.config, ts.sys, directory, undefined, configPath).options;
     }
     for (const file of files(source)) {
         const ast = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true);
@@ -78,15 +100,19 @@ for (const name of packages) {
             if (specifier) {
                 checked++;
                 const resolved = ts.resolveModuleName(specifier, file, options, ts.sys).resolvedModule;
-                const target = resolved ? owner(realpathSync(resolved.resolvedFileName)) : assetTarget(specifier) || (
-                    specifier.startsWith('.') ? owner(path.resolve(path.dirname(file), specifier)) :
-                        specifier === 'kdbxweb' ? 'db' :
-                            packages.find((pkg) => specifier === `@keewebx/${pkg}` || specifier.startsWith(`@keewebx/${pkg}/`)));
+                const targetFile = resolved ? realpathSync(resolved.resolvedFileName) : unresolvedTargetFile(specifier, file);
+                const target = targetFile ? owner(targetFile) : specifier === 'kdbxweb' ? 'db' : undefined;
                 const unresolvedInternal = !resolved && !target &&
                     (internalAliases.has(specifier.split('/')[0]) || specifier.startsWith('@keewebx/'));
-                if ((target && !allowed[name].includes(target)) || unresolvedInternal) {
+                let error: string | undefined;
+                if (unresolvedInternal) error = 'Unresolved internal import';
+                else if (target && !allowed[name].includes(target)) error = `${name} must not import ${target}`;
+                else if (targetFile && importsConnectImplementation(file, targetFile)) {
+                    error = 'Import Connect through its public index.ts';
+                }
+                if (error) {
                     const line = ast.getLineAndCharacterOfPosition(node.getStart(ast)).line + 1;
-                    console.error(`${path.relative(root, file)}:${line}: ${unresolvedInternal ? 'Unresolved internal import' : `${name} must not import ${target}`} (${specifier})`);
+                    console.error(`${path.relative(root, file)}:${line}: ${error} (${specifier})`);
                     errors++;
                 }
             }
@@ -95,5 +121,6 @@ for (const name of packages) {
         visit(ast);
     }
 }
+
 if (errors) process.exit(1);
 console.log(`Package boundaries passed (${checked} imports checked).`);

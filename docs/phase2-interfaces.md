@@ -11,9 +11,9 @@ All types below assume TypeScript strict mode (no implicit any, no `@ts-ignore`)
 
 ## 1. Core ↔ Extension protocol (Feature B runtime)
 
-The extension background SW already talks to the core web app via an encrypted NaCl channel (see `modules/extension/src/background/protocol/protocol-impl.ts`). We add four verbs to that channel. They are transport-agnostic; the encryption + nonce layer is unchanged.
+The extension background SW already talks to the core web app via an encrypted NaCl channel (see `modules/client-extension/src/background/protocol/protocol-impl.ts`). We add four verbs to that channel. They are transport-agnostic; the encryption + nonce layer is unchanged.
 
-All types live in **`modules/extension/src/background/protocol/types.ts`** (extension side) and mirrored in **`modules/vault/src/core-extensions/connect/protocol-impl.ts`** (core side).
+All types live in **`modules/client-extension/src/background/protocol/types.ts`** (extension side) and mirrored in **`modules/vault/src/extensions/core/connect/protocol-impl.ts`** (core side).
 
 ```ts
 // --- passkey-create-entry ---
@@ -219,7 +219,7 @@ export interface FileInfoPasskeyFields {
 ## 4. Extension-internal API (Feature B, new)
 
 ```ts
-// modules/extension/src/background/passkey/passkey-crypto.ts
+// modules/client-extension/src/background/passkey/passkey-crypto.ts
 
 export interface GeneratedPasskeyKeypair {
     credentialId: Uint8Array;        // 32 random bytes
@@ -255,7 +255,7 @@ export function encodeAttestationObjectNone(authData: Uint8Array): Uint8Array;
 ```
 
 ```ts
-// modules/extension/src/content/passkey-shim.ts (MAIN world, interface only)
+// modules/client-extension/src/content/passkey-shim.ts (MAIN world, interface only)
 
 // Installed once at document_start. Overrides navigator.credentials.create and .get.
 // No export surface — side-effect module.
@@ -307,7 +307,7 @@ export type PasskeyShimResponse =
 
 **Unit-test contract for `encodeAuthenticatorData`:** against WebAuthn spec test vectors (the spec has informative examples in §6.1 — encode them and byte-compare).
 
-**Integration contract for the protocol verbs:** a contract test in `e2e/extension/passkey-protocol-contract.spec.ts` that:
+**Integration contract for the protocol verbs:** a contract test in `e2e/client-extension/passkey-protocol-contract.spec.ts` that:
 1. Boots core with a synthetic vault.
 2. Boots extension SW.
 3. Dispatches each verb directly (skipping the shim) with fixture payloads.
@@ -330,4 +330,4 @@ This contract test is the single source of truth for "does core and extension st
 ## 7. Out of band
 
 - **NaCl session renegotiation:** unchanged from Phase 1. All 4 new verbs travel the existing encrypted channel. Stale-session handling (the 2026-04 extension-reconnect note in memory) applies unchanged — if the extension's session keys are stale after a core redeploy, the passkey verbs fail the same way autofill does, and the same reconnect flow applies.
-- **Cross-package imports:** none. Core does not import from extension; extension does not import from core. Both import types from `modules/extension/src/background/protocol/types.ts` via workspace linking (core side adds a type-only import of that file). This mirrors the existing autofill protocol split.
+- **Cross-package imports:** none. Core does not import from extension; extension does not import from core. Both import types from `modules/client-extension/src/background/protocol/types.ts` via workspace linking (core side adds a type-only import of that file). This mirrors the existing autofill protocol split.

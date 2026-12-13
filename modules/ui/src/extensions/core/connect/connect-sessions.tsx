@@ -1,12 +1,12 @@
 import { useLayoutEffect, useMemo, useState } from 'preact/hooks';
 import type { AppModel } from 'models/app-model';
-import { createExtensionSessionsApi, type ClientPermissions, type ExtensionSession, type ExtensionSessionsApi } from 'core-extensions/connect';
+import { createExtensionSessionsApi, type ClientPermissions, type ExtensionSession, type ExtensionSessionsApi } from 'vault/extensions/core/connect';
 import { getSessionAccess } from 'comp/app/session-access';
 import { Icon } from 'ui-kit/mark';
 import { PromptDialog } from '../../../prompt-dialog';
 import { t } from '../../../i18n';
 
-export type { ExtensionSession, ExtensionApprovals, ExtensionSessionsApi } from 'core-extensions/connect';
+export type { ExtensionSession, ExtensionSessionsApi } from 'vault/extensions/core/connect';
 
 export function ExtensionSessions({ model, api: providedApi, onBack }: {
     model: AppModel; api?: ExtensionSessionsApi; onBack?(): void;

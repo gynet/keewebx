@@ -24,7 +24,7 @@ const offlineEnabled = !process.env.KEEWEBX_STORAGE_NAMESPACE;
 const vaultDir = path.join(rootDir, '../vault');
 const pkg = require('./package.json');
 const extraSource = process.env.KEEWEBX_EXTRA_SOURCE_DIR;
-const connectInstaller = fs.readFileSync(path.join(rootDir, '../extension/userscript/keewebx-connect.user.js'), 'utf8');
+const connectInstaller = fs.readFileSync(path.join(rootDir, '../client-extension/userscript/keewebx-connect.user.js'), 'utf8');
 const connectInstallerVersion = /^\/\/ @version\s+(\d+\.\d+\.\d+)$/m.exec(connectInstaller)?.[1];
 if (!connectInstallerVersion) throw new Error('The Connect userscript is missing its version');
 const gitSha = process.env.GITHUB_SHA || process.env.GIT_SHA || (() => {
@@ -70,6 +70,7 @@ module.exports = (env, argv) => {
             ],
             alias: {
                 app: path.join(rootDir, 'src'),
+                'vault/extensions': path.join(vaultDir, 'src/extensions'),
                 'ui-kit': path.join(rootDir, '../ui-kit/src'),
                 'extension-contract': path.join(rootDir, '../extension-contract/src'),
                 boot: path.join(rootDir, '../vault/src/boot.ts'),

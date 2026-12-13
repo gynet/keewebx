@@ -157,7 +157,7 @@ PRF at `navigator.credentials.create()` time is a **capability probe**: the brow
 ### Primitives used (all already in deps)
 
 - WebCrypto `SubtleCrypto` — HKDF, SHA-256, AES-GCM.
-- tweetnacl — already in `modules/extension`; available if we decide on ChaCha20-Poly1305.
+- tweetnacl — already in `modules/client-extension`; available if we decide on ChaCha20-Poly1305.
 - hash-wasm (Argon2) — not strictly needed here (PRF is the source of entropy), but noted for completeness.
 
 We **do not introduce new crypto libraries**. No new dependencies.

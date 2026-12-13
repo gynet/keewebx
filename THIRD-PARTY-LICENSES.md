@@ -22,7 +22,7 @@ Production dependencies bundled into the KeeWebX app and browser extension. Each
 | [trystero](https://github.com/dmotz/trystero) | 0.27.0 | MIT | ui | Copyright (c) 2021 Dan Motzenbecker |
 | [tweetnacl](https://github.com/dchest/tweetnacl-js) | 1.0.3 | Unlicense | vault, extension | In jurisdictions that recognize copyright laws, the author or authors |
 
-KeeWebX is forked from [KeeWeb](https://github.com/keeweb/keeweb) by Antelle (MIT). `modules/db` is forked from [kdbxweb](https://github.com/keeweb/kdbxweb) (MIT) and `modules/extension` from [KeeWeb Connect](https://github.com/keeweb/keeweb-connect) (MIT); their original notices are kept in each package's LICENSE file.
+KeeWebX is forked from [KeeWeb](https://github.com/keeweb/keeweb) by Antelle (MIT). `modules/db` is forked from [kdbxweb](https://github.com/keeweb/kdbxweb) (MIT) and `modules/client-extension` from [KeeWeb Connect](https://github.com/keeweb/keeweb-connect) (MIT); their original notices are kept in each package's LICENSE file.
 
 ## Demo vault icons
 

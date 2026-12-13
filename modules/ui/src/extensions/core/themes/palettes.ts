@@ -1,4 +1,4 @@
-import { defineCoreExtensions, type CoreExtension } from 'core-extensions/registry';
+import { defineCoreExtensions, type CoreExtension } from 'vault/extensions/core/registry';
 
 type Colors = readonly [
     background: string, text: string, muted: string, accent: string, accentText: string, error: string

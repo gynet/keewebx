@@ -1,5 +1,5 @@
 import { StorageCache } from 'storage/impl/storage-cache';
-import { createCoreStorageAdapters } from 'core-extensions/storage';
+import { createCoreStorageAdapters } from 'vault/extensions/core/storage';
 import { getRegisteredStorages } from 'hooks/data-registry';
 import { createStorageRegistry } from './registry';
 

@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { AppModel } from 'models/app-model';
 import { getSessionAccess } from 'comp/app/session-access';
-import { createExtensionSessionsApi, startConnectServer } from 'core-extensions/connect';
-import type { CoreExtension } from 'core-extensions/registry';
+import { createExtensionSessionsApi, startConnectServer } from 'vault/extensions/core/connect';
+import type { CoreExtension } from 'vault/extensions/core/registry';
 import { Events } from 'framework/events';
 import { SettingsStore } from 'comp/settings/settings-store';
 import { storageKey } from 'comp/settings/storage-namespace';
@@ -130,6 +130,3 @@ export function useCoreConnect(model: AppModel, showUnlockView: () => void) {
         }
     };
 }
-
-export { NewProtocolUiHost } from './connect-prompts';
-export type { ExtensionSessionsApi } from 'core-extensions/connect';

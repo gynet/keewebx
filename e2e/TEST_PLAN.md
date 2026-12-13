@@ -115,7 +115,7 @@ Tests are organized by component and run via Playwright (`bun run test:e2e`).
 
 ---
 
-## Extension (`e2e/extension/`)
+## Extension (`e2e/client-extension/`)
 
 Requires loading the built extension in a Chromium browser context.
 
@@ -193,7 +193,7 @@ bun run test:e2e
 bunx playwright test e2e/core/
 
 # Extension only (requires built extension)
-bunx playwright test e2e/extension/
+bunx playwright test e2e/client-extension/
 
 # Integration only
 bunx playwright test e2e/integration/

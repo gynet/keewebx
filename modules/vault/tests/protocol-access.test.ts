@@ -4,7 +4,7 @@ import type { AppModel } from '../src/models/app-model';
 import type { FileModel } from '../src/models/file-model';
 import { Events } from '../src/framework/events';
 import { getSessionAccess } from '../src/comp/app/session-access';
-import { createSessionProtocolAccess } from 'core-extensions/connect/protocol-access';
+import { createSessionProtocolAccess } from 'vault/extensions/core/connect/protocol-access';
 
 async function fixture() {
     const credentials = new Credentials(ProtectedValue.fromString('master'));

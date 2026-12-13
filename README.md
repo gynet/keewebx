@@ -91,9 +91,9 @@ Cross-site sync depends on your browser’s cookie policy and your server’s CO
 
 [KeeWebX Connect releases](https://github.com/gynet/keewebx/releases) provide browser autofill. Choose the app location in the extension, open and unlock a vault, then approve the connection in KeeWebX. Access can be limited to selected vaults and revoked from the app's extension settings.
 
-For Chrome, Edge and Firefox, follow the [extension setup guide](modules/extension/README.md#connect-to-the-web-app). Use `https://keewebx.app/app` for the hosted app; replace old `/preview/` addresses. Setup and troubleshooting are also available in the extension's options, including before a connection succeeds.
+For Chrome, Edge and Firefox, follow the [extension setup guide](modules/client-extension/README.md#connect-to-the-web-app). Use `https://keewebx.app/app` for the hosted app; replace old `/preview/` addresses. Setup and troubleshooting are also available in the extension's options, including before a connection succeeds.
 
-For **iOS Safari with Userscripts**, install the experimental [KeeWebX Connect userscript](modules/extension/userscript/README.md) and authorize your unlocked app once. Tap the key beside a login field and select an account, or enable single-match fill. The script first contacts the authorized App through the manager's local storage. If a local request fails, retry to use a temporary page that hands off a direct MessagePort and closes. Keep the App open so it can handle requests.
+For **iOS Safari with Userscripts**, install the experimental [KeeWebX Connect userscript](modules/client-extension/userscript/README.md) and authorize your unlocked app once. Tap the key beside a login field and select an account, or enable single-match fill. The script first contacts the authorized App through the manager's local storage. If a local request fails, retry to use a temporary page that hands off a direct MessagePort and closes. Keep the App open so it can handle requests.
 
 ## Development
 
@@ -113,7 +113,7 @@ The build writes the app to `dist/`. Serve that directory or run `bun run dev` t
 | `modules/ui-kit` | Shared presentation helpers |
 | `modules/vault` | Vault models, storage, synchronization and application services |
 | `modules/db` | KDBX database library |
-| `modules/extension` | Browser autofill extension |
+| `modules/client-extension` | Browser autofill extension |
 
 The vault package is independent of the app interface. Browser acceptance covers Chromium and Firefox; individual tests identify browser-specific capability limits.
 

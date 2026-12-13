@@ -26,7 +26,7 @@ import { getRegisteredFileInfoFields } from 'hooks/data-registry';
 import { SyncScheduler } from 'comp/app/sync-scheduler';
 import { getSessionAccess } from 'comp/app/session-access';
 import { canOpenProvider } from 'comp/app/vault-policy';
-import { authFailure } from 'core-extensions/authentication';
+import { authFailure } from 'vault/extensions/core/authentication';
 import { SettingsStore } from 'comp/settings/settings-store';
 import 'util/kdbxweb/protected-value-ex';
 

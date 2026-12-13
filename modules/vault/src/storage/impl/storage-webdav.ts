@@ -3,7 +3,7 @@ import { StorageBase } from 'storage/storage-base';
 import { WebDavTransportError, webDavMoveRejected, webDavWriteNeedsEtag, webDavWriteUnverified } from 'storage/webdav-errors';
 import { IdGenerator } from 'util/generators/id-generator';
 import { Locale } from 'util/locale';
-import { sessionPolicy, authUnreachable, type BrowserAuth } from 'core-extensions/authentication';
+import { sessionPolicy, authUnreachable, type BrowserAuth } from 'vault/extensions/core/authentication';
 import {
     AESGCM_PREFIX,
     encryptWebDavPassword,

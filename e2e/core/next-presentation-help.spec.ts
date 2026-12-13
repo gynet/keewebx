@@ -3,7 +3,7 @@ import { test, expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-const installer = readFileSync(resolve(__dirname, '../../modules/extension/userscript/keewebx-connect.user.js'), 'utf8');
+const installer = readFileSync(resolve(__dirname, '../../modules/client-extension/userscript/keewebx-connect.user.js'), 'utf8');
 const installerVersion = installer.match(/^\/\/ @version\s+(\d+\.\d+\.\d+)$/m)?.[1];
 if (!installerVersion) throw new Error('Userscript installer version is missing');
 
@@ -26,7 +26,7 @@ for (const width of [1280, 320]) test(`extension guidance and diagnostics are us
     await expect(setup.getByRole('link', { name: 'Download Connect userscript', exact: true }))
         .toHaveAttribute('href', `https://keewebx.app/connect-port/keewebx-connect.user.js?v=${installerVersion}`);
     await expect(setup.getByRole('link', { name: 'Userscripts setup guide', exact: true }))
-        .toHaveAttribute('href', 'https://github.com/gynet/keewebx/tree/master/modules/extension/userscript#readme');
+        .toHaveAttribute('href', 'https://github.com/gynet/keewebx/tree/master/modules/client-extension/userscript#readme');
     await expect(setup).toContainText('select Allow for account listing once. All login websites then use this tab.');
     await expect(setup).toContainText('Tap to Install');
     await expect(setup).toContainText('The first connection on each page opens a temporary page');

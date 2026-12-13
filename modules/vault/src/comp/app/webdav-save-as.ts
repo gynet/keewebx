@@ -5,7 +5,7 @@ import { getSessionAccess } from './session-access';
 import { waitForSync } from './vault-files';
 import { credentialChangeVersion } from '../../util/kdbxweb/credential-changes';
 import { webDavAddress } from './webdav-address';
-import type { BrowserAuth } from 'core-extensions/authentication';
+import type { BrowserAuth } from 'vault/extensions/core/authentication';
 
 export function webDavDestination(value: string): string {
     const url = new URL(webDavAddress(value));
