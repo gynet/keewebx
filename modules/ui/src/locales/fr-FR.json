@@ -1450,5 +1450,19 @@
   "CORS configuration": "Configuration CORS",
   "Copy configuration": "Copier la configuration",
   "Server documentation": "Documentation du serveur",
-  "Serve KeeWebX over HTTPS or localhost to get a configuration for its app origin. Local files do not have a unique web origin.": "Servez KeeWebX via HTTPS ou localhost pour obtenir une configuration adaptée à son origine. Les fichiers locaux n’ont pas d’origine web unique."
+  "Serve KeeWebX over HTTPS or localhost to get a configuration for its app origin. Local files do not have a unique web origin.": "Servez KeeWebX via HTTPS ou localhost pour obtenir une configuration adaptée à son origine. Les fichiers locaux n’ont pas d’origine web unique.",
+  "Additional authentication": "Authentification supplémentaire",
+  "Sign-in page": "Page de connexion",
+  "Setup guide": "Guide de configuration",
+  "Sign in again": "Se reconnecter",
+  "Sign in with Cloudflare": "Se connecter avec Cloudflare",
+  "Check and continue": "Vérifier et continuer",
+  "Check and resume sync": "Vérifier et reprendre la synchronisation",
+  "Sign in on the new tab, then return here. If it didn’t open, open the sign-in link manually.": "Connectez-vous dans le nouvel onglet, puis revenez ici. Si l’onglet ne s’ouvre pas, ouvrez le lien de connexion manuellement.",
+  "Use your browser session for this vault. Cross-site cookie restrictions can block access even after sign-in.": "Utilisez la session du navigateur pour ce coffre. Le blocage des cookies tiers peut empêcher l’accès même après la connexion.",
+  "Use an HTTPS sign-in page on the same server and port, without credentials, a query or a fragment.": "Utilisez une page de connexion HTTPS sur le même serveur et le même port, sans identifiants, paramètres ni fragment.",
+  "The server returned a sign-in page. Sign in with Cloudflare and try again.": "Le serveur a renvoyé une page de connexion. Connectez-vous avec Cloudflare et réessayez.",
+  "Access denied. Sign in again, then check file permissions and cross-site cookies.": "Accès refusé. Reconnectez-vous, puis vérifiez les permissions du fichier et les cookies tiers.",
+  "Check your Cloudflare sign-in, cross-site cookies, redirects, CORS and network connection. Try hosting KeeWebX on the same site as WebDAV.": "Vérifiez la connexion Cloudflare, les cookies tiers, les redirections, le CORS et le réseau. Essayez d’héberger KeeWebX sur le même site que WebDAV.",
+  "WebDAV connection verified. Unlock your vault to continue.": "Connexion WebDAV vérifiée. Déverrouillez votre coffre pour continuer."
 }

@@ -1,0 +1,16 @@
+.dav-session {
+    min-width: 0;
+    border-block: 1px solid var(--kx-line);
+    font-size: 13px;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+}
+.dav-session summary { padding-block: 12px; cursor: pointer; }
+.dav-session__choice { display: flex; align-items: center; gap: 8px; min-height: 40px; font-weight: 600; }
+.dav-session__body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding-block: 4px 8px; }
+.dav-session p, .dav-session__links p { margin: 0; color: var(--kx-muted); }
+.dav-session__links { display: flex; align-items: center; flex-wrap: wrap; gap: 0 16px; font-size: 13px; }
+.dav-session__links a { display: inline-flex; align-items: center; gap: 4px; min-height: 40px; text-decoration: none; }
+.dav-session__links a:hover { text-decoration: underline; }
+.dav-session__links p { flex-basis: 100%; }
+.dav-session [role=alert] { color: var(--kx-error); }

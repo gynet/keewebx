@@ -28,6 +28,8 @@ import { readStartLink } from './start-link';
 import { StartTools } from './start-tools';
 import { removeRecent } from './recent-removal';
 import { webDavAddress } from 'comp/app/webdav-address';
+import type { BrowserAuth } from 'core-extensions/authentication';
+import { savedAuth, SignInLinks, useWebDavFields } from './extensions/webdav/browser-auth';
 import { webDavError } from './extensions/webdav/webdav-error';
 import { WebDavConnectionHelp } from './extensions/webdav/webdav-connection-help';
 import { localVaultLocation, vaultLocationIcon } from './vault-location';
@@ -48,8 +50,8 @@ type Pane =
     | { kind: 'import'; file?: File }
     | { kind: 'recent'; file: RecentFile }
     | { kind: 'file'; name: string; data: string; key?: { name: string; data: string } }
-    | { kind: 'webdav'; url?: string }
-    | { kind: 'webdav-unlock'; url: string; user: string; pass: string }
+    | { kind: 'webdav'; url?: string; auth?: BrowserAuth }
+    | { kind: 'webdav-unlock'; url: string; user: string; pass: string; auth?: BrowserAuth }
     | { kind: 'provider'; provider: string }
     | { kind: 'provider-unlock'; provider: string; item: ProviderItem }
     | { kind: 'none' };
@@ -357,7 +359,8 @@ export function Unlock({ model, showForm = true, extensionRequest = false, onCan
                         cancel={() => selectPane({ kind: 'none' })} select={item => selectPane({ kind: 'provider-unlock', provider: pane.provider, item })} />
                     : pane.kind === 'import' ? <div class="card"><ImportVault key={pane.file?.name} initialFile={pane.file} model={model} onDone={onOpened} canImport={canOpen} /></div>
                     : pane.kind === 'create' ? <CreateVault model={model} onCreated={onOpened} onBusyChange={busy => { setCreating(busy); onCreating?.(busy); }} /> : pane.kind === 'webdav' ? (
-                    <WebDavForm initialUrl={pane.url} onNext={(url, user, pass) => selectPane({ kind: 'webdav-unlock', url, user, pass })} />
+                    <WebDavForm initialUrl={pane.url} initialAuth={pane.auth} canCheck={remoteAllowed}
+                        onNext={(url, user, pass, auth) => selectPane({ kind: 'webdav-unlock', url, user, pass, auth })} />
                 ) : pane.kind === 'none' ? (
                     <div class="card">
                         <Mark size={76} />
@@ -366,7 +369,7 @@ export function Unlock({ model, showForm = true, extensionRequest = false, onCan
                     </div>
                 ) : (
                     <UnlockCard key={JSON.stringify(pane)} model={model} pane={pane} canOpen={canOpen} onBusyChange={setUnlocking} onOpened={onOpened} onUnlock={cancelFileRead}
-                        onEditConnection={url => selectPane({ kind: 'webdav', url })}
+                        onEditConnection={(url, auth) => selectPane({ kind: 'webdav', url, auth })}
                         onCancel={() => { cancelFileRead(); setUnlocking(false); setPane({ kind: 'none' }); }} capturePasskeySetup={() => {
                         const intent = setupIntent.current;
                         return (id: string) => { if (setupIntent.current === intent) onPasskeySetup(id); };
@@ -382,7 +385,7 @@ function UnlockCard({ model, pane, onUnlock, onCancel, capturePasskeySetup, canO
     pane: Exclude<Pane, { kind: 'webdav' } | { kind: 'none' } | { kind: 'create' } | { kind: 'import'; file?: File } | { kind: 'provider' }>;
     onBusyChange: (busy: boolean) => void;
     onCancel(): void;
-    onEditConnection(url: string): void;
+    onEditConnection(url: string, auth?: BrowserAuth): void;
     onUnlock(): void; capturePasskeySetup(): (id: string) => void;
     canOpen?(): boolean; onOpened?(): void;
 }) {
@@ -404,6 +407,8 @@ function UnlockCard({ model, pane, onUnlock, onCancel, capturePasskeySetup, canO
     const [setupAfterUnlock, setSetupAfterUnlock] = useState(false);
     const [password, setPassword] = useState('');
     const info = pane.kind === 'recent' ? model.fileInfos.get(pane.file.id) : undefined;
+    const webDavUrl = pane.kind === 'webdav-unlock' ? pane.url : pane.kind === 'recent' && pane.file.storage === 'webdav' ? pane.file.path : undefined;
+    const auth = pane.kind === 'webdav-unlock' ? pane.auth : webDavUrl ? savedAuth(webDavUrl, info?.opts?.auth) : undefined;
     const passkeyAvailable = hasLocalPasskey(info) && canUseLocalPasskeys();
     const [passwordMode, setPasswordMode] = useState(false);
     const passwordVisible = !passkeyAvailable || passwordMode;
@@ -533,7 +538,7 @@ function UnlockCard({ model, pane, onUnlock, onCancel, capturePasskeySetup, canO
                 } else if (pane.kind === 'provider-unlock') {
                     result = await VaultApi.openProvider({ ...pane.item, storage: pane.provider, ...credentials });
                 } else {
-                    result = await VaultApi.openWebDav({ url: pane.url, user: pane.user, pass: pane.pass, ...credentials });
+                    result = await VaultApi.openWebDav({ url: pane.url, user: pane.user, pass: pane.pass, auth, ...credentials });
                 }
                 return (result as { openedFileId?: unknown })?.openedFileId;
             }, setupAfterUnlock ? capturePasskeySetup() : undefined);
@@ -546,8 +551,8 @@ function UnlockCard({ model, pane, onUnlock, onCancel, capturePasskeySetup, canO
             }
             else {
                 const remote = pane.kind === 'webdav-unlock' || (pane.kind === 'recent' && pane.file.storage === 'webdav');
-                setMessage(remote ? webDavError(msg) : `${t(Locale.openErrorDescription)}. ${t('Try again or choose another file.')}`);
-                setConnectionHelpAvailable(remote && err instanceof WebDavTransportError && err.possibleCors);
+                setMessage(remote ? webDavError(msg, !!auth) : `${t(Locale.openErrorDescription)}. ${t('Try again or choose another file.')}`);
+                setConnectionHelpAvailable(remote && !auth && err instanceof WebDavTransportError && err.possibleCors);
                 setDiagnostic(msg);
             }
             setBusy(false);
@@ -623,8 +628,10 @@ function UnlockCard({ model, pane, onUnlock, onCancel, capturePasskeySetup, canO
             </details>}
             {connectionHelpAvailable && <button ref={connectionHelpButton} type="button" class="pill"
                 onClick={() => setConnectionHelpOpen(true)}>{t('WebDAV connection help')}</button>}
-            {error && (pane.kind === 'webdav-unlock' || (pane.kind === 'recent' && pane.file.storage === 'webdav')) &&
-                <button type="button" class="pill" onClick={() => onEditConnection(pane.kind === 'webdav-unlock' ? pane.url : pane.file.path ?? '')}>{t('Edit connection')}</button>}
+            {auth && error && <SignInLinks auth={auth} retry />}
+            {auth && !error && pane.kind === 'webdav-unlock' && <p role="status" class="unlock-card__help">{t('WebDAV connection verified. Unlock your vault to continue.')}</p>}
+            {webDavUrl && (error || (auth && pane.kind === 'recent')) &&
+                <button type="button" class="link" disabled={busy} onClick={() => onEditConnection(webDavUrl, auth)}>{t('Edit connection')}</button>}
             {localLinkAvailable && <LocalFileCheckbox checked={!!destinationName} busy={choosingLocalFile} disabled={busy || readingKey}
                 onChange={checked => void chooseDestination(checked)} error={destinationError}
                 description={destinationName ? t('After unlocking, save changes to {}.', destinationName) : t('Save changes to a new KDBX file on this device.')} />}
@@ -656,57 +663,42 @@ function UnlockCard({ model, pane, onUnlock, onCancel, capturePasskeySetup, canO
     </>);
 }
 
-function WebDavForm({ onNext, initialUrl }: {
-    initialUrl?: string; onNext: (url: string, user: string, pass: string) => void }) {
-    const [url, setUrl] = useState(initialUrl ?? '');
-    const [user, setUser] = useState('');
-    const [pass, setPass] = useState('');
-    let addressError = '';
-    try { webDavAddress(url); } catch (error) { addressError = error instanceof Error ? error.message : 'Enter a valid WebDAV file address.'; }
-    const valid = !addressError;
-    return (
-        <form
-            class="card"
-            onSubmit={(e) => {
-                e.preventDefault();
-                if (valid) {
-                    onNext(url.trim(), user, pass);
-                }
-            }}
-        >
-            <h1 class="card__title">{t('Connect to WebDAV')}</h1>
-            <p class="card__sub">{t('The address of a .kdbx file on your server')}</p>
-            <div class="card__form">
-                <label class="field-label">
-                    {t('File address')}
-                    <input
-                        id="webdav-url"
-                        class="input"
-                        value={url}
-                        placeholder="https://cloud.example.com/vault.kdbx"
-                        onInput={(e) => setUrl(e.currentTarget.value)}
-                        autoFocus
-                    />
-                </label>
-                <label class="field-label">
-                    {t('Username')}
-                    <input id="webdav-user" class="input" value={user} onInput={(e) => setUser(e.currentTarget.value)} />
-                </label>
-                <label class="field-label">
-                    {t('Password')}
-                    <input
-                        id="webdav-pass"
-                        class="input"
-                        type="password"
-                        value={pass}
-                        onInput={(e) => setPass(e.currentTarget.value)}
-                    />
-                </label>
-            </div>
-            {url && addressError && <p role="alert">{t(addressError)}</p>}
-            <button class="pill pill--primary pill--block" id="webdav-next" disabled={!valid}>
-                {t('Continue')}
-            </button>
-        </form>
-    );
+function WebDavForm({ onNext, initialUrl, initialAuth, canCheck }: {
+    initialUrl?: string; initialAuth?: BrowserAuth; canCheck(): boolean;
+    onNext(url: string, user: string, pass: string, auth?: BrowserAuth): void;
+}) {
+    const { fields, url, user, password, auth, valid } = useWebDavFields(initialUrl, initialAuth);
+    const [checking, setChecking] = useState(false);
+    const [error, setError] = useState('');
+    const pending = useRef<AbortController>();
+    useLayoutEffect(() => () => pending.current?.abort(), []);
+    const next = async () => {
+        if (!valid || pending.current || !canCheck()) return;
+        if (!auth) return onNext(url, user, password);
+        const request = new AbortController();
+        pending.current = request;
+        setChecking(true);
+        setError('');
+        try {
+            await Storage.webdav.testConnection(webDavAddress(url), { user, password, auth }, request.signal);
+            if (!request.signal.aborted && canCheck()) onNext(url, user, password, auth);
+        } catch (failure) {
+            if (!request.signal.aborted) setError(webDavError(String(failure), true));
+        } finally {
+            pending.current = undefined;
+            if (!request.signal.aborted) setChecking(false);
+        }
+    };
+    return <form class="card" onSubmit={event => { event.preventDefault(); void next(); }}
+        onInput={() => setError('')}>
+        <h1 class="card__title">{t('Connect to WebDAV')}</h1>
+        <p class="card__sub">{t('The address of a .kdbx file on your server')}</p>
+        <fieldset class="card__form" disabled={checking} style={{ border: 0, padding: 0, margin: 0 }}>
+            {fields}
+        </fieldset>
+        {error && <p role="alert" class="error">{error}</p>}
+        <button class="pill pill--primary pill--block" id="webdav-next" disabled={!valid || checking}>
+            {t(checking ? 'Testing connection…' : auth ? 'Check and continue' : 'Continue')}
+        </button>
+    </form>;
 }

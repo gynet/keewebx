@@ -26,6 +26,7 @@ import { getRegisteredFileInfoFields } from 'hooks/data-registry';
 import { SyncScheduler } from 'comp/app/sync-scheduler';
 import { getSessionAccess } from 'comp/app/session-access';
 import { canOpenProvider } from 'comp/app/vault-policy';
+import { authFailure } from 'core-extensions/authentication';
 import { SettingsStore } from 'comp/settings/settings-store';
 import 'util/kdbxweb/protected-value-ex';
 
@@ -184,6 +185,7 @@ interface SyncOptions {
     /** Explicit local-to-WebDAV migration; never use remote merge on a destination conflict. */
     saveAs?: { etag: string | null; signal: AbortSignal };
     mergeLinkedFile?: boolean;
+    resumeWebDav?: boolean;
     localFileChange?: { kind: 'link'; id: string; rev: string } | { kind: 'unlink' };
 }
 
@@ -1348,7 +1350,8 @@ class AppModel {
             optionsForLogging.opts = { ...optionsForLogging.opts };
             optionsForLogging.opts.password = '***';
         }
-        logger.info('Sync started', storageName, path, optionsForLogging);
+        if (storageName === 'webdav') logger.info('Sync started', storageName);
+        else logger.info('Sync started', storageName, path, optionsForLogging);
         const existingFileInfo = file.created ? this.fileInfos.get(file.id) : this.getFileInfo(file);
         const localFileChange = syncOptions.localFileChange;
         if (localFileChange && (existingFileInfo?.id !== file.id || !this.settings.canSaveTo ||
@@ -1759,6 +1762,13 @@ class AppModel {
                     }
                 });
             };
+            // New offline edits still go through the normal encrypted cache path.
+            // Only an explicit, verified recovery may leave the paused session.
+            if (storageName === 'webdav' && opts?.auth && file.syncRemoteError && authFailure(file.syncError)
+                && !syncOptions.resumeWebDav) {
+                finishStorageError(file.syncError);
+                return;
+            }
             logger.info('Stat file');
             if (!storageProvider.stat) {
                 logger.info('Storage does not support stat, saving directly');

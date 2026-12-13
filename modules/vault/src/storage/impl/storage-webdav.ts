@@ -3,6 +3,7 @@ import { StorageBase } from 'storage/storage-base';
 import { WebDavTransportError, webDavMoveRejected, webDavWriteNeedsEtag, webDavWriteUnverified } from 'storage/webdav-errors';
 import { IdGenerator } from 'util/generators/id-generator';
 import { Locale } from 'util/locale';
+import { sessionPolicy, authUnreachable, type BrowserAuth } from 'core-extensions/authentication';
 import {
     AESGCM_PREFIX,
     encryptWebDavPassword,
@@ -23,6 +24,7 @@ interface WebDavError {
 
 interface WebDavConnection {
     path: string;
+    auth?: BrowserAuth;
     user?: string | null;
     password?: string | null;
     signal?: AbortSignal;
@@ -61,6 +63,7 @@ function sameBytes(first: ArrayBuffer, second: ArrayBuffer): boolean {
 }
 
 interface FileOpts {
+    auth?: BrowserAuth;
     user?: string;
     password?: string;
     encpass?: string;
@@ -69,7 +72,32 @@ interface FileOpts {
 }
 
 function connection(path: string, opts: FileOpts | null, signal?: AbortSignal): WebDavConnection {
-    return { path, user: opts?.user, password: opts?.password, signal };
+    return { path, auth: opts?.auth, user: opts?.user, password: opts?.password, signal };
+}
+
+function checkSignature(data: ArrayBuffer): void {
+    const view = new DataView(data);
+    if (data.byteLength < 8 || view.getUint32(0, true) !== kdbxweb.Consts.Signatures.FileMagic ||
+        view.getUint32(4, true) !== kdbxweb.Consts.Signatures.Sig2Kdbx) {
+        throw new Error('InvalidSig: expected a KDBX file');
+    }
+}
+
+/** Probe just the signature, even when the server splits it across chunks. */
+async function probeVault(response: Response): Promise<void> {
+    const reader = response.body?.getReader();
+    if (!reader) return checkSignature(await response.arrayBuffer());
+    const prefix = new Uint8Array(8);
+    try {
+        for (let offset = 0; offset < prefix.length;) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            const part = value.subarray(0, prefix.length - offset);
+            prefix.set(part, offset);
+            offset += part.length;
+        }
+        checkSignature(prefix.buffer);
+    } finally { void reader.cancel().catch(() => {}); }
 }
 
 type WebDavFile = { uuid: string; db?: { credentials?: { keyFileHash?: kdbxweb.ProtectedValue } } };
@@ -91,6 +119,7 @@ class StorageWebDav extends StorageBase {
             const { headers } = await this.request({ ...connection(path, opts, signal), op: 'SaveAs:inspect', method: 'HEAD' });
             const etag = strongEtag(headers);
             if (!etag) throw new Error('This server does not expose a strong ETag. Choose a new filename to avoid an unsafe overwrite.');
+            if (opts.auth) await this.testConnection(path, opts, signal);
             return etag;
         } catch (error) {
             if ((error as WebDavError).notFound) return null;
@@ -298,6 +327,7 @@ class StorageWebDav extends StorageBase {
         passwordHash?: Uint8Array
     ): Promise<FileOpts> {
         const result: FileOpts = { user: opts.user, encpass: opts.encpass };
+        if (opts.auth !== undefined) result.auth = opts.auth;
         if (opts.password) {
             const keyFileHash = !passwordHash ? file.db?.credentials?.keyFileHash?.getBinary() : undefined;
             try {
@@ -345,6 +375,7 @@ class StorageWebDav extends StorageBase {
         passwordHash?: Uint8Array
     ): Promise<FileOpts> {
         const result: FileOpts = { user: opts.user, password: opts.password };
+        if (opts.auth !== undefined) result.auth = opts.auth;
         if (opts.encpass) {
             if (opts.encpass.startsWith(AESGCM_PREFIX)) {
                 // New AES-GCM format
@@ -396,6 +427,7 @@ class StorageWebDav extends StorageBase {
         if ((url.protocol !== 'http:' && url.protocol !== 'https:') || url.username || url.password) {
             throw new Error('Use an HTTP or HTTPS WebDAV URL and enter sign-in details separately.');
         }
+        const auth = sessionPolicy(url, config.auth);
         const headers = new Headers(config.headers);
         if (config.user) headers.set('Authorization', 'Basic ' + btoa(config.user + ':' + (config.password ?? '')));
         if (config.method === 'GET' || config.method === 'HEAD') headers.set('Cache-Control', 'no-cache');
@@ -409,21 +441,32 @@ class StorageWebDav extends StorageBase {
         let receivedResponse = false;
         try {
             const response = await fetch(url, {
-                method: config.method, headers, body, signal: controller.signal, redirect: 'error'
+                method: config.method, headers, body, signal: controller.signal, redirect: 'error',
+                ...(auth && { credentials: auth.credentials, cache: 'no-store', referrerPolicy: 'no-referrer' })
             });
             receivedResponse = true;
-            if (config.discardBody) void response.body?.cancel().catch(() => {});
+            // A login page may also be returned for a staged PUT. Do not proceed to MOVE.
+            const failure = auth?.classify(response.status, response.headers.get('Content-Type') ?? '');
+            if (failure || !response.ok || config.method !== 'GET' || (config.discardBody && !auth)) {
+                void response.body?.cancel().catch(() => {});
+            }
+            if (failure) throw new Error(failure);
+            // A gateway may hide an unauthorized resource behind 404. Only an explicit
+            // Save As inspection may propose creating a new file (If-None-Match: *).
+            if (auth && response.status === 404 && config.op !== 'SaveAs:inspect') throw new Error('HTTP status 404');
             if (response.status === 404) throw { notFound: true, toString: () => 'Not found' };
             if (response.status === 412) throw revisionConflict();
             if (![200, 201, 204].includes(response.status)) throw new Error('HTTP status ' + response.status);
+            if (auth && config.discardBody) await probeVault(response);
             const data = config.method === 'GET' && !config.discardBody ? await response.arrayBuffer() : undefined;
+            if (auth && data) checkSignature(data);
             return { headers: response.headers, data };
         } catch (error) {
             if (controller.signal.aborted && !config.signal?.aborted) throw new WebDavTransportError('WebDAV request interrupted');
             if (error instanceof TypeError) {
                 // A blocked preflight is indistinguishable from some network, TLS and redirect failures.
                 const possibleCors = !receivedResponse && url.origin !== globalThis.origin;
-                throw new WebDavTransportError('Check the WebDAV URL, redirects and CORS permissions.', possibleCors);
+                throw new WebDavTransportError(auth ? authUnreachable : 'Check the WebDAV URL, redirects and CORS permissions.', possibleCors);
             }
             throw error;
         } finally {

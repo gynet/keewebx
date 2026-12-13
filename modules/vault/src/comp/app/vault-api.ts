@@ -15,6 +15,7 @@ import { entryFieldText, listEntries, summarizeEntry } from 'comp/extension/entr
 import { IdleTracker } from 'comp/browser/idle-tracker';
 import { UrlFormat } from 'util/formatting/url-format';
 import { webDavAddress } from './webdav-address';
+import { browserAuth } from 'core-extensions/authentication';
 import { getSessionAccess } from './session-access';
 import { Timeouts } from 'const/timeouts';
 import { clipboardExpiry } from 'comp/browser/clipboard-expiry';
@@ -133,12 +134,13 @@ const handlers: Record<string, (req: VaultRequest) => unknown> = {
     async openWebDav(req) {
         assertVaultPolicy('provider', 'webdav');
         const url = webDavAddress(String(req.url));
+        const auth = browserAuth(new URL(url), req.auth);
         const openedFileId = await openFile({
             name: UrlFormat.getDataFileName(url),
             canOpen: typeof req.canOpen === 'function' ? req.canOpen as () => boolean : undefined,
             storage: 'webdav',
             path: url,
-            opts: { user: req.user || '', password: req.pass || '' },
+            opts: { user: req.user || '', password: req.pass || '', ...(auth && { auth }) },
             ...keyFileParams(req),
             password: kdbxweb.ProtectedValue.fromString(String(req.password ?? ''))
         });

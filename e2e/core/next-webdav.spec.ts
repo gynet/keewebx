@@ -1,3 +1,4 @@
+import { accessGateway } from './access-gateway';
 import { test as base, expect, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -611,4 +612,131 @@ test('going offline during an upload releases the writer and retries encrypted d
     await lockAndReload(page);
     await reopen(page);
     await expect(row(page, title)).toBeVisible();
+});
+
+test.describe('Protected WebDAV', () => {
+    test.use({ ignoreHTTPSErrors: true, serviceWorkers: 'block' });
+    test.skip(!!process.env.KW_LOCAL_HTML_ENTRY, 'These tests use isolated HTTPS sites.');
+    test.setTimeout(90_000);
+
+    async function setup(page: Page, gateway: Awaited<ReturnType<typeof accessGateway>>) {
+        await page.goto(gateway.appOrigin + '/next.html');
+        await page.click('#open-webdav');
+        await page.fill('#webdav-url', gateway.url);
+        await page.fill('#webdav-user', 'alice');
+        await page.fill('#webdav-pass', 'dav-password');
+        const choice = page.getByRole('checkbox', { name: 'Cloudflare Access' });
+        await expect(choice).toBeHidden();
+        await page.locator('.dav-session summary').click();
+        await choice.check();
+        await page.getByLabel('Sign-in page').fill(gateway.origin + '/sign-in');
+    }
+
+    async function signIn(page: Page, retry = false) {
+        const popup = page.context().waitForEvent('page');
+        await page.getByRole('link', { name: retry ? 'Sign in again' : 'Sign in with Cloudflare' }).click();
+        const tab = await popup;
+        await expect(tab.getByRole('heading')).toHaveText('Test session started');
+        expect(await tab.evaluate(() => !window.opener && !document.cookie)).toBe(true);
+        await tab.close();
+        await page.bringToFront();
+    }
+
+    for (const site of ['same-site', 'same-origin'] as const) {
+        test('browser session, expired sync and reauthentication on ' + site, {
+            tag: site === 'same-site' ? '@release-replay' : []
+        }, async ({ page, baseURL, dav }, info) => {
+            const gate = await accessGateway(baseURL!, dav.url, site);
+            try {
+                await page.setViewportSize({ width: 1280, height: 1000 });
+                await setup(page, gate);
+                await page.locator('form.card').screenshot({ path: info.outputPath('webdav-access.png') });
+                await page.click('#webdav-next');
+                await expect(page.getByRole('alert')).toContainText('Access denied');
+                expect(dav.requests).toHaveLength(0);
+                await signIn(page);
+                await page.click('#webdav-next');
+                await expect(page.getByText(/WebDAV connection verified/)).toBeVisible();
+                expect(dav.requests.map(r => r.method)).toEqual(['GET']);
+                await reopen(page);
+                await createEntry(page, 'Home server');
+                await synced(page);
+                const saved = dav.remote().data;
+                expect(entries(await decrypt(saved)).some(e => e.fields.get('Title') === 'Home server')).toBe(true);
+                await lockAndReload(page);
+                await reopen(page);
+                await expect(row(page, 'Home server')).toBeVisible();
+                await expect.poll(() => gate.calls.at(-1)?.method).toBe('HEAD');
+                await synced(page);
+                gate.state.session = '';
+                await createEntry(page, 'Offline edit');
+                const alert = page.locator('.webdav-sync-alert');
+                await expect(alert).toContainText('encrypted copy', { timeout: SYNC_TIMEOUT });
+                await expect(alert).toContainText('Access denied');
+                expect(dav.remote().data.equals(saved)).toBe(true);
+                const conflict = await decrypt(saved);
+                conflict.createEntry(conflict.getDefaultGroup()).fields.set('Title', 'Second device');
+                dav.write(VAULT_PATH, Buffer.from(await conflict.save()));
+                const before = dav.requests.length;
+                await signIn(page, true);
+                expect(dav.requests).toHaveLength(before);
+                await page.getByRole('button', { name: 'Check and resume sync' }).click();
+                await expect(alert).toBeHidden({ timeout: SYNC_TIMEOUT });
+                await synced(page);
+                expect(dav.requests.slice(before, before + 2).map(r => r.method)).toEqual(['GET', 'HEAD']);
+                const merged = entries(await decrypt(dav.remote().data)).map(e => e.fields.get('Title'));
+                expect(merged).toEqual(expect.arrayContaining(['Home server', 'Offline edit', 'Second device']));
+                expect(gate.calls.filter(c => c.method === 'OPTIONS').every(c => !c.basic && !c.cookie)).toBe(true);
+                expect(gate.calls.some(c => c.method === 'MOVE' && c.cookie && c.basic && c.status === 204)).toBe(true);
+                expect(dav.requests.every(r => r.authorization === AUTHORIZATION)).toBe(true);
+                await expect(row(page, 'Second device')).toBeVisible();
+            } finally { gate.close(); }
+        });
+    }
+
+    test('browser sign-in still requires DAV credentials and changing servers clears them', async ({ page, dav, baseURL }) => {
+        const gate = await accessGateway(baseURL!, dav.url, 'same-site');
+        try {
+            await setup(page, gate);
+            await signIn(page);
+            await page.fill('#webdav-pass', 'wrong-test-password');
+            await page.click('#webdav-next');
+            await expect(page.getByRole('alert')).toContainText('WebDAV sign-in failed');
+            expect(dav.requests.map(r => r.method)).toEqual(['GET']);
+            await page.fill('#webdav-url', 'https://other.example.com/db.kdbx');
+            await expect(page.locator('#webdav-user')).toHaveValue('');
+            await expect(page.locator('#webdav-pass')).toHaveValue('');
+            await expect(page.getByLabel('Sign-in page')).toHaveValue('');
+            await expect(page.getByRole('link', { name: 'Sign in with Cloudflare' })).toHaveAttribute('href', 'https://other.example.com/');
+        } finally { gate.close(); }
+    });
+
+    test('a blocked cross-site cookie, HTML, redirects and missing credentials permission fail closed', async ({ page, dav, baseURL }) => {
+        const gate = await accessGateway(baseURL!, dav.url, 'cross-site');
+        try {
+            gate.state.strict = true;
+            await page.setViewportSize({ width: 375, height: 790 });
+            await setup(page, gate);
+            expect(await page.locator('form.card').evaluate(e => e.scrollWidth <= e.clientWidth)).toBe(true);
+            const address = page.getByLabel('Sign-in page');
+            await address.fill(gate.appOrigin + '/sign-in');
+            await expect(page.locator('#webdav-next')).toBeDisabled();
+            await address.fill(gate.origin + '/sign-in');
+            await signIn(page);
+            for (const [status, message] of [[403, 'cross-site cookies'], [200, 'sign-in page'], [404, 'not found'], [302, 'CORS']] as const) {
+                gate.state.challenge = status;
+                await page.click('#webdav-next');
+                await expect(page.getByRole('alert')).toContainText(message);
+            }
+            gate.state.allowCredentials = false;
+            await page.click('#webdav-next');
+            await expect(page.getByRole('alert')).toContainText('CORS');
+            expect(gate.calls.some(c => c.method === 'GET' && !c.cookie && c.basic)).toBe(true);
+            expect(gate.calls.some(c => c.method === 'OPTIONS' && !c.cookie && !c.basic)).toBe(true);
+            expect(dav.requests).toHaveLength(0);
+            await page.getByRole('checkbox', { name: 'Cloudflare Access' }).uncheck();
+            await page.click('#webdav-next');
+            await expect(page.locator('#password')).toBeVisible();
+        } finally { gate.close(); }
+    });
 });

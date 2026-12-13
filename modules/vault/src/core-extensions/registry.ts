@@ -1,4 +1,4 @@
-export type CoreExtensionKind = 'theme' | 'connect' | 'storage';
+export type CoreExtensionKind = 'theme' | 'connect' | 'storage' | 'authentication';
 
 export interface CoreExtension<Kind extends CoreExtensionKind = CoreExtensionKind> {
     readonly id: `core.${string}`;

@@ -13,6 +13,7 @@ import {
     linkedFileMissing, linkedFilePermission, linkedFileStorage
 } from 'storage/linked-local-file';
 import { webDavMoveRejected } from 'storage/webdav-errors';
+import { authFailure } from 'core-extensions/authentication';
 import { windowMessageTargetOrigin } from 'util/window-message-origin';
 
 export type SyncState = 'saved' | 'pending' | 'syncing' | 'offline' | 'error';
@@ -30,10 +31,11 @@ const PRIORITY: SyncState[] = ['saved', 'pending', 'syncing', 'offline', 'error'
 
 /**
  * These errors need user action before a retry can succeed.
- * A CORS error is retried, because an unreachable server reports the same.
+ * Ordinary CORS failures look like network errors and can be retried.
+ * For protected connections the same failure can indicate a login redirect.
  */
 function needsUser(error: string): boolean {
-    return /HTTP status 40[13]\b|InvalidKey|Invalid key/i.test(error) ||
+    return authFailure(error) || /HTTP status 40[13]\b|InvalidKey|Invalid key/i.test(error) ||
         [linkedFileConflict, linkedFileIdentity, linkedFileMissing, linkedFilePermission, linkedFileChangedDuringSave,
             webDavMoveRejected]
             .some(message => error.includes(message));
@@ -43,6 +45,7 @@ export function fileSyncState(file: FileModel): SyncState {
     if (file.syncing) {
         return 'syncing';
     }
+    if (file.storage === 'webdav' && file.opts?.auth && file.syncRemoteError) return 'error';
     if (file.storage === linkedFileStorage && file.syncError) return 'error';
     if (!file.modified && !file.dirty) {
         return 'saved';
@@ -118,7 +121,8 @@ class SyncScheduler {
         const files = [...this.tracked.values()].map(({ file }) => ({
             name: file.name,
             state: fileSyncState(file),
-            error: file.modified || file.dirty || file.storage === linkedFileStorage ? file.syncError : null
+            error: file.modified || file.dirty || file.storage === linkedFileStorage ||
+                (file.storage === 'webdav' && file.opts?.auth && file.syncRemoteError) ? file.syncError : null
         }));
         const state = files.reduce<SyncState>(
             (worst, f) => (PRIORITY.indexOf(f.state) > PRIORITY.indexOf(worst) ? f.state : worst),

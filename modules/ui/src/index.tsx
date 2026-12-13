@@ -282,7 +282,7 @@ function App({ model }: { model: AppModel }) {
                 }
             }} />}
         <div ref={surface} hidden={!!gate} class="app-workspace">
-        {!gate && <WebDavSyncAlert notices={syncNotices} />}
+        {!gate && <WebDavSyncAlert notices={syncNotices} model={model} />}
         {!gate && <LinkedFileSync model={model} />}
         {!gate && <LocalFileLinkNotice model={model} />}
         <div class="app-workspace__body">

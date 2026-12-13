@@ -5,6 +5,7 @@ import { getSessionAccess } from './session-access';
 import { waitForSync } from './vault-files';
 import { credentialChangeVersion } from '../../util/kdbxweb/credential-changes';
 import { webDavAddress } from './webdav-address';
+import type { BrowserAuth } from 'core-extensions/authentication';
 
 export function webDavDestination(value: string): string {
     const url = new URL(webDavAddress(value));
@@ -16,7 +17,7 @@ export function webDavDestination(value: string): string {
 }
 
 export async function saveAsWebDav(model: AppModel, file: FileModel, path: string,
-    opts: { user: string; password: string }, etag: string | null, signal: AbortSignal): Promise<void> {
+    opts: { user: string; password: string; auth?: BrowserAuth }, etag: string | null, signal: AbortSignal): Promise<void> {
     path = webDavDestination(path);
     const access = getSessionAccess(model), epoch = access.epoch, db = file.db;
     const credentials = db.credentials, version = credentialChangeVersion(credentials);

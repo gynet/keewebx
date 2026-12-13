@@ -1450,5 +1450,19 @@
   "CORS configuration": "CORS-Konfiguration",
   "Copy configuration": "Konfiguration kopieren",
   "Server documentation": "Serverdokumentation",
-  "Serve KeeWebX over HTTPS or localhost to get a configuration for its app origin. Local files do not have a unique web origin.": "Stellen Sie KeeWebX über HTTPS oder localhost bereit, um eine Konfiguration für seinen Ursprung zu erhalten. Lokale Dateien haben keinen eindeutigen Web-Ursprung."
+  "Serve KeeWebX over HTTPS or localhost to get a configuration for its app origin. Local files do not have a unique web origin.": "Stellen Sie KeeWebX über HTTPS oder localhost bereit, um eine Konfiguration für seinen Ursprung zu erhalten. Lokale Dateien haben keinen eindeutigen Web-Ursprung.",
+  "Additional authentication": "Zusätzliche Anmeldung",
+  "Sign-in page": "Anmeldeseite",
+  "Setup guide": "Einrichtungsanleitung",
+  "Sign in again": "Erneut anmelden",
+  "Sign in with Cloudflare": "Mit Cloudflare anmelden",
+  "Check and continue": "Prüfen und fortfahren",
+  "Check and resume sync": "Prüfen und Synchronisierung fortsetzen",
+  "Sign in on the new tab, then return here. If it didn’t open, open the sign-in link manually.": "Schließen Sie die Anmeldung im neuen Tab ab und kehren Sie hierher zurück. Wenn sich kein Tab öffnet, öffnen Sie den Anmeldelink manuell.",
+  "Use your browser session for this vault. Cross-site cookie restrictions can block access even after sign-in.": "Verwenden Sie die Browsersitzung für diesen Tresor. Blockierte Drittanbieter-Cookies können den Zugriff auch nach der Anmeldung verhindern.",
+  "Use an HTTPS sign-in page on the same server and port, without credentials, a query or a fragment.": "Verwenden Sie eine HTTPS-Anmeldeseite auf demselben Server und Port ohne Anmeldedaten, Abfrage oder Fragment.",
+  "The server returned a sign-in page. Sign in with Cloudflare and try again.": "Der Server hat eine Anmeldeseite zurückgegeben. Melden Sie sich mit Cloudflare an und versuchen Sie es erneut.",
+  "Access denied. Sign in again, then check file permissions and cross-site cookies.": "Zugriff verweigert. Melden Sie sich erneut an und prüfen Sie die Dateiberechtigungen und Drittanbieter-Cookies.",
+  "Check your Cloudflare sign-in, cross-site cookies, redirects, CORS and network connection. Try hosting KeeWebX on the same site as WebDAV.": "Prüfen Sie die Cloudflare-Anmeldung, Drittanbieter-Cookies, Weiterleitungen, CORS und die Netzwerkverbindung. Versuchen Sie, KeeWebX auf derselben Website wie WebDAV zu hosten.",
+  "WebDAV connection verified. Unlock your vault to continue.": "WebDAV-Verbindung bestätigt. Entsperren Sie Ihren Tresor, um fortzufahren."
 }

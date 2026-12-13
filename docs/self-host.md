@@ -20,6 +20,8 @@ Browser storage is not a backup. Keep an encrypted KDBX copy outside the browser
 
 ## WebDAV cross-origin access
 
+Using Cloudflare Access? Follow the [protected WebDAV setup guide](cloudflare-access.md) for browser sign-in, Cloudflare Tunnel and credentialed CORS.
+
 If the file is on a different origin, KeeWebX needs permission from the WebDAV server to read it. When the browser blocks a connection, open **WebDAV connection help**, choose your server, and copy the configuration for your app's origin. The origin includes the scheme, hostname, and port. For example, a GitHub Pages app at `https://gynet.github.io/keewebx/` uses `https://gynet.github.io`.
 
 Apply the configuration only to the DAV endpoint and keep its existing authentication. The browser sends an unauthenticated `OPTIONS` request first. The server should answer that request directly and send the same allowed origin on authenticated responses, including errors. KeeWebX needs the server's strong `ETag` for safe overwrites. Expose it to the browser along with `Last-Modified`.

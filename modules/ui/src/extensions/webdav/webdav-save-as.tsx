@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
+import { authFailure } from 'core-extensions/authentication';
 import type { AppModel } from 'models/app-model';
 import type { FileModel } from 'models/file-model';
 import { Storage } from 'storage';
@@ -8,6 +9,8 @@ import { saveAsWebDav, webDavDestination } from 'comp/app/webdav-save-as';
 import { beginPendingOperation, waitForPendingOperations } from '../../pending-operations';
 import { savePendingDrafts } from '../../pending-drafts';
 import { PromptDialog } from '../../prompt-dialog';
+import { useWebDavFields } from './browser-auth';
+import { webDavError } from './webdav-error';
 import { t } from '../../i18n';
 import { confirmDatabasePassword } from '../../confirm-database-password';
 
@@ -23,7 +26,7 @@ export function WebDavSaveAs({ model, file }: { model: AppModel; file: FileModel
 }
 
 function SaveDestination({ model, file, close }: { model: AppModel; file: FileModel; close(message?: string): void }) {
-    const [url, setUrl] = useState(''), [user, setUser] = useState(''), [password, setPassword] = useState('');
+    const { url, user, password, auth, valid, fields } = useWebDavFields('', undefined, true);
     const [error, setError] = useState(''), [busy, setBusy] = useState(false);
     const [inspected, setInspected] = useState<{ path: string; etag: string | null } | null>(null);
     const operation = useRef<AbortController | null>(null), mounted = useRef(true);
@@ -44,7 +47,7 @@ function SaveDestination({ model, file, close }: { model: AppModel; file: FileMo
         close(busy ? t('Save canceled. Your local vault is retained. If the upload started, a remote copy may exist; inspect the destination before retrying.') : undefined);
     };
     const run = async () => {
-        if (operation.current || !current()) return;
+        if (!valid || operation.current || !current()) return;
         const controller = new AbortController(); operation.current = controller;
         setBusy(true); setError('');
         let finish: (() => void) | undefined;
@@ -54,7 +57,7 @@ function SaveDestination({ model, file, close }: { model: AppModel; file: FileMo
             await waitForSync(file, controller.signal);
             if (!current() || controller.signal.aborted) throw new Error('The vault changed. Reopen Save to WebDAV.');
             if (!inspected) {
-                const etag = await Storage.webdav.inspectSaveDestination(path, { user, password }, controller.signal);
+                const etag = await Storage.webdav.inspectSaveDestination(path, { user, password, ...(auth && { auth }) }, controller.signal);
                 if (current() && !controller.signal.aborted) setInspected({ path, etag });
                 return;
             }
@@ -68,7 +71,7 @@ function SaveDestination({ model, file, close }: { model: AppModel; file: FileMo
             // Commit a recoverable local copy before attempting any destination write.
             await saveVault(model, file);
             if (!current() || controller.signal.aborted) throw new Error('The vault changed. Reopen Save to WebDAV.');
-            await saveAsWebDav(model, file, inspected.path, { user, password }, inspected.etag, controller.signal);
+            await saveAsWebDav(model, file, inspected.path, { user, password, ...(auth && { auth }) }, inspected.etag, controller.signal);
             if (mounted.current && access.state === 'open' && access.epoch === epoch.current) {
                 closed.current = true;
                 close(t('Saved to WebDAV. Future saves use this connection; your original disk file is unchanged.'));
@@ -76,7 +79,10 @@ function SaveDestination({ model, file, close }: { model: AppModel; file: FileMo
         } catch (failure) {
             if (current()) {
                 setInspected(null);
-                setError(`${t('The local vault is retained. Check the destination before retrying.')} ${failure instanceof Error ? t(failure.message) : String(failure)}`);
+                const message = failure instanceof Error ? failure.message : String(failure);
+                const detail = auth && (authFailure(message) || /HTTP status|InvalidSig/.test(message))
+                    ? webDavError(message, true) : t(message);
+                setError(`${t('The local vault is retained. Check the destination before retrying.')} ${detail}`);
             }
         } finally {
             finish?.(); operation.current = null;
@@ -85,12 +91,10 @@ function SaveDestination({ model, file, close }: { model: AppModel; file: FileMo
     };
     return <PromptDialog title={t('Save to WebDAV')} icon="cloud" cancel={cancel} confirm={() => void run()}
         confirmLabel={t(busy ? 'Saving…' : inspected ? inspected.etag ? 'Replace remote vault' : 'Save encrypted vault' : 'Check destination')}
-        disabled={busy}>
+        disabled={busy || !valid}>
         <p>{t('Save this local vault to a WebDAV server. Its database password and key file stay the same. WebDAV credentials only authorize the connection.')}</p>
         <fieldset disabled={busy || !!inspected} style={{ border: 0, padding: 0, minWidth: 0 }}>
-            <label class="vault-form__field">{t('WebDAV address')}<input class="input" type="url" required value={url} onInput={(e) => setUrl(e.currentTarget.value)} /></label>
-            <label class="vault-form__field">{t('WebDAV username')}<input class="input" autoComplete="off" value={user} onInput={(e) => setUser(e.currentTarget.value)} /></label>
-            <label class="vault-form__field">{t('WebDAV password')}<input class="input" type="password" autoComplete="new-password" value={password} onInput={(e) => setPassword(e.currentTarget.value)} /></label>
+            <div class="card__form">{fields}</div>
         </fieldset>
         {inspected && <>
             <p role="status">{t(inspected.etag ? 'A vault already exists at this address. Replacing it removes its existing contents. Continue only if you have a backup.' : 'No vault exists at this address. Ready to save an encrypted copy.')}</p>
