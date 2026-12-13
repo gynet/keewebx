@@ -1,5 +1,5 @@
 import { createContext } from 'preact';
-import { useLayoutEffect, useState } from 'preact/hooks';
+import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { Icon } from 'ui-kit/mark';
 import type { AppModel } from 'models/app-model';
 import type { FileModel } from 'models/file-model';
@@ -28,6 +28,7 @@ export function SharedVaults({ model, device, initialOpen, receive }: {
     const [error, setError] = useState(false);
     const [busy, setBusy] = useState(false);
     const [browse, setBrowse] = useState(initialOpen);
+    const awaitingList = useRef(false);
     const [revision, refresh] = useState(0);
     const opened = model.files.filter(file => eligible(model, file));
     const roots = opened.map(f => f.db.getDefaultGroup().uuid.id);
@@ -59,6 +60,7 @@ export function SharedVaults({ model, device, initialOpen, receive }: {
         setView(undefined);
         const retry = () => {
             if (!active) return;
+            awaitingList.current = false;
             clearTimeout(deadline);
             setView(undefined);
             if (current() && !timer) timer = window.setTimeout(() => refresh(n => n + 1), 4000);
@@ -74,8 +76,10 @@ export function SharedVaults({ model, device, initialOpen, receive }: {
             // Do not contact a device merely because it appears in the paired list.
             if (!current() || (!browse && !selected.size)) return;
             deadline = window.setTimeout(() => { channel?.stop(); retry(); }, 30000);
+            awaitingList.current = true;
             channel = await openCatalog(model, sync.transport, config.network, device, {
                 current,
+                listing() { if (active) awaitingList.current = false; },
                 changed(value, matches) {
                     clearTimeout(deadline);
                     if (current() && channel) setView({ ...value, matches, channel });
@@ -88,7 +92,13 @@ export function SharedVaults({ model, device, initialOpen, receive }: {
             if (!current()) channel.stop();
         }
         void start().catch(() => { if (current()) setError(true); retry(); });
-        return () => { active = false; clearTimeout(timer); clearTimeout(deadline); channel?.stop(); };
+        return () => {
+            active = false;
+            awaitingList.current = false;
+            clearTimeout(timer);
+            clearTimeout(deadline);
+            channel?.stop();
+        };
     }, [device.key, device.secret, config, version, revision, fileKey, browse, model]);
 
     useLayoutEffect(() => {
@@ -105,6 +115,14 @@ export function SharedVaults({ model, device, initialOpen, receive }: {
         try { await action(); }
         catch { setError(true); refresh(n => n + 1); }
         finally { setBusy(false); }
+    }
+    async function show(file: FileModel, checked: boolean) {
+        await sync.discover(file, device, checked);
+        if (!checked) return;
+        // Restarting ICE mid-negotiation strands the other peer on the old offer.
+        // Until list() starts, the same connection will read the committed grant.
+        if (awaitingList.current) setVisible(previous => new Set(previous).add(file.id));
+        else refresh(n => n + 1);
     }
     const incoming = view?.incoming;
     const answer = (offer: Offer, accept: boolean) => view && void run(() => view.channel.respond(offer, accept));
@@ -134,7 +152,7 @@ export function SharedVaults({ model, device, initialOpen, receive }: {
                         onChange={event => {
                             const checked = event.currentTarget.checked;
                             event.currentTarget.checked = !checked;
-                            void run(() => sync.discover(file, device, checked));
+                            void run(() => show(file, checked));
                         }} />
                 </label>)}
             </div>}

@@ -115,7 +115,9 @@ class Runtime {
             }
             record.visibleTo = grants;
         });
-        // A name visibility change must not interrupt active sync or another device's request.
+        // A revocation invalidates this peer's pending reads and approvals immediately.
+        // A grant can still be picked up by the initial authenticated listing.
+        if (visible) return;
         this.catalogs.set(device.key, (this.catalogs.get(device.key) || 0) + 1);
         this.notify();
     }

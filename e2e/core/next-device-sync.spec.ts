@@ -76,7 +76,7 @@ async function configure(p: Page, name: string, fresh = false) {
     await p.getByLabel('Enable P2P sync').check();
     await p.getByLabel('Other device name').fill(name);
 }
-async function pair(a: Page, b: Page) {
+async function pair(a: Page, b: Page, beforeConfirm?: () => Promise<void>) {
     await button(a, 'Pair a device').click();
     const image = await a.locator('.device-sync img').screenshot();
     await b.locator('.device-sync input[type=file]').last().setInputFiles({ name: 'invite.png', mimeType: 'image/png', buffer: image });
@@ -84,6 +84,7 @@ async function pair(a: Page, b: Page) {
     expect(await a.locator('.device-sync__code').textContent()).toEqual(await b.locator('.device-sync__code').textContent());
     await button(a, 'Codes match. Pair devices').click();
     await expect(button(b, 'Remove device')).toHaveCount(0);
+    await beforeConfirm?.();
     await button(b, 'Codes match. Pair devices').click();
     await expect(button(b, 'Remove device')).toBeVisible();
 }
@@ -462,8 +463,25 @@ test('either peer can share, and unrelated vaults with the same name stay separa
             await configure(p, i ? 'Laptop' : 'Phone');
             return p;
         }));
-        await pair(a, b);
-        await b.getByRole('checkbox', { name: 'Show Travel to Laptop' }).click();
+        // Hold the first catalog negotiation while the user shares a vault.
+        // Replacing this connection discards the other device's ICE candidates.
+        await pair(a, b, () => b.evaluate(() => {
+            const prototype = RTCPeerConnection.prototype;
+            const original: (description: RTCSessionDescriptionInit) => Promise<void> = prototype.setRemoteDescription;
+            prototype.setRemoteDescription = async function (description) {
+                prototype.setRemoteDescription = original;
+                document.body.dataset.negotiating = 'true';
+                await new Promise<void>(resolve => window.addEventListener('resume-ice', () => resolve(), { once: true }));
+                document.body.dataset.resumed = this.signalingState === 'closed' ? 'closed' : 'active';
+                return original.call(this, description);
+            };
+        }));
+        await expect(b.locator('body')).toHaveAttribute('data-negotiating', 'true', { timeout: 20000 });
+        const share = b.getByRole('checkbox', { name: 'Show Travel to Laptop' });
+        await share.click();
+        await expect(share).toBeChecked();
+        await b.evaluate(() => { window.dispatchEvent(new Event('resume-ice')); });
+        await expect(b.locator('body')).toHaveAttribute('data-resumed', 'active');
         const request = button(a, 'Request copy');
         await expect(request).toBeVisible({ timeout: 30000 });
         await expect(button(b, 'Request copy')).toHaveCount(0);

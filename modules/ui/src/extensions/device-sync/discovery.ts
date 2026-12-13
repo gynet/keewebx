@@ -25,6 +25,7 @@ export async function listShared(model: AppModel, peer: Device) {
 
 export async function openCatalog(model: AppModel, transport: PairTransport, network: Network, device: Device, hooks: {
     current(): boolean;
+    listing(): void;
     changed(state: CatalogState, matches: Map<string, FileModel | null>): void;
     received(offer: Offer, bytes: ArrayBuffer): void;
     closed(): void;
@@ -44,6 +45,7 @@ export async function openCatalog(model: AppModel, transport: PairTransport, net
         current, closed: hooks.closed,
         async list() {
             await verifyPeer();
+            hooks.listing();
             const visible = await listShared(model, device);
             return visible.offers.filter(offer => visible.files.get(offer.id) === local.files.get(offer.id));
         },
