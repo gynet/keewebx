@@ -31,6 +31,15 @@
     border-radius: var(--kx-radius-control);
 }
 .device-sync__pair img { image-rendering: pixelated; }
+.device-sync__pair video {
+    width: min(100%, 360px, 48vh);
+    height: auto;
+    aspect-ratio: 1;
+    object-fit: cover;
+    background: black;
+    border-radius: var(--kx-radius-control);
+    justify-self: center;
+}
 .device-sync h3 { margin: 4px 0; }
 .device-sync button.link { padding: 3px 0; color: var(--kx-link, var(--kx-acc)); }
 .device-sync .cardlist__row { padding: 6px 0; }

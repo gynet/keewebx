@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { databaseFileAccept } from '../src/database-file-accept';
+import { databaseFileAccept, invitationFileAccept } from '../src/database-file-accept';
 
 for (const device of ['iPhone', 'iPad', 'iPod']) {
     test(`${device} leaves unknown database types selectable`, () => {
@@ -16,3 +16,10 @@ for (const platform of ['MacIntel', 'Win32', 'Linux x86_64', 'Linux aarch64']) {
         expect(databaseFileAccept({ userAgent: 'Mozilla/5.0', platform, maxTouchPoints: platform === 'MacIntel' ? 0 : 5 })).toBe('.kdbx,.kdb');
     });
 }
+
+test('iOS Files can select .kwx-pair even in desktop mode, while Mac retains the filter', () => {
+    const apple = { userAgent: 'Mozilla/5.0 (Macintosh)', platform: 'MacIntel', maxTouchPoints: 5 };
+    expect(invitationFileAccept({ ...apple, userAgent: 'Mozilla/5.0 (iPhone)', platform: 'iPhone' })).toBeUndefined();
+    expect(invitationFileAccept(apple)).toBeUndefined();
+    expect(invitationFileAccept({ ...apple, maxTouchPoints: 0 })).toBe('.kwx-pair,image/*');
+});

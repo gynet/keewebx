@@ -11,8 +11,15 @@ export interface Pair {
 const issuerTag = (secret: string, expiry: number, key: string) =>
     hash(encode('kwx2', secret, expiry, key).buffer);
 
+const invitationLifetimeMs = 10 * 60 * 1000;
+
+function checkExpiry(expiry: number) {
+    const remaining = expiry - Date.now();
+    check(remaining > 0 && remaining <= invitationLifetimeMs, 'expired');
+}
+
 async function newInvitation(me: Identity) {
-    const expiry = Date.now() + 120000, secret = nonce();
+    const expiry = Date.now() + invitationLifetimeMs, secret = nonce();
     return JSON.stringify(['kwx2', expiry, secret, await issuerTag(secret, expiry, me.publicKey)]);
 }
 
@@ -24,8 +31,7 @@ export function parseInvitation(text: string) {
     const [version, expiry, secret, issuer] = parsed;
     check(version === 'kwx2' && isDigest(secret) && isDigest(issuer), 'invitation');
     check(Number.isSafeInteger(expiry), 'invitation');
-    const remaining = expiry - Date.now();
-    check(remaining > 0 && remaining <= 120000, 'expired');
+    checkExpiry(expiry);
     return { version, expiry, secret, issuer };
 }
 
@@ -48,7 +54,8 @@ export async function pair(transport: PairTransport, me: Identity, scope: string
     const text = invitation ?? await newInvitation(me);
     const { version, expiry, secret, issuer } = parseInvitation(text);
     function current() {
-        check(events.current() && Date.now() < expiry && expiry - Date.now() <= 120000, 'expired');
+        check(events.current(), 'expired');
+        checkExpiry(expiry);
     }
     current();
     const address = await route(secret, network, 'pair');

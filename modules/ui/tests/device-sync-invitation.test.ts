@@ -1,7 +1,7 @@
 import { test, expect } from 'bun:test';
 import { parseInvitation } from '../../vault/src/comp/device-sync/pairing';
 import { nonce } from '../../vault/src/comp/device-sync/identity';
-import { readInvitation, scanRegions } from '../src/extensions/device-sync/invitation';
+import { detailRegion, readInvitation, scanRegions } from '../src/extensions/device-sync/invitation';
 
 test('read the QR from the whole image and then the original pixels near the center', () => {
     expect(scanRegions(3024, 4032)).toEqual([
@@ -17,10 +17,23 @@ test('reject invalid, expired or future invitations before starting discovery', 
     const now = Date.now(), secret = nonce(), tag = nonce();
     const value = (expiry: number, key = secret) => JSON.stringify(['kwx2', expiry, key, tag]);
     expect(() => parseInvitation(value(now - 1))).toThrow('expired');
-    expect(() => parseInvitation(value(now + 180000))).toThrow('expired');
+    expect(() => parseInvitation(value(now + 660000))).toThrow('expired');
     expect(() => parseInvitation(value(now + 30000, 'wrong'))).toThrow('invitation');
     expect(() => parseInvitation('https://example.org/')).toThrow();
+    expect(parseInvitation(value(now + 599000)).secret).toBe(secret);
     const text = value(now + 60000);
     expect(await readInvitation(new File([text], 'invite.kwx-pair'), () => true)).toBe(text);
     expect(parseInvitation(text)).toMatchObject({ secret, issuer: tag });
+});
+
+test('detail retry finds an off-center pattern, clamps to the photo and skips blank images', () => {
+    const data = new Uint8ClampedArray(288 * 288 * 4);
+    const preview = { data, width: 288, height: 288 } as ImageData;
+    expect(detailRegion(preview, 2880, 2880)).toBeUndefined();
+    for (let row = 0; row < 48; row++) {
+        for (let x = 240; x < 288; x++) {
+            if ((row + x) % 2) data[4 * (row * 288 + x) + 1] = 255;
+        }
+    }
+    expect(detailRegion(preview, 2880, 2880)).toMatchObject({ x: 1920, y: 0, width: 960, height: 960 });
 });

@@ -46,11 +46,25 @@ test('malformed, expired and overlong invitations never start discovery', async 
     const expiry = Date.now() + 120000, secret = nonce(), issuer = nonce();
     const invite = (...fields: unknown[]) => JSON.stringify(['kwx2', ...fields]);
     for (const invalid of ['', '{}', '[', 'x'.repeat(256), invite(Date.now() - 1, secret, issuer),
-        invite(Date.now() + 600000, secret, issuer), invite(expiry, 'abc', issuer), invite(expiry, secret, 'bad'),
+        invite(Date.now() + 660000, secret, issuer), invite(expiry, 'abc', issuer), invite(expiry, secret, 'bad'),
         invite(expiry, secret, issuer, 'extra'), invite(expiry, secret), JSON.stringify(['kwx1', expiry, secret])]) {
         await expect(pair(transport, key, 'device', network, invalid, events)).rejects.toThrow();
     }
     expect(endpoints).toHaveLength(0);
+});
+
+test('an issued invitation has a ten-minute lifetime', async () => {
+    const { transport } = link();
+    const identity = await me();
+    let expiry = 0;
+    const before = Date.now();
+    const job = await pair(transport, identity, 'device', network, undefined, {
+        current: () => true, invite(text) { expiry = JSON.parse(text)[1]; },
+        failed() {}, complete() {}, compare() {}, async paired() {}
+    });
+    job.stop();
+    expect(expiry).toBeGreaterThanOrEqual(before + 600000);
+    expect(expiry).toBeLessThanOrEqual(Date.now() + 600000);
 });
 
 test('pairing, vault sync, catalog and notices have independent rooms and secrets', async () => {

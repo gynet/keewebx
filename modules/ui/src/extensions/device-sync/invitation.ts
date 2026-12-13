@@ -17,6 +17,38 @@ export function scanRegions(width: number, height: number) {
     return regions;
 }
 
+// A tilted phone photo may place a small code entirely outside the center crop.
+// Find one promising tile in the preview. A QR contains many sharp transitions
+// in both directions. Only the QR decoder and invitation checks accept a code.
+export function detailRegion(preview: ImageData, width: number, height: number) {
+    const { data, width: w, height: h } = preview;
+    const tile = 48;
+    let best = 0, centerX = 0, centerY = 0;
+    for (let y = 0; y + tile <= h; y += tile) {
+        for (let x = 0; x + tile <= w; x += tile) {
+            let horizontal = 0, vertical = 0;
+            for (let row = y; row < y + tile - 1; row++) {
+                let i = (row * w + x) * 4 + 1;
+                for (let col = 0; col < tile - 1; col++, i += 4) {
+                    if (Math.abs(data[i] - data[i + 4]) > 64) horizontal++;
+                    if (Math.abs(data[i] - data[i + 4 * w]) > 64) vertical++;
+                }
+            }
+            const score = Math.min(horizontal, vertical);
+            if (score > best) {
+                best = score;
+                centerX = (x + tile / 2) * width / w;
+                centerY = (y + tile / 2) * height / h;
+            }
+        }
+    }
+    const side = Math.min(width, height, detailSide);
+    if (!best || Math.max(Math.abs(centerX - width / 2), Math.abs(centerY - height / 2)) < side / 4) return;
+    const offset = (center: number, length: number) => Math.max(0, Math.min(length - side, Math.round(center - side / 2)));
+    return { x: offset(centerX, width), y: offset(centerY, height),
+        width: side, height: side, outputWidth: side, outputHeight: side };
+}
+
 export async function readInvitation(file: File, current: () => boolean) {
     if (!file.size) throw Error('file');
     if (file.size <= 256 && !file.type.startsWith('image/')) return file.text();
@@ -31,7 +63,9 @@ export async function readInvitation(file: File, current: () => boolean) {
     try {
         img.src = url;
         await img.decode();
-        for (const region of scanRegions(img.naturalWidth, img.naturalHeight)) {
+        const regions = scanRegions(img.naturalWidth, img.naturalHeight);
+        for (const region of regions) {
+            if (region !== regions[0]) await new Promise(resolve => setTimeout(resolve, 0));
             if (!current()) throw Error('canceled');
             const { x, y, width, height, outputWidth, outputHeight } = region;
             canvas.width = outputWidth;
@@ -40,8 +74,12 @@ export async function readInvitation(file: File, current: () => boolean) {
             if (!ctx) throw Error('image');
             ctx.drawImage(img, x, y, width, height, 0, 0, outputWidth, outputHeight);
             const pixels = ctx.getImageData(0, 0, outputWidth, outputHeight);
-            const result = jsQR(pixels.data, outputWidth, outputHeight);
+            const result = jsQR(pixels.data, outputWidth, outputHeight, { inversionAttempts: 'attemptBoth' });
             if (result) return result.data;
+            if (region === regions[0] && regions.length > 1) {
+                const detail = detailRegion(pixels, width, height);
+                if (detail) regions.push(detail);
+            }
         }
         throw Error('qr');
     } finally {

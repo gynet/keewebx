@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { test, expect, type BrowserContext, type Page, type WebSocketRoute } from '@playwright/test';
 import * as kdbx from '../../modules/db/lib';
 import { argon2 } from '../../modules/db/test/test-support/argon2';
@@ -722,7 +723,7 @@ test('mobile photo returns before visibility and a small QR survives camera down
         await expect(error).toContainText('No QR code found');
         expect(server.addresses.size).toBe(0);
         await button(a, 'Pair a device').click();
-        // Simulate a small, tilted pairing code in a 12 MP portrait photo.
+        // Simulate a small, off-center, tilted pairing code in a 12 MP portrait photo.
         const photo = await a.locator('.device-sync img').evaluate(async (image: HTMLImageElement) => {
             await image.decode();
             const canvas = document.createElement('canvas');
@@ -731,14 +732,14 @@ test('mobile photo returns before visibility and a small QR survives camera down
             const ctx = canvas.getContext('2d')!;
             ctx.fillStyle = '#eee';
             ctx.fillRect(0, 0, canvas.width, canvas.height);
-            ctx.translate(1512, 2016);
+            ctx.translate(1512, 1136);
             ctx.rotate(0.06);
             ctx.drawImage(image, -125, -125, 250, 250);
             return canvas.toDataURL('image/jpeg', 0.86).split(',')[1];
         });
         await b.evaluate(() => Object.defineProperty(document, 'hidden', { value: true, configurable: true }));
         await camera.setInputFiles({ name: 'camera.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(photo, 'base64') });
-        await expect(button(b, 'Take a QR photo')).toBeVisible();
+        await expect(button(b, 'Choose QR photo or file')).toBeVisible();
         await b.evaluate(() => {
             Reflect.deleteProperty(document, 'hidden');
             document.dispatchEvent(new Event('visibilitychange'));
@@ -750,3 +751,104 @@ test('mobile photo returns before visibility and a small QR survives camera down
         await expect(button(b, 'Remove device')).toBeVisible({ timeout: 15000 });
     } finally { await Promise.all([desktop.close(), mobile.close()]); }
 });
+
+for (const mode of ['live camera', 'iOS Files']) {
+    test(`mobile pairing through ${mode} stops capture and validates the invitation`, async ({ browser, baseURL }) => {
+        test.setTimeout(100000);
+        const server = relay();
+        const desktop = await browser.newContext({ baseURL, serviceWorkers: 'block' });
+        const mobile = await browser.newContext({
+            baseURL, serviceWorkers: 'block', viewport: { width: 390, height: 844 }, hasTouch: true,
+            userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1'
+        });
+        try {
+            const [a, b] = await Promise.all([desktop, mobile].map(async (ctx, i) => {
+                await server.install(ctx);
+                const p = await ctx.newPage();
+                await p.goto('/next.html');
+                await configure(p, i ? 'Laptop' : 'Phone', true);
+                return p;
+            }));
+            const capture = await b.evaluateHandle((deny) => {
+                const canvas = document.createElement('canvas');
+                canvas.width = canvas.height = 640;
+                const ctx = canvas.getContext('2d')!;
+                const tracks: MediaStreamTrack[] = [];
+                Object.defineProperty(navigator.mediaDevices, 'getUserMedia', {
+                    async value(options: MediaStreamConstraints) {
+                        if (!options.video || options.audio !== false) throw Error('video only');
+                        if (deny) throw new DOMException('Denied', 'NotAllowedError');
+                        const stream = canvas.captureStream(10);
+                        tracks.push(...stream.getVideoTracks());
+                        ctx.fillStyle = 'white';
+                        ctx.fillRect(0, 0, 640, 640);
+                        return stream;
+                    }
+                });
+                return { ctx, tracks };
+            }, mode === 'iOS Files');
+            const states = () => capture.evaluate(({ tracks }) => tracks.map(track => track.readyState));
+            const scan = button(b, 'Scan QR code');
+            expect(await states()).toEqual([]);
+            await scan.click();
+            if (mode === 'iOS Files') {
+                await expect(b.getByRole('alert')).toContainText('Camera unavailable');
+                await expect(button(b, 'Take a QR photo')).toBeVisible();
+                const choose = async () => {
+                    const dialog = b.waitForEvent('filechooser');
+                    await button(b, 'Choose QR photo or file').click();
+                    const picker = await dialog;
+                    expect(await picker.element().getAttribute('accept')).toBeNull();
+                    return picker;
+                };
+                await (await choose()).setFiles({ name: 'wrong.kwx-pair', mimeType: 'application/octet-stream', buffer: Buffer.from('{}') });
+                await expect(b.getByRole('alert')).toContainText('Use the pairing code');
+                const expired = JSON.stringify(['kwx2', Date.now() - 1, 'a'.repeat(64), 'b'.repeat(64)]);
+                await (await choose()).setFiles({ name: 'expired.kwx-pair', mimeType: '', buffer: Buffer.from(expired) });
+                await expect(b.getByRole('alert')).toContainText('10-minute window');
+                expect(server.addresses.size).toBe(0);
+                await button(a, 'Pair a device').click();
+                await expect(a.locator('.device-sync__pair')).toContainText('10 minutes');
+                const download = a.waitForEvent('download');
+                await button(a, 'Download invitation').click();
+                const invitation = await download;
+                expect(invitation.suggestedFilename()).toBe('invite.kwx-pair');
+                await (await choose()).setFiles({ name: invitation.suggestedFilename(), mimeType: 'application/octet-stream',
+                    buffer: await readFile(await invitation.path()) });
+            } else {
+                await expect(b.locator('.device-sync video')).toBeVisible();
+                await expect.poll(states).toEqual(['live']);
+                await button(b, 'Cancel').click();
+                await expect.poll(states).toEqual(['ended']);
+                await scan.click();
+                await expect.poll(states).toEqual(['ended', 'live']);
+                await b.evaluate(() => {
+                    Object.defineProperty(document, 'hidden', { value: true, configurable: true });
+                    document.dispatchEvent(new Event('visibilitychange'));
+                    Reflect.deleteProperty(document, 'hidden');
+                    document.dispatchEvent(new Event('visibilitychange'));
+                });
+                await expect.poll(states).toEqual(['ended', 'ended']);
+                expect(server.addresses.size).toBe(0);
+                await button(a, 'Pair a device').click();
+                const src = await a.locator('.device-sync img').getAttribute('src');
+                await scan.click();
+                await expect.poll(states).toEqual(['ended', 'ended', 'live']);
+                await capture.evaluate(async ({ ctx }, url) => {
+                    const img = new Image();
+                    img.src = url!;
+                    await img.decode();
+                    ctx.drawImage(img, 106, 106);
+                }, src);
+                await expect.poll(states, { timeout: 15000 }).toEqual(['ended', 'ended', 'ended']);
+                await expect(b.locator('.device-sync video')).toBeHidden();
+            }
+            const code = (p: Page) => p.locator('.device-sync__code');
+            await expect(code(b)).toBeVisible({ timeout: 30000 });
+            await expect(code(a)).toBeVisible({ timeout: 30000 });
+            expect(await code(a).textContent()).toBe(await code(b).textContent());
+            await button(a, 'Codes match. Pair devices').click();
+            await expect(button(b, 'Remove device')).toBeVisible({ timeout: 15000 });
+        } finally { await Promise.all([desktop.close(), mobile.close()]); }
+    });
+}

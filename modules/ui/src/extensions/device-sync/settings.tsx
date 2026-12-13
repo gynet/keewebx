@@ -3,6 +3,8 @@ import { download } from './download';
 import { useContext, useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import qr from 'qrcode-generator';
 import { parseInvitation } from 'comp/device-sync/pairing';
+import { invitationFileAccept } from '../../database-file-accept';
+import { readCamera } from './camera';
 import { readInvitation } from './invitation';
 import { useLinkedFileName } from '../../database-details';
 import { linkedFilePermission, linkedFileStorage } from 'storage/linked-local-file';
@@ -29,13 +31,14 @@ function invitationImage(invite: string) {
     const image = qr(0, 'M');
     image.addData(invite);
     image.make();
-    return image.createDataURL(6);
+    return image.createDataURL(7);
 }
 function inviteError(error: unknown) {
     const reason = error instanceof Error ? error.message : '';
+    if (reason === 'camera') return t('Camera unavailable. Take a QR photo or choose the invitation file.');
     if (reason === 'qr') return t('No QR code found. Center the code, move closer and keep all four corners in the photo.');
     if (reason === 'size') return t('Choose a photo smaller than 18 MB or use the invitation file.');
-    if (reason === 'expired') return t('This invitation is outside its two-minute window. Check both device clocks and create a new code.');
+    if (reason === 'expired') return t('This invitation is outside its 10-minute window. Check both device clocks and create a new code.');
     if (reason === 'invitation' || error instanceof SyntaxError) return t('Use the pairing code or invitation file from Device Sync.');
     return t('Could not open the photo. Try a JPEG, PNG or the invitation file.');
 }
@@ -50,6 +53,11 @@ function Pairing({ model, onPaired }: { model: AppModel; onPaired(device: Device
     const [accepted, setAccepted] = useState(false);
     const [error, setError] = useState('');
     const [reading, setReading] = useState(false);
+    const [scanning, setScanning] = useState(false);
+    const [cameraUnavailable, setCameraUnavailable] = useState(false);
+    const video = useRef<HTMLVideoElement>(null);
+    const scan = useRef<AbortController>();
+    const touch = navigator.maxTouchPoints > 0 || matchMedia('(pointer: coarse)').matches;
     const pending = useRef<() => void>();
     const camera = useRef<HTMLInputElement>(null);
     const picker = useRef<HTMLInputElement>(null);
@@ -59,6 +67,9 @@ function Pairing({ model, onPaired }: { model: AppModel; onPaired(device: Device
     function cancel() {
         generation.current++;
         pending.current = undefined;
+        scan.current?.abort();
+        scan.current = undefined;
+        setScanning(false);
         setReading(false);
         job.current?.stop();
         job.current = undefined;
@@ -71,9 +82,15 @@ function Pairing({ model, onPaired }: { model: AppModel; onPaired(device: Device
         };
         const unsubscribe = getSessionAccess(model).subscribeInvalidation(cancel);
         document.addEventListener('visibilitychange', visibility);
-        return () => { unsubscribe(); document.removeEventListener('visibilitychange', visibility); cancel(); };
+        window.addEventListener('pagehide', cancel);
+        return () => {
+            unsubscribe();
+            document.removeEventListener('visibilitychange', visibility);
+            window.removeEventListener('pagehide', cancel);
+            cancel();
+        };
     }, [model, sync.config]);
-    async function start(source?: File) {
+    async function start(source?: File | 'camera') {
         cancel();
         setBusy(true); setError('');
         const attempt = generation.current;
@@ -83,11 +100,24 @@ function Pairing({ model, onPaired }: { model: AppModel; onPaired(device: Device
         };
         let text: string | undefined;
         if (source) {
-            setReading(true);
             try {
-                text = await readInvitation(source, current);
+                if (source === 'camera') {
+                    setScanning(true);
+                    scan.current = new AbortController();
+                    try {
+                        text = await readCamera(video.current!, scan.current.signal);
+                    } catch (reason) {
+                        if (!current() || (reason instanceof Error && reason.message === 'qr')) throw reason;
+                        setCameraUnavailable(true);
+                        throw Error('camera');
+                    }
+                } else {
+                    setReading(true);
+                    text = await readInvitation(source, current);
+                }
                 if (!current()) return;
                 parseInvitation(text);
+                setScanning(false);
                 setReading(false);
             } catch (error) {
                 if (current()) { cancel(); setError(inviteError(error)); }
@@ -121,14 +151,17 @@ function Pairing({ model, onPaired }: { model: AppModel; onPaired(device: Device
             </label>
             <div class="device-sync__actions">
                 <button type="button" class="pill pill--primary" onClick={() => void start()}>{t('Pair a device')}</button>
-                {(navigator.maxTouchPoints > 0 || matchMedia('(pointer: coarse)').matches) && <button type="button" class="pill" onClick={() => camera.current?.click()}>{t('Take a QR photo')}</button>}
+                {touch && (typeof navigator.mediaDevices?.getUserMedia === 'function' && !cameraUnavailable
+                    ? <button type="button" class="pill" onClick={() => void start('camera')}>{t('Scan QR code')}</button>
+                    : <button type="button" class="pill" onClick={() => camera.current?.click()}>{t('Take a QR photo')}</button>)}
                 <button type="button" class="pill" onClick={() => picker.current?.click()}>{t('Choose QR photo or file')}</button>
                 <input ref={camera} type="file" hidden accept="image/*" capture="environment" onChange={e => selected(e.currentTarget)} />
-                <input ref={picker} type="file" hidden accept=".kwx-pair,image/*" onChange={e => selected(e.currentTarget)} />
+                <input ref={picker} type="file" hidden accept={invitationFileAccept(navigator)} onChange={e => selected(e.currentTarget)} />
             </div>
         </>}
+        <video ref={video} hidden={!scanning} muted playsInline disablePictureInPicture disableRemotePlayback />
         {busy && <>
-            {reading ? <p role="status">{t('Reading invitation…')}</p> : code ? <>
+            {scanning ? <p role="status">{t('Fit the entire code in the frame. Scanning stays on this device.')}</p> : reading ? <p role="status">{t('Reading invitation…')}</p> : code ? <>
                 <p>{invite ? t('Check that both devices show the same code.') :
                     t('If the codes match, confirm on the other device.')}</p>
                 <strong class="device-sync__code">{code.slice(0, 5)} {code.slice(5)}</strong>
@@ -137,8 +170,8 @@ function Pairing({ model, onPaired }: { model: AppModel; onPaired(device: Device
                         setAccepted(true); void job.current?.accept?.();
                     }}>{t('Codes match. Pair devices')}</button>)}
             </> : invite ? <>
-                <p>{t('On the other device, open Device Sync and take a photo of this code or use the invitation file. The invitation expires in two minutes.')}</p>
-                <img src={image} width="305" height="305" alt={t('Private pairing code')} />
+                <p>{t('Open Device Sync on your other device and scan this code or use the invitation file. It expires in 10 minutes.')}</p>
+                <img src={image} width="427" height="427" alt={t('Private pairing code')} />
                 <button type="button" class="pill" onClick={() => download('invite.kwx-pair', invite)}>{t('Download invitation')}</button>
             </> : <p role="status">{t('Connecting to the other device…')}</p>}
             <button type="button" class="pill" onClick={cancel}>{t('Cancel')}</button>
