@@ -2,6 +2,7 @@ import { test, expect, type BrowserContext, type Page, type WebSocketRoute } fro
 import * as kdbx from '../../modules/db/lib';
 import { argon2 } from '../../modules/db/test/test-support/argon2';
 import { activateVaultUtility } from './vault-utilities';
+import { mockSavePicker } from './local-file-picker';
 
 // Only discovery is simulated. Both isolated browser profiles use real WebRTC,
 // Web Crypto, IndexedDB, the normal KDBX editor and the production transport.
@@ -282,5 +283,98 @@ test('three profiles reconnect, protect an active draft and pause one device ind
         await expect(row(phone, 'Maps for phone only')).toBeVisible({ timeout: 25000 });
         await expect(row(tablet, 'Hiking maps')).toBeVisible();
         await expect(row(tablet, 'Maps for phone only')).toHaveCount(0);
+    } finally { await Promise.all(contexts.map(context => context.close())); }
+});
+
+test('P2P and a linked file are exclusive per vault without losing the pairing', async ({ browser, baseURL, browserName }) => {
+    test.skip(browserName !== 'chromium', 'Uses a writable Chromium file handle in place of a native picker.');
+    test.setTimeout(120000);
+    const travel = await vault('Travel');
+    const server = relay();
+    const contexts = await Promise.all([0, 1].map(() => browser.newContext({ baseURL, serviceWorkers: 'block' })));
+    try {
+        const [a, b] = await Promise.all(contexts.map(async (context, i) => {
+            await server.install(context);
+            const p = await context.newPage();
+            await mockSavePicker(p, travel.name);
+            await p.goto('/next.html');
+            await open(p, travel);
+            await configure(p, i ? 'Laptop' : 'Phone');
+            return p;
+        }));
+        await pair(a, b);
+        await checkbox(a, 'Travel').click();
+        await checkbox(b, 'Travel').click();
+        await expect(a.getByText('1 selected · 1 synced before · 1 confirmed this version')).toBeVisible({ timeout: 30000 });
+        await button(a, 'Back to vault').click();
+        const local = a.getByRole('checkbox', { name: 'Link to local file' });
+        const summary = a.locator('.vault-p2p summary');
+        await expect(summary).toHaveText('P2P · 1 of 1 confirmed');
+        await expect(local).toHaveCount(0);
+        await activateVaultUtility(a, 'Extensions');
+        await button(a, 'Linked local file').click();
+        await expect(a.getByText('Stop P2P for this vault before linking a local file.')).toBeVisible();
+        await expect(local).toHaveCount(0);
+        await button(a, 'Back to vault').click();
+        await activateVaultUtility(a, 'Lock');
+        await expect(a.locator('#password')).toBeVisible();
+        await a.reload();
+        await expect(a.getByText('Manage this vault’s sync method after unlocking.')).toBeVisible();
+        await expect(local).toHaveCount(0);
+        await a.locator('#password').fill(password);
+        await a.locator('#unlock').click();
+        await expect(summary).toHaveText('P2P · 1 of 1 confirmed');
+
+        // A second vault on the same pairing must keep receiving changes.
+        const work = await vault('Work');
+        await button(b, 'Back to vault').click();
+        await Promise.all([a, b].map(async p => {
+            await activateVaultUtility(p, 'Open another vault');
+            await open(p, work);
+            await settings(p);
+            await checkbox(p, 'Work').click();
+            await expect(p.getByText('1 selected · 1 synced before · 1 confirmed this version')).toHaveCount(2, { timeout: 30000 });
+            await button(p, 'Back to vault').click();
+        }));
+        const card = (name: string) => a.locator('.open-vaults__item').filter({ hasText: name });
+        const travelStatus = card('Travel').locator('.vault-p2p summary');
+        await card('Travel').locator('.open-vaults__select').click();
+        await travelStatus.click();
+        const stop = button(a, 'Stop P2P for this vault');
+        a.once('dialog', dialog => dialog.dismiss());
+        await stop.click();
+        await expect(travelStatus).toBeVisible();
+        await expect(local).toHaveCount(0);
+        a.once('dialog', dialog => dialog.accept());
+        await stop.click();
+        await expect(travelStatus).toHaveCount(0);
+        await expect(local).toBeVisible();
+        await expect(local).not.toBeChecked();
+        await a.evaluate(() => sessionStorage.setItem('cancel-file-picker', '1'));
+        await local.click();
+        await expect(local).not.toBeChecked();
+        await expect(travelStatus).toHaveCount(0);
+        await a.evaluate(() => sessionStorage.removeItem('cancel-file-picker'));
+        await local.click();
+        await expect(local).toBeChecked();
+        await expect(card('Travel').locator('.side__vault-location')).toHaveText('Linked local file');
+        await expect(card('Work').locator('.vault-p2p summary')).toHaveText('P2P · 1 of 1 confirmed');
+        await edit(b, 'Work Maps', 'New work map');
+        await card('Work').locator('.open-vaults__select').click();
+        await expect(row(a, 'New work map')).toBeVisible({ timeout: 30000 });
+        await card('Travel').locator('.open-vaults__select').click();
+        await settings(a);
+        await expect(a.getByText('Unlink to use P2P. Your browser copy and the file on disk are kept.')).toBeVisible();
+        await expect(checkbox(a, 'Travel')).toHaveCount(0);
+        await expect(button(a, 'Remove device')).toBeVisible();
+        await button(a, 'Back to vault').click();
+        await local.click();
+        await expect(local).not.toBeChecked();
+        await settings(a);
+        await expect(checkbox(a, 'Travel')).toBeVisible();
+        await expect(checkbox(a, 'Travel')).not.toBeChecked();
+        await expect(checkbox(a, 'Work')).toBeChecked();
+        await settings(b);
+        await expect(checkbox(b, 'Travel')).toBeChecked();
     } finally { await Promise.all(contexts.map(context => context.close())); }
 });

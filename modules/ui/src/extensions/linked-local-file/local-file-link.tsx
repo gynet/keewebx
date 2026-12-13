@@ -13,6 +13,7 @@ import { beginPendingOperation } from '../../pending-operations';
 import { savePendingDrafts } from '../../pending-drafts';
 import { confirmDatabasePassword } from '../../confirm-database-password';
 import { t } from '../../i18n';
+import { checkLocalFileChange, PauseVaultSync, useDeviceSelection } from '../../vault-sync-method';
 
 const storage = Storage[linkedFileStorage];
 const linkErrors = new WeakMap<FileModel, string>();
@@ -43,6 +44,8 @@ export async function changeLocalFileLink(model: AppModel, file: FileModel, dest
     current: () => boolean): Promise<void> {
     const finish = beginPendingOperation(model, file.id);
     try {
+        await checkLocalFileChange(model, file, !!destination, current);
+        if (!current()) return;
         await saveVault(model, file, {
             localFileChange: destination ? { kind: 'link', id: destination.id, rev: destination.rev } : { kind: 'unlink' },
             canContinue: current
@@ -89,14 +92,23 @@ export function LocalFileCheckbox({ checked, busy, disabled, description, error,
     </span>;
 }
 
-export function LocalFileLink({ model, file }: { model: AppModel; file: FileModel }) {
+export function LocalFileLink({ model, file, showDeviceStatus }: {
+    model: AppModel; file: FileModel; showDeviceStatus?: boolean;
+}) {
     const [busy, setBusy] = useState(false), [error, setError] = useState('');
     const running = useRef(false), mounted = useRef(true);
     useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
     const linked = file.storage === linkedFileStorage;
     const allowed = () => !(file as FileModel & { readOnly?: boolean }).readOnly &&
         (linked ? canSaveBrowserCopy(model) : canLinkLocalFile(model));
-    if (file.demo || (file.storage && !linked) || (!linked && !allowed())) return null;
+    const available = !file.demo && (linked || (!file.storage && allowed()));
+    const selected = useDeviceSelection(model, available && !linked ? file.id : undefined);
+    if (!available || selected === undefined) return null;
+    if (selected === 'error') return <small role="alert">{t('Could not update sync data. Check browser storage and try again.')}</small>;
+    if (selected) return showDeviceStatus ? null : <span class="vault-file-link">
+        <span>{t('Stop P2P for this vault before linking a local file.')}</span>
+        <PauseVaultSync model={model} file={file} />
+    </span>;
 
     const change = async (link: boolean) => {
         if (running.current || link === linked || !allowed()) return;

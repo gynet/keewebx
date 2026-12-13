@@ -32,6 +32,7 @@ import type { BrowserAuth } from 'core-extensions/authentication';
 import { savedAuth, SignInLinks, useWebDavFields } from './extensions/webdav/browser-auth';
 import { webDavError } from './extensions/webdav/webdav-error';
 import { WebDavConnectionHelp } from './extensions/webdav/webdav-connection-help';
+import { useDeviceSelection } from './vault-sync-method';
 import { localVaultLocation, vaultLocationIcon } from './vault-location';
 import { canLinkLocalFile, changeLocalFileLink, LocalFileCheckbox, localFileChangeGuard, reportLocalFileLinkFailure, selectLocalFile } from './extensions/linked-local-file/local-file-link';
 import { confirmDatabasePassword } from './confirm-database-password';
@@ -456,7 +457,9 @@ function UnlockCard({ model, pane, onUnlock, onCancel, capturePasskeySetup, canO
     const sub =
         linkedPath ? t('Linked local file') : pane.kind === 'recent' ? where(pane.file) : pane.kind === 'file' ? t('Browser storage') : pane.kind === 'provider-unlock' ? t((Locale as Record<string, string>)[pane.provider] || pane.provider) : t('WebDAV');
 
-    const localLinkAvailable = (pane.kind === 'file' || (pane.kind === 'recent' && !!info && !info.storage)) && canLinkLocalFile(model);
+    const localCandidate = (pane.kind === 'file' || (pane.kind === 'recent' && !!info && !info.storage)) && canLinkLocalFile(model);
+    const syncHistory = useDeviceSelection(model, localCandidate ? info?.id : undefined, true);
+    const localLinkAvailable = localCandidate && syncHistory === false;
     const chooseDestination = async (checked: boolean) => {
         if (busy || choosingLocalFile || !admission() || !localLinkAvailable) return;
         clearDestination();
@@ -632,6 +635,7 @@ function UnlockCard({ model, pane, onUnlock, onCancel, capturePasskeySetup, canO
             {auth && !error && pane.kind === 'webdav-unlock' && <p role="status" class="unlock-card__help">{t('WebDAV connection verified. Unlock your vault to continue.')}</p>}
             {webDavUrl && (error || (auth && pane.kind === 'recent')) &&
                 <button type="button" class="link" disabled={busy} onClick={() => onEditConnection(webDavUrl, auth)}>{t('Edit connection')}</button>}
+            {syncHistory && <p class="unlock-card__help">{t('Manage this vault’s sync method after unlocking.')}</p>}
             {localLinkAvailable && <LocalFileCheckbox checked={!!destinationName} busy={choosingLocalFile} disabled={busy || readingKey}
                 onChange={checked => void chooseDestination(checked)} error={destinationError}
                 description={destinationName ? t('After unlocking, save changes to {}.', destinationName) : t('Save changes to a new KDBX file on this device.')} />}

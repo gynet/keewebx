@@ -46,6 +46,14 @@ class Runtime {
         this.listeners.add(fn);
         return () => { this.listeners.delete(fn); };
     }
+    subscribeSelection(read: () => void) {
+        let version = this.generation;
+        return this.subscribe(() => {
+            if (version === this.generation) return;
+            version = this.generation;
+            read();
+        });
+    }
     status(file: FileModel, peer: Pick<Peer, 'key'>) { return this.links.get(this.index(file, peer.key))?.status; }
     receiptVersion(file: FileModel) {
         return this.generation + '/' + (this.receiptVersions.get(file) ?? 0);
@@ -84,6 +92,19 @@ class Runtime {
         this.reset();
         await removeDevice(key);
         this.refresh();
+    }
+    async pauseVault(file: FileModel) {
+        const access = getSessionAccess(this.model), epoch = access.epoch;
+        const current = () => access.state === 'open' && access.isCurrent(epoch) &&
+            this.model.files.get(file.id) === file && file.active;
+        check(current(), 'inactive');
+        this.reset();
+        try {
+            await update(file.id, record => {
+                check(current(), 'inactive');
+                for (const peer of record.peers) peer.paused = true;
+            });
+        } finally { this.refresh(); }
     }
     async pause(file: FileModel, peer: Peer) {
         const device = (await devices()).find(d => d.key === peer.key);

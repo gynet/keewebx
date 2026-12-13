@@ -2,6 +2,7 @@ import { test, expect, type Page } from '@playwright/test';
 import * as kdbx from '../../modules/db/lib';
 import { argon2 } from '../../modules/db/test/test-support/argon2';
 import { activateVaultUtility } from './vault-utilities';
+import { mockSavePicker } from './local-file-picker';
 
 const name = 'Linked.kdbx';
 const password = 'Disposable linked vault password';
@@ -45,23 +46,6 @@ async function decodeVault(base64: string) {
 
 const localFileLink = (page: Page) => page.getByRole('checkbox', { name: 'Link to local file' });
 
-async function mockSavePicker(page: Page) {
-    // Replace only the native dialog and permission decisions. Use real file
-    // handles, structured-clone persistence and the browser's writable streams.
-    await page.addInitScript(name => {
-        Object.defineProperty(window, 'showSaveFilePicker', {
-            configurable: true, value: async () => {
-                if (sessionStorage.getItem('cancel-file-picker')) throw new DOMException('Canceled', 'AbortError');
-                return (await navigator.storage.getDirectory()).getFileHandle(name, { create: true });
-            }
-        });
-        Object.defineProperties(FileSystemFileHandle.prototype, {
-            queryPermission: { configurable: true, value: async () => sessionStorage.getItem('linked-permission') || 'granted' },
-            requestPermission: { configurable: true, value: async () => sessionStorage.getItem('linked-permission') || 'granted' }
-        });
-    }, name);
-}
-
 async function selectCopy(page: Page, initial: string) {
     await page.goto('/next.html');
     await page.locator('#open-file-input').setInputFiles({ name, mimeType: 'application/octet-stream', buffer: Buffer.from(initial, 'base64') });
@@ -77,7 +61,7 @@ async function openCopy(page: Page, initial: string) {
 }
 
 async function openLinked(page: Page, initial: string) {
-    await mockSavePicker(page);
+    await mockSavePicker(page, name);
     await openCopy(page, initial);
     await expect(localFileLink(page)).not.toBeChecked();
     await localFileLink(page).click();
@@ -95,7 +79,7 @@ async function editTitle(page: Page, title: string) {
 
 test('selecting a local file at unlock waits for valid credentials before writing', async ({ page, browserName }) => {
     test.skip(browserName !== 'chromium', 'Uses a writable Chromium file handle.');
-    await mockSavePicker(page);
+    await mockSavePicker(page, name);
     await selectCopy(page, await createVault());
     const link = page.locator('.unlock-card').getByRole('checkbox', { name: 'Link to local file' });
     await expect(link).not.toBeChecked();
@@ -119,7 +103,7 @@ test('selecting a local file at unlock waits for valid credentials before writin
 
 test('a canceled unlock drops its destination and a write failure keeps the browser vault open', async ({ page, browserName }) => {
     test.skip(browserName !== 'chromium', 'Uses a writable Chromium file handle.');
-    await mockSavePicker(page);
+    await mockSavePicker(page, name);
     await openCopy(page, await createVault());
     await activateVaultUtility(page, 'Lock');
     const link = page.locator('.unlock-card').getByRole('checkbox', { name: 'Link to local file' });
@@ -270,7 +254,7 @@ test('unlinking keeps one browser vault and separates future changes from the di
 
 test('the checkbox keeps the browser vault when the chosen file already contains data', async ({ page, browserName }) => {
     test.skip(browserName !== 'chromium', 'Uses a writable Chromium file handle.');
-    await mockSavePicker(page);
+    await mockSavePicker(page, name);
     await openCopy(page, await createVault());
     const unrelated = await createVault('Existing disk entry');
     await writeDisk(page, unrelated);
@@ -283,7 +267,7 @@ test('the checkbox keeps the browser vault when the chosen file already contains
 
 test('canceling the picker leaves the checkbox unchecked and ready to use again', async ({ page, browserName }) => {
     test.skip(browserName !== 'chromium', 'Uses a writable Chromium file handle.');
-    await mockSavePicker(page);
+    await mockSavePicker(page, name);
     await openCopy(page, await createVault());
     await page.evaluate(() => sessionStorage.setItem('cancel-file-picker', 'true'));
     await localFileLink(page).click();
@@ -297,7 +281,7 @@ test('canceling the picker leaves the checkbox unchecked and ready to use again'
 
 test('a newly created browser vault uses the same checkbox', async ({ page, browserName }) => {
     test.skip(browserName !== 'chromium', 'Uses a writable Chromium file handle.');
-    await mockSavePicker(page);
+    await mockSavePicker(page, name);
     await page.goto('/next.html');
     await page.locator('#create-vault').click();
     await page.getByLabel('Vault name', { exact: true }).fill('Created in the browser');

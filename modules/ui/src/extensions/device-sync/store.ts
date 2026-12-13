@@ -20,12 +20,17 @@ export interface VaultState {
 }
 const recordKey = (id: string) => ['device-sync', id];
 
-async function transaction<T>(key: IDBValidKey, update?: (value: T, store: IDBObjectStore) => void,
-    expected?: { id: string; bytes: ArrayBuffer; validate?: () => void }): Promise<T> {
+async function cacheDb() {
     const io = Storage.cache.io!;
     await new Promise<void>((resolve, reject) => io.initDb(err => err ? reject(err) : resolve()));
+    return io.db!;
+}
+
+async function transaction<T>(key: IDBValidKey, update?: (value: T, store: IDBObjectStore) => void,
+    expected?: { id: string; bytes: ArrayBuffer; validate?: () => void }): Promise<T> {
+    const db = await cacheDb();
     return new Promise((resolve, reject) => {
-        const tx = io.db!.transaction(['files'], update ? 'readwrite' : 'readonly', { durability: 'strict' });
+        const tx = db.transaction(['files'], update ? 'readwrite' : 'readonly', { durability: 'strict' });
         const store = tx.objectStore('files');
         const current = expected && store.get(expected.id);
         const req = store.get(key);
@@ -60,6 +65,17 @@ export function deviceIdentity() {
         return identity(await transaction<CryptoKeyPair>(key));
     })().catch(error => { activeIdentity = undefined; throw error; });
     return activeIdentity;
+}
+
+// Before unlock, only check whether this vault has sync history. Never load
+// peer identities, pairing secrets or snapshots into the lock screen.
+export async function hasSyncRecord(id: string): Promise<boolean> {
+    const db = await cacheDb();
+    return new Promise((resolve, reject) => {
+        const request = db.transaction('files').objectStore('files').getKey(recordKey(id));
+        request.onsuccess = () => resolve(request.result !== undefined);
+        request.onerror = () => reject(request.error);
+    });
 }
 
 export async function state(id: string): Promise<VaultState> {

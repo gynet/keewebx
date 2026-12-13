@@ -557,7 +557,7 @@ export function Vault(props: {
                             <span class="sync__dot" />
                             {unsavedDraft ? t('Unsaved draft') : browserSaved ? t('Saved in browser') : t(SYNC_LABELS[sync] ?? sync)}
                         </span>
-                        {files.length === 1 && <LocalFileLink key={files[0].id} model={model} file={files[0]} />}
+                        {files.length === 1 && <LocalFileLink key={files[0].id} model={model} file={files[0]} showDeviceStatus={syncEnabled} />}
                     </span>
                     {!mobile && <SidebarToggle collapsed={sidebar.collapsed} toggle={sidebar.toggle} controls="vault-sidebar-content" label={t('folders panel')} />}
                 </div>

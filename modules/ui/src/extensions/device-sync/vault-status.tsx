@@ -4,6 +4,7 @@ import type { FileModel } from 'models/file-model';
 import { hash } from 'comp/device-sync/identity';
 import { Icon } from 'ui-kit/mark';
 import { t } from '../../i18n';
+import { PauseVaultSync } from '../../vault-sync-method';
 import { hasPendingDrafts } from '../../pending-drafts';
 import { hasSavedVersion, eligible } from './host';
 import { progressFor, type Receipt } from './progress';
@@ -89,6 +90,7 @@ function VaultStatus({ model, file }: { model: AppModel; file: FileModel }) {
                 <strong>{deviceName(peer)}</strong>
                 <DeviceReceipt model={model} file={file} peer={peer} confirmed={confirmed.includes(peer)} ready={ready} />
             </div>)}
+            <PauseVaultSync model={model} file={file} />
         </div>
     </details>;
 }

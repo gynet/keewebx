@@ -81,3 +81,10 @@
 .vault-p2p > div > div + div { border-top: 1px solid var(--kx-line); }
 .vault-p2p small { font-size: inherit; }
 @media (max-width: 760px) { .vault-p2p summary { min-height: 44px; } }
+.vault-p2p button.link, .vault-file-link button.link {
+    display: block;
+    padding: 8px 0;
+    text-align: start;
+    font-size: inherit;
+    color: var(--kx-link);
+}
