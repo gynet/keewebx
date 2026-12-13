@@ -1,4 +1,5 @@
 import { useState } from 'preact/hooks';
+import { Icon } from 'ui-kit/mark';
 import { GeneratorPresets, type GeneratorPreset } from 'comp/app/generator-presets';
 import { IdGenerator } from 'util/generators/id-generator';
 import { presetOptions, saveGeneratorPresets, validateGeneratorOptions, type GeneratorOptions } from './generator-preset-settings';
@@ -64,7 +65,7 @@ export function GeneratorPresetEditor({ options, select, changed }: {
         finally { setBusy(false); }
     };
     return <details class="generator-presets">
-        <summary>{t('Manage presets')}</summary>
+        <summary>{t('Manage presets')}<Icon name="chevron" /></summary>
         <fieldset disabled={busy} style={{ border: 0, padding: 0, minWidth: 0 }}>
             <label class="field-label">{t('Manage preset')}
                 <select class="input" aria-label={t('Manage preset')} value={preset.name} onChange={event => {

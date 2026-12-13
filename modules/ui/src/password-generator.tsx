@@ -112,7 +112,7 @@ export function PasswordGeneratorPanel({ onUse, onClose, actionLabel, sourcePass
                 ))}
             </fieldset>
             <details class="password-generator__advanced">
-                <summary>{t('Advanced')}</summary>
+                <summary>{t('Advanced')}<Icon name="chevron" /></summary>
                 <div class="password-generator__advanced-options">
                     <fieldset class="password-generator__sets">
                         <legend>{t('Character sets')}</legend>
@@ -133,10 +133,10 @@ export function PasswordGeneratorPanel({ onUse, onClose, actionLabel, sourcePass
                         <input class="input" value={options.pattern ?? ''} maxLength={128} autoComplete="off" spellcheck={false}
                             onInput={event => change({ pattern: event.currentTarget.value })} />
                     </label>
-                    <details><summary>{t('Pattern help')}</summary>
+                    <details><summary>{t('Pattern help')}<Icon name="chevron" /></summary>
                         <p>{t('The pattern repeats to fill Length. X uses selected character sets; A uppercase, a lowercase, 1 digits, * symbols, [ brackets, Ä extended characters, 0 ambiguous characters, I additional characters. Other characters are literal separators. Example: XX- repeats pairs separated by a dash.')}</p>
                     </details>
-                    <details><summary>{t('Derive options from a password')}</summary>
+                    <details><summary>{t('Derive options from a password')}<Icon name="chevron" /></summary>
                         <p>{t('Only length and character classes are used. The source password is not saved or copied into a preset.')}</p>
                         {sourcePassword !== undefined && <button type="button" class="pill" disabled={!sourcePassword} onClick={() => derive(sourcePassword)}>{t('Use current password options')}</button>}
                         <label class="field-label">{t('Source password')}<input class="input" type="password" value={deriveSource} autoComplete="off"
