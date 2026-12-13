@@ -130,7 +130,7 @@ function Pairing({ model, onPaired }: { model: AppModel; onPaired(device: Device
             </> : <p role="status">{t('Connecting to the other device…')}</p>}
             <button type="button" class="pill" onClick={cancel}>{t('Cancel')}</button>
         </>}
-        {error && <p role="alert">{t('Pairing failed. Check the connection services and try a new invitation.')}</p>}
+        {error && <p role="alert">{t('Pairing failed. Check your connection settings and try a new invitation.')}</p>}
     </div>;
 }
 
@@ -259,24 +259,25 @@ export function DeviceSyncSettings({ model, onManageLocalFile }: { model: AppMod
         {!files.length && !canPair && <p>{t('Pairing is unavailable in this session.')}</p>}
         {files.map(file => file.storage ? <ExistingStorage key={file.id} model={model} file={file} onManageLocalFile={onManageLocalFile} /> : <SyncVault key={file.id} model={model} file={file} list={list} />)}
         <details key="network" class="device-sync__network">
-            <summary>{t('Connection services')}<Icon name="chevron" /></summary>
-            <p>{t('Use at least one shared relay. Leave STUN blank for local networks. A direct connection may not work on every network.')}</p>
-            <label>{t('Nostr relays (wss://)')}<textarea rows={2} value={fields.relays}
+            <summary>{t('How devices connect')}<Icon name="chevron" /></summary>
+            <p><strong>{t('Relays and STUN servers never receive your vault or master password.')}</strong></p>
+            <small class="muted">{t('Relays exchange encrypted connection details. STUN helps devices connect directly. Both can see connection metadata.')}</small>
+            <p>{t('Devices need at least one Nostr relay in common. Leave STUN blank for local networks. A direct connection may not work on every network.')}</p>
+            <label>{t('Device discovery relays (wss://)')}<textarea rows={2} value={fields.relays}
                 onInput={e => setDraft({ ...fields, relays: e.currentTarget.value })} /></label>
             <label>{t('STUN servers (stun:)')}<textarea rows={2} value={fields.stun}
                 onInput={e => setDraft({ ...fields, stun: e.currentTarget.value })} /></label>
             <div class="device-sync__actions">
                 <button type="button" class="pill" disabled={!draft} onClick={() => configure(enabled, true)}>
-                    {t('Save connection services')}
+                    {t('Save connection settings')}
                 </button>
                 <button type="button" class="link" onClick={() => {
                     setDraft(serviceFields(defaultNetwork()));
                     setError(false);
                 }}>{t('Restore defaults')}</button>
             </div>
-            <small class="muted">{t('Relays exchange encrypted connection details. STUN helps devices connect directly. These services can see your IP address and connection time, but never receive your vault or master password.')}</small>
         </details>
-        {draft && enabled && <small role="status">{t('Sync uses your saved services until you save these changes.')}</small>}
+        {draft && enabled && <small role="status">{t('Save your changes to use these settings for sync.')}</small>}
         {error && <p role="alert">{t('Check the server addresses and browser storage.')}</p>}
     </div>;
 }

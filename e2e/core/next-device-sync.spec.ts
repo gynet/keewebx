@@ -68,11 +68,11 @@ async function edit(p: Page, before: string, after: string) {
 async function configure(p: Page, name: string, fresh = false) {
     if (fresh) await button(p, 'Pair a device').click();
     else await settings(p);
-    await p.getByText('Connection services', { exact: true }).click();
+    await p.getByText('How devices connect', { exact: true }).click();
     const inputs = p.locator('.device-sync textarea');
     await inputs.first().fill('wss://relay.example.test');
     await inputs.last().fill('');
-    await button(p, 'Save connection services').click();
+    await button(p, 'Save connection settings').click();
     await p.getByLabel('Enable P2P sync').check();
     await p.getByLabel('Other device name').fill(name);
 }
@@ -98,11 +98,11 @@ test('enabling uses the displayed services and changing them releases the old re
         await p.goto('/next.html');
         await open(p, await vault('Travel'));
         await settings(p);
-        await p.getByText('Connection services', { exact: true }).click();
+        await p.getByText('How devices connect', { exact: true }).click();
         const relays = p.locator('.device-sync textarea').first();
         const stun = p.locator('.device-sync textarea').last();
         const toggle = p.getByLabel('Enable P2P sync');
-        const save = button(p, 'Save connection services');
+        const save = button(p, 'Save connection settings');
         const initial = [await relays.inputValue(), await stun.inputValue()];
         await expect(toggle).not.toBeChecked();
         await relays.fill('wss://custom.example.test/path');

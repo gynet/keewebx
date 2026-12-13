@@ -34,9 +34,13 @@ for (const width of [320, 390, 1280]) test(`vault actions and direct utilities a
     await side.getByRole('button', { name: 'Pair a device' }).click();
     const network = page.locator('.device-sync__network');
     await expect(network).toBeVisible();
+    await expect(network.locator('summary')).toHaveText('How devices connect');
     await expect(network.getByText(/Relays exchange/)).toBeHidden();
     await network.locator('summary').click();
+    await expect(network.locator('summary + p strong')).toHaveText('Relays and STUN servers never receive your vault or master password.');
     await expect(network.getByText(/Relays exchange/)).toBeVisible();
+    await expect(network.getByLabel('Device discovery relays (wss://)')).toBeVisible();
+    await expect(network.getByText(/Both can see connection metadata/)).toBeVisible();
     await expect(network.locator('textarea')).toHaveCount(2);
 });
 
