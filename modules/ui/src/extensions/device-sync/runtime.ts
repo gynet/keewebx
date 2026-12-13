@@ -6,10 +6,11 @@ import type { FileModel } from 'models/file-model';
 import { check, encode, hash } from 'comp/device-sync/identity';
 import { Permissions } from 'comp/device-sync/permissions';
 import { Network, PairTransport, validateNetwork } from 'comp/device-sync/transport';
+import { offerId } from 'comp/device-sync/catalog';
 import { exchange } from 'comp/device-sync/exchange';
 import { pair, route } from 'comp/device-sync/pairing';
 import { connect, Session } from 'comp/device-sync/session';
-import { allowed, clean, eligible, vaultHost, reviewPlan } from './host';
+import { allowed, canPairDevice, clean, eligible, vaultHost, reviewPlan } from './host';
 import { addDevice, Device, devices, removeDevice, deviceIdentity, Peer, state, update } from './store';
 import type { ConnectionState } from './progress';
 import { readPreferences } from './services';
@@ -34,6 +35,7 @@ class Runtime {
     private permissions = new Permissions();
     private links = new Map<string, Link>();
     private generation = 0;
+    private catalogs = new Map<string, number>();
     private receiptVersions = new WeakMap<FileModel, number>();
     private listeners = new Set<() => void>();
     private stopped = false;
@@ -41,7 +43,7 @@ class Runtime {
     private loaded = new Set<FileModel>();
     private index(file: FileModel, key: string) { return file.id + '/' + key; }
     private notify() { this.listeners.forEach(listener => listener()); }
-    constructor(private model: AppModel, private transport: PairTransport) {}
+    constructor(private model: AppModel, readonly transport: PairTransport) {}
     subscribe(fn: () => void) {
         this.listeners.add(fn);
         return () => { this.listeners.delete(fn); };
@@ -74,6 +76,7 @@ class Runtime {
     }
     private reset() {
         this.generation++;
+        this.catalogs.clear();
         this.permissions.suspend();
         for (const link of this.links.values()) {
             clearTimeout(link.timer);
@@ -93,6 +96,29 @@ class Runtime {
         await removeDevice(key);
         this.refresh();
     }
+    catalogVersion(key: string) {
+        return this.generation + '/' + (this.catalogs.get(key) || 0);
+    }
+    async discover(file: FileModel, device: Device, visible: boolean) {
+        const version = this.catalogVersion(device.key);
+        const root = file.db.getDefaultGroup().uuid.id;
+        const id = await offerId(device, root);
+        const installed = await devices();
+        await update(file.id, record => {
+            check(version === this.catalogVersion(device.key) && eligible(this.model, file) &&
+                file.db.getDefaultGroup().uuid.id === root &&
+                installed.some(d => d.key === device.key && d.secret === device.secret), 'stale device');
+            const grants = (record.visibleTo || []).filter(g => g.key !== device.key);
+            if (visible) {
+                check(this.active(file) && clean(this.model, file), 'inactive');
+                grants.push({ key: device.key, id });
+            }
+            record.visibleTo = grants;
+        });
+        // A name visibility change must not interrupt active sync or another device's request.
+        this.catalogs.set(device.key, (this.catalogs.get(device.key) || 0) + 1);
+        this.notify();
+    }
     async pauseVault(file: FileModel) {
         const access = getSessionAccess(this.model), epoch = access.epoch;
         const current = () => access.state === 'open' && access.isCurrent(epoch) &&
@@ -103,6 +129,7 @@ class Runtime {
             await update(file.id, record => {
                 check(current(), 'inactive');
                 for (const peer of record.peers) peer.paused = true;
+                delete record.visibleTo;
             });
         } finally { this.refresh(); }
     }
@@ -152,17 +179,22 @@ class Runtime {
         } finally { this.refresh(); }
     }
     async request(invitation: string, name: string, events: {
-        current(): boolean; failed(): void; compare(code: string): void; paired(): void;
+        current(): boolean; failed(): void; compare(code: string): void; paired(device: Device): void;
     }) {
         const generation = this.generation;
         const valid = () => generation === this.generation && !this.stopped && this.config.enabled && !document.hidden &&
-            allowed(this.model) && getSessionAccess(this.model).state === 'open' && this.model.files.hasOpenFiles() && events.current();
+            canPairDevice(this.model) && events.current();
         check(valid(), 'inactive');
+        let installed: Device | undefined;
         return pair(this.transport, await deviceIdentity(), 'device', this.config.network, invitation, {
             ...events, current: valid,
-            paired: peer => addDevice({ ...peer, name: name.trim().slice(0, 50) }, valid),
+            paired: async peer => {
+                const device = { ...peer, name: name.trim().slice(0, 50) };
+                await addDevice(device, valid);
+                installed = device;
+            },
             complete: () => {
-                events.paired();
+                if (installed && valid()) events.paired(installed);
                 this.refresh();
             }
         });

@@ -66,12 +66,15 @@ export function DeviceReceipt({ model, file, peer, confirmed, ready }: {
         !sync.config.enabled ? t('Paused') : !ready ? t('Unsaved changes') :
         confirmed ? t('Current version confirmed') : status === 'failed' ? t('Could not sync. Retrying…') :
         status === 'syncing' ? t('Syncing…') : t('Waiting for the other device');
-    const date = peer.confirmed && new Date(peer.confirmed);
+    const date = peer.confirmed ? new Date(peer.confirmed) : undefined;
+    const last = date && t('Last confirmed {}', date.toLocaleString());
     return <>
         <small class="muted">{message}</small>
-        {!!date && <small class="muted" title={date.toLocaleString()}>
-            {t('Last confirmed {}', date.toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' }))}
-        </small>}
+        {date && Number.isFinite(date.getTime()) && <time class="muted" title={last} aria-label={last} dateTime={date.toISOString()}>
+            {date.toDateString() === new Date().toDateString()
+                ? date.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
+                : date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
+        </time>}
     </>;
 }
 
@@ -82,11 +85,12 @@ function VaultStatus({ model, file }: { model: AppModel; file: FileModel }) {
     const status = review ? 'review' : confirmed.length === selected.length ? 'confirmed' : 'waiting';
     return <details class="vault-p2p" data-status={status}>
         <summary>
-            <Icon name="sync-alt" size={14} />
-            <span role="status">{t('P2P · {} of {} confirmed', String(confirmed.length), String(selected.length))}</span>
+            <Icon name={review ? 'exclamation-triangle' : 'sync-alt'} size={15} />
+            <span role="status">{review ? t('P2P · Review changes') : t('P2P · {} of {} confirmed', String(confirmed.length), String(selected.length))}</span>
         </summary>
         <div>
             {selected.map(peer => <div key={peer.key}>
+                <Icon name={peer.pending ? 'exclamation-triangle' : confirmed.includes(peer) ? 'check' : 'clock'} size={14} />
                 <strong>{deviceName(peer)}</strong>
                 <DeviceReceipt model={model} file={file} peer={peer} confirmed={confirmed.includes(peer)} ready={ready} />
             </div>)}

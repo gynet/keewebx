@@ -1,6 +1,6 @@
 import { vaultDisplayName } from '../../vault-location';
 import { download } from './download';
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useContext, useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import qr from 'qrcode-generator';
 import jsQR from 'jsqr';
 import { useLinkedFileName } from '../../database-details';
@@ -11,10 +11,12 @@ import type { AppModel } from 'models/app-model';
 import type { FileModel } from 'models/file-model';
 import type { CoreExtension } from 'core-extensions/registry';
 import { t } from '../../i18n';
-import { allowed, clean, eligible } from './host';
+import { allowed, canManageDevices, canPairDevice, clean, eligible } from './host';
 import { runtime } from './runtime';
 import { defaultNetwork, parseServices, serviceFields } from './services';
 import { devices, Device, state } from './store';
+import { Icon } from 'ui-kit/mark';
+import { ReceiveVault, SharedVaults } from './shared-vaults';
 import { deviceName, DeviceReceipt, useVaultReport } from './vault-status';
 import './settings.css';
 
@@ -50,7 +52,7 @@ async function readInvite(file: File) {
 }
 
 type Props = { model: AppModel; file: FileModel };
-function Pairing({ model }: { model: AppModel }) {
+function Pairing({ model, onPaired }: { model: AppModel; onPaired(device: Device): void }) {
     const sync = runtime(model);
     const [invite, setInvite] = useState('');
     const [code, setCode] = useState('');
@@ -86,7 +88,9 @@ function Pairing({ model }: { model: AppModel }) {
             if (!current()) return;
             if (!source) setInvite(text);
             const result = await sync.request(text, name, {
-                current, compare: setCode, failed, paired: () => { if (current()) { cancel(); setName(''); } }
+                current, compare: setCode, failed, paired: device => {
+                    if (current()) { cancel(); setName(''); onPaired(device); }
+                }
             });
             if (!current()) result.stop();
             else job.current = result;
@@ -136,8 +140,8 @@ function SyncVault({ model, file, list }: Props & { list: Device[] }) {
     const report = useVaultReport(model, file);
     const { selected, synced, confirmed, ready } = report;
     const label = vaultDisplayName(model, file);
-    return <section aria-label={label}>
-        <h3>{label}</h3>
+    return <section class="device-sync__vault" aria-label={label}>
+        <h3><Icon name="browser" size={18} />{label}</h3>
         {!selected.length ? <small class="muted">{t('Browser storage · P2P off')}</small> :
             <small role="status">{t('{} selected · {} synced before · {} confirmed this version', String(selected.length), String(synced), String(confirmed.length))}</small>}
         {!ready && <p>{t('Save changes in browser storage before syncing.')}</p>}
@@ -171,8 +175,8 @@ function SyncVault({ model, file, list }: Props & { list: Device[] }) {
 function ExistingStorage({ model, file, onManageLocalFile }: Props & { onManageLocalFile(): void }) {
     const name = useLinkedFileName(file);
     const label = vaultDisplayName(model, file);
-    return <section>
-        <h3>{label}</h3>
+    return <section class="device-sync__vault">
+        <h3><Icon name={file.storage === 'webdav' ? 'cloud' : file.storage ? 'file-lock' : 'browser'} size={18} />{label}</h3>
         {file.storage === 'webdav' ? <p>{t('Sync method · WebDAV')}</p> : <>
             <p>{t('Linked local file')} · {name || t('Selected local KDBX file')}</p>
             {file.syncError === linkedFilePermission && <p role="status">{t('Allow file access')}</p>}
@@ -184,13 +188,20 @@ function ExistingStorage({ model, file, onManageLocalFile }: Props & { onManageL
 
 export function DeviceSyncSettings({ model, onManageLocalFile }: { model: AppModel; onManageLocalFile(): void }) {
     const sync = runtime(model);
+    const receive = useContext(ReceiveVault);
+    const canPair = canPairDevice(model);
+    const canManage = canManageDevices(model);
+    const [paired, setPaired] = useState<Device>();
     const [version, repaint] = useState(0);
-    const [list, setList] = useState<Device[]>([]);
+    const [known, setList] = useState<Device[]>([]);
+    // Without an unlocked vault, expose only this screen's newly approved
+    // device. Never populate the list from older pairings in a locked profile.
+    const list = canManage ? known : paired && canPair ? [paired] : [];
     useEffect(() => {
         let active = true;
-        if (allowed(model)) void devices().then(value => { if (active) setList(value); }).catch(() => setError(true));
+        if (canManage) void devices().then(value => { if (active) setList(value); }).catch(() => setError(true));
         return () => { active = false; };
-    }, [model, version]);
+    }, [model, version, canManage]);
     const [error, setError] = useState(false);
     const { enabled, network } = sync.config;
     const [draft, setDraft] = useState<ReturnType<typeof serviceFields>>();
@@ -204,10 +215,11 @@ export function DeviceSyncSettings({ model, onManageLocalFile }: { model: AppMod
             setError(false);
         } catch { setError(true); repaint(n => n + 1); }
     }
+    const pairing = canPair && enabled && !draft && <Pairing model={model} onPaired={setPaired} />;
     const files = model.files.filter(file => file.active && !file.demo &&
         (eligible(model, file) || file.storage === 'webdav' || file.storage === linkedFileStorage));
     return <div class="device-sync">
-        <p>{t('Sync encrypted vaults directly between paired devices. Keep both pages unlocked and visible.')}</p>
+        <p class="muted">{t('Keep both pages visible. You can pair devices now and unlock vaults later to share or sync them.')}</p>
         <div class="cardlist">
             <label class="cardlist__row">
                 <span>{t('Enable P2P sync')}</span>
@@ -218,7 +230,7 @@ export function DeviceSyncSettings({ model, onManageLocalFile }: { model: AppMod
                     }} />
             </label>
         </div>
-        {!enabled && <small class="muted">{t('P2P sync is paused. Your pairings are saved.')}</small>}
+        {!enabled && list.length > 0 && <small class="muted">{t('P2P sync is paused. Your pairings are saved.')}</small>}
         <details>
             <summary>{t('Connection services')}</summary>
             <small class="muted">{t('Relays exchange encrypted connection details. STUN helps devices connect directly. These services can see your IP address and connection time, but never receive your vault or master password.')}</small>
@@ -239,22 +251,32 @@ export function DeviceSyncSettings({ model, onManageLocalFile }: { model: AppMod
         </details>
         {draft && enabled && <small role="status">{t('Sync uses your saved services until you save these changes.')}</small>}
         {error && <p role="alert">{t('Check the server addresses and browser storage.')}</p>}
-        {list.length > 0 && <section>
-            <h3>{t('Paired devices')} ({list.length})</h3>
-            {list.map(device => <div class="cardlist__row" key={device.key}>
-                <strong>{deviceName(device)}</strong>
-                <button type="button" class="link" onClick={() => {
-                    if (confirm(t('Remove this device from all vaults? Copies already sent remain on the other device.'))) {
-                        void sync.revoke(device.key).catch(() => setError(true));
-                    }
-                }}>{t('Remove device')}</button>
+        {canPair && list.length > 0 && <section class="device-sync__devices">
+            <h3>{t('Paired devices')}{canManage && ' (' + list.length + ')'}</h3>
+            {list.map(device => <div key={device.key} class="device-sync__peer">
+                <div class="cardlist__row">
+                    <strong><Icon name="user-lock" />{deviceName(device)}</strong>
+                    <button type="button" class="link" onClick={() => {
+                        if (confirm(t('Remove this device from all vaults? Copies already sent remain on the other device.'))) {
+                            void sync.revoke(device.key).then(() => {
+                                if (paired?.key === device.key) setPaired(undefined);
+                            }).catch(() => setError(true));
+                        }
+                    }}>{t('Remove device')}</button>
+                </div>
+                {receive && enabled && <SharedVaults model={model} device={device}
+                    initialOpen={device.key === paired?.key || (!files.length && list.length === 1)} receive={receive} />}
             </div>)}
         </section>}
-        {allowed(model) && enabled && !draft && model.files.hasOpenFiles() && (list.length ?
-            <details><summary>{t('Pair another device')}</summary><Pairing model={model} /></details> : <Pairing model={model} />)}
+        {pairing && (list.length ?
+            <details><summary>{t('Pair another device')}</summary>{pairing}</details> : pairing)}
         {list.length > 0 && files.some(file => !file.storage) &&
-            <p>{t('Select the same vault on both devices. New vaults stay private until you select them.')}</p>}
-        {!files.length && <p>{t('Open a writable vault in browser storage to pair devices.')}</p>}
+            <div class="device-sync__heading">
+                <h3>{t('Keep in sync')}</h3>
+                <small class="muted">{t('Select the same vault on both devices. New vaults stay private until you select them.')}</small>
+            </div>}
+        {canPair && !canManage && <small class="muted">{t('Unlock a vault to share it or manage previously paired devices.')}</small>}
+        {!files.length && !canPair && <p>{t('Pairing is unavailable in this session.')}</p>}
         {files.map(file => file.storage ? <ExistingStorage key={file.id} model={model} file={file} onManageLocalFile={onManageLocalFile} /> : <SyncVault key={file.id} model={model} file={file} list={list} />)}
     </div>;
 }

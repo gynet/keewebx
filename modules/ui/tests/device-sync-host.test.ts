@@ -4,6 +4,7 @@ import { argon2 } from '../../db/test/test-support/argon2';
 import type { AppModel } from '../../vault/src/models/app-model';
 import type { FileModel } from '../../vault/src/models/file-model';
 import type { VaultState } from '../src/extensions/device-sync/store';
+import { offerId } from '../../vault/src/comp/device-sync/catalog';
 import { nonce, hash } from '../../vault/src/comp/device-sync/identity';
 
 CryptoEngine.setArgon2Impl(argon2);
@@ -18,6 +19,8 @@ mock.module('storage', () => ({ Storage: { cache } }));
 mock.module('comp/app/session-access', () => ({ getSessionAccess: () => access }));
 mock.module('../src/pending-drafts', () => ({ blocksVaultReplacement: (file: string) => draft === file }));
 mock.module('../src/extensions/device-sync/store', () => ({
+    devices: mock(),
+    deviceIdentity: mock(),
     state: async () => structuredClone(record),
     saved: async () => disk.slice(0),
     async update(_id: string, edit: (value: VaultState) => void, expected: ArrayBuffer, next?: ArrayBuffer, guard?: () => void) {
@@ -30,15 +33,32 @@ mock.module('../src/extensions/device-sync/store', () => ({
         if (next) disk = next;
     }
 }));
-const { allowed, clean, eligible, vaultHost, reviewPlan } = await import('../src/extensions/device-sync/host');
+const { allowed, canManageDevices, canPairDevice, clean, eligible, vaultHost, reviewPlan } = await import('../src/extensions/device-sync/host');
+const { listShared } = await import('../src/extensions/device-sync/discovery');
 
 function modelFixture() {
     const file = { id: 'personal', active: true, editSeq: 7, set(update: object) { Object.assign(this, update); },
         reload: mock(() => {}), setOpenFile() {}, getLocalEditState() {} } as unknown as FileModel;
     const info = { cacheInvalid: false, set() {} };
     const settings = { canSaveTo: true, canOpen: true, canOpenSettings: true, canOpenStorage: true, disableOfflineStorage: false };
-    const model = { files: new Map([[file.id, file]]), fileInfos: { get: () => info, save() {} }, settings } as unknown as AppModel;
-    return { model, file, info, settings };
+    const files = [file];
+    Object.assign(files, {
+        get: (id: string) => files.find(f => f.id === id),
+        hasOpenFiles: () => files.some(f => f.active)
+    });
+    const fileInfos = { length: 1, get: () => info, save() {} };
+    const model = { files, fileInfos, settings } as unknown as AppModel;
+    return { model, file, files, info, fileInfos, settings };
+}
+async function sharedFixture() {
+    const fixture = modelFixture();
+    const { file } = fixture;
+    file.name = 'Personal.KDBX';
+    file.db = Kdbx.create(new Credentials(null), 'Personal');
+    const device = { key: nonce(), secret: nonce(), name: 'Phone' };
+    const id = await offerId(device, file.db.getDefaultGroup().uuid.id);
+    record = { peers: [], visibleTo: [{ key: device.key, id }] };
+    return { ...fixture, device, id };
 }
 async function hostFixture() {
     const f = modelFixture();
@@ -81,6 +101,99 @@ test('embedded, insecure and policy-restricted contexts deny transfers', () => {
     cache.enabled = false;
     expect(allowed(model)).toBe(false);
 });
+test('device management allows a blank profile but requires unlocking a remembered vault', () => {
+    const { model, files, file, fileInfos } = modelFixture();
+    files.length = fileInfos.length = 0;
+    expect(canManageDevices(model)).toBe(true);
+    fileInfos.length = 1;
+    expect(canPairDevice(model)).toBe(true);
+    expect(canManageDevices(model)).toBe(false);
+    for (const phase of ['securing', 'recovery-required', 'closed']) {
+        access.state = phase;
+        expect(canPairDevice(model)).toBe(false);
+    }
+    access.state = 'open';
+    files.push(file);
+    expect(canManageDevices(model)).toBe(true);
+    file.active = false;
+    expect(canManageDevices(model)).toBe(false);
+    file.active = true;
+    access.state = 'securing';
+    expect(canManageDevices(model)).toBe(false);
+});
+test('a demo alone cannot authorize device management', () => {
+    const { model, file, fileInfos } = modelFixture();
+    fileInfos.length = 0;
+    file.demo = true;
+    expect(canManageDevices(model)).toBe(false);
+});
+test('disabled offline storage blocks discovery and device management, even on a blank profile', async () => {
+    const { model, files, fileInfos, settings, device } = await sharedFixture();
+    settings.disableOfflineStorage = true;
+    expect(canManageDevices(model)).toBe(false);
+    expect((await listShared(model, device)).offers).toEqual([]);
+    files.length = fileInfos.length = 0;
+    expect(canManageDevices(model)).toBe(false);
+});
+test('listShared requires the device key and offer ID together in an explicit visibility grant', async () => {
+    const { model, file, device, id } = await sharedFixture();
+    const other = { key: nonce(), secret: nonce(), name: device.name };
+    const otherId = await offerId(other, file.db.getDefaultGroup().uuid.id);
+    expect((await listShared(model, device)).offers).toEqual([{ id, name: 'Personal' }]);
+    expect((await listShared(model, other)).offers).toEqual([]);
+    record = { peers: [device] };
+    expect((await listShared(model, device)).offers).toEqual([]);
+    record.visibleTo = [{ key: other.key, id }, { key: device.key, id: otherId }];
+    expect((await listShared(model, device)).offers).toEqual([]);
+});
+test('listShared does not transfer visibility to a replacement database under the same file ID', async () => {
+    const { model, file, device } = await sharedFixture();
+    file.db = Kdbx.create(new Credentials(null), 'Personal');
+    const id = await offerId(device, file.db.getDefaultGroup().uuid.id);
+    const { files, offers } = await listShared(model, device);
+    expect(files.get(id)).toBe(file);
+    expect(offers).toEqual([]);
+    record.visibleTo = [{ key: device.key, id }];
+    expect((await listShared(model, device)).offers).toEqual([{ id, name: 'Personal' }]);
+});
+test('listShared excludes linked and WebDAV files even with a matching grant', async () => {
+    const { model, file, device } = await sharedFixture();
+    for (const storage of ['local-file', 'webdav']) {
+        file.storage = storage;
+        const { files, offers } = await listShared(model, device);
+        expect(files.size).toBe(0);
+        expect(offers).toEqual([]);
+    }
+});
+test('listShared suppresses ambiguous roots even when only one copy is clean', async () => {
+    const { model, files, file, device, id } = await sharedFixture();
+    const copy = Object.assign(modelFixture().file, { id: 'copy', name: 'Copy', db: file.db });
+    files.push(copy);
+    for (const dirty of [false, true]) {
+        copy.dirty = dirty;
+        const result = await listShared(model, device);
+        expect([...result.duplicates]).toEqual([id]);
+        expect(result.offers).toEqual([]);
+    }
+});
+test('listShared withholds vaults with a stale cache, unsaved changes or a draft', async () => {
+    const { model, file, info, device } = await sharedFixture();
+    info.cacheInvalid = true;
+    expect((await listShared(model, device)).offers).toEqual([]);
+    info.cacheInvalid = false;
+    file.dirty = true;
+    expect((await listShared(model, device)).offers).toEqual([]);
+    file.dirty = false;
+    draft = file.id;
+    expect((await listShared(model, device)).offers).toEqual([]);
+});
+test('listShared rejects invalid names after removing the KDBX extension', async () => {
+    const { model, file, device } = await sharedFixture();
+    for (const name of ['.kdbx', '   ', 'private/work.kdbx', 'a'.repeat(121)]) {
+        file.name = name;
+        expect((await listShared(model, device)).offers).toEqual([]);
+    }
+});
 test('WebDAV, linked files, demos, read-only and inactive vaults never enter P2P', () => {
     for (const props of [{ storage: 'webdav' }, { storage: 'local-file' }, { storage: 'other' },
         { demo: true }, { readOnly: true }, { active: false }, { chalResp: true }]) {
@@ -115,7 +228,7 @@ for (const change of ['lock', 'reopen', 'edit', 'draft', 'link', 'replace', 'pol
             if (change === 'edit') file.editSeq++;
             if (change === 'draft') draft = file.id;
             if (change === 'link') file.storage = 'webdav';
-            if (change === 'replace') (model.files as unknown as Map<string, object>).set(file.id, {});
+            if (change === 'replace') model.files[0] = modelFixture().file;
             if (change === 'policy') settings.canSaveTo = false;
         };
         await expect(host.install(local, remote)).rejects.toThrow('vault changed');

@@ -17,6 +17,15 @@ export function allowed(model: AppModel) {
         model.settings.canSaveTo && model.settings.canOpen && model.settings.canOpenStorage && model.settings.canOpenSettings && !model.settings.disableOfflineStorage &&
         Storage.cache.enabled && window.top === window;
 }
+// Pairing is an app action. A locked profile may add a new device, but it
+// cannot browse old pairings or disclose anything about its stored vaults.
+export function canPairDevice(model: AppModel) {
+    return allowed(model) && getSessionAccess(model).state === 'open' &&
+        (!model.files.hasOpenFiles() || model.files.some(file => file.active && !file.demo));
+}
+export function canManageDevices(model: AppModel) {
+    return canPairDevice(model) && (model.files.hasOpenFiles() || !model.fileInfos.length);
+}
 export function eligible(model: AppModel, file: FileModel) {
     return allowed(model) && file.active && !(file as FileModel & { readOnly?: boolean }).readOnly && !file.demo && !file.storage && !file.chalResp &&
         model.files.get(file.id) === file && getSessionAccess(model).state === 'open';

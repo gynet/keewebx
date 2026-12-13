@@ -32,6 +32,8 @@ import type { BrowserAuth } from 'core-extensions/authentication';
 import { savedAuth, SignInLinks, useWebDavFields } from './extensions/webdav/browser-auth';
 import { webDavError } from './extensions/webdav/webdav-error';
 import { WebDavConnectionHelp } from './extensions/webdav/webdav-connection-help';
+import { canPairDevice } from './extensions/device-sync/host';
+import type { ReceivedVault } from './extensions/device-sync/shared-vaults';
 import { useDeviceSelection } from './vault-sync-method';
 import { localVaultLocation, vaultLocationIcon } from './vault-location';
 import { canLinkLocalFile, changeLocalFileLink, LocalFileCheckbox, localFileChangeGuard, reportLocalFileLinkFailure, selectLocalFile } from './extensions/linked-local-file/local-file-link';
@@ -50,7 +52,7 @@ type Pane =
     | { kind: 'create' }
     | { kind: 'import'; file?: File }
     | { kind: 'recent'; file: RecentFile }
-    | { kind: 'file'; name: string; data: string; key?: { name: string; data: string } }
+    | { kind: 'file'; name: string; data: string; received?: boolean; key?: { name: string; data: string } }
     | { kind: 'webdav'; url?: string; auth?: BrowserAuth }
     | { kind: 'webdav-unlock'; url: string; user: string; pass: string; auth?: BrowserAuth }
     | { kind: 'provider'; provider: string }
@@ -74,7 +76,9 @@ function toBase64(buf: ArrayBuffer): string {
     return ByteUtils.bytesToBase64(buf);
 }
 
-export function Unlock({ model, showForm = true, extensionRequest = false, onCancelExtensionRequest, onPasskeySetup, canOpen, onOpened, onCreating, onSettings, onExtensions }: {
+export function Unlock({ model, showForm = true, extensionRequest = false, onCancelExtensionRequest, onPasskeySetup, canOpen, onOpened, onCreating, onSettings, onExtensions, onDeviceSync, received, consumed }: {
+    onDeviceSync?(trigger: HTMLButtonElement): void;
+    received?: ReceivedVault; consumed?(): void;
     model: AppModel; showForm?: boolean; extensionRequest?: boolean; onCancelExtensionRequest?(): void; onPasskeySetup(id: string): void;
     canOpen?(): boolean; onOpened?(): void; onCreating?(busy: boolean): void; onSettings?(): void;
     onExtensions?(trigger: HTMLButtonElement): void;
@@ -142,6 +146,27 @@ export function Unlock({ model, showForm = true, extensionRequest = false, onCan
         cancelFileRead();
         setPane(next);
     };
+    const leaveForExtensions = () => {
+        cancelFileRead();
+        // Keep only the encrypted selection while the credential form is unmounted.
+        setPane(current => {
+            if (current.kind === 'file') return { kind: 'file', name: current.name, data: current.data, received: current.received };
+            return current.kind === 'recent' ? current : { kind: 'none' };
+        });
+    };
+    useLayoutEffect(() => {
+        if (!received) return;
+        consumed?.();
+        if (!localAllowed() || busy) return;
+        cancelFileRead();
+        // Local imports can match a recent file by name. A received copy must
+        // always get a fresh slot, even when two unrelated vaults share a name.
+        let name = received.name;
+        for (let index = 2; model.fileInfos.getByName(name) || model.files.getByName(name); index++) {
+            name = received.name + ' (' + index + ')';
+        }
+        setPane({ kind: 'file', name: name + '.kdbx', data: toBase64(received.bytes), received: true });
+    }, [received]);
     const readFile = async (file: File, key?: File) => {
         if (!localAllowed() || busy) return;
         const epoch = getSessionAccess(model).epoch;
@@ -313,6 +338,11 @@ export function Unlock({ model, showForm = true, extensionRequest = false, onCan
                         else fileInput.current?.click();
                     }}>{fileError.retry ? t('Retry reading file') : t('Choose another file')}</button>
                 </div>}
+                {!additional && onDeviceSync && !extensionRequest && canPairDevice(model) &&
+                    <button type="button" class="add-row" disabled={busy}
+                        onClick={event => { if (admitted() && !busy) { leaveForExtensions(); onDeviceSync(event.currentTarget); } }}>
+                        <span class="add-row__icon"><Icon name="sync-alt" /></span>{t('Pair a device')}
+                    </button>}
                 {canOpenProvider('webdav') && <button class="add-row" id="open-webdav" disabled={busy} onClick={() => selectPane({ kind: 'webdav' })}>
                     <span class="add-row__icon">
                         <Icon name="cloud" />
@@ -334,12 +364,7 @@ export function Unlock({ model, showForm = true, extensionRequest = false, onCan
                         aria-label={t('Extensions')} title={t('Extensions')} disabled={busy}
                         onClick={event => {
                             if (busy || !admitted() || !model.settings.canOpenSettings) return;
-                            cancelFileRead();
-                            // Keep the encrypted selection while the credential form is unmounted.
-                            setPane(current => {
-                                if (current.kind === 'file') return { kind: 'file', name: current.name, data: current.data };
-                                return current.kind === 'recent' ? current : { kind: 'none' };
-                            });
+                            leaveForExtensions();
                             onExtensions(event.currentTarget);
                         }}>
                         <Icon name="puzzle-piece" size={18} />
@@ -457,7 +482,7 @@ function UnlockCard({ model, pane, onUnlock, onCancel, capturePasskeySetup, canO
     const sub =
         linkedPath ? t('Linked local file') : pane.kind === 'recent' ? where(pane.file) : pane.kind === 'file' ? t('Browser storage') : pane.kind === 'provider-unlock' ? t((Locale as Record<string, string>)[pane.provider] || pane.provider) : t('WebDAV');
 
-    const localCandidate = (pane.kind === 'file' || (pane.kind === 'recent' && !!info && !info.storage)) && canLinkLocalFile(model);
+    const localCandidate = ((pane.kind === 'file' && !pane.received) || (pane.kind === 'recent' && !!info && !info.storage)) && canLinkLocalFile(model);
     const syncHistory = useDeviceSelection(model, localCandidate ? info?.id : undefined, true);
     const localLinkAvailable = localCandidate && syncHistory === false;
     const chooseDestination = async (checked: boolean) => {
@@ -537,6 +562,7 @@ function UnlockCard({ model, pane, onUnlock, onCancel, capturePasskeySetup, canO
                 if (pane.kind === 'recent') {
                     result = await VaultApi.unlock({ id: pane.file.id, ...credentials });
                 } else if (pane.kind === 'file') {
+                    if (pane.received && model.fileInfos.getByName(pane.name.replace(/\.kdbx$/i, ''))) throw Error('Duplicate file');
                     result = await VaultApi.openData({ name: pane.name, data: pane.data, ...credentials });
                 } else if (pane.kind === 'provider-unlock') {
                     result = await VaultApi.openProvider({ ...pane.item, storage: pane.provider, ...credentials });
@@ -635,6 +661,9 @@ function UnlockCard({ model, pane, onUnlock, onCancel, capturePasskeySetup, canO
             {auth && !error && pane.kind === 'webdav-unlock' && <p role="status" class="unlock-card__help">{t('WebDAV connection verified. Unlock your vault to continue.')}</p>}
             {webDavUrl && (error || (auth && pane.kind === 'recent')) &&
                 <button type="button" class="link" disabled={busy} onClick={() => onEditConnection(webDavUrl, auth)}>{t('Edit connection')}</button>}
+            {pane.kind === 'file' && pane.received && <p class="unlock-card__help">
+                {t('Unlock to save this copy in your browser. You can turn on sync in Device Sync.')}
+            </p>}
             {syncHistory && <p class="unlock-card__help">{t('Manage this vault’s sync method after unlocking.')}</p>}
             {localLinkAvailable && <LocalFileCheckbox checked={!!destinationName} busy={choosingLocalFile} disabled={busy || readingKey}
                 onChange={checked => void chooseDestination(checked)} error={destinationError}

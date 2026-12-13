@@ -1,8 +1,54 @@
 .vault-filter { display: grid; gap: 6px; margin: 8px 14px; flex: 0 0 auto; min-width: 0; font-size: 12px; overflow-wrap: anywhere; }
 .vault-filter select { min-width: 0; width: 100%; }
-.open-vaults { display: grid; gap: 8px; margin-bottom: 16px; }
-.open-vaults__item { display: flex; align-items: center; gap: 8px; padding: 8px; border: 1px solid var(--kx-line); border-radius: 8px; min-width: 0; }
-.open-vaults__select { display: grid; gap: 4px; flex: 1; min-width: 0; padding: 0; background: transparent; color: inherit; border: 0; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
-.open-vaults__select[aria-pressed="true"] { color: var(--kx-accent); }
+.open-vaults__count {
+    margin-inline-start: 4px;
+    padding: 1px 6px;
+    font-size: 12px;
+    border-radius: 10px;
+    color: var(--kx-muted);
+    background: var(--kx-sub);
+}
+.open-vaults {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+    margin-bottom: 10px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--kx-line);
+}
+.open-vaults__item {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 2px;
+    padding: 5px;
+    border-radius: var(--kx-radius-control);
+}
+.open-vaults__item:has(.open-vaults__select[aria-pressed="true"]) {
+    background: var(--kx-sel);
+    box-shadow: inset 3px 0 var(--kx-acc);
+}
+.open-vaults__select {
+    display: grid;
+    grid-template-columns: 18px minmax(0, 1fr);
+    align-items: center;
+    gap: 2px 8px;
+    padding: 4px;
+    min-height: 44px;
+    background: transparent;
+    border-radius: var(--kx-radius-control);
+    border: 0;
+    text-align: start;
+    overflow-wrap: anywhere;
+}
+.open-vaults__select > svg { color: var(--kx-muted); }
+.open-vaults__select[aria-pressed="true"] > svg { color: var(--kx-acc); }
+.open-vaults__label { font-weight: 600; }
+.open-vaults__select > span { grid-column: 2; }
 .open-vaults__select [role="status"] { font-size: 12px; color: var(--kx-muted); }
-.open-vaults__item > .entry-more { flex: none; }
+.open-vaults__select .sync--error[role="status"] { color: var(--kx-error); }
+.open-vaults__item > .entry-more > .round { background: transparent; border-color: transparent; color: var(--kx-muted); }
+.open-vaults__item > .vault-file-link { grid-column: 1 / -1; margin: 0 4px 0 30px; }
+@media (hover: hover) {
+    .open-vaults__select:hover, .open-vaults__item > .entry-more > .round:hover { background: var(--kx-bg); }
+}

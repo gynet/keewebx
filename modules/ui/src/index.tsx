@@ -10,6 +10,7 @@ import { ServiceWorkerClient } from 'comp/browser/service-worker-client';
 import { canUseAppUpdates } from 'comp/browser/app-update-policy';
 import { UpdateNotice } from './update-notice';
 import { Unlock } from './unlock';
+import { ReceiveVault, type ReceivedVault } from './extensions/device-sync/shared-vaults';
 import { Vault } from './vault';
 import { Settings } from './settings';
 import { useVaultVersion } from './vault-state';
@@ -55,6 +56,7 @@ function App({ model }: { model: AppModel }) {
     const version = useVaultVersion(model);
     const [settingsOpen, setSettingsOpen] = useState(false);
     const [extensionsRoute, setExtensionsRoute] = useState<ExtensionRoute>();
+    const [received, setReceived] = useState<ReceivedVault>();
     const [openingAnother, setOpeningAnother] = useState(false);
     const [closingFile, setClosingFile] = useState<FileModel | null>(null);
     const closeFile = (file: FileModel) => { if (access.state === 'open' && file.active) setClosingFile(file); };
@@ -242,8 +244,13 @@ function App({ model }: { model: AppModel }) {
         onExtensions={openExtensions} onBack={() => {
             if (!model.files.hasOpenFiles() || confirmDiscardDrafts('database')) setSettingsOpen(false);
         }} />;
-    const extensionPage = showExtensions && <ExtensionsPage model={model} route={extensionsRoute}
-        fromSettings={showSettings} sessions={connect.sessions} control={connect.control} onBack={closeExtensions} />;
+    const extensionPage = showExtensions && <ReceiveVault.Provider value={copy => {
+        if (gate || access.state !== 'open' || openingAnother || closingFile) return;
+        setReceived(copy);
+        showUnlockView();
+        if (model.files.hasOpenFiles()) setOpeningAnother(true);
+    }}><ExtensionsPage model={model} route={extensionsRoute}
+        fromSettings={showSettings} sessions={connect.sessions} control={connect.control} onBack={closeExtensions} /></ReceiveVault.Provider>;
     return (
         <>
         <PreferenceEffects />
@@ -254,7 +261,8 @@ function App({ model }: { model: AppModel }) {
             {!showSettings && <div class="app-workspace" hidden={showExtensions}>
                 <WebDavSyncAlert notices={lockedSyncNotices} />
                 <div class="app-workspace__body">
-                    <Unlock model={model} showForm={!showExtensions}
+                    <Unlock model={model} showForm={!showExtensions} received={received} consumed={() => setReceived(undefined)}
+                        onDeviceSync={trigger => openExtensions('core.device-sync', trigger)}
                         onSettings={() => { if (model.settings.canOpenSettings) setSettingsOpen(true); }}
                         onExtensions={trigger => openExtensions('installed', trigger)}
                         onPasskeySetup={(id) => { if (model.settings.canOpenSettings) { setCredentialSettingsId(undefined); setPasskeySettingsId(id); setSettingsOpen(true); } }}
@@ -301,7 +309,8 @@ function App({ model }: { model: AppModel }) {
             setClosingFile(null);
             if (!model.files.hasOpenFiles()) { showUnlockView(); setPasskeySettingsId(undefined); setCredentialSettingsId(undefined); }
         }} />}
-        {openingAnother && <MultiVaultOpen model={model} close={() => setOpeningAnother(false)}
+        {openingAnother && <MultiVaultOpen model={model} received={received} consumed={() => setReceived(undefined)}
+            close={() => { setOpeningAnother(false); setReceived(undefined); }}
             setupPasskey={id => { setCredentialSettingsId(undefined); setPasskeySettingsId(id); setSettingsOpen(true); }} />}
         <div hidden={showSettings || showExtensions || openingAnother}
             class={workspaceTheme ? 'community-workspace-theme' : undefined} style={{ height: '100%', ...workspaceTheme }}>

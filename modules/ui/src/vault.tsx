@@ -61,7 +61,7 @@ import { AttachmentPreview, attachmentBytes } from './attachment-preview';
 import './vault-switcher.css';
 import './mobile-toolbar.css';
 import { writableCreationGroup } from './creation-target';
-import { localVaultLocation } from './vault-location';
+import { localVaultLocation, vaultLocationIcon } from './vault-location';
 import { LocalFileLink } from './extensions/linked-local-file/local-file-link';
 
 
@@ -297,6 +297,8 @@ export function Vault(props: {
     const scopeId = vaultId && !allFiles.some(file => file.id === vaultId) ? allFiles[0]?.id ?? '' : vaultId;
     const files = scopeId ? allFiles.filter(file => file.id === scopeId) : allFiles;
     const location = allFiles.length === 1 && !allFiles[0].demo ? localVaultLocation(allFiles[0].storage) : undefined;
+    const shortLabel = (file: FileModel) => allFiles.some(other => other !== file && kdbxName(other.name) === kdbxName(file.name))
+        ? vaultLabel(file) : kdbxName(file.name);
     const vaultLabel = (file: FileModel) => t('{} (vault {})', kdbxName(file.name), String(allFiles.indexOf(file) + 1));
     useEffect(() => {
         if (scopeId !== vaultId) {
@@ -335,10 +337,9 @@ export function Vault(props: {
     const browserCopy = (file: FileModel) => syncEnabled && !file.storage && !file.demo;
     const browserSaved = sync === 'saved' && files.every(browserCopy);
     const unsavedDraft = browserSaved && files.some(file => hasPendingDrafts(file.id));
-    const groups: GroupLike[] = files.flatMap(
-        (file) => Array.from(file.groups).flatMap((root) =>
-            ((root as unknown as GroupLike).items ?? []).filter((group) => group.visible !== false))
-    );
+    const grouped = files.map(file => ({ file, groups: Array.from(file.groups).flatMap(root =>
+        ((root as unknown as GroupLike).items ?? []).filter(group => group.visible !== false))
+    })).filter(({ groups }) => groups.length);
     const roots = files.filter((file) => file.active).flatMap((file) =>
         Array.from(file.groups).map((group, index) => ({ file, group, index })));
     const selectedGroup = filter.group ? files.filter((file) => file.active)
@@ -551,33 +552,42 @@ export function Vault(props: {
                 <div class="side__vault">
                     <Mark size={30} />
                     <span class="side__vault-text">
-                        <span class="side__vault-name">{files.map((f) => kdbxName(f.name)).join(', ')}</span>
+                        <span class="side__vault-name">{allFiles.length > 1 ? <>
+                            {t('Open vaults')} <span class="open-vaults__count">{allFiles.length}</span>
+                        </> : files.map(f => kdbxName(f.name)).join(', ')}</span>
                         {location && !browserSaved && <span class="side__vault-location">{location}</span>}
-                        <span class={`sync sync--${unsavedDraft ? 'pending' : sync}`} id="sync-state">
+                        <span class={allFiles.length > 1 && sync === 'saved' && !unsavedDraft ? 'sr-only' : `sync sync--${unsavedDraft ? 'pending' : sync}`} id="sync-state">
                             <span class="sync__dot" />
                             {unsavedDraft ? t('Unsaved draft') : browserSaved ? t('Saved in browser') : t(SYNC_LABELS[sync] ?? sync)}
                         </span>
-                        {files.length === 1 && <LocalFileLink key={files[0].id} model={model} file={files[0]} showDeviceStatus={syncEnabled} />}
+                        {allFiles.length === 1 && <LocalFileLink key={files[0].id} model={model} file={files[0]} showDeviceStatus={syncEnabled} />}
                     </span>
                     {!mobile && <SidebarToggle collapsed={sidebar.collapsed} toggle={sidebar.toggle} controls="vault-sidebar-content" label={t('folders panel')} />}
                 </div>
                 <div id="vault-sidebar-content" class="side__content">
                 {allFiles.length === 1 && deviceStatus(allFiles[0])}
                 {allFiles.length > 1 && <section class="open-vaults" aria-label={t('Open vaults')}>
-                    {allFiles.map(file => <div class="open-vaults__item" key={file.id} data-vault-id={file.id}>
-                        <button type="button" class="open-vaults__select" aria-pressed={scopeId === file.id} onClick={() => switchVault(file.id)}>
-                            <span>{vaultLabel(file)}</span>
-                            {!file.demo && !(browserCopy(file) && fileSyncState(file) === 'saved') &&
-                                <span class="side__vault-location">{localVaultLocation(file.storage)}</span>}
-                            <span role="status">{hasPendingDrafts(file.id) ? t('Unsaved draft') : fileSyncState(file) === 'pending' ? t('Unsaved changes') :
-                                fileSyncState(file) === 'saved' && browserCopy(file) ? t('Saved in browser') : t(SYNC_LABELS[fileSyncState(file)])}</span>
-                        </button>
-                        <EntryActions compact label={t('Database actions for {}', vaultLabel(file))} title={t('Database actions for {}', vaultLabel(file))}>
-                            <button type="button" aria-disabled={saving.includes(file.id)} onClick={() => void saveFile(file)} aria-label={t('Save {}', vaultLabel(file))}>{t('Save database')}</button>
-                            <button type="button" onClick={() => { closeNavigation(); props.onCloseVault?.(file); }} aria-label={t('Close {}', vaultLabel(file))}>{t('Close database')}</button>
-                        </EntryActions>
-                        {deviceStatus(file)}
-                    </div>)}
+                    {allFiles.map(file => {
+                        const state = fileSyncState(file);
+                        const location = !file.demo && localVaultLocation(file.storage);
+                        const draft = hasPendingDrafts(file.id);
+                        const savedLocation = state === 'saved' && !draft && location && !browserCopy(file);
+                        return <div class="open-vaults__item" key={file.id} data-vault-id={file.id}>
+                            <button type="button" class="open-vaults__select" aria-pressed={scopeId === file.id} onClick={() => switchVault(file.id)}>
+                                <Icon name={vaultLocationIcon(file.storage)} size={18} />
+                                <span class="open-vaults__label">{shortLabel(file)}</span>
+                                {location && !(browserCopy(file) && state === 'saved') && <span class="side__vault-location">{location}</span>}
+                                <span role="status" class={savedLocation ? 'sr-only' : 'sync--' + state}>{draft ? t('Unsaved draft') : state === 'pending' ? t('Unsaved changes') :
+                                    state === 'saved' && browserCopy(file) ? t('Saved in browser') : t(SYNC_LABELS[state])}</span>
+                            </button>
+                            <EntryActions compact label={t('Database actions for {}', vaultLabel(file))} title={t('Database actions for {}', vaultLabel(file))}>
+                                <button type="button" aria-disabled={saving.includes(file.id)} onClick={() => void saveFile(file)} aria-label={t('Save {}', vaultLabel(file))}>{t('Save database')}</button>
+                                <button type="button" onClick={() => { closeNavigation(); props.onCloseVault?.(file); }} aria-label={t('Close {}', vaultLabel(file))}>{t('Close database')}</button>
+                            </EntryActions>
+                            {deviceStatus(file)}
+                            {scopeId === file.id && <LocalFileLink model={model} file={file} showDeviceStatus={syncEnabled} />}
+                        </div>;
+                    })}
                 </section>}
                 <NavRow icon="grid" label={t('All items')} on={!Object.values(filter).some(Boolean)} onClick={() => changeFilter({})} />
                 <NavRow icon="trash" label={t('Trash')} on={!!filter.trash} onClick={() => changeFilter({ trash: true })} />
@@ -585,11 +595,10 @@ export function Vault(props: {
                     <Icon name="folder" size={17} />
                     <span class="nav-row__label">{t('Manage groups')}</span>
                 </button>
-                {groups.length > 0 && <h2 class="side__heading">{t('Groups')}</h2>}
-                {files.map(file => <section key={file.id} aria-label={t('Groups in {}', vaultLabel(file))}>
-                    {files.length > 1 && <h3 class="side__heading">{vaultLabel(file)}</h3>}
-                    {Array.from(file.groups).flatMap(root => ((root as unknown as GroupLike).items ?? []).filter(group => group.visible !== false))
-                        .map(g => <GroupBranch key={g.id} group={g} selected={filter.group} onSelect={id => changeFilter({ group: id })}
+                {grouped.length > 0 && <h2 class="side__heading">{t('Groups')}</h2>}
+                {grouped.map(({ file, groups }) => <section key={file.id} aria-label={t('Groups in {}', vaultLabel(file))}>
+                    {files.length > 1 && <h3 class="side__heading">{shortLabel(file)}</h3>}
+                    {groups.map(g => <GroupBranch key={g.id} group={g} selected={filter.group} onSelect={id => changeFilter({ group: id })}
                             expandedGroups={expandedGroups} onToggle={toggleGroup} onManage={openGroupManager} />)}
                 </section>)}
                 {tags.length > 0 && <h2 class="side__heading">{t('Tags')}</h2>}
@@ -706,6 +715,7 @@ export function Vault(props: {
                 <EntryListing entries={entries} selected={selected} choose={chooseEntry} historyMatch={entry => !!historyFilter && !entry.matches(historyFilter)}>
                     {entries.map((e) => {
                         const s = summarizeEntry(e);
+                        const subtitle = historyFilter && !e.matches(historyFilter) ? t('Match in history — open History') : s.user || s.url;
                         return (
                             <button
                                 key={e.id}
@@ -720,7 +730,7 @@ export function Vault(props: {
                                     list large={(e.file as FileModel).demo} />
                                 <span class="entry-row__text">
                                     <span class="entry-row__title" title={s.title || t('(no title)')}>{s.title || t('(no title)')}</span>
-                                    <span class="entry-row__sub">{files.length > 1 ? `${vaultLabel(e.file as FileModel)} · ` : ''}{historyFilter && !e.matches(historyFilter) ? t('Match in history — open History') : s.user || s.url}</span>
+                                    <span class="entry-row__sub">{files.length > 1 ? [vaultLabel(e.file as FileModel), subtitle].filter(Boolean).join(' · ') : subtitle}</span>
                                 </span>
                             </button>
                         );

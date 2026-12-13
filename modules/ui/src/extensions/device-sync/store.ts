@@ -16,6 +16,8 @@ export interface Peer extends Pair {
 }
 export interface VaultState {
     peers: Peer[];
+    // Both the pairing and the vault root must still match after a re-import.
+    visibleTo?: { key: string; id: string }[];
     previous?: ArrayBuffer;
 }
 const recordKey = (id: string) => ['device-sync', id];
@@ -94,7 +96,7 @@ export async function update(id: string, edit: (record: VaultState) => void, exp
             record.previous = expected;
             store.put(next, id);
         }
-        if (!record.peers.length) store.delete(key);
+        if (!record.peers.length && !record.visibleTo?.length) store.delete(key);
         else store.put(record, key);
     }, expected && { id, bytes: expected, validate });
 }
@@ -120,7 +122,8 @@ export async function removeDevice(key: string) {
             if (!cursor) return;
             const record: VaultState = cursor.value;
             record.peers = record.peers.filter(peer => peer.key !== key);
-            if (record.peers.length) cursor.update(record);
+            record.visibleTo = record.visibleTo?.filter(grant => grant.key !== key);
+            if (record.peers.length || record.visibleTo?.length) cursor.update(record);
             else cursor.delete();
             cursor.continue();
         };

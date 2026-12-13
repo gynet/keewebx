@@ -33,8 +33,10 @@ export function useDeviceSelection(model: AppModel, id?: string, locked = false)
 
 export async function checkLocalFileChange(model: AppModel, file: FileModel, linking: boolean,
     current: () => boolean) {
-    if (!await usesDeviceSync(file.id) || !current()) return;
-    if (linking) throw Error('Stop P2P for this vault before linking a local file.');
+    const record = await state(file.id);
+    const selected = record.peers.some(peer => !peer.paused);
+    if (!current() || (!selected && !record.visibleTo?.length)) return;
+    if (linking && selected) throw Error('Stop P2P for this vault before linking a local file.');
     // An older build may have linked a vault with grants still attached.
     // Unlinking must never silently reactivate them.
     await runtime(model).pauseVault(file);

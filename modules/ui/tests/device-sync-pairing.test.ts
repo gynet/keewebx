@@ -1,9 +1,10 @@
 import { test, expect } from 'bun:test';
+import { catalog, offerId, validName, type CatalogState, type Offer } from '../../vault/src/comp/device-sync/catalog';
 import { generateIdentity, identity, nonce } from '../../vault/src/comp/device-sync/identity';
 import { newInvitation, pair, route, type Pair } from '../../vault/src/comp/device-sync/pairing';
 import { Permissions } from '../../vault/src/comp/device-sync/permissions';
 import { connect } from '../../vault/src/comp/device-sync/session';
-import { validateNetwork, type PairTransport, type ChannelEvents } from '../../vault/src/comp/device-sync/transport';
+import { maxBytes, validateNetwork, type PairTransport, type ChannelEvents } from '../../vault/src/comp/device-sync/transport';
 
 const network = { relays: ['wss://example.org'], stun: [] };
 const me = () => generateIdentity().then(identity);
@@ -52,12 +53,14 @@ test('malformed, expired and overlong invitations never start discovery', async 
     expect(endpoints).toHaveLength(0);
 });
 
-test('pairing and vault rendezvous have independent rooms and secrets', async () => {
+test('pairing, vault sync and catalog rendezvous have independent rooms and secrets', async () => {
     const secret = nonce();
     const a = await route(secret, network, 'pair');
     const b = await route(secret, network, 'sync');
-    expect(new Set([a.room, a.secret, b.room, b.secret, secret]).size).toBe(5);
+    const c = await route(secret, network, 'catalog');
+    expect(new Set([a.room, a.secret, b.room, b.secret, c.room, c.secret, secret]).size).toBe(7);
     expect(await route(secret, network, 'sync')).toEqual(b);
+    expect(await route(secret, network, 'catalog')).toEqual(c);
 });
 
 async function pairing() {
@@ -125,6 +128,207 @@ test('permissions do not cross vaults, devices or epochs', () => {
     permissions.suspend();
     expect(() => work('receive')).toThrow();
     expect(() => tablet('send')).toThrow();
+});
+
+test('catalog offer IDs are stable for one pairing and vault only', async () => {
+    const peer = { key: (await me()).publicKey, secret: nonce() };
+    const root = nonce();
+    const id = await offerId(peer, root);
+    expect(id).toMatch(/^[0-9a-f]{64}$/);
+    expect(id).not.toBe(root);
+    expect(await offerId(peer, root)).toBe(id);
+    expect(await offerId(peer, nonce())).not.toBe(id);
+    expect(await offerId({ ...peer, secret: nonce() }, root)).not.toBe(id);
+});
+
+test('catalog names allow Unicode and up to 120 characters but reject paths, controls and bidi overrides', () => {
+    for (const name of ['A', 'Café 仕事 🔐', 'x'.repeat(120)]) expect(validName(name)).toBe(true);
+    for (const name of ['', '   ', 'x'.repeat(121), '../work', 'a\\b', 'a:b', 'a\0b', 'a\nb', 'a\x7fb',
+        'a\u202ab', 'a\u202eb', 'a\u2066b', 'a\u2069b']) expect(validName(name)).toBe(false);
+});
+
+function kdbx(length = 13) {
+    const bytes = new Uint8Array(length);
+    bytes.set([0x03, 0xd9, 0xa2, 0x9a, 0x67, 0xfb, 0x4b, 0xb5, 0, 0, 4, 0, 42]);
+    return bytes.buffer;
+}
+
+function catalogHost(offers: Offer[] = []) {
+    const reads: Offer[] = [], copies: { offer: Offer; bytes: ArrayBuffer }[] = [];
+    let state: CatalogState = { available: [], ready: false };
+    return {
+        reads, copies, get state() { return state; },
+        current: () => true,
+        async list() { return offers; },
+        async read(offer: Offer) { reads.push(offer); return kdbx(); },
+        changed(value: CatalogState) { state = value; },
+        received(offer: Offer, bytes: ArrayBuffer) { copies.push({ offer, bytes }); },
+        closed() {}
+    };
+}
+
+async function catalogs(offers: Offer[] = [{ id: nonce(), name: 'Work' }], pinnedKey?: string) {
+    const wire = link(), secret = nonce();
+    const [a, b] = await Promise.all([me(), me()]);
+    const owner = catalogHost(offers), guest = catalogHost();
+    const sender = await catalog(wire.transport, a, network, { key: pinnedKey ?? b.publicKey, secret }, owner);
+    const receiver = await catalog(wire.transport, b, network, { key: a.publicKey, secret }, guest);
+    return { wire, owner, guest, sender, receiver, offer: offers[0] };
+}
+
+test('knowing the catalog secret without the pinned key grants no listing', async () => {
+    const { wire, owner, guest } = await catalogs(undefined, (await me()).publicKey);
+    let listed = false;
+    owner.list = async () => { listed = true; return []; };
+    await expect(wire.handshake()).rejects.toThrow('peer');
+    expect(listed).toBe(false);
+    expect(guest.state.ready).toBe(false);
+    expect(owner.reads).toEqual([]);
+});
+
+test('a pinned peer can retry a declined request and receives only the explicitly approved copy', async () => {
+    const { wire, owner, guest, sender, receiver, offer } = await catalogs();
+    await wire.handshake();
+    expect(guest.state.ready).toBe(true);
+    expect(guest.state.available).toEqual([offer]);
+    expect(owner.state.available).toEqual([]);
+    const [item] = guest.state.available;
+    await receiver.request(item);
+    await wire.drain();
+    expect(guest.state.requested).toBe(item);
+    expect(owner.state.incoming).toBe(offer);
+    expect(owner.reads).toEqual([]);
+    await sender.respond(offer, false);
+    await wire.drain();
+    expect(owner.state.incoming).toBeUndefined();
+    expect(guest.state.requested).toBeUndefined();
+    expect(guest.state.declined).toBe(true);
+    await receiver.request(item);
+    await wire.drain();
+    expect(guest.state.declined).toBe(false);
+    expect(owner.reads).toEqual([]);
+    expect(guest.copies).toEqual([]);
+    await sender.respond(offer, true);
+    await wire.drain();
+    expect(owner.reads).toEqual([offer]);
+    expect(owner.state.incoming).toBeUndefined();
+    expect(guest.copies).toEqual([{ offer: item, bytes: kdbx() }]);
+    expect(guest.state.requested).toBeUndefined();
+    expect(guest.copies[0].offer).toBe(item);
+});
+
+test('catalog rejects stale offers, duplicate requests and approvals outside the current prompt', async () => {
+    const other = { id: nonce(), name: 'Personal' };
+    const { wire, owner, guest, sender, receiver, offer } = await catalogs([{ id: nonce(), name: 'Work' }, other]);
+    await wire.handshake();
+    const [item] = guest.state.available;
+    await expect(receiver.request({ ...item })).rejects.toThrow('stale offer');
+    await expect(sender.respond(offer, true)).rejects.toThrow('stale approval');
+    await receiver.request(item);
+    await expect(receiver.request(item)).rejects.toThrow('stale offer');
+    await wire.drain();
+    await expect(sender.respond(other, true)).rejects.toThrow('stale approval');
+    await expect(sender.respond({ ...offer }, true)).rejects.toThrow('stale approval');
+    await sender.respond(offer, false);
+    await expect(sender.respond(offer, true)).rejects.toThrow('stale approval');
+    expect(owner.reads).toEqual([]);
+});
+
+test('approval after catalog permission is revoked cannot read the vault', async () => {
+    const { wire, owner, guest, sender, receiver, offer } = await catalogs();
+    await wire.handshake();
+    await receiver.request(guest.state.available[0]);
+    await wire.drain();
+    owner.current = () => false;
+    await expect(sender.respond(offer, true)).rejects.toThrow('inactive');
+    expect(owner.reads).toEqual([]);
+    expect(wire.queue).toEqual([]);
+});
+
+test('revoking catalog access during a read prevents sending the copy', async () => {
+    const { wire, owner, guest, sender, receiver, offer } = await catalogs();
+    await wire.handshake();
+    await receiver.request(guest.state.available[0]);
+    await wire.drain();
+    let finish!: (bytes: ArrayBuffer) => void;
+    owner.read = () => new Promise(resolve => { finish = resolve; });
+    const pending = sender.respond(offer, true);
+    await expect(sender.respond(offer, false)).rejects.toThrow('stale approval');
+    owner.current = () => false;
+    finish(kdbx());
+    await expect(pending).rejects.toThrow('inactive');
+    expect(wire.queue).toEqual([]);
+    expect(guest.copies).toEqual([]);
+});
+
+test('invalid, duplicate and oversized local catalogs never become available', async () => {
+    const offer = { id: nonce(), name: 'Work' };
+    for (const offers of [[{ ...offer, id: 'bad' }], [{ ...offer, name: '../work' }], [offer, { ...offer }],
+        Array.from({ length: 129 }, () => ({ ...offer, id: nonce() }))]) {
+        const { wire, guest } = await catalogs(offers);
+        await expect(wire.handshake()).rejects.toThrow(offers.length > 128 ? 'catalog size' : 'offer');
+        expect(guest.state.ready).toBe(false);
+    }
+});
+
+test('approval cannot send truncated, malformed or oversized KDBX data', async () => {
+    const { wire, owner, guest, sender, receiver, offer } = await catalogs();
+    await wire.handshake();
+    await receiver.request(guest.state.available[0]);
+    await wire.drain();
+    const malformed = kdbx();
+    new Uint8Array(malformed)[4] = 0;
+    for (const [bytes, error] of [[kdbx().slice(0, 11), 'size'], [malformed, 'KDBX'],
+        [kdbx(maxBytes + 1), 'size']] as const) {
+        owner.read = async () => bytes;
+        await expect(sender.respond(offer, true)).rejects.toThrow(error);
+        expect(wire.queue).toEqual([]);
+    }
+});
+
+// Sign protocol messages that a well-behaved catalog would never send.
+async function signedCatalogPeer() {
+    const wire = link(), secret = nonce();
+    const [a, b] = await Promise.all([me(), me()]);
+    const host = catalogHost();
+    const client = await catalog(wire.transport, a, network, { key: b.publicKey, secret }, host);
+    const peer = connect(wire.transport, await route(secret, network, 'catalog'), b, 'catalog-v1', a.publicKey,
+        { check() {}, closed() {}, async ready() {}, async message() {} });
+    await wire.handshake();
+    async function send(fields: string[], bytes?: ArrayBuffer) {
+        await peer.send(fields, bytes);
+        await wire.drain();
+    }
+    return { host, client, send };
+}
+
+test('signed malformed or duplicate listings and premature copies are rejected', async () => {
+    const { host, send } = await signedCatalogPeer();
+    const id = nonce();
+    await expect(send(['copy', id], kdbx())).rejects.toThrow('unsolicited copy');
+    await expect(send(['offer', 'bad', 'Work'])).rejects.toThrow('offer');
+    await expect(send(['offer', id, '../work'])).rejects.toThrow('offer');
+    await send(['offer', id, 'Work']);
+    await expect(send(['offer', id, 'Other'])).rejects.toThrow('offer');
+    expect(host.state.ready).toBe(false);
+    expect(host.copies).toEqual([]);
+});
+
+test('a signed peer cannot request an unlisted vault or deliver an unsolicited or malformed copy', async () => {
+    const { host, client, send } = await signedCatalogPeer();
+    const id = nonce();
+    await send(['offer', id, 'Work']);
+    await send(['listed']);
+    await expect(send(['request', id])).rejects.toThrow('not offered');
+    expect(host.state.incoming).toBeUndefined();
+    expect(host.reads).toEqual([]);
+    await expect(send(['copy', id], kdbx())).rejects.toThrow('unsolicited');
+    await client.request(host.state.available[0]);
+    await expect(send(['copy', nonce()], kdbx())).rejects.toThrow('unsolicited');
+    await expect(send(['copy', id, 'extra'], kdbx())).rejects.toThrow('invalid action');
+    await expect(send(['copy', id])).rejects.toThrow('copy');
+    await expect(send(['copy', id], new ArrayBuffer(12))).rejects.toThrow('KDBX');
+    expect(host.copies).toEqual([]);
 });
 
 async function session(mismatch?: 'scope' | 'peer') {

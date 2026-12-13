@@ -7,7 +7,7 @@ export interface Pair {
     secret: string;
 }
 export const newInvitation = () => JSON.stringify(['kwx1', Date.now() + 120000, nonce()]);
-export async function route(secret: string, network: Network, purpose: 'pair' | 'sync') {
+export async function route(secret: string, network: Network, purpose: 'pair' | 'sync' | 'catalog') {
     check(isDigest(secret), 'secret');
     const derive = (label: string) => hash(encode(purpose, label, secret).buffer);
     return { ...network, room: await derive('room'), secret: await derive('password') };
