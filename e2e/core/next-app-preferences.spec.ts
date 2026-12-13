@@ -97,7 +97,9 @@ for (const width of [1280, 390]) {
         await back(page); await expect(page.locator('.entry-row')).toHaveCount(2);
         await expect(page.locator('.entry-row .tile').first()).toHaveCSS('width', '54px');
         await expect(page.locator('[data-entry="Strong record"] .tile img')).toHaveCSS('filter', 'grayscale(1)');
-        await expect(page.locator('.entry-row__title').first()).toHaveCSS('font-size', '17.36px');
+        // WebKit may serialize the computed size as 17.360001px.
+        const titleSize = await page.locator('.entry-row__title').first().evaluate(el => parseFloat(getComputedStyle(el).fontSize));
+        expect(titleSize).toBeCloseTo(17.36, 2);
         await browse(page); await expect(page.locator('.tags')).toHaveClass(/tags--dots/);
         await settings(page); await reload(page); await settings(page);
         await expect(page.getByLabel('Include entries from subgroups', { exact: true })).not.toBeChecked();
