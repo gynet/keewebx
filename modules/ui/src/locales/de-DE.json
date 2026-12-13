@@ -705,6 +705,7 @@
   "Your existing path preference is unchanged. Browsers cannot reopen key files by path; choose an option above.": "Ihre bestehende Pfadeinstellung bleibt unverändert. Browser können Schlüsseldateien nicht über einen Pfad erneut öffnen; wählen Sie oben eine Option.",
   "Your master password remains available. A required key file is still needed with a passkey.": "Ihr Hauptpasswort bleibt verfügbar. Eine erforderliche Schlüsseldatei wird auch mit einem Passkey benötigt.",
   "Your open vaults and unsaved edits stay here.": "Ihre geöffneten Tresore und ungespeicherten Änderungen bleiben hier.",
+  "Deselect": "Auswahl aufheben",
   "Your vaults": "Ihre Tresore",
   "folders panel": "Ordnerbereich",
   "{} (current group)": "{} (aktuelle Gruppe)",

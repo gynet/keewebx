@@ -30,6 +30,33 @@ async function recentVault(page: Page, buffer: Buffer) {
     await page.locator('#password').fill(password);
 }
 
+test('deselecting a recent vault returns to browse without removing the database', async ({ page }) => {
+    await recentVault(page, await database());
+    const row = page.locator('.vault-row[data-vault="recovery"]');
+    const deselect = page.getByRole('button', { name: 'Deselect', exact: true });
+    const welcome = page.getByRole('heading', { name: 'Open a vault', exact: true });
+    await expect(row).toHaveAttribute('aria-current', 'true');
+    await deselect.click();
+    await expect(welcome).toBeVisible();
+    await expect(page.locator('.vault-row--on, #password')).toHaveCount(0);
+    await expect(deselect).toHaveCount(0);
+    const browse = page.locator('.start-flow-drop');
+    await expect(browse).toBeFocused();
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), browse.click()]);
+    await chooser.setFiles([]);
+    await row.click();
+    await expect(page.locator('#password')).toHaveValue('');
+    await page.locator('#password').press('Escape');
+    await expect(welcome).toBeVisible();
+    await page.setViewportSize({ width: 375, height: 740 });
+    await row.click();
+    await deselect.click();
+    await expect(welcome).toBeVisible();
+    await expect(row).toBeFocused();
+    await row.click();
+    await openSelected(page);
+});
+
 test('an unreadable file preserves the recent selection and password, then retries and opens real bytes', async ({ page }) => {
     const errors: string[] = [];
     page.on('pageerror', error => errors.push(error.message));

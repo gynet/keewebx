@@ -9,6 +9,17 @@
     letter-spacing: -.035em;
     font-weight: 700;
 }
+.start__vaults-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    min-height: 36px;
+    margin: 0 10px 4px;
+}
+.start__vaults-heading .start__heading { margin: 0; }
+.start__vaults-heading .link { min-height: 36px; font-size: 13px; }
+.start__vaults-heading .link:hover { text-decoration: underline; }
 .start__side .add-row { min-height: 48px; overflow-wrap: anywhere; }
 .start__side .add-row__icon svg { width: 18px; height: 18px; }
 .start__side #open-demo { color: var(--kx-muted); }
@@ -66,6 +77,7 @@
 }
 @media (max-width: 760px) {
     .start .start__side { flex: 1 0 auto; }
+    .start__vaults-heading, .start__vaults-heading .link { min-height: 44px; }
     .start__main:has(.start__welcome) { padding-block: clamp(24px, 6vh, 60px); }
     .start__brand, .start-flow-drop { display: none; }
     .start__welcome > svg { width: 52px; height: 52px; }

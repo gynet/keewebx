@@ -146,6 +146,21 @@ export function Unlock({ model, showForm = true, extensionRequest = false, onCan
         cancelFileRead();
         setPane(next);
     };
+    const canDeselect = showForm && !additional && pane.kind === 'recent';
+    const deselect = () => {
+        if (!canDeselect || busy || !admitted()) return;
+        const row = main.current?.closest('.start')?.querySelector<HTMLButtonElement>('.vault-row--on');
+        selectPane({ kind: 'none' });
+        // The form (including the password) is unmounted. Keep keyboard
+        // focus on the browse action, or the vault row on narrow screens.
+        requestAnimationFrame(() => {
+            const panel = main.current;
+            if (!panel?.querySelector('.start__welcome')) return;
+            const browse = panel.querySelector<HTMLButtonElement>('.start-flow-drop');
+            if (browse?.getClientRects().length) browse.focus({ preventScroll: true });
+            else row?.focus({ preventScroll: true });
+        });
+    };
     const leaveForExtensions = () => {
         cancelFileRead();
         // Keep only the encrypted selection while the credential form is unmounted.
@@ -236,6 +251,12 @@ export function Unlock({ model, showForm = true, extensionRequest = false, onCan
 
     return (
         <div class={`start start--foldable${sidebar.collapsed ? ' sidebar-folded' : ''}${dropping ? ' start--dropping' : ''}`} style={{ '--start-sidebar-width': `${sidebar.width}px` }}
+            onKeyDown={event => {
+                if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || !canDeselect || busy ||
+                    (event.target as Element).closest('dialog, [role="dialog"]')) return;
+                event.preventDefault();
+                deselect();
+            }}
             onDragOver={event => {
                 if (!event.dataTransfer?.types.includes('Files')) return;
                 event.preventDefault(); event.stopPropagation();
@@ -261,7 +282,11 @@ export function Unlock({ model, showForm = true, extensionRequest = false, onCan
                         }}><Icon name="folder-open" size={18} /></button>}
                 </div>
                 <div id="start-sidebar-content" class="start-sidebar-content">
-                {recent.length > 0 && <h2 class="start__heading">{t('Your vaults')}</h2>}
+                {recent.length > 0 && <div class="start__vaults-heading">
+                    <h2 class="start__heading">{t('Your vaults')}</h2>
+                    {canDeselect && <button type="button" class="link" disabled={busy}
+                        aria-keyshortcuts="Escape" onClick={deselect}>{t('Deselect')}</button>}
+                </div>}
                 {recent.map((file) => {
                     const on = pane.kind === 'recent' && pane.file.id === file.id;
                     return (
@@ -270,6 +295,7 @@ export function Unlock({ model, showForm = true, extensionRequest = false, onCan
                             class={on ? 'vault-row vault-row--on' : 'vault-row'}
                             disabled={busy}
                             data-vault={file.name}
+                            aria-current={on ? 'true' : undefined}
                             onClick={() => selectPane({ kind: 'recent', file })}
                             onKeyDown={event => {
                                 if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey

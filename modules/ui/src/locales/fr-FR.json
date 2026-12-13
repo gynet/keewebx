@@ -705,6 +705,7 @@
   "Your existing path preference is unchanged. Browsers cannot reopen key files by path; choose an option above.": "Votre préférence de chemin reste inchangée. Les navigateurs ne peuvent pas rouvrir les fichiers clés par chemin ; choisissez une option ci-dessus.",
   "Your master password remains available. A required key file is still needed with a passkey.": "Votre mot de passe principal reste disponible. Un fichier clé requis reste nécessaire avec une clé d’accès.",
   "Your open vaults and unsaved edits stay here.": "Vos coffres ouverts et vos modifications non enregistrées restent ici.",
+  "Deselect": "Désélectionner",
   "Your vaults": "Vos coffres",
   "folders panel": "panneau des dossiers",
   "{} (current group)": "{} (groupe actuel)",
