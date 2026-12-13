@@ -38,20 +38,43 @@ async function start(): Promise<void> {
         const host = new NativeHost(endpoint, error => ui.state(State.Error, message(error)));
         const bridge = new AppBridge();
         let generation = 0, authorizing = false, authorizationExplicit = false, attempted = false, revoked = false, authorized = false, restoreRequested = false;
-        ui.connectionSnapshot = () => ({ ...host.diagnostics(), authorized, authorizing });
         let appUnlocked: boolean | undefined;
+        ui.connectionSnapshot = () => {
+            const receiver = host.diagnostics();
+            return { ...receiver, locked: appUnlocked === undefined ? receiver.locked : !appUnlocked,
+                authorized, authorizing, ...(authorizing && { stage: authorizationExplicit ? 'authorize' as const : 'restore' as const }) };
+        };
         let resumePending = false;
         const authorize = async (explicit: boolean) => {
-            if (authorizing) return;
-            authorizing = true; authorizationExplicit = explicit; ui.action('authorize', { disabled: true });
+            // A trusted tap supersedes silent startup. Invalidate the old
+            // bridge before sending a new ping, including any late replies.
+            if (authorizing && (!explicit || authorizationExplicit)) return;
             const epoch = ++generation;
+            if (authorizing) bridge.reset();
+            authorizing = true; authorizationExplicit = explicit;
+            if (explicit) {
+                restoreRequested = false;
+                ui.action('authorize', { disabled: true });
+                ui.state(State.Connecting, 'Connecting to this KeeWebX tab…');
+            } else {
+                ui.state(State.Connecting, 'Checking saved authorization…');
+            }
             const guard = () => { if (epoch !== generation) throw new Error('Authorization was canceled.'); };
             try {
                 if (!host.hasDirectReceiver) throw new Error('The direct receiver could not start. Reload your existing App tab, then retry.');
                 const keys = await managerCall(() => identity(explicit)); guard();
                 if (!explicit && !await host.selected()) return;
-                const protocol = new ProtocolImpl({ request: request => { guard(); return bridge.request(request, Date.now() + (explicit ? 65000 : 8000)); } }, runtime);
-                await protocol.ping(); await protocol.changePublicKeys(); await protocol.pair(keys); guard();
+                guard();
+                // Only a user permission dialog needs a long deadline. A frozen
+                // local handshake must return control to the panel promptly.
+                const protocol = new ProtocolImpl({ request: request => {
+                    guard();
+                    const permission = explicit && request.action === 'kwx-get-entries';
+                    return bridge.request(request, Date.now() + (permission ? 65000 : 8000));
+                } }, runtime);
+                await protocol.ping(); guard();
+                if (explicit) ui.state(State.Connecting, 'Verifying Connect permissions…');
+                await protocol.changePublicKeys(); await protocol.pair(keys); guard();
                 let features = await protocol.features(); guard();
                 if (features.locked) {
                     if (explicit) throw new Error('Unlock this database, then authorize Connect once.');
@@ -68,6 +91,7 @@ async function start(): Promise<void> {
                     return;
                 }
                 if (!appReceiptsSupported()) throw new Error('Save database changes and reload KeeWebX to update its Connect receiver.');
+                if (explicit) ui.state(State.Connecting, 'Saving authorization for this tab…');
                 await host.authorize(keys, () => epoch === generation, explicit ? 'explicit' : 'restore'); guard(); revoked = false; authorized = true; attempted = true;
                 ui.state(State.Connected, 'Authorized. All websites can use this tab. Return to your website and select an account.');
                 ui.action('authorize', { label: 'Use this tab for all websites' });
@@ -75,6 +99,7 @@ async function start(): Promise<void> {
             finally {
                 if (epoch === generation) {
                     authorizing = false; ui.action('authorize', { disabled: false }); bridge.reset();
+                    if (!explicit && !authorized) ui.state(State.ReadyToConnect, 'Choose Authorize Connect in this tab to allow website logins.');
                     const retry = !explicit && restoreRequested && !authorized && !revoked;
                     restoreRequested = false;
                     if (retry) queueMicrotask(retryRestore);
@@ -115,7 +140,7 @@ async function start(): Promise<void> {
             if (!unlocked) {
                 host.lock();
                 if (authorizing) { generation++; authorizing = false; bridge.reset(); ui.action('authorize', { disabled: false }); }
-                if (authorized) ui.state(State.ReadyToConnect, 'KeeWebX is locked. Unlock this tab to resume Connect.');
+                if (!revoked && (authorized || attempted || appUnlocked === false)) ui.state(State.ReadyToConnect, 'Unlock a vault in this tab to use Connect.');
                 attempted = false; authorized = false; return;
             }
             if (!authorized && !revoked && !authorizing && host.unlock()) {
@@ -146,6 +171,7 @@ async function start(): Promise<void> {
         if (new URL(location.href).searchParams.has('kwx-connect')) ui.show('config');
         addEventListener('pagehide', event => {
             resumePending = false; generation++; authorizing = false; bridge.reset();
+            ui.action('authorize', { disabled: false });
             if (event.persisted) host.pause(); else void host.revoke(false).catch(() => {});
         });
         addEventListener('pageshow', event => { if (event.persisted) { resumePending = true; restored(); } });

@@ -69,6 +69,43 @@ test('lock state is queried and follows App unlock independently of reset bridge
     } finally { stop(); }
 });
 
+test('Violentmonkey window proxy accepts only messages from the native receiving window', async () => {
+    const nativeWindow = {}, peer = {};
+    const local = { currentTarget: nativeWindow, source: nativeWindow };
+    const pending = bridge.request({ action: 'ping', data: 'challenge' }, now + 3000);
+    const reply = (event: Record<string, unknown>) => respond(sent[0], { data: 'challenge' }, { ...local, ...event });
+    reply({ source: peer });
+    reply({ source: null, currentTarget: null });
+    reply({ origin: 'https://other.example' });
+    reply({ isTrusted: false });
+    expect(capabilities.receipts).toBe(false);
+    reply({});
+    await pending;
+    expect(capabilities.receipts).toBe(true);
+
+    const states: boolean[] = [];
+    const stop = watchAppLockState(value => states.push(value));
+    try {
+        const notify = (source: unknown) => listener({ isTrusted: true, origin, ...local, source,
+            data: { kwConnect: 'state', action: 'database-unlocked' } } as unknown as MessageEvent);
+        notify(peer);
+        notify(nativeWindow);
+        expect(states).toEqual([true]);
+    } finally { stop(); }
+});
+
+test('an initial ping missed during startup retries the same challenge before receipt support is known', async () => {
+    const pending = bridge.request({ action: 'ping', data: 'challenge' }, now + 3000);
+    tick(750);
+    expect(sent).toHaveLength(2);
+    expect(sent[1]).toEqual(sent[0]);
+    respond(sent[1], { data: 'challenge' });
+    await pending;
+    tick(3000);
+    expect(sent).toHaveLength(2);
+    expect(timers.size).toBe(0);
+});
+
 test('an older App remains single-send and cannot accidentally enable request retries', async () => {
     const pending = bridge.request({ action: 'kwx-features' }, now + 3000);
     tick(750); expect(sent).toHaveLength(1);

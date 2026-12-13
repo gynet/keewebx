@@ -361,10 +361,30 @@ test('body mutations do not repeat explicit authorization after disconnect, lock
 });
 
 test.each(['ping', 'kwx-features'])
+('a trusted tap replaces a stalled restore during %s and ignores its late response', async action => {
+    const f = await fixture(true, action);
+    f.lockState(true);
+    expect(f.ui.connectionSnapshot()).toMatchObject({ locked: false, stage: 'restore' });
+    expect(f.ui.actionState.get('authorize')?.disabled).not.toBe(true);
+    f.ui.actions.get('authorize')!({ isTrusted: false });
+    expect(f.ui.connectionSnapshot()).toMatchObject({ stage: 'restore' });
+    f.ui.actions.get('authorize')!({ isTrusted: true });
+    expect(f.ui.status).toBe(State.Connecting);
+    expect(f.ui.connectionSnapshot()).toMatchObject({ stage: 'authorize' });
+    expect(f.ui.actionState.get('authorize')?.disabled).toBe(true);
+    f.lateReply();
+    await settle();
+    expect(f.publications()).toBe(1);
+    expect(f.ui.status).toBe(State.Connected);
+    expect(f.ui.actionState.get('authorize')?.disabled).toBe(false);
+    await f.cycle();
+});
+
+test.each(['ping', 'kwx-features'])
 ('closing the panel leaves silent startup restoration running during %s', async action => {
     const f = await fixture(true, action);
     expect(f.publications()).toBe(0);
-    expect(f.ui.actionState.get('authorize')?.disabled).toBe(true);
+    expect(f.ui.actionState.get('authorize')?.disabled).not.toBe(true);
     f.ui.onClose();
     f.lateReply();
     // No focus, visibility, mutation, unlock or reopen event follows the close.

@@ -6,7 +6,7 @@ import { sign } from 'tweetnacl';
 import { fromBase64, toBase64 } from '../../src/background/utils';
 import { AppBridge, appReceiptsSupported } from './app-bridge';
 import { identity } from './identity';
-import { isId, object, SESSION_TTL, uuid } from './native-rpc';
+import { fromThisWindow, isId, object, SESSION_TTL, uuid } from './native-rpc';
 import { SiteLink, SETUP_MARK } from './site-link';
 import { ConnectMailbox, mailboxRequest, mailboxRelease } from './connect-mailbox';
 import { MailboxRecovery, sameRecoveryRoute, type RecoveryAttempt } from './mailbox-recovery';
@@ -432,7 +432,7 @@ export function registerConnector(endpoint: URL, id: string, recovered: (peer: W
 const connectorName = (endpoint: URL, id: string) => `${MARK}:${endpoint.href}:${id}`;
 let cancelWebsiteReturn: (() => void) | undefined;
 addEventListener('message', event => {
-    if (!event.isTrusted || !event.source || event.source === window) return;
+    if (!event.isTrusted || !event.source || fromThisWindow(event)) return;
     const peer = event.source as Window;
     // A connector retains its opener WindowProxy across website navigation.
     // This public routing proof recovers only a window; signed RPC still authorizes data.
@@ -571,7 +571,7 @@ export class NativeRpc {
             this.assertCurrent();
         } else { this.keys = await managerCall(() => identity()); this.route = await approvedRoute(this.endpoint); this.assertCurrent(); }
         if (!this.direct && !useMailbox && this.route?.messagePort === 1) throw new Error('Connection settings are loading. Tap Find accounts or Test connection again to connect directly.');
-        if (!this.route || !this.keys || this.route.publicKey !== toBase64(this.keys.publicKey)) throw new Error('Unlock KeeWebX and authorize Connect there once.');
+        if (!this.route || !this.keys || this.route.publicKey !== toBase64(this.keys.publicKey)) throw new Error('In your saved KeeWebX tab, unlock a vault and tap the floating key → Authorize Connect. Then retry here.');
         const route = this.route;
         const waitOnPreferredMailbox = waitForWebsite && isIOSUserscripts() && this.recoveryAttempt?.mailbox;
         const allowAppVisit = onAppVisit && (!this.recoveryAttempt?.mailbox || waitOnPreferredMailbox) ? onAppVisit : undefined;

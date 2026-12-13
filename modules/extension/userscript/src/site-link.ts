@@ -1,3 +1,5 @@
+import { fromThisWindow } from './native-rpc';
+
 export const SETUP_MARK = 'keewebx-connect-relay-setup-v1';
 const TIMEOUT = 8000;
 const httpsOrigin = (value: string) => /^https:\/\/[^/]+$/.test(value);
@@ -48,7 +50,7 @@ export class SiteLink {
     }
 
     private receive = (event: MessageEvent) => {
-        if (!event.isTrusted || !event.source || event.source === window || !httpsOrigin(event.origin) ||
+        if (!event.isTrusted || !event.source || fromThisWindow(event) || !httpsOrigin(event.origin) ||
             event.data?.marker !== SETUP_MARK || event.data.routingId !== this.options.routingId || event.data.endpoint !== this.options.endpoint) return;
         const peer = event.source as Window;
         if (event.data.kind === 'reconnect') {

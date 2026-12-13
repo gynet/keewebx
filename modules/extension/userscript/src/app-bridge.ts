@@ -1,4 +1,4 @@
-import { APP_ORIGIN, MARK, SESSION_TTL, object, uuid, validEnvelope, type Envelope } from './native-rpc';
+import { APP_ORIGIN, fromThisWindow, MARK, SESSION_TTL, object, uuid, validEnvelope, type Envelope } from './native-rpc';
 
 const ACTIONS = new Set(['ping', 'change-public-keys', 'kwx-pair', 'kwx-features', 'kwx-get-entries', 'kwx-get-entry-fields']);
 export interface AppBridgeCapabilities { receipts: boolean }
@@ -9,7 +9,7 @@ export const appReceiptsSupported = (): boolean => documentCapabilities.receipts
 export function watchAppLockState(changed: (unlocked: boolean) => void): () => void {
     const origin = location.origin;
     const receive = (event: MessageEvent) => {
-        if (!event.isTrusted || event.source !== window || event.origin !== origin || !object(event.data) ||
+        if (!event.isTrusted || !fromThisWindow(event) || event.origin !== origin || !object(event.data) ||
             event.data.kwConnect !== 'state') return;
         if (event.data.action === 'database-locked') changed(false);
         else if (event.data.action === 'database-unlocked') changed(true);
@@ -54,7 +54,7 @@ export class AppBridge {
         private readonly capabilities = documentCapabilities) { addEventListener('message', this.receive); }
 
     private receive = (event: MessageEvent) => {
-        if (!event.isTrusted || event.source !== window || event.origin !== this.origin || !object(event.data) ||
+        if (!event.isTrusted || !fromThisWindow(event) || event.origin !== this.origin || !object(event.data) ||
             event.data.kwConnect !== 'response' || event.data.kwConnection !== this.port) return;
         const response = event.data;
         if (response.action === 'attention-required') { this.onAttention(); return; }
@@ -106,7 +106,9 @@ export class AppBridge {
                 timer: undefined as unknown as ReturnType<typeof setTimeout> };
             pending.timer = setTimeout(() => { if (this.pending === pending) this.reset('The KeeWebX Connect request timed out.'); }, deadline - Date.now());
             this.pending = pending;
-            if (pending.receipted) pending.retry = setInterval(() => {
+            // A same-window ping has no side effects and can race listener
+            // startup. Never retry other operations without receipt support.
+            if (pending.receipted || snapshot.action === 'ping') pending.retry = setInterval(() => {
                 if (this.pending !== pending || !this.live || Date.now() >= pending.deadline) { clearInterval(pending.retry); return; }
                 try { window.postMessage(pending.payload, this.origin); }
                 catch { this.reset('The App connection could not send this request.'); }
@@ -166,7 +168,7 @@ export class AppBroker {
     }
 
     private receive = async (event: MessageEvent) => {
-        if (!event.isTrusted || event.source === window || event.source !== this.child || (this.childOrigin && event.origin !== this.childOrigin) || !/^https:\/\/[^/]+$/.test(event.origin) ||
+        if (!event.isTrusted || fromThisWindow(event) || event.source !== this.child || (this.childOrigin && event.origin !== this.childOrigin) || !/^https:\/\/[^/]+$/.test(event.origin) ||
             !validEnvelope(event.data) || event.data.direction !== 'request') return;
         const request = event.data;
         if (Date.now() >= request.deadline) return;

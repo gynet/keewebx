@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
+import { fromThisWindow } from '../src/native-rpc';
 
 // Exercise the current helper and site listener directly, without a generated bundle.
 const source = readFileSync(new URL('../src/native-connect.ts', import.meta.url), 'utf8');
@@ -137,7 +138,7 @@ function site() {
     const document = { visibilityState: 'hidden', focused: false, hasFocus() { return this.focused; } };
     const location = { origin: websiteOrigin };
     const peers = new Map([[connector, binding]]);
-    runInNewContext(siteSource, {
+    runInNewContext(`const fromThisWindow = ${fromThisWindow};\n${siteSource}`, {
         ...env, MARK, SETUP_MARK: 'fixture-setup', peers, document, location, window: {},
         client: { endpoint, id: routingId }, isId: (value: any) => typeof value === 'string' && /^[0-9a-f-]{36}$/.test(value)
     });

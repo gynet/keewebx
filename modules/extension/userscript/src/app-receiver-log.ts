@@ -1,3 +1,5 @@
+import { fromThisWindow } from './native-rpc';
+
 const MARK = 'keewebx-connect-observer-v1';
 const ATTRIBUTE = 'data-kwx-connect-local-log';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -40,7 +42,7 @@ export function readMainReceiverLog(): Promise<string[]> {
     return new Promise(resolve => {
         const finish = (lines: string[]) => { clearTimeout(timer); window.removeEventListener('message', receive); resolve(lines); };
         const receive = (event: MessageEvent) => {
-            if (!event.isTrusted || event.source !== window || event.origin !== location.origin || event.ports.length) return;
+            if (!event.isTrusted || !fromThisWindow(event) || event.origin !== location.origin || event.ports.length) return;
             const data = event.data;
             if (!data || data.marker !== MARK || data.kind !== 'snapshot-reply' || data.nonce !== nonce) return;
             finish(mainReceiverLines(data.records));
