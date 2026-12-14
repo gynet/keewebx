@@ -199,3 +199,25 @@ test('unavailable idle storage does not start a permanent background retry loop'
     await advance(10000);
     expect(errors).toHaveLength(1); expect(reads).toBe(1); expect(timers.size).toBe(0);
 });
+
+test('Violentmonkey wakes on the exact remote hint and ignores its contents', async () => {
+    const gm = (globalThis as any).GM;
+    gm.info = { scriptHandler: 'Violentmonkey' };
+    let reads = 0, removed = 0;
+    gm.listValues = async () => { reads++; return [...storage.keys()]; };
+    let notify!: (key: string, old: unknown, next: unknown, remote: boolean) => void;
+    const wake = 'keewebx-connect-mailbox-wake-v1';
+    replace('GM_addValueChangeListener', (name: string, callback: typeof notify) => {
+        expect(name).toBe(wake); notify = callback; return 11;
+    });
+    replace('GM_removeValueChangeListener', (id: number) => { removed = id; });
+    const box = start(); await flush();
+    await advance(2000); expect(reads).toBe(1);
+    const request = envelope();
+    storage.set(key('request', request.packet.id), request);
+    notify(wake, null, envelope(), false); await flush();
+    expect(delivered).toEqual([]);
+    notify(wake, null, envelope(), true); await flush();
+    expect(delivered).toEqual([request.packet.id]);
+    box.stop(); expect(removed).toBe(11);
+});

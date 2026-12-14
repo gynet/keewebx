@@ -1,7 +1,7 @@
 import { watchManagerStorage } from './manager-events';
 import { transportEvent } from './transport-events';
 
-declare const GM: { getValue(key: string): Promise<any>; setValue(key: string, value: any): Promise<void>; deleteValue(key: string): Promise<void>; listValues?(): Promise<string[]> };
+declare const GM: { info?: { scriptHandler?: string }; getValue(key: string): Promise<any>; setValue(key: string, value: any): Promise<void>; deleteValue(key: string): Promise<void>; listValues?(): Promise<string[]> };
 const ROOT = 'keewebx-connect-mailbox-v1:';
 const WAKE_KEY = 'keewebx-connect-mailbox-wake-v1';
 const WAKE_CHECK_MS = 1500;
@@ -52,15 +52,18 @@ export class ConnectMailbox {
     get available(): boolean { return typeof GM.listValues === 'function'; }
     start(pollIdle = true, checkMissedEvents = false): void {
         if (this.live || !this.available) return;
-        this.pollIdle = pollIdle;
+        // Violentmonkey can observe exact keys only. A wakeup triggers a fresh
+        // read of signed requests, never delivery of the notification payload.
+        const exactWake = GM.info?.scriptHandler === 'Violentmonkey';
+        this.pollIdle = pollIdle && !exactWake;
         this.live = true; this.generation++;
-        this.unwatch = watchManagerStorage([`${ROOT}request:${this.host}:`], () => {
+        this.unwatch = watchManagerStorage([exactWake ? WAKE_KEY : `${ROOT}request:${this.host}:`], () => {
             transportEvent({ event: 'mailbox-notified' });
             this.wake();
-        }, true);
+        }, !exactWake);
         addEventListener('focus', this.wake); addEventListener('pageshow', this.wake); addEventListener('visibilitychange', this.wake);
         this.wake();
-        if (checkMissedEvents) this.scheduleWakeCheck(this.generation);
+        if (checkMissedEvents || exactWake) this.scheduleWakeCheck(this.generation);
     }
     stop(): void {
         this.live = false; this.generation++; this.busy = false; this.wakePending = false;

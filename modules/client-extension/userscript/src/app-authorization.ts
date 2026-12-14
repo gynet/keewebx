@@ -40,7 +40,7 @@ export function startAppAuthorization(ui: ConnectUI, endpoint: URL, selected: bo
         }
         const guard = () => { if (epoch !== generation) throw new Error('Authorization was canceled.'); };
         try {
-            if (!host.hasDirectReceiver) throw new Error('The direct receiver could not start. Reload your existing App tab, then retry.');
+            if (!host.canReceive) throw new Error('The direct receiver could not start. Reload your existing App tab, then retry.');
             const keys = await managerCall(() => identity(explicit)); guard();
             if (!explicit && !await host.selected()) return;
             guard();
@@ -103,7 +103,8 @@ export function startAppAuthorization(ui: ConnectUI, endpoint: URL, selected: bo
     ui.on('authorize', event => { if (event.isTrusted) void authorize(true); });
     ui.on('revoke', event => {
         if (!event.isTrusted) return;
-        revoked = true; authorized = false; restoreRequested = false; resumePending = false; generation++; authorizing = false; bridge.reset(); ui.action('authorize', { disabled: false });
+        revoked = true; authorized = false; restoreRequested = false; resumePending = false; generation++; authorizing = false; bridge.reset();
+        ui.action('authorize', { disabled: false, label: 'Authorize Connect' });
         const epoch = generation;
         void host.revoke().then(() => {
             if (epoch === generation) ui.state(State.ReadyToConnect, 'Disconnected. Authorize this tab once to enable all websites again.');

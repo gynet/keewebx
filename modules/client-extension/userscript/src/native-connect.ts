@@ -1,3 +1,4 @@
+import { withWorkerLock } from './route-lock';
 import { watchManagerGrant, watchManagerStorage } from './manager-events';
 import { AppSetupTimeoutError, AppPortReceiver, SitePortLink } from './direct-ports';
 import { signPortReady } from './port-auth';
@@ -30,6 +31,7 @@ declare const GM: { getValue(key: string): Promise<any>; setValue(key: string, v
     getTab?(): Promise<any>; saveTab?(value: any): Promise<void>; info?: { scriptHandler?: string } };
 export const isIOSUserscripts = () => GM.info?.scriptHandler === 'Userscripts' &&
     (/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
+const firefoxManager = () => GM.info?.scriptHandler === 'Violentmonkey' && /Firefox\//.test(navigator.userAgent);
 const canonical = (value: any): any => Array.isArray(value) ? value.map(canonical) : object(value)
     ? Object.fromEntries(Object.keys(value).sort().filter(key => value[key] !== undefined).map(key => [key, canonical(value[key])])) : value;
 const bytes = (value: unknown) => utf8Bytes(JSON.stringify(canonical(value)));
@@ -182,6 +184,9 @@ export class NativeHost {
             if (!this.direct) this.onError(error);
         });
     }
+    // Firefox hides ServiceWorkerContainer in extension content scripts.
+    // The authenticated GM mailbox has the same signed and encrypted RPCs.
+    get canReceive(): boolean { return !!this.direct || (firefoxManager() && this.mailbox.available); }
     get hasDirectReceiver(): boolean { return !!this.direct; }
     diagnostics(): Readonly<{ locked: boolean; live: boolean; selected: boolean; direct: boolean; hasSession: boolean; authorization: number; runtimeCount: number; ports: number }> {
         return Object.freeze({ locked: this.locked || !!this.session?.locked, live: this.live && this.canServe(), selected: this.canServe() && this.selectedDirect(),
@@ -193,6 +198,11 @@ export class NativeHost {
     }
     private canServe(): boolean { const role = this.appRole(); return role === undefined || role === 'primary'; }
     private selectedDirect(): boolean { try { return localStorage.getItem(this.leaseKey) === this.host; } catch { return false; } }
+    private async selectedForMailbox(keys: Keys): Promise<boolean> {
+        const route = await approvedRoute(this.endpoint);
+        return route?.host === this.host && route.publicKey === toBase64(keys.publicKey) &&
+            route.authorizationRevision === this.publishedAuthorization;
+    }
     private restorationBlocked(): boolean { try { return localStorage.getItem(this.leaseKey + ':restore-blocked') === '1'; } catch { return false; } }
     async selected(): Promise<boolean> {
         await this.ownerReady;
@@ -209,10 +219,13 @@ export class NativeHost {
             }
             let acquired = false;
             try {
-                await navigator.locks.request(`${MARK}:route:${this.endpoint.href}`, { mode: 'exclusive' }, async () => {
+                const name = `${MARK}:route:${this.endpoint.href}`;
+                const run = async () => {
                     acquired = true;
                     await operation();
-                });
+                };
+                if (firefoxManager()) await withWorkerLock(name, run);
+                else await navigator.locks.request(name, { mode: 'exclusive' }, run);
             } catch (error) {
                 if (!acquired) throw new Error('The browser could not lock the KeeWebX app selection. Retry authorization.');
                 throw error;
@@ -304,7 +317,7 @@ export class NativeHost {
         for (const [id, until] of this.consumed) if (until <= Date.now()) this.consumed.delete(id);
         if (direct && p.operation === 'hello') this.diagnostic('Signed hello received; checking selected App grant');
         // A previously selected tab must stop serving after another app wins.
-        const selected = direct ? this.selectedDirect() : (await approvedRoute(this.endpoint))?.host === this.host;
+        const selected = direct ? this.selectedDirect() : await this.selectedForMailbox(keys);
         if (!this.canServe() || !selected || authorization !== this.authorization || !this.live || this.keys !== keys || Date.now() >= p.deadline) {
             if (direct) transportEvent({ event: 'rpc-rejected', traceId: p.id, portId: direct.id,
                 detail: !selected ? 'not-selected' : Date.now() >= p.deadline ? 'expired' : 'wrong-generation' });
@@ -394,6 +407,13 @@ export class NativeHost {
                 if (this.session !== session) return;
             }
         } catch (reason) { error = reason instanceof Error ? reason.message : 'KeeWebX could not complete the request.'; }
+        // Another App can replace the mailbox grant during a bridge request.
+        // Recheck it before signing, including lock/session changes during the read.
+        if (!direct) {
+            const session = this.session;
+            if (!await this.selectedForMailbox(keys) || session !== this.session) return;
+            if (!error && (this.locked || session?.locked)) return;
+        }
         if (this.canServe() && authorization === this.authorization && this.live && this.keys === keys && (!direct || this.selectedDirect()) && Date.now() < p.deadline) {
             try {
                 const response = signed({ ...p, type: 'reply', body, error }, keys);

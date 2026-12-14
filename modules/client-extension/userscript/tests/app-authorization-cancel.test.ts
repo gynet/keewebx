@@ -331,6 +331,7 @@ test('body mutations do not repeat explicit authorization after disconnect, lock
     f.ui.actions.get('revoke')!({ isTrusted: true });
     await settle();
     expect(f.storage.has(routeKey)).toBe(false);
+    expect(f.ui.actionState.get('authorize')).toMatchObject({ disabled: false, label: 'Authorize Connect' });
     f.lockState(false);
     f.lockState(true);
     f.bodyMutation(); f.foreground();

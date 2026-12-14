@@ -512,6 +512,76 @@ test('dispose between the selection await and call continuation prevents publica
     } finally { client.dispose(); }
 });
 
+function firefoxMailbox(lockResult: 'held' | 'failed' = 'held') {
+    host.pause();
+    replace('navigator', { locks, userAgent: 'Firefox/140.0' });
+    const gm = (globalThis as any).GM;
+    gm.info = { scriptHandler: 'Violentmonkey' };
+    gm.listValues = async () => [...storage.keys()];
+    const messages: string[] = [];
+    replace('Worker', class {
+        onmessage!: (event: { data: string }) => void;
+        postMessage(message: string) {
+            messages.push(message);
+            if (message !== 'release') queueMicrotask(() => this.onmessage({ data: lockResult }));
+        }
+        terminate() {}
+    });
+    host = new NativeHost(endpoint);
+    return messages;
+}
+
+test('Firefox Violentmonkey without serviceWorker authorizes and revokes a signed mailbox route', async () => {
+    const messages = firefoxMailbox();
+    expect(host.hasDirectReceiver).toBe(false);
+    expect(host.canReceive).toBe(true);
+    await host.authorize(keys);
+    const route = await approvedRoute(endpoint);
+    expect(route?.mailbox).toBe(true);
+    expect(route?.messagePort).toBeUndefined();
+    expect(route?.readyProof).toBeUndefined();
+    expect(route?.wireReceipt).toBeUndefined();
+    storage.set('keewebx-userscript-connect-identity-v1', { publicKey: toBase64(keys.publicKey), secretKey: toBase64(keys.secretKey) });
+    replace('location', { href: 'https://second.example/login', origin: 'https://second.example' });
+    const forged = packet();
+    storage.set(`keewebx-connect-mailbox-v1:request:${forged.host}:${forged.id}`, { packet: forged, signature: 'invalid' });
+    const events: any[] = [];
+    const stop = watchTransport(event => events.push(event));
+    const client = new NativeRpc(endpoint, () => undefined);
+    try {
+        await client.connect();
+        expect(events).toContainEqual({ event: 'rpc-rejected', traceId: forged.id, portId: undefined, detail: 'bad-signature' });
+        expect((await client.call('wire', { action: 'kwx-features' })).action).toBe('test-wire');
+        expect(replies).toHaveLength(0);
+        await host.revoke();
+        expect(storage.has(routeKey)).toBe(false);
+        await expect(client.call('wire', { action: 'kwx-features' })).rejects.toThrow('selected app changed');
+        expect(reads).toBe(1);
+        const name = `keewebx-native-connect-v1:route:${endpoint.href}`;
+        expect(messages).toEqual([name, 'release', name, 'release']);
+    } finally { stop(); client.dispose(); }
+});
+
+test.each(['mailbox', 'Firefox', 'Violentmonkey'])('mailbox-only reception requires %s', missing => {
+    host.pause();
+    replace('navigator', { locks, userAgent: missing === 'Firefox' ? 'Chrome/140.0' : 'Firefox/140.0' });
+    const gm = (globalThis as any).GM;
+    gm.info = { scriptHandler: missing === 'Violentmonkey' ? 'Tampermonkey' : 'Violentmonkey' };
+    if (missing !== 'mailbox') gm.listValues = async () => [...storage.keys()];
+    host = new NativeHost(endpoint);
+    expect(host.canReceive).toBe(false);
+});
+
+test.each(['missing', 'failed'])('Firefox Violentmonkey preserves the existing grant if the lock worker is %s', async failure => {
+    const previous = structuredClone(storage.get(routeKey));
+    const messages = firefoxMailbox('failed');
+    if (failure === 'missing') replace('Worker', undefined);
+    await expect(host.authorize(keys)).rejects.toThrow('could not lock');
+    expect(messages).toEqual(failure === 'missing' ? [] : [`keewebx-native-connect-v1:route:${endpoint.href}`]);
+    expect(storage.get(routeKey)).toEqual(previous);
+    expect(host.diagnostics().live).toBe(false);
+});
+
 test('a connector closed during setup falls back to the approved mailbox', async () => {
     host.pause();
     (globalThis as any).GM.listValues = async () => [...storage.keys()];
@@ -1158,4 +1228,17 @@ test('explicit disconnect prevents automatic restoration even if GM cleanup cann
         await other.authorize(keys); // Only explicit authorization clears the persistent intent.
         expect((other as any).live).toBe(true);
     } finally { other.pause(); }
+});
+
+test.each(['host', 'publicKey', 'authorizationRevision'])('a changed mailbox %s discards an in-flight encrypted reply', async field => {
+    const p = await session();
+    const gate = deferred<any>();
+    AppBridge.prototype.request = async () => { reads++; return gate.promise; };
+    const running = send(envelope(p));
+    await until(() => reads === 1);
+    const route = storage.get(routeKey);
+    storage.set(routeKey, { ...route, [field]: field === 'authorizationRevision' ? route.authorizationRevision + 1 : crypto.randomUUID() });
+    gate.resolve({ action: 'kwx-get-entry-fields', message: 'encrypted-fixture' });
+    await running;
+    expect(replies).toHaveLength(1);
 });

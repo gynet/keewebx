@@ -1,4 +1,4 @@
-# KeeWebX Connect for iOS Safari
+# KeeWebX Connect userscript
 
 Authorize the unlocked KeeWebX App once, then choose matching accounts beside
 login fields on other websites. A fresh lookup opens a temporary page to
@@ -16,21 +16,22 @@ Forms are never submitted automatically.
 
 ## Install or upgrade
 
-- [Install beta 0.6.36](https://beta.keewebx.app/connect-port/keewebx-connect.user.js?v=0.6.36)
+- [Install beta 0.6.37](https://beta.keewebx.app/connect-port/keewebx-connect.user.js?v=0.6.37)
 - [Install production 0.6.32](https://keewebx.app/connect-port/keewebx-connect.user.js?v=0.6.32)
   · [Pinned 0.6.32 source](https://raw.githubusercontent.com/gynet/keewebx/userscript-v0.6.32/modules/extension/userscript/keewebx-connect.user.js)
   · [0.6.32 release notes](docs/release-0.6.32.md)
 
-Connect 0.6.36 automatically recognizes both official App addresses,
+Connect 0.6.37 automatically recognizes both official App addresses,
 `https://beta.keewebx.app/app` and `https://keewebx.app/app`. Opening either
 address leaves your selected server unchanged. To switch, authorize Connect
 in the tab you want all login websites to use.
 
-1. Open one installer in Safari and choose **Tap to Install** in the Userscripts
-   menu. Keep the filename `keewebx-connect.user.js` and only one enabled
-   Connect script. Disable MessagePort Lab and old probes.
-2. Allow Userscripts on `beta.keewebx.app`, `keewebx.app` and your login
-   websites. Save any vault edits, then reload the App and login tabs.
+1. Open the installer in Firefox or Chrome with Violentmonkey and confirm the
+   installation or update. In Safari, choose **Tap to Install** in the Userscripts
+   menu. Keep the filename `keewebx-connect.user.js` and only one enabled copy.
+   Disable MessagePort Lab and old probes.
+2. Allow the script manager on your KeeWebX site and your login websites.
+   Save any vault edits, then reload the App and login tabs.
 3. Unlock your vault in the KeeWebX tab you want to use. Open
    **Extensions → KeeWebX Connect** and turn on **Allow browser extension connections**.
    Choose **Authorize Connect** here or in the floating key panel.
@@ -80,6 +81,12 @@ directory beside the App assets and save the App's full HTTPS address in the
 script's Connection tab before authorizing it.
 
 ## Recovery and lifecycle
+
+Firefox can hide the Service Worker API from Violentmonkey. When that happens,
+Connect uses the script manager's local mailbox for signed messages and encrypted
+account data. Keep the authorized App tab open. A dedicated worker holds the
+browser lock while Connect updates the selected tab. It receives only the lock
+name and a release signal.
 
 The handoff worker finds the explicitly authorized App boot. A browser-held
 main-window lock does not select a Connect destination. Port signatures and the
