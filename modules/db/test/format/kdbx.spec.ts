@@ -412,6 +412,21 @@ describe('Kdbx', () => {
         }
     });
 
+    test('writes binary KDBX 4.1 metadata timestamps and text dates only in XML exports', async () => {
+        const cred = new kdbxweb.Credentials(kdbxweb.ProtectedValue.fromString('test'));
+        const db = await kdbxweb.Kdbx.load(TestResources.kdbx41, cred);
+        const saved = await kdbxweb.Kdbx.load(await db.save(), cred, { preserveXml: true });
+        // KeePass reads these as Base64-encoded little-endian seconds since 0001-01-01.
+        // Our reader also accepts ISO dates, so checking Date objects would miss a bad encoding.
+        const binary = kdbxweb.XmlUtils.serialize(saved.xml!);
+        expect(binary).toContain('<LastModificationTime>0tok2A4AAAA=</LastModificationTime>');
+        expect(binary).toContain('<LastModificationTime>JGma1w4AAAA=</LastModificationTime>');
+
+        const xml = await db.saveXml();
+        expect(xml).toContain('<LastModificationTime>2021-05-05T18:28:34Z</LastModificationTime>');
+        expect(xml).toContain('<LastModificationTime>2021-01-20T18:10:44Z</LastModificationTime>');
+    });
+
     test('supports KDBX4.1 features', async () => {
         const cred = new kdbxweb.Credentials(kdbxweb.ProtectedValue.fromString('test'));
         let db = await kdbxweb.Kdbx.load(TestResources.kdbx41, cred);
