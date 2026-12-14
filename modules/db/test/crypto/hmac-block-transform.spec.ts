@@ -23,6 +23,22 @@ describe('HmacBlockTransform', () => {
         expect(ByteUtils.bytesToBase64(dec)).toBe(ByteUtils.bytesToBase64(src));
     });
 
+    test('authenticates the end marker, including for empty data', async () => {
+        for (const size of [0, 1]) {
+            const enc = await HmacBlockTransform.encrypt(new ArrayBuffer(size), key);
+            expect((await HmacBlockTransform.decrypt(enc, key)).byteLength).toBe(size);
+            const extra = new Uint8Array(enc.byteLength + 1);
+            extra.set(new Uint8Array(enc));
+            const damaged = enc.slice(0);
+            new Uint8Array(damaged)[damaged.byteLength - 36] ^= 1;
+            for (const bad of [enc.slice(0, -36), enc.slice(0, -1), extra.buffer, damaged]) {
+                await expect(HmacBlockTransform.decrypt(bad, key)).rejects.toMatchObject({
+                    code: Consts.ErrorCodes.FileCorrupt
+                });
+            }
+        }
+    });
+
     test('throws error for invalid hash block', async () => {
         const src = new Uint8Array([1, 2, 3, 4, 5]);
         const enc = await HmacBlockTransform.encrypt(src.buffer, key);
