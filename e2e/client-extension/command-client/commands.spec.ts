@@ -402,9 +402,9 @@ async function reopenRecent(name: string, additional = false) {
     await app.locator('#password').fill(password); await app.locator('#unlock').click();
     await expect(app.locator('#password')).toHaveCount(0);
 }
-async function changeTarget() {
-    // Serve the real app at another deployment base so both targets can run
-    // under the single-App policy. Keep the old target alive to test cancellation.
+async function changeTarget(action: 'Connect' | 'Set backend target') {
+    // The two URLs share storage and approval records. The new page must
+    // wait for ownership while changing the target cancels the old prompt.
     const base = origin + '/changed-target/';
     await context.route(base + '**', async route => {
         const response = await route.fetch({ url: origin + '/' + route.request().url().slice(base.length) });
@@ -412,10 +412,21 @@ async function changeTarget() {
     });
     const previous = app;
     app = await context.newPage(); await app.goto(base + 'index.html');
-    await expect(app.locator('#open-file-input')).toBeAttached();
-    await expect(previous.getByRole('dialog', { name: 'Select a field', exact: true })).toBeVisible();
+    await expect(app.locator('#root')).toHaveAttribute('data-app-instance', 'secondary');
+    await expect(app.locator('#open-file-input')).toHaveCount(0);
+    const prompt = previous.getByRole('dialog', { name: 'Select a field', exact: true });
+    await expect(prompt).toBeVisible();
     await client.getByLabel('App URL').fill(app.url());
-    return previous;
+    await start(action);
+    await expect(prompt).toHaveCount(0);
+    // Closing the source tab must not be what rejects the pending command.
+    const pending = action === 'Connect' ? 'get-any-field' : 'backend-other';
+    await expect(client.locator(`li[data-action="${pending}"]`).last()).toContainText('"ok":false');
+    await app.bringToFront();
+    await previous.close();
+    await expect(app.locator('#root')).toHaveAttribute('data-app-instance', 'primary');
+    await expect(app.locator('#open-file-input')).toBeAttached();
+    return (await result()).value;
 }
 async function stopCommandWorker() {
     const worker = context.serviceWorkers().find(worker => new URL(worker.url()).host === new URL(client.url()).host);
@@ -451,9 +462,7 @@ for (const interruption of ['app reload', 'tab close', 'background restart', 'ta
             await app.goto(origin + '/index.html');
             await client.getByLabel('App URL').fill(origin + '/index.html');
         } else {
-            const previous = await changeTarget();
-            fresh = (await command('Connect')).value;
-            await expect(previous.getByRole('dialog', { name: 'Select a field', exact: true })).toHaveCount(0);
+            fresh = await changeTarget('Connect');
         }
         const interrupted = client.locator('li[data-action="get-any-field"]').last();
         await expect(interrupted).toContainText('"ok":false');
@@ -504,9 +513,7 @@ for (const interruption of ['app reload', 'background restart', 'target change']
         if (interruption === 'app reload') await app.reload();
         else if (interruption === 'background restart') await stopCommandWorker();
         else {
-            const previous = await changeTarget();
-            await command('Set backend target');
-            await expect(previous.getByRole('dialog', { name: 'Select a field', exact: true })).toHaveCount(0);
+            await changeTarget('Set backend target');
         }
         const interrupted = client.locator('li[data-action="backend-other"]').last();
         await expect(interrupted).toContainText('"ok":false');
