@@ -47,7 +47,7 @@ export function clean(model: AppModel, file: FileModel) {
 
 // The only layer with access to the unlocked database. Stage and re-open changes
 // in isolation. The compare-and-swap also keeps the previous encrypted file.
-export function vaultHost(model: AppModel, file: FileModel, pair: Peer, current: () => void, resolving = false): VaultHost {
+export function vaultHost(model: AppModel, file: FileModel, pair: Peer, current: () => void, resolving = false): VaultHost & { keepLocal(expected: string): Promise<void> } {
     const id = file.id, epoch = getSessionAccess(model).epoch;
     let database = file.db, seq = file.editSeq;
     const credentials = database.credentials, version = credentialChangeVersion(credentials);
@@ -122,6 +122,28 @@ export function vaultHost(model: AppModel, file: FileModel, pair: Peer, current:
     }
     return {
         read, install, stage,
+        async equivalent(local, bytes) {
+            return mergePlan(undefined, await open(local.bytes), await open(bytes)) === 'equal';
+        },
+        async keepLocal(expected) {
+            const local = await read();
+            const pending = pair.pending, incoming = pair.pendingHead;
+            check(resolving && local.head === expected && pending && incoming &&
+                local.pending === incoming && await hash(pending) === incoming, 'stale review');
+            // Only an explicitly reviewed, independently verified branch may
+            // replace a peer's matching pending head. A later edit invalidates it.
+            await open(local.bytes);
+            await open(pending);
+            await update(id, record => {
+                guard();
+                const peer = find(record.peers);
+                check(!peer.head && !peer.confirmed && !peer.conflictBase && !peer.base, 'has baseline');
+                record.previous = pending;
+                peer.resolved = { head: local.head, replaces: incoming };
+                delete peer.pending;
+                delete peer.pendingHead;
+            }, local.bytes, undefined, guard);
+        },
         async reconcile(local, bytes, sharedBase) {
             const peer = find((await state(id)).peers);
             const here = await open(local.bytes);

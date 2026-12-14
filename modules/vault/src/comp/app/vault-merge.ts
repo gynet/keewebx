@@ -27,16 +27,27 @@ export function sameBytes(a: Uint8Array, b: Uint8Array) {
     return !diff;
 }
 
-function item(value: KdbxEntry | KdbxGroup): unknown {
-    const { parentGroup, times, ...rest } = value;
-    const { lastAccessTime, usageCount, ...dates } = times;
-    const common = { parent: parentGroup?.uuid.id, dates };
-    if (value instanceof KdbxEntry) {
-        const { history, _editState, ...entry } = rest as Omit<KdbxEntry, 'parentGroup' | 'times'>;
-        return { ...common, entry, history: history.map(item) };
+// A field change must not silently restore a deleted item, move credentials to a
+// different group, modify attachments, or change auto-type or expiry settings.
+function shape(entry: KdbxEntry) {
+    const { parentGroup, times, fields, history, _editState, ...rest } = entry;
+    const { lastModTime, lastAccessTime, usageCount, ...dates } = times;
+    // Empty and absent DefaultSequence both inherit from the group. KdbxWeb
+    // omits the empty element on save, including in historical entries.
+    if (rest.autoType.defaultSequence === '') {
+        rest.autoType = { ...rest.autoType, defaultSequence: undefined };
     }
-    const { groups, entries, expanded, lastTopVisibleEntry, ...group } = rest as Omit<KdbxGroup, 'parentGroup' | 'times'>;
-    return { ...common, group };
+    return { parent: parentGroup?.uuid.id, dates, rest };
+}
+
+function item(value: KdbxEntry | KdbxGroup): unknown {
+    if (value instanceof KdbxEntry) {
+        return { entry: shape(value), fields: value.fields, lastModTime: value.times.lastModTime,
+            history: value.history.map(item) };
+    }
+    const { parentGroup, times, groups, entries, expanded, lastTopVisibleEntry, ...group } = value;
+    const { lastAccessTime, usageCount, ...dates } = times;
+    return { parent: parentGroup?.uuid.id, dates, group };
 }
 
 // A fresh KDBX save rotates the salt, IV and seeds. Compare the security
@@ -62,7 +73,11 @@ function snapshot(db: Kdbx) {
         }
     }
     db.groups.forEach(add);
-    const { headerHash, _editState, _lastSelectedGroup, _lastTopVisibleGroup, ...meta } = db.meta;
+    // KdbxMeta.write always replaces the last writer's name with "KdbxWeb".
+    const { generator, headerHash, _editState, _lastSelectedGroup, _lastTopVisibleGroup, ...meta } = db.meta;
+    // merge() mutates these maps in place. Keep the expected result independent.
+    meta.customData = new Map(meta.customData);
+    meta.customIcons = new Map(meta.customIcons);
     rows.set('format', format(db));
     rows.set('metadata', meta);
     for (const deletion of db.deletedObjects) rows.set('deleted/' + deletion.uuid?.id, deletion.deletionTime);
@@ -88,13 +103,6 @@ function entries(db: Kdbx) {
     return out;
 }
 
-// A field change must not silently restore a deleted item, move credentials to a
-// different group, modify attachments, or change auto-type or expiry settings.
-function shape(entry: KdbxEntry) {
-    const { parentGroup, times, fields, history, _editState, ...rest } = entry;
-    const { lastModTime, lastAccessTime, usageCount, ...dates } = times;
-    return { parent: parentGroup?.uuid.id, dates, rest };
-}
 function combineFields(base: KdbxEntry, left: KdbxEntry, right: KdbxEntry,
     conflicts: FieldConflict[], picks: Pick[]) {
     if (!same(shape(base), shape(left)) || !same(shape(base), shape(right))) return;

@@ -22,7 +22,8 @@ export interface VaultState {
     peers: Peer[];
     // Legacy visibleTo records granted name discovery only. Never migrate them
     // into copy grants, even if both the pairing and root still match.
-    copyGrants?: { key: string; id: string }[];
+    // Older copy-only permissions must never silently enable two-way writes.
+    copyGrants?: { key: string; id: string; sync?: true }[];
     previous?: ArrayBuffer;
 }
 const recordKey = (id: string) => ['device-sync', id];
@@ -151,6 +152,7 @@ export async function withdraw(device: Device, scope: string, current: () => boo
                 if (grant && !grant.removed) {
                     fileId = (cursor.key as string[])[1];
                     grant.paused = grant.removed = true;
+                    record.copyGrants = record.copyGrants?.filter(g => g.key !== key || !g.sync);
                     cursor.update(record);
                 }
             } else if (record.peers.some(p => p.key === key) || record.copyGrants?.some(g => g.key === key)) {

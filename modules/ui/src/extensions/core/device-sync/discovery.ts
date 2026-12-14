@@ -1,10 +1,11 @@
+import { seedBase, syncGrant } from './enrollment';
 import { catalog, offerId, validName, type CatalogState, type Offer } from 'comp/device-sync/catalog';
-import { check } from 'comp/device-sync/identity';
+import { check, hash } from 'comp/device-sync/identity';
 import type { Network, PairTransport } from 'comp/device-sync/transport';
 import type { FileModel } from 'models/file-model';
 import type { AppModel } from 'models/app-model';
 import { canPairDevice, clean, eligible, ownsVault } from './host';
-import { deviceIdentity, devices, saved, state, type Device } from './store';
+import { deviceIdentity, devices, saved, state, update, type Device } from './store';
 
 export async function listShared(model: AppModel, peer: Device) {
     const files = new Map<string, FileModel>();
@@ -55,12 +56,23 @@ export async function openCatalog(model: AppModel, transport: PairTransport, net
             check(file && clean(model, file), 'inactive');
             const { db, editSeq, syncDate } = file;
             const id = await offerId(device, db.getDefaultGroup().uuid.id);
-            const allowed = async () => (await state(file.id)).copyGrants?.some(g => g.key === device.key && g.id === id) &&
-                ownsVault(model, file);
-            check(id === offer.id && await allowed() && current(), 'no longer shared');
+            const currentFile = () => check(current() && clean(model, file) && file.db === db && file.editSeq === editSeq &&
+                file.syncDate === syncDate && ownsVault(model, file) && file.name.replace(/\.kdbx$/i, '') === offer.name, 'no longer shared');
             const snapshot = await saved(file.id);
-            check(await allowed() && current() && clean(model, file) && file.db === db && file.editSeq === editSeq &&
-                file.syncDate === syncDate && file.name.replace(/\.kdbx$/i, '') === offer.name, 'no longer shared');
+            const head = await hash(snapshot);
+            const grant = await syncGrant(file, device);
+            // Pin the exact bytes that leave the owner, even if the owner
+            // edits again before the other device gets around to unlocking.
+            await update(file.id, record => {
+                currentFile();
+                const permission = record.copyGrants?.find(g => g.key === device.key && g.id === id);
+                check(permission && id === offer.id, 'no longer shared');
+                if (!permission.sync) return;
+                const peer = record.peers.find(p => p.key === device.key && p.secret === grant.secret);
+                check(peer, 'not selected');
+                seedBase(peer, snapshot, head);
+            }, snapshot, undefined, currentFile);
+            currentFile();
             return snapshot;
         },
         changed: value => hooks.changed(value, matches),

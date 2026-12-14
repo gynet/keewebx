@@ -11,7 +11,7 @@ import { openCatalog } from './discovery';
 import { clean, eligible, ownsVault } from './host';
 import { runtime } from './runtime';
 import { state, type Device } from './store';
-import { deviceName } from './vault-status';
+import { deviceName, shareMode, type ShareMode } from './vault-status';
 
 type Channel = Awaited<ReturnType<typeof openCatalog>>;
 type View = CatalogState & { matches: Map<string, FileModel | null>; channel: Channel };
@@ -24,7 +24,7 @@ export function SharedVaults({ model, device, initialOpen, receive }: {
 }) {
     const sync = runtime(model);
     const [view, setView] = useState<View>();
-    const [shared, setShared] = useState<Set<string>>();
+    const [shared, setShared] = useState<Map<string, ShareMode>>();
     const [error, setError] = useState(false);
     const [busy, setBusy] = useState(false);
     const [browse, setBrowse] = useState(initialOpen);
@@ -40,7 +40,7 @@ export function SharedVaults({ model, device, initialOpen, receive }: {
     const fileKey = JSON.stringify(opened.map(f => [f.id, f.name, f.db.getDefaultGroup().uuid.id, ownsVault(model, f), clean(model, f)]));
     const name = deviceName(device);
     const config = sync.config;
-    const version = sync.catalogVersion(device.key);
+    const version = sync.catalogVersion();
     useLayoutEffect(() => {
         const update = () => refresh(n => n + 1);
         document.addEventListener('visibilitychange', update);
@@ -56,7 +56,7 @@ export function SharedVaults({ model, device, initialOpen, receive }: {
         let active = true, timer: number | undefined, channel: Channel | undefined;
         let deadline: number | undefined;
         const access = getSessionAccess(model), epoch = access.epoch;
-        const current = () => active && sync.catalogVersion(device.key) === version &&
+        const current = () => active && sync.catalogVersion() === version &&
             sync.config === config && config.enabled && !document.hidden && navigator.onLine !== false && access.state === 'open' && access.isCurrent(epoch);
         setView(undefined);
         const retry = () => {
@@ -67,10 +67,11 @@ export function SharedVaults({ model, device, initialOpen, receive }: {
             if (current() && !timer) timer = window.setTimeout(() => refresh(n => n + 1), 4000);
         };
         async function start() {
-            const selected = new Set<string>();
+            const selected = new Map<string, ShareMode>();
             for (const file of owned) {
                 const id = await offerId(device, file.db.getDefaultGroup().uuid.id);
-                if ((await state(file.id)).copyGrants?.some(g => g.key === device.key && g.id === id)) selected.add(file.id);
+                const mode = shareMode(await state(file.id), device.key, id);
+                if (mode) selected.set(file.id, mode);
             }
             if (!active) return;
             setShared(selected);
@@ -127,7 +128,7 @@ export function SharedVaults({ model, device, initialOpen, receive }: {
         if (!checked) return;
         // Restarting ICE mid-negotiation strands the other peer on the old offer.
         // Until list() starts, the same connection will read the committed grant.
-        if (awaitingList.current) setShared(previous => new Set(previous).add(file.id));
+        if (awaitingList.current) setShared(previous => new Map(previous).set(file.id, 'sync'));
         else refresh(n => n + 1);
     }
     // Older copies have no provenance. Suppress the reverse offer when
@@ -139,10 +140,11 @@ export function SharedVaults({ model, device, initialOpen, receive }: {
             <summary><Icon name="folder" />{t('Shared vaults')} {shared?.size ? <span class="muted">({shared.size})</span> : null}</summary>
             {shareable.length > 0 && <div>
                 <strong>{t('Share with {}', name)}</strong>
-                <small class="muted">{t('{} can open an encrypted copy while this vault is unlocked and Device Sync is open.', name)}</small>
+                <small class="muted">{t('Keep the vault unlocked and Device Sync open. Unlock the encrypted copy on {} to start two-way sync.', name)}</small>
                 {shareable.map(file => <label class="cardlist__row" key={file.id}>
                     <span>{vaultDisplayName(model, file)}
                         {ambiguous(file) && <small>{t('Multiple local copies')}</small>}
+                        {shared?.get(file.id) === 'copy' && <small class="muted">{t('Copy only. Manage sync below.')}</small>}
                     </span>
                     <input type="checkbox" aria-label={t('Share {} with {}', vaultDisplayName(model, file), name)}
                         checked={!!shared?.has(file.id)}
@@ -164,7 +166,9 @@ export function SharedVaults({ model, device, initialOpen, receive }: {
                     const stored = model.fileInfos.some(info => info.shareSource?.id === offer.id);
                     const requested = view.requested === offer;
                     return <div key={offer.id} class="cardlist__row">
-                        <span>{offer.name}</span>
+                        <span>{offer.name}
+                            {existing === undefined && !stored && <small class="muted">{t('Unlock this copy to start two-way sync.')}</small>}
+                        </span>
                         {existing === null ? <small>{t('Multiple local copies')}</small> : existing ?
                             <small>{t('Already here. Manage sync below.')}</small> :
                             stored ? <small>{t('Saved in this browser. Unlock it from your vaults.')}</small> :

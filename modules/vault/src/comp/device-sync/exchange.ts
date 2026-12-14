@@ -12,6 +12,7 @@ export interface Snapshot {
 }
 export interface VaultHost {
     read(): Promise<Snapshot>;
+    equivalent?(local: Snapshot, remote: ArrayBuffer): Promise<boolean>;
     // Return the verified new snapshot or stage both branches for review.
     reconcile(local: Snapshot, remote: ArrayBuffer, sharedBase: boolean): Promise<Snapshot | undefined>;
     install(local: Snapshot, bytes: ArrayBuffer): Promise<Snapshot>;
@@ -76,6 +77,12 @@ export function exchange(first: boolean, host: VaultHost, guard: Guard, send: Se
             } else if (phase === 'reply' && op === 'reply') {
                 phase = 'receipt';
                 if (head !== local.head && pending === local.head && local.pending === head) {
+                    // Older clients could stage two equivalent re-saves before their first
+                    // receipt. Retry only verified equality, never resolve a fork by age.
+                    if (bytes && !local.base && !base && host.equivalent) {
+                        guard('apply');
+                        if (await host.equivalent(local, bytes)) return emit('result', true, head);
+                    }
                     phase = 'finished';
                     await emit('held', false, head);
                     return done('review');

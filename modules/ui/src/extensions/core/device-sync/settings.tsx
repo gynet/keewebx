@@ -184,31 +184,35 @@ function SyncVault({ model, file, list }: Props & { list: Device[] }) {
     const sync = runtime(model);
     const [error, setError] = useState(false);
     const report = useVaultReport(model, file);
-    const { selected, synced, confirmed, ready } = report;
+    const { selected, synced, confirmed, ready, sharing } = report;
     const label = vaultDisplayName(model, file);
     return <section class="device-sync__vault" aria-label={label}>
         <h3><Icon name="browser" size={18} />{label}</h3>
         {report.description && <small class="muted">{report.description}</small>}
-        {!selected.length ? <small class="muted">{t('Browser storage · P2P off')}</small> :
-            <small role="status">{t('{} selected · {} synced before · {} confirmed this version', String(selected.length), String(synced), String(confirmed.length))}</small>}
+        {sharing && (!selected.length ? <small class="muted">{t('Browser storage · P2P off')}</small> :
+            <small role="status">{t('{} selected · {} synced before · {} confirmed this version', String(selected.length), String(synced), String(confirmed.length))}</small>)}
         {!ready && <p>{t('Save changes in browser storage before syncing.')}</p>}
-        {list.map(device => {
+        {sharing && list.map(device => {
             const peer = report.peers.find(p => p.key === device.key);
-            if (report.received && report.source !== device.key && (!peer || peer.paused)) return null;
-            return <label class="cardlist__row" key={device.key}>
+            const checked = !!peer && !peer.paused;
+            if (report.received && sharing.source !== device.key && !checked) return null;
+            const linked = checked && sharing.linked.has(device.key);
+            const Row = linked ? 'div' : 'label';
+            return <Row class="cardlist__row" key={device.key}>
                 <span>{deviceName(device)}
                     {peer && <DeviceReceipt model={model} file={file} peer={peer}
                         confirmed={confirmed.includes(peer)} ready={ready} />}
+                    {linked && sync.config.enabled && <small class="muted">{t('To stop syncing, uncheck this vault under Shared vaults.')}</small>}
                 </span>
-                <input type="checkbox" aria-label={t('Sync {} with {}', label, deviceName(device))}
-                    disabled={(!peer || peer.paused) && (!clean(model, file) || !sync.config.enabled)}
-                    checked={!!peer && !peer.paused} onChange={event => {
+                {!linked && <input type="checkbox" aria-label={t('Sync {} with {}', label, deviceName(device))}
+                    disabled={!checked && (!clean(model, file) || !sync.config.enabled)}
+                    checked={checked} onChange={event => {
                         const enabled = event.currentTarget.checked;
-                        event.currentTarget.checked = !!peer && !peer.paused;
+                        event.currentTarget.checked = checked;
                         setError(false);
                         void sync.share(file, device, enabled).catch(() => setError(true));
-                    }} />
-            </label>;
+                    }} />}
+            </Row>;
         })}
         {report.previous && <button type="button" class="link" onClick={() => {
             void state(file.id).then(record => {
@@ -305,7 +309,7 @@ export function DeviceSyncSettings({ model, onManageLocalFile }: { model: AppMod
         {list.length > 0 && files.some(file => !file.storage) &&
             <div class="device-sync__heading">
                 <h3>{t('Keep in sync')}</h3>
-                <small class="muted">{t('Select the same vault on both devices. New vaults stay private until you select them.')}</small>
+                <small class="muted">{t('For copies added separately, turn on sync on both devices.')}</small>
             </div>}
         {canPair && !canManage && <small class="muted">{t('Unlock a vault to share it or manage previously paired devices.')}</small>}
         {!files.length && !canPair && <p>{t('Pairing is unavailable in this session.')}</p>}

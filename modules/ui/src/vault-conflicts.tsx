@@ -9,13 +9,14 @@ import { PromptDialog } from './prompt-dialog';
 import './vault-conflicts.css';
 
 type Choice = 'local' | 'remote';
+type ReviewPlan = { head: string; conflicts: FieldConflict[] } | { keepLocal(): Promise<void> };
 
 export interface VaultConflict {
     id: string;
     file: FileModel;
     device: string;
     ready(): boolean;
-    load(): Promise<{ head: string; conflicts: FieldConflict[] }>;
+    load(): Promise<ReviewPlan>;
     resolve(head: string, choices: Choice[]): Promise<void>;
     backup(): void;
     pause(): Promise<void>;
@@ -25,7 +26,7 @@ function Review({ model, issue, close }: {
     model: AppModel; issue: VaultConflict; close(): void;
 }) {
     const { file, device } = issue;
-    const [plan, setPlan] = useState<{ head: string; conflicts: FieldConflict[] }>();
+    const [plan, setPlan] = useState<ReviewPlan>();
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState(false);
     const [choices, setChoices] = useState<Record<number, Choice>>({});
@@ -43,14 +44,25 @@ function Review({ model, issue, close }: {
         void task.then(close).catch(() => { setBusy(false); setError(true); });
     }
     function apply() {
-        if (!plan || busy) return;
+        if (!plan || busy || error || !issue.ready()) return;
+        if ('keepLocal' in plan) {
+            if (window.confirm(t('Replace the other device’s copy with this version on the next sync? Changes from the other copy won’t be merged.')) && issue.ready()) {
+                run(plan.keepLocal());
+            }
+            return;
+        }
         run(issue.resolve(plan.head, plan.conflicts.map((_, i) => choices[i])));
     }
+    const noHistory = plan && 'keepLocal' in plan;
     return <PromptDialog title={t('Review changes in {}', vaultDisplayName(model, file))} icon="sync-alt" cancel={close}
-        confirm={error ? undefined : apply} confirmLabel={t('Save and sync')}
-        disabled={!plan || busy || plan.conflicts.some((_, i) => !choices[i])}>
-        {error ? <>
-            <p role="alert">{t('These changes could not be merged safely. Both encrypted copies are preserved.')}</p>
+        confirm={error ? undefined : apply} confirmLabel={noHistory ? t('Keep this device’s version') : t('Save and sync')}
+        disabled={!plan || busy || (!noHistory && plan.conflicts.some((_, i) => !choices[i]))}>
+        {error || noHistory ? <>
+            {error ? <p role="alert">{t('These changes could not be merged safely. Both encrypted copies are preserved.')}</p> : <>
+                <p>{t('The two copies differ and have no shared sync history, so they can’t be merged automatically.')}</p>
+                <p>{t('If you keep this device’s version, the other copy will be saved as an encrypted backup.')}</p>
+                <p>{t('To keep the other version, review the changes on that device.')}</p>
+            </>}
             <div class="vault-conflicts__row">
                 <button type="button" class="pill" disabled={busy} onClick={issue.backup}>{t('Download encrypted copy from {}', device)}</button>
                 <button type="button" class="pill" disabled={busy} onClick={() => run(issue.pause())}>{t('Pause sync with {}', device)}</button>

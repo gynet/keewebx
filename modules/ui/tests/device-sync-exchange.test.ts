@@ -177,3 +177,22 @@ test('a resolution never replaces a newer edit made by the other device', async 
     expect(h.confirmations).toHaveLength(0);
     expect(h.completed).toEqual(['review', 'review', 'review', 'review']);
 });
+
+test('a held first sync retries only verified equality and still requires a receipt', async () => {
+    const h = await harness(1, 2);
+    h.data[0].base = h.data[1].base = '';
+    await h.start(); await h.drain();
+    h.stores[0].equivalent = async () => false;
+    await h.restart(); await h.drain();
+    expect(h.sent.at(-1)).toBe('held');
+    expect(h.writes).toEqual([]);
+    expect(h.confirmations).toEqual([]);
+    h.stores[0].equivalent = async () => true;
+    await h.restart(); await h.step(); await h.step(); await h.step();
+    expect(h.confirmations).toEqual([1]);
+    await h.drain();
+    expect(h.writes).toEqual([1]);
+    expect(h.confirmations).toEqual([1, 0]);
+    expect(h.data[0].head).toBe(h.data[1].head);
+    expect(h.data.some(s => s.pending)).toBe(false);
+});

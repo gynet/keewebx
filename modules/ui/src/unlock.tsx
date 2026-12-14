@@ -548,7 +548,15 @@ function UnlockCard({ model, pane, onUnlock, onCancel, capturePasskeySetup, canO
             const current = () => !canceled.current && access.state === 'open' && access.isCurrent(epoch) &&
                 canOpen?.() !== false && !!file?.active && model.files.get(file.id) === file;
             if (!file || !current()) return;
-            if (destination.current) {
+            if (pane.kind === 'file' && pane.received) {
+                try {
+                    await deviceSync(model).acceptCopy(file, pane.received, ByteUtils.arrayToBuffer(ByteUtils.base64ToBytes(pane.data)));
+                } catch {
+                    // The vault is already open. Do not discard it or automatically
+                    // re-enroll on later unlocks after the user stopped sharing.
+                    if (current()) window.alert(t('The vault opened, but sync could not start. Check Device Sync before editing.'));
+                }
+            } else if (destination.current) {
                 const target = destination.current;
                 try {
                     const canLink = localFileChangeGuard(model, file, () => current() && canLinkLocalFile(model));
@@ -688,7 +696,7 @@ function UnlockCard({ model, pane, onUnlock, onCancel, capturePasskeySetup, canO
             {webDavUrl && (error || (auth && pane.kind === 'recent')) &&
                 <button type="button" class="link" disabled={busy} onClick={() => onEditConnection(webDavUrl, auth)}>{t('Edit connection')}</button>}
             {pane.kind === 'file' && pane.received && <p class="unlock-card__help">
-                {t('Unlock to save this copy in your browser. You can turn on sync in Device Sync.')}
+                {t('Unlock to save this vault and sync changes with its owner.')}
             </p>}
             {syncHistory && <p class="unlock-card__help">{t('Manage this vault’s sync method after unlocking.')}</p>}
             {localLinkAvailable && <LocalFileCheckbox checked={!!destinationName} busy={choosingLocalFile} disabled={busy || readingKey}

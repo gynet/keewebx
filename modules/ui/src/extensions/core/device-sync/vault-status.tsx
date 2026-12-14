@@ -11,7 +11,7 @@ import { hasPendingDrafts } from '../../../pending-drafts';
 import { hasSavedVersion, eligible } from './host';
 import { progressFor, type Receipt } from './progress';
 import { runtime } from './runtime';
-import { devices, saved, state } from './store';
+import { devices, saved, state, type VaultState } from './store';
 import { offerId, ownerTag } from 'comp/device-sync/catalog';
 
 interface Report {
@@ -22,12 +22,21 @@ interface Report {
     peers: Receipt[];
     head: string;
     previous: boolean;
-    sharing?: { source?: string; names: string[] };
+    sharing?: { source?: string; names: string[]; linked: Set<string> };
     error?: boolean;
 }
 
 export function deviceName(device: Pick<Receipt, 'name' | 'key'>) {
     return device.name || t('Device {}', device.key.slice(-6));
+}
+
+export type ShareMode = 'copy' | 'sync';
+
+export function shareMode(record: VaultState, key: string, id: string): ShareMode | undefined {
+    const grant = record.copyGrants?.find(g => g.key === key && g.id === id);
+    if (!grant) return;
+    // Earlier grants allowed copying only, even if the devices also synced manually.
+    return grant.sync === true ? 'sync' : 'copy';
 }
 
 export function DeviceSyncNotice({ model }: { model: AppModel }) {
@@ -72,7 +81,7 @@ export function useVaultReport(model: AppModel, file: FileModel) {
             const peers = record.peers.map(({ name, key, head, confirmed, paused, removed, pending }) =>
                 ({ name, key, head, confirmed, paused, removed, pending: !!pending }));
             const head = ready && peers.some(p => !p.paused && p.head) ? await saved(file.id).then(hash) : '';
-            const sharing: Report['sharing'] = { names: [] };
+            const sharing: Report['sharing'] = { names: [], linked: new Set() };
             if (received || record.copyGrants?.length) {
                 for (const device of await devices()) {
                     if (received) {
@@ -80,7 +89,9 @@ export function useVaultReport(model: AppModel, file: FileModel) {
                         sharing.source = device.key;
                     } else {
                         const id = await offerId(device, root);
-                        if (!record.copyGrants?.some(g => g.key === device.key && g.id === id)) continue;
+                        const mode = shareMode(record, device.key, id);
+                        if (!mode) continue;
+                        if (mode === 'sync') sharing.linked.add(device.key);
                     }
                     sharing.names.push(deviceName(device));
                 }
@@ -99,7 +110,7 @@ export function useVaultReport(model: AppModel, file: FileModel) {
     const names = record?.sharing?.names.join(', ');
     const direction = received ? t('Received') : names ? t('Shared') : '';
     const description = names ? received ? t('Received from {}', names) : t('Shared with {}', names) : direction;
-    return { ...progress, peers, ready, direction, description, received, source: record?.sharing?.source, previous: record?.previous, error: record?.error };
+    return { ...progress, peers, ready, direction, description, received, sharing: record?.sharing, previous: record?.previous, error: record?.error };
 }
 
 export function DeviceReceipt({ model, file, peer, confirmed, ready }: {

@@ -20,6 +20,7 @@ mock.module('comp/app/session-access', () => ({ getSessionAccess: () => access }
 mock.module('../src/pending-drafts', () => ({ blocksVaultReplacement: (file: string) => draft === file }));
 mock.module('../src/extensions/core/device-sync/store', () => ({
     devices: mock(),
+    grantSecret: mock(), removalId: mock(),
     deviceIdentity: mock(),
     state: async () => structuredClone(record),
     saved: async () => disk.slice(0),
@@ -299,4 +300,28 @@ test('unrelated histories stay encrypted and staged, even if one device claims a
     await expect(reviewPlan(file, record.peers[0], local)).rejects.toThrow('missing baseline');
     expect(await hash(disk)).toBe(local.head);
     expect(file.reload).not.toHaveBeenCalled();
+});
+
+test('old first-sync reviews distinguish an equivalent re-save from an independent change', async () => {
+    const { host, local, remote, file } = await hostFixture();
+    expect(await host.equivalent!(local, await file.db.save())).toBe(true);
+    expect(await host.equivalent!(local, remote)).toBe(false);
+});
+
+test('keeping this device requires a current review and backs up the other encrypted branch', async () => {
+    const { host, file, model, local, remote } = await hostFixture();
+    await host.stage(local, remote, false);
+    const reviewer = vaultHost(model, file, structuredClone(record.peers[0]), () => {}, true);
+    await expect(reviewer.keepLocal(nonce())).rejects.toThrow();
+    await expect(host.keepLocal(local.head)).rejects.toThrow();
+    record.peers[0].confirmed = 1;
+    await expect(reviewer.keepLocal(local.head)).rejects.toThrow();
+    delete record.peers[0].confirmed;
+    await reviewer.keepLocal(local.head);
+    const foreign = await hash(remote);
+    expect(await hash(record.previous!)).toBe(foreign);
+    expect(record.peers[0].resolved).toEqual({ head: local.head, replaces: foreign });
+    expect(record.peers[0].pending).toBeUndefined();
+    expect(await hash(disk)).toBe(local.head);
+    await expect(reviewer.keepLocal(local.head)).rejects.toThrow();
 });
