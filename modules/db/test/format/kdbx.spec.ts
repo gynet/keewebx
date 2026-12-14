@@ -29,6 +29,36 @@ describe('Kdbx', () => {
         kdbxweb.CryptoEngine.setArgon2Impl(undefined as any);
     });
 
+    for (const variant of ['Argon2d', 'Argon2id'] as const) {
+        test(`reads legacy ${variant} v1.0 and upgrades only the version on encrypted save`, async () => {
+            const { Kdbx, Credentials, ProtectedValue, Consts, VarDictionary, Int64 } = kdbxweb;
+            const credentials = () => new Credentials(ProtectedValue.fromString('test'));
+            const source = Kdbx.create(credentials(), 'Legacy');
+            source.setKdf(Consts.KdfId[variant]);
+            const params = source.header.kdfParameters!;
+            const types = VarDictionary.ValueType;
+            params.set('M', types.UInt64, Int64.from(1024 * 1024));
+            params.set('I', types.UInt64, Int64.from(2));
+            params.set('P', types.UInt32, 2);
+            params.set('V', types.UInt32, 0x10);
+            // Emulate the old writer for this fixture only.
+            source.header.upgradeLegacyArgon2 = () => {};
+            const legacy = await source.save();
+            const db = await Kdbx.load(legacy, credentials());
+            expect(db.header.kdfParameters!.get('V')).toBe(0x10);
+            db.createEntry(db.getDefaultGroup()).fields.set('Title', 'Edited');
+            const copy = await Kdbx.load(await db.save(), credentials());
+            const updated = copy.header.kdfParameters!;
+            expect(updated.get('V')).toBe(0x13);
+            for (const name of ['$UUID', 'I', 'M', 'P']) {
+                expect(updated.get(name)).toEqual(params.get(name));
+            }
+            expect(copy.getDefaultGroup().entries[0].fields.get('Title')).toBe('Edited');
+            const untouched = await Kdbx.load(legacy, credentials());
+            expect(untouched.header.kdfParameters!.get('V')).toBe(0x10);
+        });
+    }
+
     test('sets all imports without issues', () => {
         for (const value of Object.values(kdbxweb)) {
             expect(value).toBeTruthy();

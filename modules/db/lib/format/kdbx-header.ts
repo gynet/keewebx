@@ -14,7 +14,7 @@ import { KdbxUuid } from './kdbx-uuid';
 import { ValueType, VarDictionary } from '../utils/var-dictionary';
 import { BinaryStream } from '../utils/binary-stream';
 import { KdbxError } from '../errors/kdbx-error';
-import { base64ToBytes, zeroBuffer } from '../utils/byte-utils';
+import { base64ToBytes, bytesToBase64, zeroBuffer } from '../utils/byte-utils';
 import * as CryptoEngine from '../crypto/crypto-engine';
 import { Int64 } from '../utils/int64';
 import { KdbxContext } from './kdbx-context';
@@ -570,6 +570,23 @@ export class KdbxHeader {
             this.writeField(stm, id, InnerHeaderFields, ctx);
         }
         this.writeField(stm, 0, InnerHeaderFields, ctx);
+    }
+
+    /** Read v1.0 as declared. On re-encryption, use v1.3 for readers that only
+     * implement modern Argon2. Keep the variant, memory, passes and lanes. */
+    upgradeLegacyArgon2(): void {
+        const params = this.kdfParameters;
+        if (!params || params.get('V') !== 0x10) {
+            return;
+        }
+        const uuid = params.get('$UUID');
+        if (!(uuid instanceof ArrayBuffer)) {
+            return;
+        }
+        const kdf = bytesToBase64(uuid);
+        if (kdf === KdfId.Argon2d || kdf === KdfId.Argon2id) {
+            params.set('V', ValueType.UInt32, HeaderConst.DefaultKdfVersion);
+        }
     }
 
     generateSalts(): void {

@@ -115,6 +115,7 @@ export class KdbxFormat {
                 );
             }
             const stm = new BinaryStream();
+            this.kdbx.header.upgradeLegacyArgon2();
             this.kdbx.header.generateSalts();
             this.kdbx.header.write(stm);
             return this.saveV4(stm);
