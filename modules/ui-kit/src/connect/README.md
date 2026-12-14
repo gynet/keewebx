@@ -24,10 +24,10 @@ the public contract; individual `AccountList`, `ConnectionSettings` and
 | Layer | Responsibility |
 |---|---|
 | `ui-kit/connect` | Controlled views, scoped styles, accessibility and account summaries |
-| `extension/src/common/connect-preferences.ts` | Preference types and host-independent storage contract |
-| `extension/userscript/src/connect-ui.ts` | Closed shadow root, trusted events and field positioning |
-| `extension/userscript/src/preferences.ts` | GM implementation of the preference store |
-| `extension/userscript/src/login-fields.ts` | Website login-form discovery and its lifecycle |
+| `client-extension/src/common/connect-preferences.ts` | Preference types and host-independent storage contract |
+| `client-extension/userscript/src/connect-ui.ts` | Closed shadow root, trusted events and field positioning |
+| `client-extension/userscript/src/preferences.ts` | GM implementation of the preference store |
+| `client-extension/userscript/src/login-fields.ts` | Website login-form discovery and its lifecycle |
 
 Components receive state and callbacks. They do not query login forms, call GM,
 import browser-extension APIs, open windows or send protocol requests. Passwords

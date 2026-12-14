@@ -1,4 +1,4 @@
-import { test, expect } from 'bun:test';
+import { test, expect, spyOn } from 'bun:test';
 import { catalog, offerId, ownerTag, validName, type CatalogState, type Offer } from '../../vault/src/comp/device-sync/catalog';
 import { generateIdentity, identity, nonce } from '../../vault/src/comp/device-sync/identity';
 import { pair, route, type Pair } from '../../vault/src/comp/device-sync/pairing';
@@ -119,6 +119,21 @@ test('only the issuer confirms matching codes, then both devices persist a fresh
         await wire.drain();
         expect(complete.sort()).toEqual([0, 1]);
     } finally { jobs.forEach(job => job.stop()); }
+});
+
+test('an invitation expiring while the codes are displayed cannot be approved', async () => {
+    const { jobs, wire, codes, invite, saved, failures } = await pairing();
+    const clock = spyOn(Date, 'now').mockReturnValue(JSON.parse(invite)[1]);
+    try {
+        expect(codes[0]).toBe(codes[1]);
+        await jobs[0].accept!();
+        await wire.drain();
+        expect(failures).toEqual([0]);
+        expect(saved).toHaveLength(0);
+    } finally {
+        clock.mockRestore();
+        jobs.forEach(job => job.stop());
+    }
 });
 
 test('lock between code display and approval prevents pairing', async () => {

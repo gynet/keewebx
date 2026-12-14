@@ -1,4 +1,5 @@
 import { describe, test, expect, beforeEach, afterEach, mock, spyOn } from 'bun:test';
+import { runInNewContext } from 'node:vm';
 import { box as naclBox } from 'tweetnacl';
 import type { AppModel } from 'models/app-model';
 import type { EntryModel } from 'models/entry-model';
@@ -752,6 +753,24 @@ describe('ProtocolImpl — KeeWebX pairing and entry lists', () => {
         ProtocolImpl.cleanup();
         delete RuntimeDataModel.extensionPairings;
         delete RuntimeDataModel.extensionConnectConfig;
+    });
+
+    test('encrypts a Connect reply when TextEncoder returns bytes from another realm', async () => {
+        initWithEntries();
+        const client = await handshake();
+        const request = buildEncryptedRequest(client, 'kwx-features', {});
+        const ForeignBytes = runInNewContext('Uint8Array') as Uint8ArrayConstructor;
+        const encode = TextEncoder.prototype.encode.bind(new TextEncoder());
+        const encoder = spyOn(TextEncoder.prototype, 'encode').mockImplementation(
+            text => new ForeignBytes(encode(text))
+        );
+        try {
+            const response = await ProtocolImpl.handleRequest(request, conn);
+            expect(response.error).toBeUndefined();
+            expect(decryptResponse(client, request, response).paired).toBe(false);
+        } finally {
+            encoder.mockRestore();
+        }
     });
 
     test('pairing rejects a signature made for another session', async () => {

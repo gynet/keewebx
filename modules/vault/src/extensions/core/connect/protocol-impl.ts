@@ -444,8 +444,9 @@ function encryptResponse(
     const json = JSON.stringify(payload);
     const data = new TextEncoder().encode(json);
 
+    // TweetNaCl checks instanceof Uint8Array in this realm, which may differ from the encoder's.
     const encrypted = tweetnaclBox(
-        data,
+        data instanceof Uint8Array ? data : new Uint8Array(data),
         nonceBytes,
         client.publicKey,
         client.keys.secretKey

@@ -14,7 +14,12 @@ import type {
     KeeWebConnectRequest,
     KeeWebConnectResponse
 } from '../src/background/protocol/types';
-import { fromBase64, toBase64 } from '../src/background/utils';
+import { fromBase64, randomBytes, toBase64 } from '../src/background/utils';
+
+const ForeignBytes = runInNewContext('Uint8Array') as Uint8ArrayConstructor;
+// Capture the app's encoder before simulating a userscript manager's foreign encoder.
+const appEncoder = new TextEncoder();
+const encodeForApp = appEncoder.encode.bind(appEncoder);
 
 const features: KeeWebXFeatures = {
     features: ['entries-v1'],
@@ -78,7 +83,7 @@ class FakeAppBoxTransport {
             nonce: this.payloadNonce ?? nonce
         };
         const message = box(
-            new TextEncoder().encode(JSON.stringify(payload)),
+            encodeForApp(JSON.stringify(payload)),
             fromBase64(nonce),
             this.clientPublicKey,
             this.keys.secretKey
@@ -120,24 +125,61 @@ afterEach(() => {
 });
 
 describe('ProtocolImpl runtime adapter', () => {
-    test('pairs when the userscript manager supplies another realm’s TextEncoder', async () => {
+    test('pairs and requests listing permission with another realm’s TextEncoder', async () => {
         const app = new FakeAppBoxTransport();
-        app.payload = { known: true };
         const protocol = new ProtocolImpl(app, runtime());
-        await protocol.changePublicKeys();
-
-        const ForeignBytes = runInNewContext('Uint8Array') as Uint8ArrayConstructor;
-        const encode = TextEncoder.prototype.encode;
-        const foreign = (text?: string) => new ForeignBytes(encode.call(new TextEncoder(), text));
-        expect(foreign('test') instanceof Uint8Array).toBe(false);
-        // The fake App encodes the response in its own realm.
-        const encoder = spyOn(TextEncoder.prototype, 'encode')
-            .mockImplementationOnce(foreign).mockImplementationOnce(foreign);
+        const identity = sign.keyPair();
+        const encoder = spyOn(TextEncoder.prototype, 'encode').mockImplementation(
+            (text?: string) => new ForeignBytes(encodeForApp(text))
+        );
         try {
-            expect(await protocol.pair(sign.keyPair())).toBe(true);
-            expect(app.payloads[0].action).toBe('kwx-pair');
+            expect(new TextEncoder().encode('test')).not.toBeInstanceOf(Uint8Array);
+            await protocol.changePublicKeys();
+            app.payload = { known: true };
+            expect(await protocol.pair(identity)).toBe(true);
+
+            const handshake = app.requests[0] as KeeWebConnectChangePublicKeysRequest;
+            const signed = new Uint8Array([
+                ...encodeForApp('kwx-pair-v1'),
+                ...fromBase64(handshake.publicKey),
+                ...app.keys.publicKey
+            ]);
+            const pair = app.payloads[0];
+            expect(pair).toMatchObject({ action: 'kwx-pair', identityKey: toBase64(identity.publicKey) });
+            expect(sign.detached.verify(signed, fromBase64(pair.signature as string), identity.publicKey)).toBe(true);
+
+            app.payload = { ...features, canList: false };
+            expect((await protocol.features()).canList).toBe(false);
+            app.payload = { locked: false, suggested: [], items: [] };
+            expect(await protocol.getEntries(undefined, undefined)).toMatchObject(app.payload);
+            app.payload = { ...features };
+            expect(await protocol.features()).toMatchObject(features);
+            expect(app.payloads.slice(1)).toEqual([
+                { action: 'kwx-features' },
+                { action: 'kwx-get-entries' },
+                { action: 'kwx-features' }
+            ]);
         } finally {
             encoder.mockRestore();
+        }
+    });
+
+    test('keeps nonce bytes local when getRandomValues returns a foreign view', () => {
+        const expected = new Uint8Array([0, 127, 128, 255]);
+        const random = spyOn(crypto, 'getRandomValues').mockImplementation((bytes) => {
+            if (!(bytes instanceof Uint8Array)) throw new TypeError('Expected local nonce bytes');
+            bytes.set(expected);
+            const view = new ForeignBytes(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+            expect(view).not.toBeInstanceOf(Uint8Array);
+            return view;
+        });
+        try {
+            const nonce = randomBytes(expected.length);
+            expect(random).toHaveBeenCalled();
+            expect(nonce).toBeInstanceOf(Uint8Array);
+            expect(nonce).toEqual(expected);
+        } finally {
+            random.mockRestore();
         }
     });
 
