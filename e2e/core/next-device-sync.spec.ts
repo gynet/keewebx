@@ -56,12 +56,13 @@ async function settings(p: Page) {
     await button(p, 'Device Sync').click();
     await expect(p.locator('.device-sync')).toBeVisible();
 }
-async function edit(p: Page, before: string, after: string) {
+async function edit(p: Page, before: string, after: string, mobile = false) {
     await row(p, before).click();
     await button(p, 'Edit').click();
     const editor = p.locator('.entry-editor');
     await editor.getByLabel('Title', { exact: true }).fill(after);
     await editor.getByRole('button', { name: 'Save', exact: true }).click();
+    if (mobile) await button(p, 'Back').click();
     await expect(row(p, after)).toBeVisible();
     await expect(p.locator('#sync-state')).toHaveText(/Saved in browser|Up to date/);
 }
@@ -431,7 +432,11 @@ async function shareWithEmptyDevice(contexts: BrowserContext[], server: ReturnTy
     await expect(openShared).toBeVisible({ timeout: 30000 });
     expect(await b.locator('.device-sync').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
     await expect(b.locator('#password')).not.toBeVisible();
-    return { a, b, share, openShared };
+    const confirmed = () => Promise.all([a, b].map(async p => {
+        await expect(p.locator('.vault-p2p summary')).toHaveText('P2P · 1 of 1 confirmed', { timeout: 30000 });
+        await expect(button(p, 'Review changes')).toHaveCount(0);
+    }));
+    return { a, b, share, openShared, confirmed };
 }
 
 test('withdrawing an unopened share removes the offer and stops owner sync', async ({ browser, baseURL }) => {
@@ -451,12 +456,43 @@ test('withdrawing an unopened share removes the offer and stops owner sync', asy
     } finally { await Promise.all(contexts.map(context => context.close())); }
 });
 
+test('first sync includes owner changes made while the shared copy waits for unlock', { tag: '@first-sync' }, async ({ browser, baseURL, playwright }) => {
+    test.setTimeout(120000);
+    const server = relay();
+    const phone = test.info().project.metadata.webkitReceiver ? await playwright.webkit.launch() : undefined;
+    const contexts: BrowserContext[] = [];
+    try {
+        contexts.push(await browser.newContext({ baseURL, serviceWorkers: 'block' }));
+        contexts.push(await (phone ?? browser).newContext({
+            ...(phone ? playwright.devices['iPhone 13'] : {}),
+            baseURL, serviceWorkers: 'block'
+        }));
+        const { a, b, openShared, confirmed } = await shareWithEmptyDevice(contexts, server);
+        await openShared.click();
+        await expect(b.locator('#password')).toBeVisible();
+        // The recipient has the encrypted copy but has not opened it yet.
+        await button(a, 'Back to vault').click();
+        await edit(a, 'Travel Transit', 'Laptop tickets');
+        await b.locator('#password').fill(password);
+        await b.locator('#unlock').click();
+        await expect(row(b, 'Laptop tickets')).toBeVisible({ timeout: 30000 });
+        await confirmed();
+        await edit(b, 'Travel Maps', 'Phone maps', true);
+        await expect(row(a, 'Phone maps')).toBeVisible({ timeout: 30000 });
+        await expect(row(a, 'Laptop tickets')).toBeVisible();
+        await confirmed();
+    } finally {
+        await Promise.all(contexts.map(context => context.close()));
+        await phone?.close();
+    }
+});
+
 test('empty device can open a shared vault and sync with its owner but cannot forward it', async ({ browser, baseURL }) => {
     test.setTimeout(210000);
     const server = relay();
     const contexts = await Promise.all([0, 1].map(() => browser.newContext({ baseURL, serviceWorkers: 'block' })));
     try {
-        const { a, b, share, openShared } = await shareWithEmptyDevice(contexts, server);
+        const { a, b, share, openShared, confirmed } = await shareWithEmptyDevice(contexts, server);
         const syncWithLaptop = b.getByRole('checkbox', { name: 'Sync Travel with Laptop', exact: true });
         const reverse = b.getByRole('checkbox', { name: 'Share Travel with Laptop' });
         const alreadyHere = async () => {
@@ -469,10 +505,6 @@ test('empty device can open a shared vault and sync with its owner but cannot fo
             await expect(reverse).toHaveCount(0);
         };
         const back = () => Promise.all([a, b].map(p => button(p, 'Back to vault').click()));
-        const confirmed = () => Promise.all([a, b].map(async p => {
-            await expect(p.locator('.vault-p2p summary')).toHaveText('P2P · 1 of 1 confirmed', { timeout: 30000 });
-            await expect(button(p, 'Review changes')).toHaveCount(0);
-        }));
         const reloadPhone = async () => {
             await activateVaultUtility(b, 'Lock');
             await expect(b.locator('#password')).toBeVisible();
@@ -966,11 +998,19 @@ for (const mode of ['live camera', 'iOS Files']) {
                 const src = await a.locator('.device-sync img').getAttribute('src');
                 await scan.click();
                 await expect.poll(states).toEqual(['ended', 'ended', 'live']);
-                await capture.evaluate(async ({ ctx }, url) => {
+                await capture.evaluate(async ({ ctx, tracks }, url) => {
                     const img = new Image();
                     img.src = url!;
                     await img.decode();
-                    ctx.drawImage(img, 106, 106);
+                    // A camera produces new frames even when the invitation remains stationary.
+                    // Drawing just once can leave captureStream stuck on its first blank frame.
+                    const track = tracks[tracks.length - 1];
+                    const frame = () => {
+                        if (track.readyState === 'ended') return;
+                        ctx.drawImage(img, 106, 106);
+                        window.setTimeout(frame, 100);
+                    };
+                    frame();
                 }, src);
                 await expect.poll(states, { timeout: 15000 }).toEqual(['ended', 'ended', 'ended']);
                 await expect(b.locator('.device-sync video')).toBeHidden();

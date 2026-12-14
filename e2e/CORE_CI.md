@@ -21,3 +21,17 @@ clipboard permissions, CDP touch injection, and CDP virtual authenticators; thes
 cases execute in Chromium. Missing build assets and unsuccessful actions must
 fail, rather than becoming dynamic skips. Product regressions remain failing
 until their implementation is fixed; do not add failure-based exclusions.
+
+## Firefox to mobile WebKit
+
+To repeat the first-sync test across engines, install Firefox and WebKit and use the
+same build as core CI. The test changes the original vault while the downloaded
+copy awaits unlock, then checks edits in both directions.
+
+```bash
+bunx playwright test --config e2e/sync-webkit.playwright.config.ts
+```
+
+Discovery stays in memory. A temporary Firefox profile allows local ICE candidates
+to reach WebKit on the same runner. Both engines use real WebRTC and encrypted
+KDBX files. Mobile WebKit emulation does not cover physical iPhone behavior.
