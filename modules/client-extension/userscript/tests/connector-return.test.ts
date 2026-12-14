@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
-import { fromThisWindow } from '../src/native-rpc';
+import { fromThisWindow } from '../src/message-utils';
 
 // Exercise the current helper and site listener directly, without a generated bundle.
 const source = readFileSync(new URL('../src/native-connect.ts', import.meta.url), 'utf8');

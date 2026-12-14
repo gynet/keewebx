@@ -19,7 +19,7 @@ const require = createRequire(path.join(root, 'package.json'));
 const { chromium, webkit, expect } = require('@playwright/test');
 const engines = process.argv.slice(2).length ? process.argv.slice(2) : ['chromium', 'webkit'];
 assert(engines.every(name => ['chromium', 'webkit'].includes(name)), 'Use chromium and/or webkit');
-const files = ['relay', 'app-bridge', 'native-rpc'].map(name => `modules/client-extension/userscript/src/${name}.ts`);
+const files = ['relay', 'app-bridge', 'message-utils'].map(name => `modules/client-extension/userscript/src/${name}.ts`);
 const hashes = async () => Object.fromEntries(await Promise.all(files.map(async file => [file,
     createHash('sha256').update(await readFile(path.join(root, file))).digest('hex')
 ])));

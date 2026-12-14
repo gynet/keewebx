@@ -19,6 +19,9 @@ const LEGACY_TRANSPORT = process.env.KWX_DIRECT_PORTS !== '1';
 const OUT = resolve(process.env.KWX_E2E_OUTPUT_DIR || mkdtempSync(join(tmpdir(), 'keewebx-native-connect-')));
 mkdirSync(OUT,{recursive:true});
 const APP = 'https://keewebx.app/app';
+const APP_SETTINGS_ID = 'keewebx-connect-userscript-settings';
+const FLOATING_ID = 'keewebx-userscript-connect';
+let inlineApp = false;
 const MARK = 'keewebx-native-connect-v1';
 const ROUTE_KEY = `${MARK}:selected:${APP}`;
 const PREFIX = 'Connect.user.js---';
@@ -64,17 +67,18 @@ async function realVisibility(page) {
         // Reapply after navigation: Chromium can replace the renderer/session.
         await session.send('Emulation.setFocusEmulationEnabled',{enabled:false});
 }
-function hostIn(node) {
-    if (node.attributes?.some((value, index, attributes) => index % 2 === 0 && value === 'id' && attributes[index + 1] === 'keewebx-userscript-connect')) return node;
+function hostIn(node, id) {
+    if (node.attributes?.some((value, index, attributes) => index % 2 === 0 && value === 'id' && attributes[index + 1] === id)) return node;
     for (const child of [...(node.children || []), ...(node.shadowRoots || []), ...(node.contentDocument ? [node.contentDocument] : [])]) {
-        const found = hostIn(child); if (found) return found;
+        const found = hostIn(child, id); if (found) return found;
     }
 }
 async function shadowNode(page, selector, index = 0) {
     const session = await cdp(page);
     const { root } = await session.send('DOM.getDocument', { depth: -1, pierce: true });
-    const host = hostIn(root);
+    const host = hostIn(root, page === app && inlineApp ? APP_SETTINGS_ID : FLOATING_ID);
     if (!host?.shadowRoots?.[0]) throw new Error('Closed-shadow Connect widget missing');
+    expect(host.shadowRoots[0].shadowRootType).toBe('closed');
     const { nodeIds } = await session.send('DOM.querySelectorAll', { nodeId: host.shadowRoots[0].nodeId, selector });
     return { session, nodeId: nodeIds[index] };
 }
@@ -113,7 +117,7 @@ async function openConnectionSettings(page) {
     await expect.poll(() => shadowValue(page, '[data-action="probe"]', 'disabled')).toBe(false);
     await action(page, 'config-tab');
 }
-const status = page => shadowValue(page, '[role="status"]');
+const status = page => shadowValue(page, page === app && inlineApp ? 'p[role="status"], p[role="alert"]' : '[role="status"]');
 const entries = page => shadowValue(page, '[data-role="entries"]');
 const fieldReads = () => app.evaluate(() => globalThis.__kwxNativeTest.wireRequests['kwx-get-entry-fields'] || 0);
 const documentState = page => page.evaluate(() => ({ href: location.href, timeOrigin: performance.timeOrigin, boot: globalThis.__kwxNativeTest.documentBoot }));
@@ -125,7 +129,29 @@ async function untilStatus(page, expression, timeout = 10000) {
 async function ready(page) {
     await page.waitForLoadState('domcontentloaded');
     await realVisibility(page);
-    await expect(page.locator('#keewebx-userscript-connect')).toBeAttached({ timeout: 15000 });
+    if (page === app) inlineApp = await page.locator('meta[name="keewebx-connect-settings"][content="inline-v1"]').count() > 0;
+    if (page === app && inlineApp) await expect(page.locator('#' + FLOATING_ID)).toHaveCount(0);
+    else await expect(page.locator('#' + FLOATING_ID)).toBeAttached({ timeout: 15000 });
+}
+async function openAppSettings() {
+    if (!inlineApp) {
+        await action(app, 'toggle'); await action(app, 'config-tab');
+        return;
+    }
+    await app.getByRole('button', { name: 'Extensions', exact: true }).filter({ visible: true }).click();
+    await app.getByRole('button', { name: 'KeeWebX Connect', exact: true }).click();
+    await expect(app.locator('#' + APP_SETTINGS_ID)).toBeAttached();
+    await expect.poll(() => shadowValue(app, '[data-action="authorize"]', 'tagName').catch(() => null),
+        { timeout: 15000 }).toBe('BUTTON');
+    await expect(app.locator('#' + FLOATING_ID)).toHaveCount(0);
+}
+async function checkAppAuthorization() {
+    await untilStatus(app, /Authorized/);
+    if (!inlineApp) return;
+    await app.getByRole('button', { name: 'Back to vault', exact: true }).click();
+    await expect(app.locator('#' + APP_SETTINGS_ID)).toHaveCount(0);
+    await expect(app.locator('#' + FLOATING_ID)).toHaveCount(0);
+    await expect(app.locator('.entry-row').first()).toBeVisible();
 }
 async function emptyFields(page) {
     await expect(page.locator('#username')).toHaveValue('');
@@ -244,9 +270,9 @@ try {
   await app.locator('#open-file-input, #kdbx-file-input').first().setInputFiles(join(OUT,'fixture.kdbx'));
   const fallback=app.getByRole('button',{name:'Use password',exact:true});if(await fallback.isVisible())await fallback.click();
   await app.locator('#password').fill(DB_PASSWORD);await app.locator('#unlock').click();await expect(app.locator('.entry-row').first()).toBeVisible();
-  await action(app,'toggle');await action(app,'config-tab');await action(app,'authorize');await expect(consent()).toBeVisible();
+  await openAppSettings();await action(app,'authorize');await expect(consent()).toBeVisible();
   const listing=consent().getByRole('checkbox',{name:'Allow listing and searching entries',exact:true});if(await listing.count())await listing.check();
-  await consent().getByRole('button',{name:'Allow',exact:true}).click();await untilStatus(app,/Authorized/);
+  await consent().getByRole('button',{name:'Allow',exact:true}).click();await checkAppAuthorization();
   await settings();approvedRoute=structuredClone(gm.get(ROUTE_KEY));expect(approvedRoute).toBeTruthy();originalApp=await documentState(app);await sameApp();
  });
  await step('first website establishes native connector and fills only its matching account',async()=>{
@@ -351,7 +377,9 @@ try {
   await clearFields(first);await first.locator('#username').click();await action(first,'toggle');
   await untilStatus(first,/locked.*[Uu]nlock/,5000);await emptyFields(first);
   await app.bringToFront();await app.locator('#password').fill(DB_PASSWORD);await app.locator('#unlock').click();
-  await expect(app.locator('.entry-row').first()).toBeVisible();await untilStatus(app,/Authorized/);
+  await expect(app.locator('.entry-row').first()).toBeVisible();
+  if(inlineApp)await openAppSettings();
+  await checkAppAuthorization();
   await lookup(first,ACCOUNTS[0]);await fill(first,ACCOUNTS[0]);await sameApp();
  });
  await step('closing every website and connector preserves the original app for three fresh website connections',async()=>{

@@ -1,10 +1,16 @@
 import { CONNECT_VERSION } from './src/version';
-import { readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
+// Keep the reviewed installer readable. The optional compact build uses
+// the same entry, metadata, libraries and permissions.
+const compact = Bun.argv.includes('--compact');
+// Bun labels bundled modules relative to the working directory.
+process.chdir(path.resolve(import.meta.dir, '../../..'));
 const result = await Bun.build({
     entrypoints: [path.join(import.meta.dir, 'src/simple-connect.ts')],
-    target: 'browser', format: 'iife', minify: true, sourcemap: 'none',
+    target: 'browser', format: 'iife', minify: compact, sourcemap: 'none',
+    define: { 'process.env.NODE_ENV': '"production"' },
     plugins: [{ name: 'browser-crypto-only', setup(build) {
         // Match the extension webpack browser build: TweetNaCl uses the secure
         // browser CSPRNG, never a large Node crypto/browserify fallback.
@@ -36,9 +42,17 @@ const metadata = `// ==UserScript==
 // @grant        GM_removeValueChangeListener
 // ==/UserScript==
 
-// MessagePorts carry signed, encrypted Connect requests after a temporary same-origin page hands them to the original App.
+// Source and build instructions: https://github.com/gynet/KeeWebX/tree/master/modules/client-extension/userscript
+// Start at src/simple-connect.ts for website actions and src/app-authorization.ts for App permissions.
+// src/native-connect.ts handles signed requests. src/form-targets.ts checks the target before filling.
 /*! KeeWebX license:\n${license}\nPreact license:\n${preactLicense}\n*/
 `;
-const output = `${metadata}\n${(await result.outputs[0].text()).trimEnd()}\n`;
-await writeFile(path.join(import.meta.dir, 'keewebx-connect.user.js'), output);
-console.log(`Built keewebx-connect.user.js (${Buffer.byteLength(output)} bytes)`);
+const directory = compact
+    ? path.resolve(import.meta.dir, 'dist/compact')
+    : import.meta.dir;
+const script = (await result.outputs[0].text()).trimEnd();
+const output = `${metadata}\n${script}\n`;
+await mkdir(directory, { recursive: true });
+const file = path.join(directory, 'keewebx-connect.user.js');
+await writeFile(file, output);
+console.log(`Built ${path.relative(process.cwd(), file)} (${Buffer.byteLength(output)} bytes)`);

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         KeeWebX Connect (experimental)
 // @namespace    https://keewebx.app/
-// @version      0.6.37
+// @version      0.6.38
 // @description  Authorize KeeWebX once and fill accounts on all websites using the existing encrypted Connect protocol. Experimental iOS Safari support.
 // @icon         data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAEMklEQVR4nMxXXWwUVRT+7uxsd2bZLtst25Y25UeLgH+0JBAhrTHGGGPiT1blQQ2iZEFjpSovhEAlEtL4oAWbGBcMioka/2qMCWogRKU2aQi1GhF8AJH+rRS7ZVl2Zrszcz0zg822wnS3soXvZebeuXPOd8/9zrn3ipiIbVyU47FnGWd11JrDGa8GZ1WMwYc8wDmSYLyf7PRS8wz1dKeCFVFsY1r2OJbdkF4428AEfQ8DW4gCgIP/zg1XRG0rOzyewDru9kqxrRxsM83UhQKCIqMzxnekBipexadMF8xOSRp6HIxtLbRzE7YP1izNjq222niJy1491k9fSjCt4MMphVeLknH2kel3boIFJVkI0xLwelwluMjabZUiKvxCjn/welEAXzYhGaaEkE/AwaYgakK2jNp7VGz4JIF4il/xH8axhKiyKifDnGTr/jUKb/vdYMm+y44RiP8X60vGnJsI10r4pjEIn+fKkyNBzhfIQQAOcA0fh+fYOxAyFyAdfhnQlP+MWXOHjLpqEQmVo+GNvxH54LzVfystx8NLJDhMLiAwxjxwgFF6M0ZvesImk/gDns5NVlSyUTfHbT07T42i+4yGD4+oOPGXbvXN8jlFgHlyUku6dgO02bZW3YOdFJE9477/0p+xnvcs8mDVUglrV8pYVO6CQTwPHB91tJ0TAcYEKCtboM+ssdpFRMA18OPYd8MAlAwHKRrvrp6JN1f5rf7mr5I4Nqj9fwIWCVGC0rATuqfUaku0FFCHce/iIux6zA/ZzdDTp6E3buC3mIYn3xtB66GLk9oVkQ9mlCN9Vxukg2uRuSWChXND2PdUwFQzRmnJn/voPC2HlpfJ/AgQjMACpB79AQGZoX1dCfySLbI174/k7XxKBEyYef8ZOZ9Xauf99v1JfPlzGlNBzhrIhimyFfPt1Pv4qIqWb5MQYl2YCvImEKmX8fQK2XrvOp1BZF+MCtSL8H7fCNfpr5Ev8iLQUOPG62E7xf4c1hGOxqFrOoQLdomWjmyHMNSDfJAzgRtovfc/H7R2vLTG8cBbcYwoVGmKfFAoMwy3H8zIUDQ2AhcHcjWbG4EZRaR42myES1XVIzJsud9Hz38HVEK5s5XOriLtGQnI3zVSXiZzMQ1zM5pUvjseLMaCMlvxJ8/ZNd4suS0PFY+N4bNuh7r8FevdleyF1LER3NAd7Zq+zc1oBJMgVGwHauehFJa/dg4HTtj1PZYwxo3T592H9OJn7JklToEpQ452Td/M2zR4lF6XOg00Q71srhsdJzOXfgRqq0T81Kddbla0V+yGdmMYXA7BGbybSU2xt2l+63ENQPGLmieiDlwzsA5BVfR284iMaQYlcL8qlH0uYHdliiSzGdMMbqAZrUyx5J3aVR6l08sWbi1LgR3DPCjxTWpbxV6zfZ1cTrNRsOs5ulLB8r0Tr+f/AAAA//8qmFvWAAAABklEQVQDAOX9hz3GdXh6AAAAAElFTkSuQmCC
 // @match        https://*/*
@@ -18,7 +18,9 @@
 // @grant        GM_removeValueChangeListener
 // ==/UserScript==
 
-// MessagePorts carry signed, encrypted Connect requests after a temporary same-origin page hands them to the original App.
+// Source and build instructions: https://github.com/gynet/KeeWebX/tree/master/modules/client-extension/userscript
+// Start at src/simple-connect.ts for website actions and src/app-authorization.ts for App permissions.
+// src/native-connect.ts handles signed requests. src/form-targets.ts checks the target before filling.
 /*! KeeWebX license:
 MIT License
 
@@ -68,7 +70,2838 @@ SOFTWARE.
 
 */
 
-(()=>{var bJ=Object.create;var{getPrototypeOf:mJ,defineProperty:t0,getOwnPropertyNames:ZG,getOwnPropertyDescriptor:hJ}=Object,FG=Object.prototype.hasOwnProperty;function NG(w){return this[w]}var cJ,vJ,L$=(w,$,X)=>{var J=w!=null&&typeof w==="object";if(J){var H=$?cJ??=new WeakMap:vJ??=new WeakMap,F=H.get(w);if(F)return F}X=w!=null?bJ(mJ(w)):{};let z=$||!w||!w.__esModule?t0(X,"default",{value:w,enumerable:!0}):X;for(let U of ZG(w))if(!FG.call(z,U))t0(z,U,{get:NG.bind(w,U),enumerable:!0});if(J)H.set(w,z);return z},lJ=(w)=>{var $=(WG??=new WeakMap).get(w),X;if($)return $;if($=t0({},"__esModule",{value:!0}),w&&typeof w==="object"||typeof w==="function"){for(var J of ZG(w))if(!FG.call($,J))t0($,J,{get:NG.bind(w,J),enumerable:!(X=hJ(w,J))||X.enumerable})}return WG.set(w,$),$},WG,pJ=(w,$)=>()=>($||w(($={exports:{}}).exports,$),$.exports);var dJ=(w)=>w;function uJ(w,$){this[w]=dJ.bind(null,$)}var oJ=(w,$)=>{for(var X in $)t0(w,X,{get:$[X],enumerable:!0,configurable:!0,set:uJ.bind($,X)})};var sJ=(w,$)=>()=>(w&&($=w(w=0)),$);var UG={};oJ(UG,{default:()=>aJ});var aJ;var CG=sJ(()=>{aJ={}});var e0=pJ((EQ,V$)=>{(function(w){var $=function(Q){var Z,W=new Float64Array(16);if(Q)for(Z=0;Z<Q.length;Z++)W[Z]=Q[Z];return W},X=function(){throw Error("no PRNG")},J=new Uint8Array(16),H=new Uint8Array(32);H[0]=9;var F=$(),z=$([1]),U=$([56129,1]),Y=$([30883,4953,19914,30187,55467,16705,2637,112,59544,30585,16505,36039,65139,11119,27886,20995]),V=$([61785,9906,39828,60374,45398,33411,5274,224,53552,61171,33010,6542,64743,22239,55772,9222]),I=$([54554,36645,11616,51542,42930,38181,51040,26924,56412,64982,57905,49316,21502,52590,14035,8553]),C=$([26200,26214,26214,26214,26214,26214,26214,26214,26214,26214,26214,26214,26214,26214,26214,26214]),f=$([41136,18958,6951,50414,58488,44335,6150,12099,55207,15867,153,11085,57099,20417,9344,11139]);function M(Q,Z,W,G){Q[Z]=W>>24&255,Q[Z+1]=W>>16&255,Q[Z+2]=W>>8&255,Q[Z+3]=W&255,Q[Z+4]=G>>24&255,Q[Z+5]=G>>16&255,Q[Z+6]=G>>8&255,Q[Z+7]=G&255}function j(Q,Z,W,G,N){var O,P=0;for(O=0;O<N;O++)P|=Q[Z+O]^W[G+O];return(1&P-1>>>8)-1}function m(Q,Z,W,G){return j(Q,Z,W,G,16)}function h(Q,Z,W,G){return j(Q,Z,W,G,32)}function c(Q,Z,W,G){var N=G[0]&255|(G[1]&255)<<8|(G[2]&255)<<16|(G[3]&255)<<24,O=W[0]&255|(W[1]&255)<<8|(W[2]&255)<<16|(W[3]&255)<<24,P=W[4]&255|(W[5]&255)<<8|(W[6]&255)<<16|(W[7]&255)<<24,A=W[8]&255|(W[9]&255)<<8|(W[10]&255)<<16|(W[11]&255)<<24,S=W[12]&255|(W[13]&255)<<8|(W[14]&255)<<16|(W[15]&255)<<24,o=G[4]&255|(G[5]&255)<<8|(G[6]&255)<<16|(G[7]&255)<<24,y=Z[0]&255|(Z[1]&255)<<8|(Z[2]&255)<<16|(Z[3]&255)<<24,Bw=Z[4]&255|(Z[5]&255)<<8|(Z[6]&255)<<16|(Z[7]&255)<<24,b=Z[8]&255|(Z[9]&255)<<8|(Z[10]&255)<<16|(Z[11]&255)<<24,e=Z[12]&255|(Z[13]&255)<<8|(Z[14]&255)<<16|(Z[15]&255)<<24,ww=G[8]&255|(G[9]&255)<<8|(G[10]&255)<<16|(G[11]&255)<<24,Hw=W[16]&255|(W[17]&255)<<8|(W[18]&255)<<16|(W[19]&255)<<24,Qw=W[20]&255|(W[21]&255)<<8|(W[22]&255)<<16|(W[23]&255)<<24,$w=W[24]&255|(W[25]&255)<<8|(W[26]&255)<<16|(W[27]&255)<<24,Jw=W[28]&255|(W[29]&255)<<8|(W[30]&255)<<16|(W[31]&255)<<24,Xw=G[12]&255|(G[13]&255)<<8|(G[14]&255)<<16|(G[15]&255)<<24,v=N,i=O,g=P,l=A,d=S,x=o,D=y,B=Bw,R=b,K=e,q=ww,T=Hw,r=Qw,Ww=$w,Fw=Jw,Zw=Xw,L;for(var Vw=0;Vw<20;Vw+=2)L=v+r|0,d^=L<<7|L>>>25,L=d+v|0,R^=L<<9|L>>>23,L=R+d|0,r^=L<<13|L>>>19,L=r+R|0,v^=L<<18|L>>>14,L=x+i|0,K^=L<<7|L>>>25,L=K+x|0,Ww^=L<<9|L>>>23,L=Ww+K|0,i^=L<<13|L>>>19,L=i+Ww|0,x^=L<<18|L>>>14,L=q+D|0,Fw^=L<<7|L>>>25,L=Fw+q|0,g^=L<<9|L>>>23,L=g+Fw|0,D^=L<<13|L>>>19,L=D+g|0,q^=L<<18|L>>>14,L=Zw+T|0,l^=L<<7|L>>>25,L=l+Zw|0,B^=L<<9|L>>>23,L=B+l|0,T^=L<<13|L>>>19,L=T+B|0,Zw^=L<<18|L>>>14,L=v+l|0,i^=L<<7|L>>>25,L=i+v|0,g^=L<<9|L>>>23,L=g+i|0,l^=L<<13|L>>>19,L=l+g|0,v^=L<<18|L>>>14,L=x+d|0,D^=L<<7|L>>>25,L=D+x|0,B^=L<<9|L>>>23,L=B+D|0,d^=L<<13|L>>>19,L=d+B|0,x^=L<<18|L>>>14,L=q+K|0,T^=L<<7|L>>>25,L=T+q|0,R^=L<<9|L>>>23,L=R+T|0,K^=L<<13|L>>>19,L=K+R|0,q^=L<<18|L>>>14,L=Zw+Fw|0,r^=L<<7|L>>>25,L=r+Zw|0,Ww^=L<<9|L>>>23,L=Ww+r|0,Fw^=L<<13|L>>>19,L=Fw+Ww|0,Zw^=L<<18|L>>>14;v=v+N|0,i=i+O|0,g=g+P|0,l=l+A|0,d=d+S|0,x=x+o|0,D=D+y|0,B=B+Bw|0,R=R+b|0,K=K+e|0,q=q+ww|0,T=T+Hw|0,r=r+Qw|0,Ww=Ww+$w|0,Fw=Fw+Jw|0,Zw=Zw+Xw|0,Q[0]=v>>>0&255,Q[1]=v>>>8&255,Q[2]=v>>>16&255,Q[3]=v>>>24&255,Q[4]=i>>>0&255,Q[5]=i>>>8&255,Q[6]=i>>>16&255,Q[7]=i>>>24&255,Q[8]=g>>>0&255,Q[9]=g>>>8&255,Q[10]=g>>>16&255,Q[11]=g>>>24&255,Q[12]=l>>>0&255,Q[13]=l>>>8&255,Q[14]=l>>>16&255,Q[15]=l>>>24&255,Q[16]=d>>>0&255,Q[17]=d>>>8&255,Q[18]=d>>>16&255,Q[19]=d>>>24&255,Q[20]=x>>>0&255,Q[21]=x>>>8&255,Q[22]=x>>>16&255,Q[23]=x>>>24&255,Q[24]=D>>>0&255,Q[25]=D>>>8&255,Q[26]=D>>>16&255,Q[27]=D>>>24&255,Q[28]=B>>>0&255,Q[29]=B>>>8&255,Q[30]=B>>>16&255,Q[31]=B>>>24&255,Q[32]=R>>>0&255,Q[33]=R>>>8&255,Q[34]=R>>>16&255,Q[35]=R>>>24&255,Q[36]=K>>>0&255,Q[37]=K>>>8&255,Q[38]=K>>>16&255,Q[39]=K>>>24&255,Q[40]=q>>>0&255,Q[41]=q>>>8&255,Q[42]=q>>>16&255,Q[43]=q>>>24&255,Q[44]=T>>>0&255,Q[45]=T>>>8&255,Q[46]=T>>>16&255,Q[47]=T>>>24&255,Q[48]=r>>>0&255,Q[49]=r>>>8&255,Q[50]=r>>>16&255,Q[51]=r>>>24&255,Q[52]=Ww>>>0&255,Q[53]=Ww>>>8&255,Q[54]=Ww>>>16&255,Q[55]=Ww>>>24&255,Q[56]=Fw>>>0&255,Q[57]=Fw>>>8&255,Q[58]=Fw>>>16&255,Q[59]=Fw>>>24&255,Q[60]=Zw>>>0&255,Q[61]=Zw>>>8&255,Q[62]=Zw>>>16&255,Q[63]=Zw>>>24&255}function s(Q,Z,W,G){var N=G[0]&255|(G[1]&255)<<8|(G[2]&255)<<16|(G[3]&255)<<24,O=W[0]&255|(W[1]&255)<<8|(W[2]&255)<<16|(W[3]&255)<<24,P=W[4]&255|(W[5]&255)<<8|(W[6]&255)<<16|(W[7]&255)<<24,A=W[8]&255|(W[9]&255)<<8|(W[10]&255)<<16|(W[11]&255)<<24,S=W[12]&255|(W[13]&255)<<8|(W[14]&255)<<16|(W[15]&255)<<24,o=G[4]&255|(G[5]&255)<<8|(G[6]&255)<<16|(G[7]&255)<<24,y=Z[0]&255|(Z[1]&255)<<8|(Z[2]&255)<<16|(Z[3]&255)<<24,Bw=Z[4]&255|(Z[5]&255)<<8|(Z[6]&255)<<16|(Z[7]&255)<<24,b=Z[8]&255|(Z[9]&255)<<8|(Z[10]&255)<<16|(Z[11]&255)<<24,e=Z[12]&255|(Z[13]&255)<<8|(Z[14]&255)<<16|(Z[15]&255)<<24,ww=G[8]&255|(G[9]&255)<<8|(G[10]&255)<<16|(G[11]&255)<<24,Hw=W[16]&255|(W[17]&255)<<8|(W[18]&255)<<16|(W[19]&255)<<24,Qw=W[20]&255|(W[21]&255)<<8|(W[22]&255)<<16|(W[23]&255)<<24,$w=W[24]&255|(W[25]&255)<<8|(W[26]&255)<<16|(W[27]&255)<<24,Jw=W[28]&255|(W[29]&255)<<8|(W[30]&255)<<16|(W[31]&255)<<24,Xw=G[12]&255|(G[13]&255)<<8|(G[14]&255)<<16|(G[15]&255)<<24,v=N,i=O,g=P,l=A,d=S,x=o,D=y,B=Bw,R=b,K=e,q=ww,T=Hw,r=Qw,Ww=$w,Fw=Jw,Zw=Xw,L;for(var Vw=0;Vw<20;Vw+=2)L=v+r|0,d^=L<<7|L>>>25,L=d+v|0,R^=L<<9|L>>>23,L=R+d|0,r^=L<<13|L>>>19,L=r+R|0,v^=L<<18|L>>>14,L=x+i|0,K^=L<<7|L>>>25,L=K+x|0,Ww^=L<<9|L>>>23,L=Ww+K|0,i^=L<<13|L>>>19,L=i+Ww|0,x^=L<<18|L>>>14,L=q+D|0,Fw^=L<<7|L>>>25,L=Fw+q|0,g^=L<<9|L>>>23,L=g+Fw|0,D^=L<<13|L>>>19,L=D+g|0,q^=L<<18|L>>>14,L=Zw+T|0,l^=L<<7|L>>>25,L=l+Zw|0,B^=L<<9|L>>>23,L=B+l|0,T^=L<<13|L>>>19,L=T+B|0,Zw^=L<<18|L>>>14,L=v+l|0,i^=L<<7|L>>>25,L=i+v|0,g^=L<<9|L>>>23,L=g+i|0,l^=L<<13|L>>>19,L=l+g|0,v^=L<<18|L>>>14,L=x+d|0,D^=L<<7|L>>>25,L=D+x|0,B^=L<<9|L>>>23,L=B+D|0,d^=L<<13|L>>>19,L=d+B|0,x^=L<<18|L>>>14,L=q+K|0,T^=L<<7|L>>>25,L=T+q|0,R^=L<<9|L>>>23,L=R+T|0,K^=L<<13|L>>>19,L=K+R|0,q^=L<<18|L>>>14,L=Zw+Fw|0,r^=L<<7|L>>>25,L=r+Zw|0,Ww^=L<<9|L>>>23,L=Ww+r|0,Fw^=L<<13|L>>>19,L=Fw+Ww|0,Zw^=L<<18|L>>>14;Q[0]=v>>>0&255,Q[1]=v>>>8&255,Q[2]=v>>>16&255,Q[3]=v>>>24&255,Q[4]=x>>>0&255,Q[5]=x>>>8&255,Q[6]=x>>>16&255,Q[7]=x>>>24&255,Q[8]=q>>>0&255,Q[9]=q>>>8&255,Q[10]=q>>>16&255,Q[11]=q>>>24&255,Q[12]=Zw>>>0&255,Q[13]=Zw>>>8&255,Q[14]=Zw>>>16&255,Q[15]=Zw>>>24&255,Q[16]=D>>>0&255,Q[17]=D>>>8&255,Q[18]=D>>>16&255,Q[19]=D>>>24&255,Q[20]=B>>>0&255,Q[21]=B>>>8&255,Q[22]=B>>>16&255,Q[23]=B>>>24&255,Q[24]=R>>>0&255,Q[25]=R>>>8&255,Q[26]=R>>>16&255,Q[27]=R>>>24&255,Q[28]=K>>>0&255,Q[29]=K>>>8&255,Q[30]=K>>>16&255,Q[31]=K>>>24&255}function E(Q,Z,W,G){c(Q,Z,W,G)}function k(Q,Z,W,G){s(Q,Z,W,G)}var Yw=new Uint8Array([101,120,112,97,110,100,32,51,50,45,98,121,116,101,32,107]);function u(Q,Z,W,G,N,O,P){var A=new Uint8Array(16),S=new Uint8Array(64),o,y;for(y=0;y<16;y++)A[y]=0;for(y=0;y<8;y++)A[y]=O[y];while(N>=64){E(S,A,P,Yw);for(y=0;y<64;y++)Q[Z+y]=W[G+y]^S[y];o=1;for(y=8;y<16;y++)o=o+(A[y]&255)|0,A[y]=o&255,o>>>=8;N-=64,Z+=64,G+=64}if(N>0){E(S,A,P,Yw);for(y=0;y<N;y++)Q[Z+y]=W[G+y]^S[y]}return 0}function Lw(Q,Z,W,G,N){var O=new Uint8Array(16),P=new Uint8Array(64),A,S;for(S=0;S<16;S++)O[S]=0;for(S=0;S<8;S++)O[S]=G[S];while(W>=64){E(P,O,N,Yw);for(S=0;S<64;S++)Q[Z+S]=P[S];A=1;for(S=8;S<16;S++)A=A+(O[S]&255)|0,O[S]=A&255,A>>>=8;W-=64,Z+=64}if(W>0){E(P,O,N,Yw);for(S=0;S<W;S++)Q[Z+S]=P[S]}return 0}function Nw(Q,Z,W,G,N){var O=new Uint8Array(32);k(O,G,N,Yw);var P=new Uint8Array(8);for(var A=0;A<8;A++)P[A]=G[A+16];return Lw(Q,Z,W,P,O)}function Uw(Q,Z,W,G,N,O,P){var A=new Uint8Array(32);k(A,O,P,Yw);var S=new Uint8Array(8);for(var o=0;o<8;o++)S[o]=O[o+16];return u(Q,Z,W,G,N,S,A)}var Cw=function(Q){this.buffer=new Uint8Array(16),this.r=new Uint16Array(10),this.h=new Uint16Array(10),this.pad=new Uint16Array(8),this.leftover=0,this.fin=0;var Z,W,G,N,O,P,A,S;Z=Q[0]&255|(Q[1]&255)<<8,this.r[0]=Z&8191,W=Q[2]&255|(Q[3]&255)<<8,this.r[1]=(Z>>>13|W<<3)&8191,G=Q[4]&255|(Q[5]&255)<<8,this.r[2]=(W>>>10|G<<6)&7939,N=Q[6]&255|(Q[7]&255)<<8,this.r[3]=(G>>>7|N<<9)&8191,O=Q[8]&255|(Q[9]&255)<<8,this.r[4]=(N>>>4|O<<12)&255,this.r[5]=O>>>1&8190,P=Q[10]&255|(Q[11]&255)<<8,this.r[6]=(O>>>14|P<<2)&8191,A=Q[12]&255|(Q[13]&255)<<8,this.r[7]=(P>>>11|A<<5)&8065,S=Q[14]&255|(Q[15]&255)<<8,this.r[8]=(A>>>8|S<<8)&8191,this.r[9]=S>>>5&127,this.pad[0]=Q[16]&255|(Q[17]&255)<<8,this.pad[1]=Q[18]&255|(Q[19]&255)<<8,this.pad[2]=Q[20]&255|(Q[21]&255)<<8,this.pad[3]=Q[22]&255|(Q[23]&255)<<8,this.pad[4]=Q[24]&255|(Q[25]&255)<<8,this.pad[5]=Q[26]&255|(Q[27]&255)<<8,this.pad[6]=Q[28]&255|(Q[29]&255)<<8,this.pad[7]=Q[30]&255|(Q[31]&255)<<8};Cw.prototype.blocks=function(Q,Z,W){var G=this.fin?0:2048,N,O,P,A,S,o,y,Bw,b,e,ww,Hw,Qw,$w,Jw,Xw,v,i,g,l=this.h[0],d=this.h[1],x=this.h[2],D=this.h[3],B=this.h[4],R=this.h[5],K=this.h[6],q=this.h[7],T=this.h[8],r=this.h[9],Ww=this.r[0],Fw=this.r[1],Zw=this.r[2],L=this.r[3],Vw=this.r[4],Mw=this.r[5],Kw=this.r[6],zw=this.r[7],Pw=this.r[8],Dw=this.r[9];while(W>=16)N=Q[Z+0]&255|(Q[Z+1]&255)<<8,l+=N&8191,O=Q[Z+2]&255|(Q[Z+3]&255)<<8,d+=(N>>>13|O<<3)&8191,P=Q[Z+4]&255|(Q[Z+5]&255)<<8,x+=(O>>>10|P<<6)&8191,A=Q[Z+6]&255|(Q[Z+7]&255)<<8,D+=(P>>>7|A<<9)&8191,S=Q[Z+8]&255|(Q[Z+9]&255)<<8,B+=(A>>>4|S<<12)&8191,R+=S>>>1&8191,o=Q[Z+10]&255|(Q[Z+11]&255)<<8,K+=(S>>>14|o<<2)&8191,y=Q[Z+12]&255|(Q[Z+13]&255)<<8,q+=(o>>>11|y<<5)&8191,Bw=Q[Z+14]&255|(Q[Z+15]&255)<<8,T+=(y>>>8|Bw<<8)&8191,r+=Bw>>>5|G,b=0,e=b,e+=l*Ww,e+=d*(5*Dw),e+=x*(5*Pw),e+=D*(5*zw),e+=B*(5*Kw),b=e>>>13,e&=8191,e+=R*(5*Mw),e+=K*(5*Vw),e+=q*(5*L),e+=T*(5*Zw),e+=r*(5*Fw),b+=e>>>13,e&=8191,ww=b,ww+=l*Fw,ww+=d*Ww,ww+=x*(5*Dw),ww+=D*(5*Pw),ww+=B*(5*zw),b=ww>>>13,ww&=8191,ww+=R*(5*Kw),ww+=K*(5*Mw),ww+=q*(5*Vw),ww+=T*(5*L),ww+=r*(5*Zw),b+=ww>>>13,ww&=8191,Hw=b,Hw+=l*Zw,Hw+=d*Fw,Hw+=x*Ww,Hw+=D*(5*Dw),Hw+=B*(5*Pw),b=Hw>>>13,Hw&=8191,Hw+=R*(5*zw),Hw+=K*(5*Kw),Hw+=q*(5*Mw),Hw+=T*(5*Vw),Hw+=r*(5*L),b+=Hw>>>13,Hw&=8191,Qw=b,Qw+=l*L,Qw+=d*Zw,Qw+=x*Fw,Qw+=D*Ww,Qw+=B*(5*Dw),b=Qw>>>13,Qw&=8191,Qw+=R*(5*Pw),Qw+=K*(5*zw),Qw+=q*(5*Kw),Qw+=T*(5*Mw),Qw+=r*(5*Vw),b+=Qw>>>13,Qw&=8191,$w=b,$w+=l*Vw,$w+=d*L,$w+=x*Zw,$w+=D*Fw,$w+=B*Ww,b=$w>>>13,$w&=8191,$w+=R*(5*Dw),$w+=K*(5*Pw),$w+=q*(5*zw),$w+=T*(5*Kw),$w+=r*(5*Mw),b+=$w>>>13,$w&=8191,Jw=b,Jw+=l*Mw,Jw+=d*Vw,Jw+=x*L,Jw+=D*Zw,Jw+=B*Fw,b=Jw>>>13,Jw&=8191,Jw+=R*Ww,Jw+=K*(5*Dw),Jw+=q*(5*Pw),Jw+=T*(5*zw),Jw+=r*(5*Kw),b+=Jw>>>13,Jw&=8191,Xw=b,Xw+=l*Kw,Xw+=d*Mw,Xw+=x*Vw,Xw+=D*L,Xw+=B*Zw,b=Xw>>>13,Xw&=8191,Xw+=R*Fw,Xw+=K*Ww,Xw+=q*(5*Dw),Xw+=T*(5*Pw),Xw+=r*(5*zw),b+=Xw>>>13,Xw&=8191,v=b,v+=l*zw,v+=d*Kw,v+=x*Mw,v+=D*Vw,v+=B*L,b=v>>>13,v&=8191,v+=R*Zw,v+=K*Fw,v+=q*Ww,v+=T*(5*Dw),v+=r*(5*Pw),b+=v>>>13,v&=8191,i=b,i+=l*Pw,i+=d*zw,i+=x*Kw,i+=D*Mw,i+=B*Vw,b=i>>>13,i&=8191,i+=R*L,i+=K*Zw,i+=q*Fw,i+=T*Ww,i+=r*(5*Dw),b+=i>>>13,i&=8191,g=b,g+=l*Dw,g+=d*Pw,g+=x*zw,g+=D*Kw,g+=B*Mw,b=g>>>13,g&=8191,g+=R*Vw,g+=K*L,g+=q*Zw,g+=T*Fw,g+=r*Ww,b+=g>>>13,g&=8191,b=(b<<2)+b|0,b=b+e|0,e=b&8191,b=b>>>13,ww+=b,l=e,d=ww,x=Hw,D=Qw,B=$w,R=Jw,K=Xw,q=v,T=i,r=g,Z+=16,W-=16;this.h[0]=l,this.h[1]=d,this.h[2]=x,this.h[3]=D,this.h[4]=B,this.h[5]=R,this.h[6]=K,this.h[7]=q,this.h[8]=T,this.h[9]=r},Cw.prototype.finish=function(Q,Z){var W=new Uint16Array(10),G,N,O,P;if(this.leftover){P=this.leftover,this.buffer[P++]=1;for(;P<16;P++)this.buffer[P]=0;this.fin=1,this.blocks(this.buffer,0,16)}G=this.h[1]>>>13,this.h[1]&=8191;for(P=2;P<10;P++)this.h[P]+=G,G=this.h[P]>>>13,this.h[P]&=8191;this.h[0]+=G*5,G=this.h[0]>>>13,this.h[0]&=8191,this.h[1]+=G,G=this.h[1]>>>13,this.h[1]&=8191,this.h[2]+=G,W[0]=this.h[0]+5,G=W[0]>>>13,W[0]&=8191;for(P=1;P<10;P++)W[P]=this.h[P]+G,G=W[P]>>>13,W[P]&=8191;W[9]-=8192,N=(G^1)-1;for(P=0;P<10;P++)W[P]&=N;N=~N;for(P=0;P<10;P++)this.h[P]=this.h[P]&N|W[P];this.h[0]=(this.h[0]|this.h[1]<<13)&65535,this.h[1]=(this.h[1]>>>3|this.h[2]<<10)&65535,this.h[2]=(this.h[2]>>>6|this.h[3]<<7)&65535,this.h[3]=(this.h[3]>>>9|this.h[4]<<4)&65535,this.h[4]=(this.h[4]>>>12|this.h[5]<<1|this.h[6]<<14)&65535,this.h[5]=(this.h[6]>>>2|this.h[7]<<11)&65535,this.h[6]=(this.h[7]>>>5|this.h[8]<<8)&65535,this.h[7]=(this.h[8]>>>8|this.h[9]<<5)&65535,O=this.h[0]+this.pad[0],this.h[0]=O&65535;for(P=1;P<8;P++)O=(this.h[P]+this.pad[P]|0)+(O>>>16)|0,this.h[P]=O&65535;Q[Z+0]=this.h[0]>>>0&255,Q[Z+1]=this.h[0]>>>8&255,Q[Z+2]=this.h[1]>>>0&255,Q[Z+3]=this.h[1]>>>8&255,Q[Z+4]=this.h[2]>>>0&255,Q[Z+5]=this.h[2]>>>8&255,Q[Z+6]=this.h[3]>>>0&255,Q[Z+7]=this.h[3]>>>8&255,Q[Z+8]=this.h[4]>>>0&255,Q[Z+9]=this.h[4]>>>8&255,Q[Z+10]=this.h[5]>>>0&255,Q[Z+11]=this.h[5]>>>8&255,Q[Z+12]=this.h[6]>>>0&255,Q[Z+13]=this.h[6]>>>8&255,Q[Z+14]=this.h[7]>>>0&255,Q[Z+15]=this.h[7]>>>8&255},Cw.prototype.update=function(Q,Z,W){var G,N;if(this.leftover){if(N=16-this.leftover,N>W)N=W;for(G=0;G<N;G++)this.buffer[this.leftover+G]=Q[Z+G];if(W-=N,Z+=N,this.leftover+=N,this.leftover<16)return;this.blocks(this.buffer,0,16),this.leftover=0}if(W>=16)N=W-W%16,this.blocks(Q,Z,N),Z+=N,W-=N;if(W){for(G=0;G<W;G++)this.buffer[this.leftover+G]=Q[Z+G];this.leftover+=W}};function dw(Q,Z,W,G,N,O){var P=new Cw(O);return P.update(W,G,N),P.finish(Q,Z),0}function U0(Q,Z,W,G,N,O){var P=new Uint8Array(16);return dw(P,0,W,G,N,O),m(Q,Z,P,0)}function uw(Q,Z,W,G,N){var O;if(W<32)return-1;Uw(Q,0,Z,0,W,G,N),dw(Q,16,Q,32,W-32,Q);for(O=0;O<16;O++)Q[O]=0;return 0}function H0(Q,Z,W,G,N){var O,P=new Uint8Array(32);if(W<32)return-1;if(Nw(P,0,32,G,N),U0(Z,16,Z,32,W-32,P)!==0)return-1;Uw(Q,0,Z,0,W,G,N);for(O=0;O<32;O++)Q[O]=0;return 0}function tw(Q,Z){var W;for(W=0;W<16;W++)Q[W]=Z[W]|0}function f0(Q){var Z,W,G=1;for(Z=0;Z<16;Z++)W=Q[Z]+G+65535,G=Math.floor(W/65536),Q[Z]=W-G*65536;Q[0]+=G-1+37*(G-1)}function C0(Q,Z,W){var G,N=~(W-1);for(var O=0;O<16;O++)G=N&(Q[O]^Z[O]),Q[O]^=G,Z[O]^=G}function z0(Q,Z){var W,G,N,O=$(),P=$();for(W=0;W<16;W++)P[W]=Z[W];f0(P),f0(P),f0(P);for(G=0;G<2;G++){O[0]=P[0]-65517;for(W=1;W<15;W++)O[W]=P[W]-65535-(O[W-1]>>16&1),O[W-1]&=65535;O[15]=P[15]-32767-(O[14]>>16&1),N=O[15]>>16&1,O[14]&=65535,C0(P,O,1-N)}for(W=0;W<16;W++)Q[2*W]=P[W]&255,Q[2*W+1]=P[W]>>8}function s0(Q,Z){var W=new Uint8Array(32),G=new Uint8Array(32);return z0(W,Q),z0(G,Z),h(W,0,G,0)}function a(Q){var Z=new Uint8Array(32);return z0(Z,Q),Z[0]&1}function Ow(Q,Z){var W;for(W=0;W<16;W++)Q[W]=Z[2*W]+(Z[2*W+1]<<8);Q[15]&=32767}function p(Q,Z,W){for(var G=0;G<16;G++)Q[G]=Z[G]+W[G]}function Gw(Q,Z,W){for(var G=0;G<16;G++)Q[G]=Z[G]-W[G]}function n(Q,Z,W){var G,N,O=0,P=0,A=0,S=0,o=0,y=0,Bw=0,b=0,e=0,ww=0,Hw=0,Qw=0,$w=0,Jw=0,Xw=0,v=0,i=0,g=0,l=0,d=0,x=0,D=0,B=0,R=0,K=0,q=0,T=0,r=0,Ww=0,Fw=0,Zw=0,L=W[0],Vw=W[1],Mw=W[2],Kw=W[3],zw=W[4],Pw=W[5],Dw=W[6],Ew=W[7],Aw=W[8],jw=W[9],kw=W[10],_w=W[11],hw=W[12],vw=W[13],lw=W[14],pw=W[15];G=Z[0],O+=G*L,P+=G*Vw,A+=G*Mw,S+=G*Kw,o+=G*zw,y+=G*Pw,Bw+=G*Dw,b+=G*Ew,e+=G*Aw,ww+=G*jw,Hw+=G*kw,Qw+=G*_w,$w+=G*hw,Jw+=G*vw,Xw+=G*lw,v+=G*pw,G=Z[1],P+=G*L,A+=G*Vw,S+=G*Mw,o+=G*Kw,y+=G*zw,Bw+=G*Pw,b+=G*Dw,e+=G*Ew,ww+=G*Aw,Hw+=G*jw,Qw+=G*kw,$w+=G*_w,Jw+=G*hw,Xw+=G*vw,v+=G*lw,i+=G*pw,G=Z[2],A+=G*L,S+=G*Vw,o+=G*Mw,y+=G*Kw,Bw+=G*zw,b+=G*Pw,e+=G*Dw,ww+=G*Ew,Hw+=G*Aw,Qw+=G*jw,$w+=G*kw,Jw+=G*_w,Xw+=G*hw,v+=G*vw,i+=G*lw,g+=G*pw,G=Z[3],S+=G*L,o+=G*Vw,y+=G*Mw,Bw+=G*Kw,b+=G*zw,e+=G*Pw,ww+=G*Dw,Hw+=G*Ew,Qw+=G*Aw,$w+=G*jw,Jw+=G*kw,Xw+=G*_w,v+=G*hw,i+=G*vw,g+=G*lw,l+=G*pw,G=Z[4],o+=G*L,y+=G*Vw,Bw+=G*Mw,b+=G*Kw,e+=G*zw,ww+=G*Pw,Hw+=G*Dw,Qw+=G*Ew,$w+=G*Aw,Jw+=G*jw,Xw+=G*kw,v+=G*_w,i+=G*hw,g+=G*vw,l+=G*lw,d+=G*pw,G=Z[5],y+=G*L,Bw+=G*Vw,b+=G*Mw,e+=G*Kw,ww+=G*zw,Hw+=G*Pw,Qw+=G*Dw,$w+=G*Ew,Jw+=G*Aw,Xw+=G*jw,v+=G*kw,i+=G*_w,g+=G*hw,l+=G*vw,d+=G*lw,x+=G*pw,G=Z[6],Bw+=G*L,b+=G*Vw,e+=G*Mw,ww+=G*Kw,Hw+=G*zw,Qw+=G*Pw,$w+=G*Dw,Jw+=G*Ew,Xw+=G*Aw,v+=G*jw,i+=G*kw,g+=G*_w,l+=G*hw,d+=G*vw,x+=G*lw,D+=G*pw,G=Z[7],b+=G*L,e+=G*Vw,ww+=G*Mw,Hw+=G*Kw,Qw+=G*zw,$w+=G*Pw,Jw+=G*Dw,Xw+=G*Ew,v+=G*Aw,i+=G*jw,g+=G*kw,l+=G*_w,d+=G*hw,x+=G*vw,D+=G*lw,B+=G*pw,G=Z[8],e+=G*L,ww+=G*Vw,Hw+=G*Mw,Qw+=G*Kw,$w+=G*zw,Jw+=G*Pw,Xw+=G*Dw,v+=G*Ew,i+=G*Aw,g+=G*jw,l+=G*kw,d+=G*_w,x+=G*hw,D+=G*vw,B+=G*lw,R+=G*pw,G=Z[9],ww+=G*L,Hw+=G*Vw,Qw+=G*Mw,$w+=G*Kw,Jw+=G*zw,Xw+=G*Pw,v+=G*Dw,i+=G*Ew,g+=G*Aw,l+=G*jw,d+=G*kw,x+=G*_w,D+=G*hw,B+=G*vw,R+=G*lw,K+=G*pw,G=Z[10],Hw+=G*L,Qw+=G*Vw,$w+=G*Mw,Jw+=G*Kw,Xw+=G*zw,v+=G*Pw,i+=G*Dw,g+=G*Ew,l+=G*Aw,d+=G*jw,x+=G*kw,D+=G*_w,B+=G*hw,R+=G*vw,K+=G*lw,q+=G*pw,G=Z[11],Qw+=G*L,$w+=G*Vw,Jw+=G*Mw,Xw+=G*Kw,v+=G*zw,i+=G*Pw,g+=G*Dw,l+=G*Ew,d+=G*Aw,x+=G*jw,D+=G*kw,B+=G*_w,R+=G*hw,K+=G*vw,q+=G*lw,T+=G*pw,G=Z[12],$w+=G*L,Jw+=G*Vw,Xw+=G*Mw,v+=G*Kw,i+=G*zw,g+=G*Pw,l+=G*Dw,d+=G*Ew,x+=G*Aw,D+=G*jw,B+=G*kw,R+=G*_w,K+=G*hw,q+=G*vw,T+=G*lw,r+=G*pw,G=Z[13],Jw+=G*L,Xw+=G*Vw,v+=G*Mw,i+=G*Kw,g+=G*zw,l+=G*Pw,d+=G*Dw,x+=G*Ew,D+=G*Aw,B+=G*jw,R+=G*kw,K+=G*_w,q+=G*hw,T+=G*vw,r+=G*lw,Ww+=G*pw,G=Z[14],Xw+=G*L,v+=G*Vw,i+=G*Mw,g+=G*Kw,l+=G*zw,d+=G*Pw,x+=G*Dw,D+=G*Ew,B+=G*Aw,R+=G*jw,K+=G*kw,q+=G*_w,T+=G*hw,r+=G*vw,Ww+=G*lw,Fw+=G*pw,G=Z[15],v+=G*L,i+=G*Vw,g+=G*Mw,l+=G*Kw,d+=G*zw,x+=G*Pw,D+=G*Dw,B+=G*Ew,R+=G*Aw,K+=G*jw,q+=G*kw,T+=G*_w,r+=G*hw,Ww+=G*vw,Fw+=G*lw,Zw+=G*pw,O+=38*i,P+=38*g,A+=38*l,S+=38*d,o+=38*x,y+=38*D,Bw+=38*B,b+=38*R,e+=38*K,ww+=38*q,Hw+=38*T,Qw+=38*r,$w+=38*Ww,Jw+=38*Fw,Xw+=38*Zw,N=1,G=O+N+65535,N=Math.floor(G/65536),O=G-N*65536,G=P+N+65535,N=Math.floor(G/65536),P=G-N*65536,G=A+N+65535,N=Math.floor(G/65536),A=G-N*65536,G=S+N+65535,N=Math.floor(G/65536),S=G-N*65536,G=o+N+65535,N=Math.floor(G/65536),o=G-N*65536,G=y+N+65535,N=Math.floor(G/65536),y=G-N*65536,G=Bw+N+65535,N=Math.floor(G/65536),Bw=G-N*65536,G=b+N+65535,N=Math.floor(G/65536),b=G-N*65536,G=e+N+65535,N=Math.floor(G/65536),e=G-N*65536,G=ww+N+65535,N=Math.floor(G/65536),ww=G-N*65536,G=Hw+N+65535,N=Math.floor(G/65536),Hw=G-N*65536,G=Qw+N+65535,N=Math.floor(G/65536),Qw=G-N*65536,G=$w+N+65535,N=Math.floor(G/65536),$w=G-N*65536,G=Jw+N+65535,N=Math.floor(G/65536),Jw=G-N*65536,G=Xw+N+65535,N=Math.floor(G/65536),Xw=G-N*65536,G=v+N+65535,N=Math.floor(G/65536),v=G-N*65536,O+=N-1+37*(N-1),N=1,G=O+N+65535,N=Math.floor(G/65536),O=G-N*65536,G=P+N+65535,N=Math.floor(G/65536),P=G-N*65536,G=A+N+65535,N=Math.floor(G/65536),A=G-N*65536,G=S+N+65535,N=Math.floor(G/65536),S=G-N*65536,G=o+N+65535,N=Math.floor(G/65536),o=G-N*65536,G=y+N+65535,N=Math.floor(G/65536),y=G-N*65536,G=Bw+N+65535,N=Math.floor(G/65536),Bw=G-N*65536,G=b+N+65535,N=Math.floor(G/65536),b=G-N*65536,G=e+N+65535,N=Math.floor(G/65536),e=G-N*65536,G=ww+N+65535,N=Math.floor(G/65536),ww=G-N*65536,G=Hw+N+65535,N=Math.floor(G/65536),Hw=G-N*65536,G=Qw+N+65535,N=Math.floor(G/65536),Qw=G-N*65536,G=$w+N+65535,N=Math.floor(G/65536),$w=G-N*65536,G=Jw+N+65535,N=Math.floor(G/65536),Jw=G-N*65536,G=Xw+N+65535,N=Math.floor(G/65536),Xw=G-N*65536,G=v+N+65535,N=Math.floor(G/65536),v=G-N*65536,O+=N-1+37*(N-1),Q[0]=O,Q[1]=P,Q[2]=A,Q[3]=S,Q[4]=o,Q[5]=y,Q[6]=Bw,Q[7]=b,Q[8]=e,Q[9]=ww,Q[10]=Hw,Q[11]=Qw,Q[12]=$w,Q[13]=Jw,Q[14]=Xw,Q[15]=v}function fw(Q,Z){n(Q,Z,Z)}function W0(Q,Z){var W=$(),G;for(G=0;G<16;G++)W[G]=Z[G];for(G=253;G>=0;G--)if(fw(W,W),G!==2&&G!==4)n(W,W,Z);for(G=0;G<16;G++)Q[G]=W[G]}function ow(Q,Z){var W=$(),G;for(G=0;G<16;G++)W[G]=Z[G];for(G=250;G>=0;G--)if(fw(W,W),G!==1)n(W,W,Z);for(G=0;G<16;G++)Q[G]=W[G]}function sw(Q,Z,W){var G=new Uint8Array(32),N=new Float64Array(80),O,P,A=$(),S=$(),o=$(),y=$(),Bw=$(),b=$();for(P=0;P<31;P++)G[P]=Z[P];G[31]=Z[31]&127|64,G[0]&=248,Ow(N,W);for(P=0;P<16;P++)S[P]=N[P],y[P]=A[P]=o[P]=0;A[0]=y[0]=1;for(P=254;P>=0;--P)O=G[P>>>3]>>>(P&7)&1,C0(A,S,O),C0(o,y,O),p(Bw,A,o),Gw(A,A,o),p(o,S,y),Gw(S,S,y),fw(y,Bw),fw(b,A),n(A,o,A),n(o,S,Bw),p(Bw,A,o),Gw(A,A,o),fw(S,A),Gw(o,y,b),n(A,o,U),p(A,A,y),n(o,o,A),n(A,y,b),n(y,S,N),fw(S,Bw),C0(A,S,O),C0(o,y,O);for(P=0;P<16;P++)N[P+16]=A[P],N[P+32]=o[P],N[P+48]=S[P],N[P+64]=y[P];var e=N.subarray(32),ww=N.subarray(16);return W0(e,e),n(ww,ww,e),z0(Q,ww),0}function iw(Q,Z){return sw(Q,Z,H)}function ew(Q,Z){return X(Z,32),iw(Q,Z)}function w0(Q,Z,W){var G=new Uint8Array(32);return sw(G,W,Z),k(Q,J,G,Yw)}var Z0=uw,R0=H0;function $0(Q,Z,W,G,N,O){var P=new Uint8Array(32);return w0(P,N,O),Z0(Q,Z,W,G,P)}function l$(Q,Z,W,G,N,O){var P=new Uint8Array(32);return w0(P,N,O),R0(Q,Z,W,G,P)}var wG=[1116352408,3609767458,1899447441,602891725,3049323471,3964484399,3921009573,2173295548,961987163,4081628472,1508970993,3053834265,2453635748,2937671579,2870763221,3664609560,3624381080,2734883394,310598401,1164996542,607225278,1323610764,1426881987,3590304994,1925078388,4068182383,2162078206,991336113,2614888103,633803317,3248222580,3479774868,3835390401,2666613458,4022224774,944711139,264347078,2341262773,604807628,2007800933,770255983,1495990901,1249150122,1856431235,1555081692,3175218132,1996064986,2198950837,2554220882,3999719339,2821834349,766784016,2952996808,2566594879,3210313671,3203337956,3336571891,1034457026,3584528711,2466948901,113926993,3758326383,338241895,168717936,666307205,1188179964,773529912,1546045734,1294757372,1522805485,1396182291,2643833823,1695183700,2343527390,1986661051,1014477480,2177026350,1206759142,2456956037,344077627,2730485921,1290863460,2820302411,3158454273,3259730800,3505952657,3345764771,106217008,3516065817,3606008344,3600352804,1432725776,4094571909,1467031594,275423344,851169720,430227734,3100823752,506948616,1363258195,659060556,3750685593,883997877,3785050280,958139571,3318307427,1322822218,3812723403,1537002063,2003034995,1747873779,3602036899,1955562222,1575990012,2024104815,1125592928,2227730452,2716904306,2361852424,442776044,2428436474,593698344,2756734187,3733110249,3204031479,2999351573,3329325298,3815920427,3391569614,3928383900,3515267271,566280711,3940187606,3454069534,4118630271,4000239992,116418474,1914138554,174292421,2731055270,289380356,3203993006,460393269,320620315,685471733,587496836,852142971,1086792851,1017036298,365543100,1126000580,2618297676,1288033470,3409855158,1501505948,4234509866,1607167915,987167468,1816402316,1246189591];function $G(Q,Z,W,G){var N=new Int32Array(16),O=new Int32Array(16),P,A,S,o,y,Bw,b,e,ww,Hw,Qw,$w,Jw,Xw,v,i,g,l,d,x,D,B,R,K,q,T,r=Q[0],Ww=Q[1],Fw=Q[2],Zw=Q[3],L=Q[4],Vw=Q[5],Mw=Q[6],Kw=Q[7],zw=Z[0],Pw=Z[1],Dw=Z[2],Ew=Z[3],Aw=Z[4],jw=Z[5],kw=Z[6],_w=Z[7],hw=0;while(G>=128){for(d=0;d<16;d++)x=8*d+hw,N[d]=W[x+0]<<24|W[x+1]<<16|W[x+2]<<8|W[x+3],O[d]=W[x+4]<<24|W[x+5]<<16|W[x+6]<<8|W[x+7];for(d=0;d<80;d++)if(P=r,A=Ww,S=Fw,o=Zw,y=L,Bw=Vw,b=Mw,e=Kw,ww=zw,Hw=Pw,Qw=Dw,$w=Ew,Jw=Aw,Xw=jw,v=kw,i=_w,D=Kw,B=_w,R=B&65535,K=B>>>16,q=D&65535,T=D>>>16,D=(L>>>14|Aw<<18)^(L>>>18|Aw<<14)^(Aw>>>9|L<<23),B=(Aw>>>14|L<<18)^(Aw>>>18|L<<14)^(L>>>9|Aw<<23),R+=B&65535,K+=B>>>16,q+=D&65535,T+=D>>>16,D=L&Vw^~L&Mw,B=Aw&jw^~Aw&kw,R+=B&65535,K+=B>>>16,q+=D&65535,T+=D>>>16,D=wG[d*2],B=wG[d*2+1],R+=B&65535,K+=B>>>16,q+=D&65535,T+=D>>>16,D=N[d%16],B=O[d%16],R+=B&65535,K+=B>>>16,q+=D&65535,T+=D>>>16,K+=R>>>16,q+=K>>>16,T+=q>>>16,g=q&65535|T<<16,l=R&65535|K<<16,D=g,B=l,R=B&65535,K=B>>>16,q=D&65535,T=D>>>16,D=(r>>>28|zw<<4)^(zw>>>2|r<<30)^(zw>>>7|r<<25),B=(zw>>>28|r<<4)^(r>>>2|zw<<30)^(r>>>7|zw<<25),R+=B&65535,K+=B>>>16,q+=D&65535,T+=D>>>16,D=r&Ww^r&Fw^Ww&Fw,B=zw&Pw^zw&Dw^Pw&Dw,R+=B&65535,K+=B>>>16,q+=D&65535,T+=D>>>16,K+=R>>>16,q+=K>>>16,T+=q>>>16,e=q&65535|T<<16,i=R&65535|K<<16,D=o,B=$w,R=B&65535,K=B>>>16,q=D&65535,T=D>>>16,D=g,B=l,R+=B&65535,K+=B>>>16,q+=D&65535,T+=D>>>16,K+=R>>>16,q+=K>>>16,T+=q>>>16,o=q&65535|T<<16,$w=R&65535|K<<16,Ww=P,Fw=A,Zw=S,L=o,Vw=y,Mw=Bw,Kw=b,r=e,Pw=ww,Dw=Hw,Ew=Qw,Aw=$w,jw=Jw,kw=Xw,_w=v,zw=i,d%16===15)for(x=0;x<16;x++)D=N[x],B=O[x],R=B&65535,K=B>>>16,q=D&65535,T=D>>>16,D=N[(x+9)%16],B=O[(x+9)%16],R+=B&65535,K+=B>>>16,q+=D&65535,T+=D>>>16,g=N[(x+1)%16],l=O[(x+1)%16],D=(g>>>1|l<<31)^(g>>>8|l<<24)^g>>>7,B=(l>>>1|g<<31)^(l>>>8|g<<24)^(l>>>7|g<<25),R+=B&65535,K+=B>>>16,q+=D&65535,T+=D>>>16,g=N[(x+14)%16],l=O[(x+14)%16],D=(g>>>19|l<<13)^(l>>>29|g<<3)^g>>>6,B=(l>>>19|g<<13)^(g>>>29|l<<3)^(l>>>6|g<<26),R+=B&65535,K+=B>>>16,q+=D&65535,T+=D>>>16,K+=R>>>16,q+=K>>>16,T+=q>>>16,N[x]=q&65535|T<<16,O[x]=R&65535|K<<16;D=r,B=zw,R=B&65535,K=B>>>16,q=D&65535,T=D>>>16,D=Q[0],B=Z[0],R+=B&65535,K+=B>>>16,q+=D&65535,T+=D>>>16,K+=R>>>16,q+=K>>>16,T+=q>>>16,Q[0]=r=q&65535|T<<16,Z[0]=zw=R&65535|K<<16,D=Ww,B=Pw,R=B&65535,K=B>>>16,q=D&65535,T=D>>>16,D=Q[1],B=Z[1],R+=B&65535,K+=B>>>16,q+=D&65535,T+=D>>>16,K+=R>>>16,q+=K>>>16,T+=q>>>16,Q[1]=Ww=q&65535|T<<16,Z[1]=Pw=R&65535|K<<16,D=Fw,B=Dw,R=B&65535,K=B>>>16,q=D&65535,T=D>>>16,D=Q[2],B=Z[2],R+=B&65535,K+=B>>>16,q+=D&65535,T+=D>>>16,K+=R>>>16,q+=K>>>16,T+=q>>>16,Q[2]=Fw=q&65535|T<<16,Z[2]=Dw=R&65535|K<<16,D=Zw,B=Ew,R=B&65535,K=B>>>16,q=D&65535,T=D>>>16,D=Q[3],B=Z[3],R+=B&65535,K+=B>>>16,q+=D&65535,T+=D>>>16,K+=R>>>16,q+=K>>>16,T+=q>>>16,Q[3]=Zw=q&65535|T<<16,Z[3]=Ew=R&65535|K<<16,D=L,B=Aw,R=B&65535,K=B>>>16,q=D&65535,T=D>>>16,D=Q[4],B=Z[4],R+=B&65535,K+=B>>>16,q+=D&65535,T+=D>>>16,K+=R>>>16,q+=K>>>16,T+=q>>>16,Q[4]=L=q&65535|T<<16,Z[4]=Aw=R&65535|K<<16,D=Vw,B=jw,R=B&65535,K=B>>>16,q=D&65535,T=D>>>16,D=Q[5],B=Z[5],R+=B&65535,K+=B>>>16,q+=D&65535,T+=D>>>16,K+=R>>>16,q+=K>>>16,T+=q>>>16,Q[5]=Vw=q&65535|T<<16,Z[5]=jw=R&65535|K<<16,D=Mw,B=kw,R=B&65535,K=B>>>16,q=D&65535,T=D>>>16,D=Q[6],B=Z[6],R+=B&65535,K+=B>>>16,q+=D&65535,T+=D>>>16,K+=R>>>16,q+=K>>>16,T+=q>>>16,Q[6]=Mw=q&65535|T<<16,Z[6]=kw=R&65535|K<<16,D=Kw,B=_w,R=B&65535,K=B>>>16,q=D&65535,T=D>>>16,D=Q[7],B=Z[7],R+=B&65535,K+=B>>>16,q+=D&65535,T+=D>>>16,K+=R>>>16,q+=K>>>16,T+=q>>>16,Q[7]=Kw=q&65535|T<<16,Z[7]=_w=R&65535|K<<16,hw+=128,G-=128}return G}function T0(Q,Z,W){var G=new Int32Array(8),N=new Int32Array(8),O=new Uint8Array(256),P,A=W;G[0]=1779033703,G[1]=3144134277,G[2]=1013904242,G[3]=2773480762,G[4]=1359893119,G[5]=2600822924,G[6]=528734635,G[7]=1541459225,N[0]=4089235720,N[1]=2227873595,N[2]=4271175723,N[3]=1595750129,N[4]=2917565137,N[5]=725511199,N[6]=4215389547,N[7]=327033209,$G(G,N,Z,W),W%=128;for(P=0;P<W;P++)O[P]=Z[A-W+P];O[W]=128,W=256-128*(W<112?1:0),O[W-9]=0,M(O,W-8,A/536870912|0,A<<3),$G(G,N,O,W);for(P=0;P<8;P++)M(Q,8*P,G[P],N[P]);return 0}function F$(Q,Z){var W=$(),G=$(),N=$(),O=$(),P=$(),A=$(),S=$(),o=$(),y=$();Gw(W,Q[1],Q[0]),Gw(y,Z[1],Z[0]),n(W,W,y),p(G,Q[0],Q[1]),p(y,Z[0],Z[1]),n(G,G,y),n(N,Q[3],Z[3]),n(N,N,V),n(O,Q[2],Z[2]),p(O,O,O),Gw(P,G,W),Gw(A,O,N),p(S,O,N),p(o,G,W),n(Q[0],P,A),n(Q[1],o,S),n(Q[2],S,A),n(Q[3],P,o)}function XG(Q,Z,W){var G;for(G=0;G<4;G++)C0(Q[G],Z[G],W)}function p$(Q,Z){var W=$(),G=$(),N=$();W0(N,Z[2]),n(W,Z[0],N),n(G,Z[1],N),z0(Q,G),Q[31]^=a(W)<<7}function d$(Q,Z,W){var G,N;tw(Q[0],F),tw(Q[1],z),tw(Q[2],z),tw(Q[3],F);for(N=255;N>=0;--N)G=W[N/8|0]>>(N&7)&1,XG(Q,Z,G),F$(Z,Q),F$(Q,Q),XG(Q,Z,G)}function N$(Q,Z){var W=[$(),$(),$(),$()];tw(W[0],I),tw(W[1],C),tw(W[2],z),n(W[3],I,C),d$(Q,W,Z)}function u$(Q,Z,W){var G=new Uint8Array(64),N=[$(),$(),$(),$()],O;if(!W)X(Z,32);T0(G,Z,32),G[0]&=248,G[31]&=127,G[31]|=64,N$(N,G),p$(Q,N);for(O=0;O<32;O++)Z[O+32]=Q[O];return 0}var U$=new Float64Array([237,211,245,92,26,99,18,88,214,156,247,162,222,249,222,20,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,16]);function o$(Q,Z){var W,G,N,O;for(G=63;G>=32;--G){W=0;for(N=G-32,O=G-12;N<O;++N)Z[N]+=W-16*Z[G]*U$[N-(G-32)],W=Math.floor((Z[N]+128)/256),Z[N]-=W*256;Z[N]+=W,Z[G]=0}W=0;for(N=0;N<32;N++)Z[N]+=W-(Z[31]>>4)*U$[N],W=Z[N]>>8,Z[N]&=255;for(N=0;N<32;N++)Z[N]-=W*U$[N];for(G=0;G<32;G++)Z[G+1]+=Z[G]>>8,Q[G]=Z[G]&255}function s$(Q){var Z=new Float64Array(64),W;for(W=0;W<64;W++)Z[W]=Q[W];for(W=0;W<64;W++)Q[W]=0;o$(Q,Z)}function GG(Q,Z,W,G){var N=new Uint8Array(64),O=new Uint8Array(64),P=new Uint8Array(64),A,S,o=new Float64Array(64),y=[$(),$(),$(),$()];T0(N,G,32),N[0]&=248,N[31]&=127,N[31]|=64;var Bw=W+64;for(A=0;A<W;A++)Q[64+A]=Z[A];for(A=0;A<32;A++)Q[32+A]=N[32+A];T0(P,Q.subarray(32),W+32),s$(P),N$(y,P),p$(Q,y);for(A=32;A<64;A++)Q[A]=G[A];T0(O,Q,W+64),s$(O);for(A=0;A<64;A++)o[A]=0;for(A=0;A<32;A++)o[A]=P[A];for(A=0;A<32;A++)for(S=0;S<32;S++)o[A+S]+=O[A]*N[S];return o$(Q.subarray(32),o),Bw}function xJ(Q,Z){var W=$(),G=$(),N=$(),O=$(),P=$(),A=$(),S=$();if(tw(Q[2],z),Ow(Q[1],Z),fw(N,Q[1]),n(O,N,Y),Gw(N,N,Q[2]),p(O,Q[2],O),fw(P,O),fw(A,P),n(S,A,P),n(W,S,N),n(W,W,O),ow(W,W),n(W,W,N),n(W,W,O),n(W,W,O),n(Q[0],W,O),fw(G,Q[0]),n(G,G,O),s0(G,N))n(Q[0],Q[0],f);if(fw(G,Q[0]),n(G,G,O),s0(G,N))return-1;if(a(Q[0])===Z[31]>>7)Gw(Q[0],F,Q[0]);return n(Q[3],Q[0],Q[1]),0}function a$(Q,Z,W,G){var N,O=new Uint8Array(32),P=new Uint8Array(64),A=[$(),$(),$(),$()],S=[$(),$(),$(),$()];if(W<64)return-1;if(xJ(S,G))return-1;for(N=0;N<W;N++)Q[N]=Z[N];for(N=0;N<32;N++)Q[N+32]=G[N];if(T0(P,Q,W),s$(P),d$(A,S,P),N$(S,Z.subarray(32)),F$(A,S),p$(O,A),W-=64,h(Z,0,O,0)){for(N=0;N<W;N++)Q[N]=0;return-1}for(N=0;N<W;N++)Q[N]=Z[N+64];return W}var i$=32,C$=24,a0=32,h0=16,i0=32,z$=32,n0=32,r0=32,n$=32,JG=C$,EJ=a0,yJ=h0,L0=64,S0=32,c0=64,r$=32,t$=64;w.lowlevel={crypto_core_hsalsa20:k,crypto_stream_xor:Uw,crypto_stream:Nw,crypto_stream_salsa20_xor:u,crypto_stream_salsa20:Lw,crypto_onetimeauth:dw,crypto_onetimeauth_verify:U0,crypto_verify_16:m,crypto_verify_32:h,crypto_secretbox:uw,crypto_secretbox_open:H0,crypto_scalarmult:sw,crypto_scalarmult_base:iw,crypto_box_beforenm:w0,crypto_box_afternm:Z0,crypto_box:$0,crypto_box_open:l$,crypto_box_keypair:ew,crypto_hash:T0,crypto_sign:GG,crypto_sign_keypair:u$,crypto_sign_open:a$,crypto_secretbox_KEYBYTES:i$,crypto_secretbox_NONCEBYTES:C$,crypto_secretbox_ZEROBYTES:a0,crypto_secretbox_BOXZEROBYTES:h0,crypto_scalarmult_BYTES:i0,crypto_scalarmult_SCALARBYTES:z$,crypto_box_PUBLICKEYBYTES:n0,crypto_box_SECRETKEYBYTES:r0,crypto_box_BEFORENMBYTES:n$,crypto_box_NONCEBYTES:JG,crypto_box_ZEROBYTES:EJ,crypto_box_BOXZEROBYTES:yJ,crypto_sign_BYTES:L0,crypto_sign_PUBLICKEYBYTES:S0,crypto_sign_SECRETKEYBYTES:c0,crypto_sign_SEEDBYTES:r$,crypto_hash_BYTES:t$,gf:$,D:Y,L:U$,pack25519:z0,unpack25519:Ow,M:n,A:p,S:fw,Z:Gw,pow2523:ow,add:F$,set25519:tw,modL:o$,scalarmult:d$,scalarbase:N$};function QG(Q,Z){if(Q.length!==i$)throw Error("bad key size");if(Z.length!==C$)throw Error("bad nonce size")}function gJ(Q,Z){if(Q.length!==n0)throw Error("bad public key size");if(Z.length!==r0)throw Error("bad secret key size")}function nw(){for(var Q=0;Q<arguments.length;Q++)if(!(arguments[Q]instanceof Uint8Array))throw TypeError("unexpected type, use Uint8Array")}function HG(Q){for(var Z=0;Z<Q.length;Z++)Q[Z]=0}w.randomBytes=function(Q){var Z=new Uint8Array(Q);return X(Z,Q),Z},w.secretbox=function(Q,Z,W){nw(Q,Z,W),QG(W,Z);var G=new Uint8Array(a0+Q.length),N=new Uint8Array(G.length);for(var O=0;O<Q.length;O++)G[O+a0]=Q[O];return uw(N,G,G.length,Z,W),N.subarray(h0)},w.secretbox.open=function(Q,Z,W){nw(Q,Z,W),QG(W,Z);var G=new Uint8Array(h0+Q.length),N=new Uint8Array(G.length);for(var O=0;O<Q.length;O++)G[O+h0]=Q[O];if(G.length<32)return null;if(H0(N,G,G.length,Z,W)!==0)return null;return N.subarray(a0)},w.secretbox.keyLength=i$,w.secretbox.nonceLength=C$,w.secretbox.overheadLength=h0,w.scalarMult=function(Q,Z){if(nw(Q,Z),Q.length!==z$)throw Error("bad n size");if(Z.length!==i0)throw Error("bad p size");var W=new Uint8Array(i0);return sw(W,Q,Z),W},w.scalarMult.base=function(Q){if(nw(Q),Q.length!==z$)throw Error("bad n size");var Z=new Uint8Array(i0);return iw(Z,Q),Z},w.scalarMult.scalarLength=z$,w.scalarMult.groupElementLength=i0,w.box=function(Q,Z,W,G){var N=w.box.before(W,G);return w.secretbox(Q,Z,N)},w.box.before=function(Q,Z){nw(Q,Z),gJ(Q,Z);var W=new Uint8Array(n$);return w0(W,Q,Z),W},w.box.after=w.secretbox,w.box.open=function(Q,Z,W,G){var N=w.box.before(W,G);return w.secretbox.open(Q,Z,N)},w.box.open.after=w.secretbox.open,w.box.keyPair=function(){var Q=new Uint8Array(n0),Z=new Uint8Array(r0);return ew(Q,Z),{publicKey:Q,secretKey:Z}},w.box.keyPair.fromSecretKey=function(Q){if(nw(Q),Q.length!==r0)throw Error("bad secret key size");var Z=new Uint8Array(n0);return iw(Z,Q),{publicKey:Z,secretKey:new Uint8Array(Q)}},w.box.publicKeyLength=n0,w.box.secretKeyLength=r0,w.box.sharedKeyLength=n$,w.box.nonceLength=JG,w.box.overheadLength=w.secretbox.overheadLength,w.sign=function(Q,Z){if(nw(Q,Z),Z.length!==c0)throw Error("bad secret key size");var W=new Uint8Array(L0+Q.length);return GG(W,Q,Q.length,Z),W},w.sign.open=function(Q,Z){if(nw(Q,Z),Z.length!==S0)throw Error("bad public key size");var W=new Uint8Array(Q.length),G=a$(W,Q,Q.length,Z);if(G<0)return null;var N=new Uint8Array(G);for(var O=0;O<N.length;O++)N[O]=W[O];return N},w.sign.detached=function(Q,Z){var W=w.sign(Q,Z),G=new Uint8Array(L0);for(var N=0;N<G.length;N++)G[N]=W[N];return G},w.sign.detached.verify=function(Q,Z,W){if(nw(Q,Z,W),Z.length!==L0)throw Error("bad signature size");if(W.length!==S0)throw Error("bad public key size");var G=new Uint8Array(L0+Q.length),N=new Uint8Array(L0+Q.length),O;for(O=0;O<L0;O++)G[O]=Z[O];for(O=0;O<Q.length;O++)G[O+L0]=Q[O];return a$(N,G,G.length,W)>=0},w.sign.keyPair=function(){var Q=new Uint8Array(S0),Z=new Uint8Array(c0);return u$(Q,Z),{publicKey:Q,secretKey:Z}},w.sign.keyPair.fromSecretKey=function(Q){if(nw(Q),Q.length!==c0)throw Error("bad secret key size");var Z=new Uint8Array(S0);for(var W=0;W<Z.length;W++)Z[W]=Q[32+W];return{publicKey:Z,secretKey:new Uint8Array(Q)}},w.sign.keyPair.fromSeed=function(Q){if(nw(Q),Q.length!==r$)throw Error("bad seed size");var Z=new Uint8Array(S0),W=new Uint8Array(c0);for(var G=0;G<32;G++)W[G]=Q[G];return u$(Z,W,!0),{publicKey:Z,secretKey:W}},w.sign.publicKeyLength=S0,w.sign.secretKeyLength=c0,w.sign.seedLength=r$,w.sign.signatureLength=L0,w.hash=function(Q){nw(Q);var Z=new Uint8Array(t$);return T0(Z,Q,Q.length),Z},w.hash.hashLength=t$,w.verify=function(Q,Z){if(nw(Q,Z),Q.length===0||Z.length===0)return!1;if(Q.length!==Z.length)return!1;return j(Q,0,Z,0,Q.length)===0?!0:!1},w.setPRNG=function(Q){X=Q},function(){var Q=typeof self<"u"?self.crypto||self.msCrypto:null;if(Q&&Q.getRandomValues){var Z=65536;w.setPRNG(function(W,G){var N,O=new Uint8Array(G);for(N=0;N<G;N+=Z)Q.getRandomValues(O.subarray(N,N+Math.min(G-N,Z)));for(N=0;N<G;N++)W[N]=O[N];HG(O)})}else if(Q=(CG(),lJ(UG)),Q&&Q.randomBytes)w.setPRNG(function(W,G){var N,O=Q.randomBytes(G);for(N=0;N<G;N++)W[N]=O[N];HG(O)})}()})(typeof V$<"u"&&EQ?EQ:self.nacl=self.nacl||{})});var I0="0.6.37";class e${progress;expired;now;stage;expiresAt;closed=!1;stop;aborted;timer;constructor(w,$,X,J,H=()=>Date.now()){this.progress=X;this.expired=J;this.now=H;if(!Number.isFinite($)||$<=0)throw RangeError("The operation needs a finite positive budget.");this.stage=w,this.expiresAt=this.now()+$,this.aborted=new Promise((F,z)=>{this.stop=z}),this.aborted.catch(()=>{}),this.timer=this.expirationTimer(),this.progress(w)}get deadline(){return this.expiresAt}resetBudget(w){if(this.assert(),!Number.isFinite(w)||w<=0)throw RangeError("The operation needs a finite positive budget.");return this.expiresAt=this.now()+w,clearTimeout(this.timer),this.timer=this.expirationTimer(),this.expiresAt}expirationTimer(){return setTimeout(()=>{if(this.closed)return;let w=this.stage;this.cancel(this.timeout()),this.expired(w)},Math.max(1,this.deadline-this.now()))}timeout(){return Error(`${this.stage} timed out. Try Find accounts again.`)}assert(){if(this.closed)throw Error("The operation was canceled.");if(this.now()>=this.deadline)throw this.timeout()}get remainingMs(){return this.assert(),Math.max(1,this.deadline-this.now())}setStage(w){this.assert(),this.stage=w,this.progress(w)}async run(w,$){this.setStage(w);let X=await Promise.race([Promise.resolve().then(()=>{return this.assert(),$()}),this.aborted]);return this.assert(),X}cancel(w=Error("The operation was canceled.")){if(this.closed)return;this.closed=!0,clearTimeout(this.timer),this.stop(w)}}function Sw(w){return btoa(String.fromCharCode(...w))}function X0(w){return Uint8Array.from(atob(w),($)=>$.charCodeAt(0))}function j0(w){let $=new TextEncoder().encode(w);return $ instanceof Uint8Array?$:new Uint8Array($)}function wX(w){let $=new Uint8Array(w);return crypto.getRandomValues($),$}function $X(w){return Sw(wX(w))}var k0=L$(e0(),1);class v0 extends Error{code;constructor(w,$){super(w);this.code=$}}class F0{_keySize=24;_clientId;_runtime;_transport;_keys;_keewebPublicKey;_connectedAppName;constructor(w,$={getVersion:()=>chrome.runtime.getManifest().version,getMessage:(X)=>chrome.i18n.getMessage(X)}){this._transport=w,this._runtime=$,this._clientId=$X(this._keySize),this._keys=k0.box.keyPair()}generateNonce(){return wX(this._keySize)}makeEncryptedRequest(w){if(this._runtime.allowDebug!==!1&&(typeof window<"u"&&window.logDecryptedPayload||typeof self<"u"&&self.logDecryptedPayload))console.log("Request payload",w);let $=JSON.stringify(w),X=j0($),J=this.generateNonce();if(!this._keewebPublicKey)throw Error("KeeWeb public key is not set");let H=k0.box(X,J,this._keewebPublicKey,this._keys.secretKey);return{action:w.action,message:Sw(H),nonce:Sw(J),clientID:this._clientId}}static fieldFromBase64(w,$){if(!w)throw Error(`Empty value ${$}: expected base64`);try{return X0(w)}catch{throw Error(`Bad value ${$}: failed to decode base64`)}}decryptResponsePayload(w,$){if(!$.message)return;F0.validateNonce(w.nonce,$.nonce);let X=F0.fieldFromBase64($.message,"message"),J=F0.fieldFromBase64($.nonce,"nonce");if(!this._keewebPublicKey)throw Error("KeeWeb public key is not set");let H=k0.box.open(X,J,this._keewebPublicKey,this._keys.secretKey);if(!H)throw Error("Error decrypting data");let F=new TextDecoder().decode(H),z=JSON.parse(F);if(this._runtime.allowDebug!==!1&&(typeof window<"u"&&window.logDecryptedPayload||typeof self<"u"&&self.logDecryptedPayload))console.log("Response payload",z);if(!z)throw Error("Empty response payload");if(z.nonce!==$.nonce)throw Error("Response nonce doesn't match");return this.checkResponseError(z)}static validateNonce(w,$){let X=X0(w),J=0,H=1;for(;J<X.length;++J)H+=X[J],X[J]=H,H>>=8;if(Sw(X)!==$)throw Error("Bad nonce in response")}async request(w){let $=await this._transport.request(w);return this.checkResponseError($)}checkResponseError(w){if(w.error)if(w.keeWebConnectError){let $=this._runtime.getMessage(w.keeWebConnectError);throw Error($)}else{let $=this._runtime.getMessage("errorAppReturnedError");if(w.errorCode){let J=`${`[code=${w.errorCode}] `}${w.error}`;throw new v0(`${$}: ${J}`,w.errorCode)}else throw Error(`${$}: ${w.error}`)}return w}get connectedAppName(){return this._connectedAppName}async ping(){let w={action:"ping",data:$X(10)};if((await this.request(w)).data!==w.data)throw Error("Ping data is different")}async changePublicKeys(){let w={action:"change-public-keys",extensionName:"KeeWeb Connect",version:this._runtime.getVersion(),publicKey:Sw(this._keys.publicKey),nonce:Sw(this.generateNonce()),clientID:this._clientId},$=await this.request(w);F0.validateNonce(w.nonce,$.nonce);let X=F0.fieldFromBase64($.publicKey,"publicKey");if(X.length!==k0.box.publicKeyLength)throw Error("Bad publicKey length: expected 32 bytes");this._keewebPublicKey=X,this._connectedAppName=$.appName}async getDatabaseHash(){let w={action:"get-databasehash"},$=this.makeEncryptedRequest(w),X;try{X=await this.request($)}catch(H){if(H instanceof v0&&H.code==="1")return;throw H}return this.decryptResponsePayload($,X).hash}async generatePassword(){let w={action:"generate-password",nonce:Sw(this.generateNonce()),clientID:this._clientId},$=await this.request(w),J=this.decryptResponsePayload(w,$).entries?.[0]?.password;if(!J)throw Error("Password was not generated");return J}async lockDatabase(){let w={action:"lock-database"},$=this.makeEncryptedRequest(w);try{let X=await this.request($);this.decryptResponsePayload($,X)}catch(X){if(X instanceof v0&&X.code==="1")return;throw X}}async getLogins(w){let $={action:"get-logins",url:w},X=this.makeEncryptedRequest($),J;try{J=await this.request(X)}catch(F){if(F instanceof v0&&F.code==="15")return[];throw F}return this.decryptResponsePayload(X,J).entries}async getTotp(w,$){let X={action:"get-totp-by-url",url:w,title:$},J=this.makeEncryptedRequest(X),H=await this.request(J);return this.decryptResponsePayload(J,H).totp}async encryptedCall(w,$={}){let X=this.makeEncryptedRequest({action:w,...$}),J=await this.request(X);return this.decryptResponsePayload(X,J)}async pair(w){if(!this._keewebPublicKey)throw Error("KeeWeb public key is not set");let $=new Uint8Array([...j0("kwx-pair-v1"),...this._keys.publicKey,...this._keewebPublicKey]),X=k0.sign.detached($,w.secretKey);return!!(await this.encryptedCall("kwx-pair",{identityKey:Sw(w.publicKey),signature:Sw(X)})).known}features(){return this.encryptedCall("kwx-features")}getEntries(w,$){return this.encryptedCall("kwx-get-entries",{url:w,query:$})}async getEntryFields(w,$){return(await this.encryptedCall("kwx-get-entry-fields",{handle:w,fields:$})).values}async getAnyField(w,$){let X={action:"get-any-field",url:w,title:$},J=this.makeEncryptedRequest(X),H=await this.request(J);return this.decryptResponsePayload(J,H).value}}var zG="keewebx-userscript-connect-v1";var w$=120000,Rw=()=>crypto.randomUUID(),Iw=(w)=>w!==null&&typeof w==="object"&&!Array.isArray(w),cw=(w)=>typeof w==="string"&&/^[a-f0-9-]{36}$/.test(w),N0=(w)=>!!w.source&&(w.source===window||w.source===w.currentTarget);function XX(w){return Iw(w)&&w.marker==="keewebx-userscript-connect-v1"&&cw(w.id)&&cw(w.document)&&["cancel","hello","wire","probe","release"].includes(w.operation)&&Number.isFinite(w.sentAt)&&Number.isFinite(w.deadline)&&w.deadline>w.sentAt&&w.deadline-w.sentAt<=65000&&w.sentAt<=Date.now()+1000}class iJ{original;notice;appOrigin;document=Rw();href=location.href;scope;appBoot;expiresAt=0;live=!0;pending=new Map;constructor(w,$=()=>{},X="https://keewebx.app"){this.original=w;this.notice=$;this.appOrigin=X;addEventListener("message",this.receive)}assertCurrent(){if(!this.live||location.href!==this.href||this.original.closed)throw Error("The page or window connection changed. Select the login field and connect again.");if(this.scope&&Date.now()>=this.expiresAt)throw Error("The account list expired. Find accounts again.")}receive=(w)=>{if(!this.live||!w.isTrusted||w.source!==this.original||w.origin!==this.appOrigin||!XX(w.data))return;let $=w.data;if($.document!==this.document)return;if($.direction==="notice"){if(this.scope&&$.scope===this.scope&&Date.now()<$.deadline&&location.href===this.href){let J=$.body?.kind==="locked";if(J)this.dispose("KeeWebX is locked.");this.notice(J?"KeeWebX is locked. The account list has been cleared.":"Approve the connection or unlock the database in KeeWebX.",J)}return}if($.direction!=="response")return;let X=this.pending.get($.id);if(!X||$.operation!==X.request.operation||$.deadline!==X.request.deadline||$.sentAt!==X.request.sentAt||$.scope!==X.request.scope)return;if(this.pending.delete($.id),clearTimeout(X.timer),X.retry)clearInterval(X.retry);try{if(this.assertCurrent(),Date.now()>=X.request.deadline)throw Error("The connection request timed out. Try again.");if($.error)throw Error(String($.error));X.resolve($.body)}catch(J){X.reject(J)}};call(w,$,X=65000){this.assertCurrent();let J=Date.now(),H=Math.min(J+X,this.scope?this.expiresAt:1/0);if(H<=J)return Promise.reject(Error("The connection expired. Find accounts again."));let F={marker:"keewebx-userscript-connect-v1",direction:"request",id:Rw(),document:this.document,operation:w,scope:this.scope,sentAt:J,deadline:H,body:$};return new Promise((z,U)=>{let Y=setTimeout(()=>{let I=this.pending.get(F.id);if(I?.retry)clearInterval(I.retry);this.pending.delete(F.id),U(Error("KeeWebX did not reply in time. No tab switch was requested.")),this.dispose()},H-J),V={request:F,resolve:z,reject:U,timer:Y};if(this.pending.set(F.id,V),this.original.postMessage(F,this.appOrigin),w==="hello"||w==="cancel")V.retry=setInterval(()=>{if(this.pending.get(F.id)===V&&Date.now()<H&&location.href===this.href)this.original.postMessage(F,this.appOrigin)},400)})}async connect(){await this.call("cancel",void 0,8000);let w=await this.call("hello",void 0,8000);if(!Iw(w)||!cw(w.scope)||!cw(w.appBoot)||!Number.isFinite(w.expiresAt)||w.expiresAt<=Date.now()||w.expiresAt>Date.now()+120000+1000)throw Error("KeeWebX returned an invalid connection response.");this.scope=w.scope,this.appBoot=w.appBoot,this.expiresAt=w.expiresAt}dispose(w="The connection has ended."){if(!this.live)return;this.live=!1,removeEventListener("message",this.receive);for(let $ of this.pending.values()){if(clearTimeout($.timer),$.retry)clearInterval($.retry);$.reject(Error(w))}if(this.pending.clear(),this.scope&&!this.original.closed){let $=Date.now();this.original.postMessage({marker:"keewebx-userscript-connect-v1",direction:"request",id:Rw(),document:this.document,operation:"release",scope:this.scope,sentAt:$,deadline:$+2000},this.appOrigin)}}}var nJ=new Set(["ping","change-public-keys","kwx-pair","kwx-features","kwx-get-entries","kwx-get-entry-fields"]),LG={receipts:!1},O$=()=>LG.receipts;function VG(w){let $=location.origin,X=(J)=>{if(!J.isTrusted||!N0(J)||J.origin!==$||!Iw(J.data)||J.data.kwConnect!=="state")return;if(J.data.action==="database-locked")w(!1);else if(J.data.action==="database-unlocked")w(!0)};return addEventListener("message",X),window.postMessage({kwConnect:"get-state"},$),()=>removeEventListener("message",X)}class $${origin;websiteOrigin;capabilities;live=!0;port=Rw();pending;completed;onAttention=()=>{};onLocked=()=>{};constructor(w=location.origin,$,X=LG){this.origin=w;this.websiteOrigin=$;this.capabilities=X;addEventListener("message",this.receive)}receive=(w)=>{if(!w.isTrusted||!N0(w)||w.origin!==this.origin||!Iw(w.data)||w.data.kwConnect!=="response"||w.data.kwConnection!==this.port)return;let $=w.data;if($.action==="attention-required"){this.onAttention();return}if($.action==="database-locked"){this.onLocked(),this.reset("KeeWebX is locked.");return}if($.action==="database-unlocked")return;let X=this.pending;if(!X)return;if((X.receipted||$.kwRequest!==void 0)&&($.kwRequest!==X.id||$.kwAttempt!==X.attempt))return;if(!(X.request.action==="ping"?$.data===X.request.data||$.action==="ping":$.action===X.request.action))return;if(Date.now()>=X.deadline){this.reset("The KeeWebX request expired.");return}if(this.pending=void 0,clearTimeout(X.timer),clearInterval(X.retry),$.kwReceipt===1&&$.kwRequest===X.id)this.capabilities.receipts=!0;if($.kwReceipt===1&&$.kwRequest===X.id)this.completed={request:JSON.stringify(X.request),payload:X.payload,deadline:X.deadline};let{kwConnect:H,kwConnection:F,kwRequest:z,kwAttempt:U,kwReceipt:Y,...V}=$;X.resolve(V)};request(w,$=Date.now()+65000){return this.send(w,$)}replay(w,$){let X=this.completed;if(!this.capabilities.receipts||!X||X.deadline!==$||X.request!==JSON.stringify(w))return Promise.reject(Error("The App request receipt is no longer available. Find accounts again."));return this.send(w,$,{...X.payload,kwAttempt:Rw()})}send(w,$,X){if(!this.live)return Promise.reject(Error("The connection is closed."));if(!Iw(w)||!nJ.has(w.action)||JSON.stringify(w).length>262144)return Promise.reject(Error("Unsupported Connect request."));if(this.pending)return Promise.reject(Error("KeeWebX is processing another request."));if($<=Date.now())return Promise.reject(Error("The request expired."));return new Promise((J,H)=>{let F=X?String(X.kwRequest):Rw(),z=X?String(X.kwAttempt):Rw(),U={...w},Y=X??{...U,kwConnect:"request",kwConnection:this.port,kwWebsiteOrigin:this.websiteOrigin,kwRequest:F,kwAttempt:z,kwDeadline:$},V={id:F,attempt:z,request:U,payload:Y,deadline:$,resolve:J,reject:H,receipted:this.capabilities.receipts,timer:void 0};if(V.timer=setTimeout(()=>{if(this.pending===V)this.reset("The KeeWebX Connect request timed out.")},$-Date.now()),this.pending=V,V.receipted||U.action==="ping")V.retry=setInterval(()=>{if(this.pending!==V||!this.live||Date.now()>=V.deadline){clearInterval(V.retry);return}try{window.postMessage(V.payload,this.origin)}catch{this.reset("The App connection could not send this request.")}},750);try{window.postMessage(Y,this.origin)}catch(I){this.pending=void 0,clearTimeout(V.timer),clearInterval(V.retry),H(I instanceof Error?I:Error("The App connection could not send this request."))}})}reset(w="The connection was reset."){if(!this.live)return;let $=this.port;this.completed=void 0,this.port=Rw();let X=this.pending;if(this.pending=void 0,X)clearTimeout(X.timer),clearInterval(X.retry),X.reject(Error(w));try{window.postMessage({kwConnect:"disconnected",kwConnection:$},this.origin)}catch{}}dispose(){this.reset(),this.live=!1,removeEventListener("message",this.receive)}}class rJ{bridge;appBoot=Rw();child;childOrigin;authorizing=!1;canceled=new Set;owner;constructor(w){this.bridge=w;addEventListener("message",this.receive);let $=(X)=>{if(!this.child||!this.owner)return;let J=Date.now();this.child.postMessage({marker:zG,direction:"notice",id:Rw(),document:this.owner.document,operation:"wire",scope:this.owner.scope,sentAt:J,deadline:J+5000,body:{kind:X}},this.owner.origin)};w.onAttention=()=>$("attention"),w.onLocked=()=>{$("locked"),this.owner=void 0}}associate(w,$){this.clear(),this.child=w,this.childOrigin=$}clear(){this.owner=void 0,this.bridge.reset()}revoke(){this.clear(),this.child=void 0}reply(w,$,X,J){if(Date.now()>=$.deadline)return;w.source.postMessage({...$,direction:"response",body:X,error:J},w.origin)}receive=async(w)=>{if(!w.isTrusted||N0(w)||w.source!==this.child||this.childOrigin&&w.origin!==this.childOrigin||!/^https:\/\/[^/]+$/.test(w.origin)||!XX(w.data)||w.data.direction!=="request")return;let $=w.data;if(Date.now()>=$.deadline)return;this.childOrigin||=w.origin;try{if(this.authorizing)throw Error("Complete the current authorization in KeeWebX first.");if($.operation==="cancel"){if(!this.canceled.has($.id)){if(this.canceled.add($.id),this.canceled.size>64)this.canceled.delete(this.canceled.values().next().value);this.clear()}this.reply(w,$,{canceled:!0});return}if($.operation==="hello"){let H=this.owner;if(!H||H.hello!==$.id||H.document!==$.document||H.origin!==w.origin||Date.now()>=H.expiresAt){if(H&&Date.now()<H.expiresAt)throw Error("An account selection is already in progress. Cancel the existing connection first.");this.clear(),H={hello:$.id,document:$.document,origin:w.origin,scope:Rw(),expiresAt:Date.now()+w$},this.owner=H}this.reply(w,$,{scope:H.scope,appBoot:this.appBoot,expiresAt:H.expiresAt});return}let X=this.owner;if(!X||X.document!==$.document||X.origin!==w.origin||X.scope!==$.scope)throw Error("The link is no longer valid. Connect again.");if(Date.now()>=X.expiresAt||$.deadline>X.expiresAt)throw this.clear(),Error("The account list expired. Find accounts again.");if($.operation==="release"){this.clear();return}if($.operation==="probe"){this.reply(w,$,{visibility:document.visibilityState,appBoot:this.appBoot});return}if($.operation!=="wire")throw Error("Unsupported request.");let J=await this.bridge.request($.body,$.deadline);if(this.owner!==X||Date.now()>=X.expiresAt||Date.now()>=$.deadline)return;this.reply(w,$,J)}catch(X){this.reply(w,$,void 0,X instanceof Error?X.message:"Connection failed.")}};dispose(){this.revoke(),this.bridge.onAttention=()=>{},this.bridge.onLocked=()=>{},removeEventListener("message",this.receive)}}async function OG(w,$){let X=URL.createObjectURL(new Blob([`
+(() => {
+  var __create = Object.create;
+  var __getProtoOf = Object.getPrototypeOf;
+  var __defProp = Object.defineProperty;
+  var __getOwnPropNames = Object.getOwnPropertyNames;
+  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
+  var __hasOwnProp = Object.prototype.hasOwnProperty;
+  function __accessProp(key) {
+    return this[key];
+  }
+  var __toESMCache_node;
+  var __toESMCache_esm;
+  var __toESM = (mod, isNodeMode, target) => {
+    var canCache = mod != null && typeof mod === "object";
+    if (canCache) {
+      var cache = isNodeMode ? __toESMCache_node ??= new WeakMap : __toESMCache_esm ??= new WeakMap;
+      var cached = cache.get(mod);
+      if (cached)
+        return cached;
+    }
+    target = mod != null ? __create(__getProtoOf(mod)) : {};
+    const to = isNodeMode || !mod || !mod.__esModule ? __defProp(target, "default", { value: mod, enumerable: true }) : target;
+    for (let key of __getOwnPropNames(mod))
+      if (!__hasOwnProp.call(to, key))
+        __defProp(to, key, {
+          get: __accessProp.bind(mod, key),
+          enumerable: true
+        });
+    if (canCache)
+      cache.set(mod, to);
+    return to;
+  };
+  var __toCommonJS = (from) => {
+    var entry = (__moduleCache ??= new WeakMap).get(from), desc;
+    if (entry)
+      return entry;
+    entry = __defProp({}, "__esModule", { value: true });
+    if (from && typeof from === "object" || typeof from === "function") {
+      for (var key of __getOwnPropNames(from))
+        if (!__hasOwnProp.call(entry, key))
+          __defProp(entry, key, {
+            get: __accessProp.bind(from, key),
+            enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable
+          });
+    }
+    __moduleCache.set(from, entry);
+    return entry;
+  };
+  var __moduleCache;
+  var __commonJS = (cb, mod) => () => (mod || cb((mod = { exports: {} }).exports, mod), mod.exports);
+  var __returnValue = (v) => v;
+  function __exportSetter(name, newValue) {
+    this[name] = __returnValue.bind(null, newValue);
+  }
+  var __export = (target, all) => {
+    for (var name in all)
+      __defProp(target, name, {
+        get: all[name],
+        enumerable: true,
+        configurable: true,
+        set: __exportSetter.bind(all, name)
+      });
+  };
+  var __esm = (fn, res) => () => (fn && (res = fn(fn = 0)), res);
+
+  // browser-only:crypto
+  var exports_crypto = {};
+  __export(exports_crypto, {
+    default: () => crypto_default
+  });
+  var crypto_default;
+  var init_crypto = __esm(() => {
+    crypto_default = {};
+  });
+
+  // node_modules/.bun/tweetnacl@1.0.3/node_modules/tweetnacl/nacl-fast.js
+  var require_nacl_fast = __commonJS((exports, module) => {
+    (function(nacl) {
+      var gf = function(init) {
+        var i, r = new Float64Array(16);
+        if (init)
+          for (i = 0;i < init.length; i++)
+            r[i] = init[i];
+        return r;
+      };
+      var randombytes = function() {
+        throw new Error("no PRNG");
+      };
+      var _0 = new Uint8Array(16);
+      var _9 = new Uint8Array(32);
+      _9[0] = 9;
+      var gf0 = gf(), gf1 = gf([1]), _121665 = gf([56129, 1]), D = gf([30883, 4953, 19914, 30187, 55467, 16705, 2637, 112, 59544, 30585, 16505, 36039, 65139, 11119, 27886, 20995]), D2 = gf([61785, 9906, 39828, 60374, 45398, 33411, 5274, 224, 53552, 61171, 33010, 6542, 64743, 22239, 55772, 9222]), X = gf([54554, 36645, 11616, 51542, 42930, 38181, 51040, 26924, 56412, 64982, 57905, 49316, 21502, 52590, 14035, 8553]), Y = gf([26200, 26214, 26214, 26214, 26214, 26214, 26214, 26214, 26214, 26214, 26214, 26214, 26214, 26214, 26214, 26214]), I = gf([41136, 18958, 6951, 50414, 58488, 44335, 6150, 12099, 55207, 15867, 153, 11085, 57099, 20417, 9344, 11139]);
+      function ts64(x, i, h, l) {
+        x[i] = h >> 24 & 255;
+        x[i + 1] = h >> 16 & 255;
+        x[i + 2] = h >> 8 & 255;
+        x[i + 3] = h & 255;
+        x[i + 4] = l >> 24 & 255;
+        x[i + 5] = l >> 16 & 255;
+        x[i + 6] = l >> 8 & 255;
+        x[i + 7] = l & 255;
+      }
+      function vn(x, xi, y, yi, n) {
+        var i, d = 0;
+        for (i = 0;i < n; i++)
+          d |= x[xi + i] ^ y[yi + i];
+        return (1 & d - 1 >>> 8) - 1;
+      }
+      function crypto_verify_16(x, xi, y, yi) {
+        return vn(x, xi, y, yi, 16);
+      }
+      function crypto_verify_32(x, xi, y, yi) {
+        return vn(x, xi, y, yi, 32);
+      }
+      function core_salsa20(o, p, k, c) {
+        var j0 = c[0] & 255 | (c[1] & 255) << 8 | (c[2] & 255) << 16 | (c[3] & 255) << 24, j1 = k[0] & 255 | (k[1] & 255) << 8 | (k[2] & 255) << 16 | (k[3] & 255) << 24, j2 = k[4] & 255 | (k[5] & 255) << 8 | (k[6] & 255) << 16 | (k[7] & 255) << 24, j3 = k[8] & 255 | (k[9] & 255) << 8 | (k[10] & 255) << 16 | (k[11] & 255) << 24, j4 = k[12] & 255 | (k[13] & 255) << 8 | (k[14] & 255) << 16 | (k[15] & 255) << 24, j5 = c[4] & 255 | (c[5] & 255) << 8 | (c[6] & 255) << 16 | (c[7] & 255) << 24, j6 = p[0] & 255 | (p[1] & 255) << 8 | (p[2] & 255) << 16 | (p[3] & 255) << 24, j7 = p[4] & 255 | (p[5] & 255) << 8 | (p[6] & 255) << 16 | (p[7] & 255) << 24, j8 = p[8] & 255 | (p[9] & 255) << 8 | (p[10] & 255) << 16 | (p[11] & 255) << 24, j9 = p[12] & 255 | (p[13] & 255) << 8 | (p[14] & 255) << 16 | (p[15] & 255) << 24, j10 = c[8] & 255 | (c[9] & 255) << 8 | (c[10] & 255) << 16 | (c[11] & 255) << 24, j11 = k[16] & 255 | (k[17] & 255) << 8 | (k[18] & 255) << 16 | (k[19] & 255) << 24, j12 = k[20] & 255 | (k[21] & 255) << 8 | (k[22] & 255) << 16 | (k[23] & 255) << 24, j13 = k[24] & 255 | (k[25] & 255) << 8 | (k[26] & 255) << 16 | (k[27] & 255) << 24, j14 = k[28] & 255 | (k[29] & 255) << 8 | (k[30] & 255) << 16 | (k[31] & 255) << 24, j15 = c[12] & 255 | (c[13] & 255) << 8 | (c[14] & 255) << 16 | (c[15] & 255) << 24;
+        var x0 = j0, x1 = j1, x2 = j2, x3 = j3, x4 = j4, x5 = j5, x6 = j6, x7 = j7, x8 = j8, x9 = j9, x10 = j10, x11 = j11, x12 = j12, x13 = j13, x14 = j14, x15 = j15, u;
+        for (var i = 0;i < 20; i += 2) {
+          u = x0 + x12 | 0;
+          x4 ^= u << 7 | u >>> 32 - 7;
+          u = x4 + x0 | 0;
+          x8 ^= u << 9 | u >>> 32 - 9;
+          u = x8 + x4 | 0;
+          x12 ^= u << 13 | u >>> 32 - 13;
+          u = x12 + x8 | 0;
+          x0 ^= u << 18 | u >>> 32 - 18;
+          u = x5 + x1 | 0;
+          x9 ^= u << 7 | u >>> 32 - 7;
+          u = x9 + x5 | 0;
+          x13 ^= u << 9 | u >>> 32 - 9;
+          u = x13 + x9 | 0;
+          x1 ^= u << 13 | u >>> 32 - 13;
+          u = x1 + x13 | 0;
+          x5 ^= u << 18 | u >>> 32 - 18;
+          u = x10 + x6 | 0;
+          x14 ^= u << 7 | u >>> 32 - 7;
+          u = x14 + x10 | 0;
+          x2 ^= u << 9 | u >>> 32 - 9;
+          u = x2 + x14 | 0;
+          x6 ^= u << 13 | u >>> 32 - 13;
+          u = x6 + x2 | 0;
+          x10 ^= u << 18 | u >>> 32 - 18;
+          u = x15 + x11 | 0;
+          x3 ^= u << 7 | u >>> 32 - 7;
+          u = x3 + x15 | 0;
+          x7 ^= u << 9 | u >>> 32 - 9;
+          u = x7 + x3 | 0;
+          x11 ^= u << 13 | u >>> 32 - 13;
+          u = x11 + x7 | 0;
+          x15 ^= u << 18 | u >>> 32 - 18;
+          u = x0 + x3 | 0;
+          x1 ^= u << 7 | u >>> 32 - 7;
+          u = x1 + x0 | 0;
+          x2 ^= u << 9 | u >>> 32 - 9;
+          u = x2 + x1 | 0;
+          x3 ^= u << 13 | u >>> 32 - 13;
+          u = x3 + x2 | 0;
+          x0 ^= u << 18 | u >>> 32 - 18;
+          u = x5 + x4 | 0;
+          x6 ^= u << 7 | u >>> 32 - 7;
+          u = x6 + x5 | 0;
+          x7 ^= u << 9 | u >>> 32 - 9;
+          u = x7 + x6 | 0;
+          x4 ^= u << 13 | u >>> 32 - 13;
+          u = x4 + x7 | 0;
+          x5 ^= u << 18 | u >>> 32 - 18;
+          u = x10 + x9 | 0;
+          x11 ^= u << 7 | u >>> 32 - 7;
+          u = x11 + x10 | 0;
+          x8 ^= u << 9 | u >>> 32 - 9;
+          u = x8 + x11 | 0;
+          x9 ^= u << 13 | u >>> 32 - 13;
+          u = x9 + x8 | 0;
+          x10 ^= u << 18 | u >>> 32 - 18;
+          u = x15 + x14 | 0;
+          x12 ^= u << 7 | u >>> 32 - 7;
+          u = x12 + x15 | 0;
+          x13 ^= u << 9 | u >>> 32 - 9;
+          u = x13 + x12 | 0;
+          x14 ^= u << 13 | u >>> 32 - 13;
+          u = x14 + x13 | 0;
+          x15 ^= u << 18 | u >>> 32 - 18;
+        }
+        x0 = x0 + j0 | 0;
+        x1 = x1 + j1 | 0;
+        x2 = x2 + j2 | 0;
+        x3 = x3 + j3 | 0;
+        x4 = x4 + j4 | 0;
+        x5 = x5 + j5 | 0;
+        x6 = x6 + j6 | 0;
+        x7 = x7 + j7 | 0;
+        x8 = x8 + j8 | 0;
+        x9 = x9 + j9 | 0;
+        x10 = x10 + j10 | 0;
+        x11 = x11 + j11 | 0;
+        x12 = x12 + j12 | 0;
+        x13 = x13 + j13 | 0;
+        x14 = x14 + j14 | 0;
+        x15 = x15 + j15 | 0;
+        o[0] = x0 >>> 0 & 255;
+        o[1] = x0 >>> 8 & 255;
+        o[2] = x0 >>> 16 & 255;
+        o[3] = x0 >>> 24 & 255;
+        o[4] = x1 >>> 0 & 255;
+        o[5] = x1 >>> 8 & 255;
+        o[6] = x1 >>> 16 & 255;
+        o[7] = x1 >>> 24 & 255;
+        o[8] = x2 >>> 0 & 255;
+        o[9] = x2 >>> 8 & 255;
+        o[10] = x2 >>> 16 & 255;
+        o[11] = x2 >>> 24 & 255;
+        o[12] = x3 >>> 0 & 255;
+        o[13] = x3 >>> 8 & 255;
+        o[14] = x3 >>> 16 & 255;
+        o[15] = x3 >>> 24 & 255;
+        o[16] = x4 >>> 0 & 255;
+        o[17] = x4 >>> 8 & 255;
+        o[18] = x4 >>> 16 & 255;
+        o[19] = x4 >>> 24 & 255;
+        o[20] = x5 >>> 0 & 255;
+        o[21] = x5 >>> 8 & 255;
+        o[22] = x5 >>> 16 & 255;
+        o[23] = x5 >>> 24 & 255;
+        o[24] = x6 >>> 0 & 255;
+        o[25] = x6 >>> 8 & 255;
+        o[26] = x6 >>> 16 & 255;
+        o[27] = x6 >>> 24 & 255;
+        o[28] = x7 >>> 0 & 255;
+        o[29] = x7 >>> 8 & 255;
+        o[30] = x7 >>> 16 & 255;
+        o[31] = x7 >>> 24 & 255;
+        o[32] = x8 >>> 0 & 255;
+        o[33] = x8 >>> 8 & 255;
+        o[34] = x8 >>> 16 & 255;
+        o[35] = x8 >>> 24 & 255;
+        o[36] = x9 >>> 0 & 255;
+        o[37] = x9 >>> 8 & 255;
+        o[38] = x9 >>> 16 & 255;
+        o[39] = x9 >>> 24 & 255;
+        o[40] = x10 >>> 0 & 255;
+        o[41] = x10 >>> 8 & 255;
+        o[42] = x10 >>> 16 & 255;
+        o[43] = x10 >>> 24 & 255;
+        o[44] = x11 >>> 0 & 255;
+        o[45] = x11 >>> 8 & 255;
+        o[46] = x11 >>> 16 & 255;
+        o[47] = x11 >>> 24 & 255;
+        o[48] = x12 >>> 0 & 255;
+        o[49] = x12 >>> 8 & 255;
+        o[50] = x12 >>> 16 & 255;
+        o[51] = x12 >>> 24 & 255;
+        o[52] = x13 >>> 0 & 255;
+        o[53] = x13 >>> 8 & 255;
+        o[54] = x13 >>> 16 & 255;
+        o[55] = x13 >>> 24 & 255;
+        o[56] = x14 >>> 0 & 255;
+        o[57] = x14 >>> 8 & 255;
+        o[58] = x14 >>> 16 & 255;
+        o[59] = x14 >>> 24 & 255;
+        o[60] = x15 >>> 0 & 255;
+        o[61] = x15 >>> 8 & 255;
+        o[62] = x15 >>> 16 & 255;
+        o[63] = x15 >>> 24 & 255;
+      }
+      function core_hsalsa20(o, p, k, c) {
+        var j0 = c[0] & 255 | (c[1] & 255) << 8 | (c[2] & 255) << 16 | (c[3] & 255) << 24, j1 = k[0] & 255 | (k[1] & 255) << 8 | (k[2] & 255) << 16 | (k[3] & 255) << 24, j2 = k[4] & 255 | (k[5] & 255) << 8 | (k[6] & 255) << 16 | (k[7] & 255) << 24, j3 = k[8] & 255 | (k[9] & 255) << 8 | (k[10] & 255) << 16 | (k[11] & 255) << 24, j4 = k[12] & 255 | (k[13] & 255) << 8 | (k[14] & 255) << 16 | (k[15] & 255) << 24, j5 = c[4] & 255 | (c[5] & 255) << 8 | (c[6] & 255) << 16 | (c[7] & 255) << 24, j6 = p[0] & 255 | (p[1] & 255) << 8 | (p[2] & 255) << 16 | (p[3] & 255) << 24, j7 = p[4] & 255 | (p[5] & 255) << 8 | (p[6] & 255) << 16 | (p[7] & 255) << 24, j8 = p[8] & 255 | (p[9] & 255) << 8 | (p[10] & 255) << 16 | (p[11] & 255) << 24, j9 = p[12] & 255 | (p[13] & 255) << 8 | (p[14] & 255) << 16 | (p[15] & 255) << 24, j10 = c[8] & 255 | (c[9] & 255) << 8 | (c[10] & 255) << 16 | (c[11] & 255) << 24, j11 = k[16] & 255 | (k[17] & 255) << 8 | (k[18] & 255) << 16 | (k[19] & 255) << 24, j12 = k[20] & 255 | (k[21] & 255) << 8 | (k[22] & 255) << 16 | (k[23] & 255) << 24, j13 = k[24] & 255 | (k[25] & 255) << 8 | (k[26] & 255) << 16 | (k[27] & 255) << 24, j14 = k[28] & 255 | (k[29] & 255) << 8 | (k[30] & 255) << 16 | (k[31] & 255) << 24, j15 = c[12] & 255 | (c[13] & 255) << 8 | (c[14] & 255) << 16 | (c[15] & 255) << 24;
+        var x0 = j0, x1 = j1, x2 = j2, x3 = j3, x4 = j4, x5 = j5, x6 = j6, x7 = j7, x8 = j8, x9 = j9, x10 = j10, x11 = j11, x12 = j12, x13 = j13, x14 = j14, x15 = j15, u;
+        for (var i = 0;i < 20; i += 2) {
+          u = x0 + x12 | 0;
+          x4 ^= u << 7 | u >>> 32 - 7;
+          u = x4 + x0 | 0;
+          x8 ^= u << 9 | u >>> 32 - 9;
+          u = x8 + x4 | 0;
+          x12 ^= u << 13 | u >>> 32 - 13;
+          u = x12 + x8 | 0;
+          x0 ^= u << 18 | u >>> 32 - 18;
+          u = x5 + x1 | 0;
+          x9 ^= u << 7 | u >>> 32 - 7;
+          u = x9 + x5 | 0;
+          x13 ^= u << 9 | u >>> 32 - 9;
+          u = x13 + x9 | 0;
+          x1 ^= u << 13 | u >>> 32 - 13;
+          u = x1 + x13 | 0;
+          x5 ^= u << 18 | u >>> 32 - 18;
+          u = x10 + x6 | 0;
+          x14 ^= u << 7 | u >>> 32 - 7;
+          u = x14 + x10 | 0;
+          x2 ^= u << 9 | u >>> 32 - 9;
+          u = x2 + x14 | 0;
+          x6 ^= u << 13 | u >>> 32 - 13;
+          u = x6 + x2 | 0;
+          x10 ^= u << 18 | u >>> 32 - 18;
+          u = x15 + x11 | 0;
+          x3 ^= u << 7 | u >>> 32 - 7;
+          u = x3 + x15 | 0;
+          x7 ^= u << 9 | u >>> 32 - 9;
+          u = x7 + x3 | 0;
+          x11 ^= u << 13 | u >>> 32 - 13;
+          u = x11 + x7 | 0;
+          x15 ^= u << 18 | u >>> 32 - 18;
+          u = x0 + x3 | 0;
+          x1 ^= u << 7 | u >>> 32 - 7;
+          u = x1 + x0 | 0;
+          x2 ^= u << 9 | u >>> 32 - 9;
+          u = x2 + x1 | 0;
+          x3 ^= u << 13 | u >>> 32 - 13;
+          u = x3 + x2 | 0;
+          x0 ^= u << 18 | u >>> 32 - 18;
+          u = x5 + x4 | 0;
+          x6 ^= u << 7 | u >>> 32 - 7;
+          u = x6 + x5 | 0;
+          x7 ^= u << 9 | u >>> 32 - 9;
+          u = x7 + x6 | 0;
+          x4 ^= u << 13 | u >>> 32 - 13;
+          u = x4 + x7 | 0;
+          x5 ^= u << 18 | u >>> 32 - 18;
+          u = x10 + x9 | 0;
+          x11 ^= u << 7 | u >>> 32 - 7;
+          u = x11 + x10 | 0;
+          x8 ^= u << 9 | u >>> 32 - 9;
+          u = x8 + x11 | 0;
+          x9 ^= u << 13 | u >>> 32 - 13;
+          u = x9 + x8 | 0;
+          x10 ^= u << 18 | u >>> 32 - 18;
+          u = x15 + x14 | 0;
+          x12 ^= u << 7 | u >>> 32 - 7;
+          u = x12 + x15 | 0;
+          x13 ^= u << 9 | u >>> 32 - 9;
+          u = x13 + x12 | 0;
+          x14 ^= u << 13 | u >>> 32 - 13;
+          u = x14 + x13 | 0;
+          x15 ^= u << 18 | u >>> 32 - 18;
+        }
+        o[0] = x0 >>> 0 & 255;
+        o[1] = x0 >>> 8 & 255;
+        o[2] = x0 >>> 16 & 255;
+        o[3] = x0 >>> 24 & 255;
+        o[4] = x5 >>> 0 & 255;
+        o[5] = x5 >>> 8 & 255;
+        o[6] = x5 >>> 16 & 255;
+        o[7] = x5 >>> 24 & 255;
+        o[8] = x10 >>> 0 & 255;
+        o[9] = x10 >>> 8 & 255;
+        o[10] = x10 >>> 16 & 255;
+        o[11] = x10 >>> 24 & 255;
+        o[12] = x15 >>> 0 & 255;
+        o[13] = x15 >>> 8 & 255;
+        o[14] = x15 >>> 16 & 255;
+        o[15] = x15 >>> 24 & 255;
+        o[16] = x6 >>> 0 & 255;
+        o[17] = x6 >>> 8 & 255;
+        o[18] = x6 >>> 16 & 255;
+        o[19] = x6 >>> 24 & 255;
+        o[20] = x7 >>> 0 & 255;
+        o[21] = x7 >>> 8 & 255;
+        o[22] = x7 >>> 16 & 255;
+        o[23] = x7 >>> 24 & 255;
+        o[24] = x8 >>> 0 & 255;
+        o[25] = x8 >>> 8 & 255;
+        o[26] = x8 >>> 16 & 255;
+        o[27] = x8 >>> 24 & 255;
+        o[28] = x9 >>> 0 & 255;
+        o[29] = x9 >>> 8 & 255;
+        o[30] = x9 >>> 16 & 255;
+        o[31] = x9 >>> 24 & 255;
+      }
+      function crypto_core_salsa20(out, inp, k, c) {
+        core_salsa20(out, inp, k, c);
+      }
+      function crypto_core_hsalsa20(out, inp, k, c) {
+        core_hsalsa20(out, inp, k, c);
+      }
+      var sigma = new Uint8Array([101, 120, 112, 97, 110, 100, 32, 51, 50, 45, 98, 121, 116, 101, 32, 107]);
+      function crypto_stream_salsa20_xor(c, cpos, m, mpos, b, n, k) {
+        var z = new Uint8Array(16), x = new Uint8Array(64);
+        var u, i;
+        for (i = 0;i < 16; i++)
+          z[i] = 0;
+        for (i = 0;i < 8; i++)
+          z[i] = n[i];
+        while (b >= 64) {
+          crypto_core_salsa20(x, z, k, sigma);
+          for (i = 0;i < 64; i++)
+            c[cpos + i] = m[mpos + i] ^ x[i];
+          u = 1;
+          for (i = 8;i < 16; i++) {
+            u = u + (z[i] & 255) | 0;
+            z[i] = u & 255;
+            u >>>= 8;
+          }
+          b -= 64;
+          cpos += 64;
+          mpos += 64;
+        }
+        if (b > 0) {
+          crypto_core_salsa20(x, z, k, sigma);
+          for (i = 0;i < b; i++)
+            c[cpos + i] = m[mpos + i] ^ x[i];
+        }
+        return 0;
+      }
+      function crypto_stream_salsa20(c, cpos, b, n, k) {
+        var z = new Uint8Array(16), x = new Uint8Array(64);
+        var u, i;
+        for (i = 0;i < 16; i++)
+          z[i] = 0;
+        for (i = 0;i < 8; i++)
+          z[i] = n[i];
+        while (b >= 64) {
+          crypto_core_salsa20(x, z, k, sigma);
+          for (i = 0;i < 64; i++)
+            c[cpos + i] = x[i];
+          u = 1;
+          for (i = 8;i < 16; i++) {
+            u = u + (z[i] & 255) | 0;
+            z[i] = u & 255;
+            u >>>= 8;
+          }
+          b -= 64;
+          cpos += 64;
+        }
+        if (b > 0) {
+          crypto_core_salsa20(x, z, k, sigma);
+          for (i = 0;i < b; i++)
+            c[cpos + i] = x[i];
+        }
+        return 0;
+      }
+      function crypto_stream(c, cpos, d, n, k) {
+        var s = new Uint8Array(32);
+        crypto_core_hsalsa20(s, n, k, sigma);
+        var sn = new Uint8Array(8);
+        for (var i = 0;i < 8; i++)
+          sn[i] = n[i + 16];
+        return crypto_stream_salsa20(c, cpos, d, sn, s);
+      }
+      function crypto_stream_xor(c, cpos, m, mpos, d, n, k) {
+        var s = new Uint8Array(32);
+        crypto_core_hsalsa20(s, n, k, sigma);
+        var sn = new Uint8Array(8);
+        for (var i = 0;i < 8; i++)
+          sn[i] = n[i + 16];
+        return crypto_stream_salsa20_xor(c, cpos, m, mpos, d, sn, s);
+      }
+      var poly1305 = function(key) {
+        this.buffer = new Uint8Array(16);
+        this.r = new Uint16Array(10);
+        this.h = new Uint16Array(10);
+        this.pad = new Uint16Array(8);
+        this.leftover = 0;
+        this.fin = 0;
+        var t0, t1, t2, t3, t4, t5, t6, t7;
+        t0 = key[0] & 255 | (key[1] & 255) << 8;
+        this.r[0] = t0 & 8191;
+        t1 = key[2] & 255 | (key[3] & 255) << 8;
+        this.r[1] = (t0 >>> 13 | t1 << 3) & 8191;
+        t2 = key[4] & 255 | (key[5] & 255) << 8;
+        this.r[2] = (t1 >>> 10 | t2 << 6) & 7939;
+        t3 = key[6] & 255 | (key[7] & 255) << 8;
+        this.r[3] = (t2 >>> 7 | t3 << 9) & 8191;
+        t4 = key[8] & 255 | (key[9] & 255) << 8;
+        this.r[4] = (t3 >>> 4 | t4 << 12) & 255;
+        this.r[5] = t4 >>> 1 & 8190;
+        t5 = key[10] & 255 | (key[11] & 255) << 8;
+        this.r[6] = (t4 >>> 14 | t5 << 2) & 8191;
+        t6 = key[12] & 255 | (key[13] & 255) << 8;
+        this.r[7] = (t5 >>> 11 | t6 << 5) & 8065;
+        t7 = key[14] & 255 | (key[15] & 255) << 8;
+        this.r[8] = (t6 >>> 8 | t7 << 8) & 8191;
+        this.r[9] = t7 >>> 5 & 127;
+        this.pad[0] = key[16] & 255 | (key[17] & 255) << 8;
+        this.pad[1] = key[18] & 255 | (key[19] & 255) << 8;
+        this.pad[2] = key[20] & 255 | (key[21] & 255) << 8;
+        this.pad[3] = key[22] & 255 | (key[23] & 255) << 8;
+        this.pad[4] = key[24] & 255 | (key[25] & 255) << 8;
+        this.pad[5] = key[26] & 255 | (key[27] & 255) << 8;
+        this.pad[6] = key[28] & 255 | (key[29] & 255) << 8;
+        this.pad[7] = key[30] & 255 | (key[31] & 255) << 8;
+      };
+      poly1305.prototype.blocks = function(m, mpos, bytes) {
+        var hibit = this.fin ? 0 : 1 << 11;
+        var t0, t1, t2, t3, t4, t5, t6, t7, c;
+        var d0, d1, d2, d3, d4, d5, d6, d7, d8, d9;
+        var h0 = this.h[0], h1 = this.h[1], h2 = this.h[2], h3 = this.h[3], h4 = this.h[4], h5 = this.h[5], h6 = this.h[6], h7 = this.h[7], h8 = this.h[8], h9 = this.h[9];
+        var r0 = this.r[0], r1 = this.r[1], r2 = this.r[2], r3 = this.r[3], r4 = this.r[4], r5 = this.r[5], r6 = this.r[6], r7 = this.r[7], r8 = this.r[8], r9 = this.r[9];
+        while (bytes >= 16) {
+          t0 = m[mpos + 0] & 255 | (m[mpos + 1] & 255) << 8;
+          h0 += t0 & 8191;
+          t1 = m[mpos + 2] & 255 | (m[mpos + 3] & 255) << 8;
+          h1 += (t0 >>> 13 | t1 << 3) & 8191;
+          t2 = m[mpos + 4] & 255 | (m[mpos + 5] & 255) << 8;
+          h2 += (t1 >>> 10 | t2 << 6) & 8191;
+          t3 = m[mpos + 6] & 255 | (m[mpos + 7] & 255) << 8;
+          h3 += (t2 >>> 7 | t3 << 9) & 8191;
+          t4 = m[mpos + 8] & 255 | (m[mpos + 9] & 255) << 8;
+          h4 += (t3 >>> 4 | t4 << 12) & 8191;
+          h5 += t4 >>> 1 & 8191;
+          t5 = m[mpos + 10] & 255 | (m[mpos + 11] & 255) << 8;
+          h6 += (t4 >>> 14 | t5 << 2) & 8191;
+          t6 = m[mpos + 12] & 255 | (m[mpos + 13] & 255) << 8;
+          h7 += (t5 >>> 11 | t6 << 5) & 8191;
+          t7 = m[mpos + 14] & 255 | (m[mpos + 15] & 255) << 8;
+          h8 += (t6 >>> 8 | t7 << 8) & 8191;
+          h9 += t7 >>> 5 | hibit;
+          c = 0;
+          d0 = c;
+          d0 += h0 * r0;
+          d0 += h1 * (5 * r9);
+          d0 += h2 * (5 * r8);
+          d0 += h3 * (5 * r7);
+          d0 += h4 * (5 * r6);
+          c = d0 >>> 13;
+          d0 &= 8191;
+          d0 += h5 * (5 * r5);
+          d0 += h6 * (5 * r4);
+          d0 += h7 * (5 * r3);
+          d0 += h8 * (5 * r2);
+          d0 += h9 * (5 * r1);
+          c += d0 >>> 13;
+          d0 &= 8191;
+          d1 = c;
+          d1 += h0 * r1;
+          d1 += h1 * r0;
+          d1 += h2 * (5 * r9);
+          d1 += h3 * (5 * r8);
+          d1 += h4 * (5 * r7);
+          c = d1 >>> 13;
+          d1 &= 8191;
+          d1 += h5 * (5 * r6);
+          d1 += h6 * (5 * r5);
+          d1 += h7 * (5 * r4);
+          d1 += h8 * (5 * r3);
+          d1 += h9 * (5 * r2);
+          c += d1 >>> 13;
+          d1 &= 8191;
+          d2 = c;
+          d2 += h0 * r2;
+          d2 += h1 * r1;
+          d2 += h2 * r0;
+          d2 += h3 * (5 * r9);
+          d2 += h4 * (5 * r8);
+          c = d2 >>> 13;
+          d2 &= 8191;
+          d2 += h5 * (5 * r7);
+          d2 += h6 * (5 * r6);
+          d2 += h7 * (5 * r5);
+          d2 += h8 * (5 * r4);
+          d2 += h9 * (5 * r3);
+          c += d2 >>> 13;
+          d2 &= 8191;
+          d3 = c;
+          d3 += h0 * r3;
+          d3 += h1 * r2;
+          d3 += h2 * r1;
+          d3 += h3 * r0;
+          d3 += h4 * (5 * r9);
+          c = d3 >>> 13;
+          d3 &= 8191;
+          d3 += h5 * (5 * r8);
+          d3 += h6 * (5 * r7);
+          d3 += h7 * (5 * r6);
+          d3 += h8 * (5 * r5);
+          d3 += h9 * (5 * r4);
+          c += d3 >>> 13;
+          d3 &= 8191;
+          d4 = c;
+          d4 += h0 * r4;
+          d4 += h1 * r3;
+          d4 += h2 * r2;
+          d4 += h3 * r1;
+          d4 += h4 * r0;
+          c = d4 >>> 13;
+          d4 &= 8191;
+          d4 += h5 * (5 * r9);
+          d4 += h6 * (5 * r8);
+          d4 += h7 * (5 * r7);
+          d4 += h8 * (5 * r6);
+          d4 += h9 * (5 * r5);
+          c += d4 >>> 13;
+          d4 &= 8191;
+          d5 = c;
+          d5 += h0 * r5;
+          d5 += h1 * r4;
+          d5 += h2 * r3;
+          d5 += h3 * r2;
+          d5 += h4 * r1;
+          c = d5 >>> 13;
+          d5 &= 8191;
+          d5 += h5 * r0;
+          d5 += h6 * (5 * r9);
+          d5 += h7 * (5 * r8);
+          d5 += h8 * (5 * r7);
+          d5 += h9 * (5 * r6);
+          c += d5 >>> 13;
+          d5 &= 8191;
+          d6 = c;
+          d6 += h0 * r6;
+          d6 += h1 * r5;
+          d6 += h2 * r4;
+          d6 += h3 * r3;
+          d6 += h4 * r2;
+          c = d6 >>> 13;
+          d6 &= 8191;
+          d6 += h5 * r1;
+          d6 += h6 * r0;
+          d6 += h7 * (5 * r9);
+          d6 += h8 * (5 * r8);
+          d6 += h9 * (5 * r7);
+          c += d6 >>> 13;
+          d6 &= 8191;
+          d7 = c;
+          d7 += h0 * r7;
+          d7 += h1 * r6;
+          d7 += h2 * r5;
+          d7 += h3 * r4;
+          d7 += h4 * r3;
+          c = d7 >>> 13;
+          d7 &= 8191;
+          d7 += h5 * r2;
+          d7 += h6 * r1;
+          d7 += h7 * r0;
+          d7 += h8 * (5 * r9);
+          d7 += h9 * (5 * r8);
+          c += d7 >>> 13;
+          d7 &= 8191;
+          d8 = c;
+          d8 += h0 * r8;
+          d8 += h1 * r7;
+          d8 += h2 * r6;
+          d8 += h3 * r5;
+          d8 += h4 * r4;
+          c = d8 >>> 13;
+          d8 &= 8191;
+          d8 += h5 * r3;
+          d8 += h6 * r2;
+          d8 += h7 * r1;
+          d8 += h8 * r0;
+          d8 += h9 * (5 * r9);
+          c += d8 >>> 13;
+          d8 &= 8191;
+          d9 = c;
+          d9 += h0 * r9;
+          d9 += h1 * r8;
+          d9 += h2 * r7;
+          d9 += h3 * r6;
+          d9 += h4 * r5;
+          c = d9 >>> 13;
+          d9 &= 8191;
+          d9 += h5 * r4;
+          d9 += h6 * r3;
+          d9 += h7 * r2;
+          d9 += h8 * r1;
+          d9 += h9 * r0;
+          c += d9 >>> 13;
+          d9 &= 8191;
+          c = (c << 2) + c | 0;
+          c = c + d0 | 0;
+          d0 = c & 8191;
+          c = c >>> 13;
+          d1 += c;
+          h0 = d0;
+          h1 = d1;
+          h2 = d2;
+          h3 = d3;
+          h4 = d4;
+          h5 = d5;
+          h6 = d6;
+          h7 = d7;
+          h8 = d8;
+          h9 = d9;
+          mpos += 16;
+          bytes -= 16;
+        }
+        this.h[0] = h0;
+        this.h[1] = h1;
+        this.h[2] = h2;
+        this.h[3] = h3;
+        this.h[4] = h4;
+        this.h[5] = h5;
+        this.h[6] = h6;
+        this.h[7] = h7;
+        this.h[8] = h8;
+        this.h[9] = h9;
+      };
+      poly1305.prototype.finish = function(mac, macpos) {
+        var g = new Uint16Array(10);
+        var c, mask, f, i;
+        if (this.leftover) {
+          i = this.leftover;
+          this.buffer[i++] = 1;
+          for (;i < 16; i++)
+            this.buffer[i] = 0;
+          this.fin = 1;
+          this.blocks(this.buffer, 0, 16);
+        }
+        c = this.h[1] >>> 13;
+        this.h[1] &= 8191;
+        for (i = 2;i < 10; i++) {
+          this.h[i] += c;
+          c = this.h[i] >>> 13;
+          this.h[i] &= 8191;
+        }
+        this.h[0] += c * 5;
+        c = this.h[0] >>> 13;
+        this.h[0] &= 8191;
+        this.h[1] += c;
+        c = this.h[1] >>> 13;
+        this.h[1] &= 8191;
+        this.h[2] += c;
+        g[0] = this.h[0] + 5;
+        c = g[0] >>> 13;
+        g[0] &= 8191;
+        for (i = 1;i < 10; i++) {
+          g[i] = this.h[i] + c;
+          c = g[i] >>> 13;
+          g[i] &= 8191;
+        }
+        g[9] -= 1 << 13;
+        mask = (c ^ 1) - 1;
+        for (i = 0;i < 10; i++)
+          g[i] &= mask;
+        mask = ~mask;
+        for (i = 0;i < 10; i++)
+          this.h[i] = this.h[i] & mask | g[i];
+        this.h[0] = (this.h[0] | this.h[1] << 13) & 65535;
+        this.h[1] = (this.h[1] >>> 3 | this.h[2] << 10) & 65535;
+        this.h[2] = (this.h[2] >>> 6 | this.h[3] << 7) & 65535;
+        this.h[3] = (this.h[3] >>> 9 | this.h[4] << 4) & 65535;
+        this.h[4] = (this.h[4] >>> 12 | this.h[5] << 1 | this.h[6] << 14) & 65535;
+        this.h[5] = (this.h[6] >>> 2 | this.h[7] << 11) & 65535;
+        this.h[6] = (this.h[7] >>> 5 | this.h[8] << 8) & 65535;
+        this.h[7] = (this.h[8] >>> 8 | this.h[9] << 5) & 65535;
+        f = this.h[0] + this.pad[0];
+        this.h[0] = f & 65535;
+        for (i = 1;i < 8; i++) {
+          f = (this.h[i] + this.pad[i] | 0) + (f >>> 16) | 0;
+          this.h[i] = f & 65535;
+        }
+        mac[macpos + 0] = this.h[0] >>> 0 & 255;
+        mac[macpos + 1] = this.h[0] >>> 8 & 255;
+        mac[macpos + 2] = this.h[1] >>> 0 & 255;
+        mac[macpos + 3] = this.h[1] >>> 8 & 255;
+        mac[macpos + 4] = this.h[2] >>> 0 & 255;
+        mac[macpos + 5] = this.h[2] >>> 8 & 255;
+        mac[macpos + 6] = this.h[3] >>> 0 & 255;
+        mac[macpos + 7] = this.h[3] >>> 8 & 255;
+        mac[macpos + 8] = this.h[4] >>> 0 & 255;
+        mac[macpos + 9] = this.h[4] >>> 8 & 255;
+        mac[macpos + 10] = this.h[5] >>> 0 & 255;
+        mac[macpos + 11] = this.h[5] >>> 8 & 255;
+        mac[macpos + 12] = this.h[6] >>> 0 & 255;
+        mac[macpos + 13] = this.h[6] >>> 8 & 255;
+        mac[macpos + 14] = this.h[7] >>> 0 & 255;
+        mac[macpos + 15] = this.h[7] >>> 8 & 255;
+      };
+      poly1305.prototype.update = function(m, mpos, bytes) {
+        var i, want;
+        if (this.leftover) {
+          want = 16 - this.leftover;
+          if (want > bytes)
+            want = bytes;
+          for (i = 0;i < want; i++)
+            this.buffer[this.leftover + i] = m[mpos + i];
+          bytes -= want;
+          mpos += want;
+          this.leftover += want;
+          if (this.leftover < 16)
+            return;
+          this.blocks(this.buffer, 0, 16);
+          this.leftover = 0;
+        }
+        if (bytes >= 16) {
+          want = bytes - bytes % 16;
+          this.blocks(m, mpos, want);
+          mpos += want;
+          bytes -= want;
+        }
+        if (bytes) {
+          for (i = 0;i < bytes; i++)
+            this.buffer[this.leftover + i] = m[mpos + i];
+          this.leftover += bytes;
+        }
+      };
+      function crypto_onetimeauth(out, outpos, m, mpos, n, k) {
+        var s = new poly1305(k);
+        s.update(m, mpos, n);
+        s.finish(out, outpos);
+        return 0;
+      }
+      function crypto_onetimeauth_verify(h, hpos, m, mpos, n, k) {
+        var x = new Uint8Array(16);
+        crypto_onetimeauth(x, 0, m, mpos, n, k);
+        return crypto_verify_16(h, hpos, x, 0);
+      }
+      function crypto_secretbox(c, m, d, n, k) {
+        var i;
+        if (d < 32)
+          return -1;
+        crypto_stream_xor(c, 0, m, 0, d, n, k);
+        crypto_onetimeauth(c, 16, c, 32, d - 32, c);
+        for (i = 0;i < 16; i++)
+          c[i] = 0;
+        return 0;
+      }
+      function crypto_secretbox_open(m, c, d, n, k) {
+        var i;
+        var x = new Uint8Array(32);
+        if (d < 32)
+          return -1;
+        crypto_stream(x, 0, 32, n, k);
+        if (crypto_onetimeauth_verify(c, 16, c, 32, d - 32, x) !== 0)
+          return -1;
+        crypto_stream_xor(m, 0, c, 0, d, n, k);
+        for (i = 0;i < 32; i++)
+          m[i] = 0;
+        return 0;
+      }
+      function set25519(r, a) {
+        var i;
+        for (i = 0;i < 16; i++)
+          r[i] = a[i] | 0;
+      }
+      function car25519(o) {
+        var i, v, c = 1;
+        for (i = 0;i < 16; i++) {
+          v = o[i] + c + 65535;
+          c = Math.floor(v / 65536);
+          o[i] = v - c * 65536;
+        }
+        o[0] += c - 1 + 37 * (c - 1);
+      }
+      function sel25519(p, q, b) {
+        var t, c = ~(b - 1);
+        for (var i = 0;i < 16; i++) {
+          t = c & (p[i] ^ q[i]);
+          p[i] ^= t;
+          q[i] ^= t;
+        }
+      }
+      function pack25519(o, n) {
+        var i, j, b;
+        var m = gf(), t = gf();
+        for (i = 0;i < 16; i++)
+          t[i] = n[i];
+        car25519(t);
+        car25519(t);
+        car25519(t);
+        for (j = 0;j < 2; j++) {
+          m[0] = t[0] - 65517;
+          for (i = 1;i < 15; i++) {
+            m[i] = t[i] - 65535 - (m[i - 1] >> 16 & 1);
+            m[i - 1] &= 65535;
+          }
+          m[15] = t[15] - 32767 - (m[14] >> 16 & 1);
+          b = m[15] >> 16 & 1;
+          m[14] &= 65535;
+          sel25519(t, m, 1 - b);
+        }
+        for (i = 0;i < 16; i++) {
+          o[2 * i] = t[i] & 255;
+          o[2 * i + 1] = t[i] >> 8;
+        }
+      }
+      function neq25519(a, b) {
+        var c = new Uint8Array(32), d = new Uint8Array(32);
+        pack25519(c, a);
+        pack25519(d, b);
+        return crypto_verify_32(c, 0, d, 0);
+      }
+      function par25519(a) {
+        var d = new Uint8Array(32);
+        pack25519(d, a);
+        return d[0] & 1;
+      }
+      function unpack25519(o, n) {
+        var i;
+        for (i = 0;i < 16; i++)
+          o[i] = n[2 * i] + (n[2 * i + 1] << 8);
+        o[15] &= 32767;
+      }
+      function A(o, a, b) {
+        for (var i = 0;i < 16; i++)
+          o[i] = a[i] + b[i];
+      }
+      function Z(o, a, b) {
+        for (var i = 0;i < 16; i++)
+          o[i] = a[i] - b[i];
+      }
+      function M(o, a, b) {
+        var v, c, t0 = 0, t1 = 0, t2 = 0, t3 = 0, t4 = 0, t5 = 0, t6 = 0, t7 = 0, t8 = 0, t9 = 0, t10 = 0, t11 = 0, t12 = 0, t13 = 0, t14 = 0, t15 = 0, t16 = 0, t17 = 0, t18 = 0, t19 = 0, t20 = 0, t21 = 0, t22 = 0, t23 = 0, t24 = 0, t25 = 0, t26 = 0, t27 = 0, t28 = 0, t29 = 0, t30 = 0, b0 = b[0], b1 = b[1], b2 = b[2], b3 = b[3], b4 = b[4], b5 = b[5], b6 = b[6], b7 = b[7], b8 = b[8], b9 = b[9], b10 = b[10], b11 = b[11], b12 = b[12], b13 = b[13], b14 = b[14], b15 = b[15];
+        v = a[0];
+        t0 += v * b0;
+        t1 += v * b1;
+        t2 += v * b2;
+        t3 += v * b3;
+        t4 += v * b4;
+        t5 += v * b5;
+        t6 += v * b6;
+        t7 += v * b7;
+        t8 += v * b8;
+        t9 += v * b9;
+        t10 += v * b10;
+        t11 += v * b11;
+        t12 += v * b12;
+        t13 += v * b13;
+        t14 += v * b14;
+        t15 += v * b15;
+        v = a[1];
+        t1 += v * b0;
+        t2 += v * b1;
+        t3 += v * b2;
+        t4 += v * b3;
+        t5 += v * b4;
+        t6 += v * b5;
+        t7 += v * b6;
+        t8 += v * b7;
+        t9 += v * b8;
+        t10 += v * b9;
+        t11 += v * b10;
+        t12 += v * b11;
+        t13 += v * b12;
+        t14 += v * b13;
+        t15 += v * b14;
+        t16 += v * b15;
+        v = a[2];
+        t2 += v * b0;
+        t3 += v * b1;
+        t4 += v * b2;
+        t5 += v * b3;
+        t6 += v * b4;
+        t7 += v * b5;
+        t8 += v * b6;
+        t9 += v * b7;
+        t10 += v * b8;
+        t11 += v * b9;
+        t12 += v * b10;
+        t13 += v * b11;
+        t14 += v * b12;
+        t15 += v * b13;
+        t16 += v * b14;
+        t17 += v * b15;
+        v = a[3];
+        t3 += v * b0;
+        t4 += v * b1;
+        t5 += v * b2;
+        t6 += v * b3;
+        t7 += v * b4;
+        t8 += v * b5;
+        t9 += v * b6;
+        t10 += v * b7;
+        t11 += v * b8;
+        t12 += v * b9;
+        t13 += v * b10;
+        t14 += v * b11;
+        t15 += v * b12;
+        t16 += v * b13;
+        t17 += v * b14;
+        t18 += v * b15;
+        v = a[4];
+        t4 += v * b0;
+        t5 += v * b1;
+        t6 += v * b2;
+        t7 += v * b3;
+        t8 += v * b4;
+        t9 += v * b5;
+        t10 += v * b6;
+        t11 += v * b7;
+        t12 += v * b8;
+        t13 += v * b9;
+        t14 += v * b10;
+        t15 += v * b11;
+        t16 += v * b12;
+        t17 += v * b13;
+        t18 += v * b14;
+        t19 += v * b15;
+        v = a[5];
+        t5 += v * b0;
+        t6 += v * b1;
+        t7 += v * b2;
+        t8 += v * b3;
+        t9 += v * b4;
+        t10 += v * b5;
+        t11 += v * b6;
+        t12 += v * b7;
+        t13 += v * b8;
+        t14 += v * b9;
+        t15 += v * b10;
+        t16 += v * b11;
+        t17 += v * b12;
+        t18 += v * b13;
+        t19 += v * b14;
+        t20 += v * b15;
+        v = a[6];
+        t6 += v * b0;
+        t7 += v * b1;
+        t8 += v * b2;
+        t9 += v * b3;
+        t10 += v * b4;
+        t11 += v * b5;
+        t12 += v * b6;
+        t13 += v * b7;
+        t14 += v * b8;
+        t15 += v * b9;
+        t16 += v * b10;
+        t17 += v * b11;
+        t18 += v * b12;
+        t19 += v * b13;
+        t20 += v * b14;
+        t21 += v * b15;
+        v = a[7];
+        t7 += v * b0;
+        t8 += v * b1;
+        t9 += v * b2;
+        t10 += v * b3;
+        t11 += v * b4;
+        t12 += v * b5;
+        t13 += v * b6;
+        t14 += v * b7;
+        t15 += v * b8;
+        t16 += v * b9;
+        t17 += v * b10;
+        t18 += v * b11;
+        t19 += v * b12;
+        t20 += v * b13;
+        t21 += v * b14;
+        t22 += v * b15;
+        v = a[8];
+        t8 += v * b0;
+        t9 += v * b1;
+        t10 += v * b2;
+        t11 += v * b3;
+        t12 += v * b4;
+        t13 += v * b5;
+        t14 += v * b6;
+        t15 += v * b7;
+        t16 += v * b8;
+        t17 += v * b9;
+        t18 += v * b10;
+        t19 += v * b11;
+        t20 += v * b12;
+        t21 += v * b13;
+        t22 += v * b14;
+        t23 += v * b15;
+        v = a[9];
+        t9 += v * b0;
+        t10 += v * b1;
+        t11 += v * b2;
+        t12 += v * b3;
+        t13 += v * b4;
+        t14 += v * b5;
+        t15 += v * b6;
+        t16 += v * b7;
+        t17 += v * b8;
+        t18 += v * b9;
+        t19 += v * b10;
+        t20 += v * b11;
+        t21 += v * b12;
+        t22 += v * b13;
+        t23 += v * b14;
+        t24 += v * b15;
+        v = a[10];
+        t10 += v * b0;
+        t11 += v * b1;
+        t12 += v * b2;
+        t13 += v * b3;
+        t14 += v * b4;
+        t15 += v * b5;
+        t16 += v * b6;
+        t17 += v * b7;
+        t18 += v * b8;
+        t19 += v * b9;
+        t20 += v * b10;
+        t21 += v * b11;
+        t22 += v * b12;
+        t23 += v * b13;
+        t24 += v * b14;
+        t25 += v * b15;
+        v = a[11];
+        t11 += v * b0;
+        t12 += v * b1;
+        t13 += v * b2;
+        t14 += v * b3;
+        t15 += v * b4;
+        t16 += v * b5;
+        t17 += v * b6;
+        t18 += v * b7;
+        t19 += v * b8;
+        t20 += v * b9;
+        t21 += v * b10;
+        t22 += v * b11;
+        t23 += v * b12;
+        t24 += v * b13;
+        t25 += v * b14;
+        t26 += v * b15;
+        v = a[12];
+        t12 += v * b0;
+        t13 += v * b1;
+        t14 += v * b2;
+        t15 += v * b3;
+        t16 += v * b4;
+        t17 += v * b5;
+        t18 += v * b6;
+        t19 += v * b7;
+        t20 += v * b8;
+        t21 += v * b9;
+        t22 += v * b10;
+        t23 += v * b11;
+        t24 += v * b12;
+        t25 += v * b13;
+        t26 += v * b14;
+        t27 += v * b15;
+        v = a[13];
+        t13 += v * b0;
+        t14 += v * b1;
+        t15 += v * b2;
+        t16 += v * b3;
+        t17 += v * b4;
+        t18 += v * b5;
+        t19 += v * b6;
+        t20 += v * b7;
+        t21 += v * b8;
+        t22 += v * b9;
+        t23 += v * b10;
+        t24 += v * b11;
+        t25 += v * b12;
+        t26 += v * b13;
+        t27 += v * b14;
+        t28 += v * b15;
+        v = a[14];
+        t14 += v * b0;
+        t15 += v * b1;
+        t16 += v * b2;
+        t17 += v * b3;
+        t18 += v * b4;
+        t19 += v * b5;
+        t20 += v * b6;
+        t21 += v * b7;
+        t22 += v * b8;
+        t23 += v * b9;
+        t24 += v * b10;
+        t25 += v * b11;
+        t26 += v * b12;
+        t27 += v * b13;
+        t28 += v * b14;
+        t29 += v * b15;
+        v = a[15];
+        t15 += v * b0;
+        t16 += v * b1;
+        t17 += v * b2;
+        t18 += v * b3;
+        t19 += v * b4;
+        t20 += v * b5;
+        t21 += v * b6;
+        t22 += v * b7;
+        t23 += v * b8;
+        t24 += v * b9;
+        t25 += v * b10;
+        t26 += v * b11;
+        t27 += v * b12;
+        t28 += v * b13;
+        t29 += v * b14;
+        t30 += v * b15;
+        t0 += 38 * t16;
+        t1 += 38 * t17;
+        t2 += 38 * t18;
+        t3 += 38 * t19;
+        t4 += 38 * t20;
+        t5 += 38 * t21;
+        t6 += 38 * t22;
+        t7 += 38 * t23;
+        t8 += 38 * t24;
+        t9 += 38 * t25;
+        t10 += 38 * t26;
+        t11 += 38 * t27;
+        t12 += 38 * t28;
+        t13 += 38 * t29;
+        t14 += 38 * t30;
+        c = 1;
+        v = t0 + c + 65535;
+        c = Math.floor(v / 65536);
+        t0 = v - c * 65536;
+        v = t1 + c + 65535;
+        c = Math.floor(v / 65536);
+        t1 = v - c * 65536;
+        v = t2 + c + 65535;
+        c = Math.floor(v / 65536);
+        t2 = v - c * 65536;
+        v = t3 + c + 65535;
+        c = Math.floor(v / 65536);
+        t3 = v - c * 65536;
+        v = t4 + c + 65535;
+        c = Math.floor(v / 65536);
+        t4 = v - c * 65536;
+        v = t5 + c + 65535;
+        c = Math.floor(v / 65536);
+        t5 = v - c * 65536;
+        v = t6 + c + 65535;
+        c = Math.floor(v / 65536);
+        t6 = v - c * 65536;
+        v = t7 + c + 65535;
+        c = Math.floor(v / 65536);
+        t7 = v - c * 65536;
+        v = t8 + c + 65535;
+        c = Math.floor(v / 65536);
+        t8 = v - c * 65536;
+        v = t9 + c + 65535;
+        c = Math.floor(v / 65536);
+        t9 = v - c * 65536;
+        v = t10 + c + 65535;
+        c = Math.floor(v / 65536);
+        t10 = v - c * 65536;
+        v = t11 + c + 65535;
+        c = Math.floor(v / 65536);
+        t11 = v - c * 65536;
+        v = t12 + c + 65535;
+        c = Math.floor(v / 65536);
+        t12 = v - c * 65536;
+        v = t13 + c + 65535;
+        c = Math.floor(v / 65536);
+        t13 = v - c * 65536;
+        v = t14 + c + 65535;
+        c = Math.floor(v / 65536);
+        t14 = v - c * 65536;
+        v = t15 + c + 65535;
+        c = Math.floor(v / 65536);
+        t15 = v - c * 65536;
+        t0 += c - 1 + 37 * (c - 1);
+        c = 1;
+        v = t0 + c + 65535;
+        c = Math.floor(v / 65536);
+        t0 = v - c * 65536;
+        v = t1 + c + 65535;
+        c = Math.floor(v / 65536);
+        t1 = v - c * 65536;
+        v = t2 + c + 65535;
+        c = Math.floor(v / 65536);
+        t2 = v - c * 65536;
+        v = t3 + c + 65535;
+        c = Math.floor(v / 65536);
+        t3 = v - c * 65536;
+        v = t4 + c + 65535;
+        c = Math.floor(v / 65536);
+        t4 = v - c * 65536;
+        v = t5 + c + 65535;
+        c = Math.floor(v / 65536);
+        t5 = v - c * 65536;
+        v = t6 + c + 65535;
+        c = Math.floor(v / 65536);
+        t6 = v - c * 65536;
+        v = t7 + c + 65535;
+        c = Math.floor(v / 65536);
+        t7 = v - c * 65536;
+        v = t8 + c + 65535;
+        c = Math.floor(v / 65536);
+        t8 = v - c * 65536;
+        v = t9 + c + 65535;
+        c = Math.floor(v / 65536);
+        t9 = v - c * 65536;
+        v = t10 + c + 65535;
+        c = Math.floor(v / 65536);
+        t10 = v - c * 65536;
+        v = t11 + c + 65535;
+        c = Math.floor(v / 65536);
+        t11 = v - c * 65536;
+        v = t12 + c + 65535;
+        c = Math.floor(v / 65536);
+        t12 = v - c * 65536;
+        v = t13 + c + 65535;
+        c = Math.floor(v / 65536);
+        t13 = v - c * 65536;
+        v = t14 + c + 65535;
+        c = Math.floor(v / 65536);
+        t14 = v - c * 65536;
+        v = t15 + c + 65535;
+        c = Math.floor(v / 65536);
+        t15 = v - c * 65536;
+        t0 += c - 1 + 37 * (c - 1);
+        o[0] = t0;
+        o[1] = t1;
+        o[2] = t2;
+        o[3] = t3;
+        o[4] = t4;
+        o[5] = t5;
+        o[6] = t6;
+        o[7] = t7;
+        o[8] = t8;
+        o[9] = t9;
+        o[10] = t10;
+        o[11] = t11;
+        o[12] = t12;
+        o[13] = t13;
+        o[14] = t14;
+        o[15] = t15;
+      }
+      function S(o, a) {
+        M(o, a, a);
+      }
+      function inv25519(o, i) {
+        var c = gf();
+        var a;
+        for (a = 0;a < 16; a++)
+          c[a] = i[a];
+        for (a = 253;a >= 0; a--) {
+          S(c, c);
+          if (a !== 2 && a !== 4)
+            M(c, c, i);
+        }
+        for (a = 0;a < 16; a++)
+          o[a] = c[a];
+      }
+      function pow2523(o, i) {
+        var c = gf();
+        var a;
+        for (a = 0;a < 16; a++)
+          c[a] = i[a];
+        for (a = 250;a >= 0; a--) {
+          S(c, c);
+          if (a !== 1)
+            M(c, c, i);
+        }
+        for (a = 0;a < 16; a++)
+          o[a] = c[a];
+      }
+      function crypto_scalarmult(q, n, p) {
+        var z = new Uint8Array(32);
+        var x = new Float64Array(80), r, i;
+        var a = gf(), b = gf(), c = gf(), d = gf(), e = gf(), f = gf();
+        for (i = 0;i < 31; i++)
+          z[i] = n[i];
+        z[31] = n[31] & 127 | 64;
+        z[0] &= 248;
+        unpack25519(x, p);
+        for (i = 0;i < 16; i++) {
+          b[i] = x[i];
+          d[i] = a[i] = c[i] = 0;
+        }
+        a[0] = d[0] = 1;
+        for (i = 254;i >= 0; --i) {
+          r = z[i >>> 3] >>> (i & 7) & 1;
+          sel25519(a, b, r);
+          sel25519(c, d, r);
+          A(e, a, c);
+          Z(a, a, c);
+          A(c, b, d);
+          Z(b, b, d);
+          S(d, e);
+          S(f, a);
+          M(a, c, a);
+          M(c, b, e);
+          A(e, a, c);
+          Z(a, a, c);
+          S(b, a);
+          Z(c, d, f);
+          M(a, c, _121665);
+          A(a, a, d);
+          M(c, c, a);
+          M(a, d, f);
+          M(d, b, x);
+          S(b, e);
+          sel25519(a, b, r);
+          sel25519(c, d, r);
+        }
+        for (i = 0;i < 16; i++) {
+          x[i + 16] = a[i];
+          x[i + 32] = c[i];
+          x[i + 48] = b[i];
+          x[i + 64] = d[i];
+        }
+        var x32 = x.subarray(32);
+        var x16 = x.subarray(16);
+        inv25519(x32, x32);
+        M(x16, x16, x32);
+        pack25519(q, x16);
+        return 0;
+      }
+      function crypto_scalarmult_base(q, n) {
+        return crypto_scalarmult(q, n, _9);
+      }
+      function crypto_box_keypair(y, x) {
+        randombytes(x, 32);
+        return crypto_scalarmult_base(y, x);
+      }
+      function crypto_box_beforenm(k, y, x) {
+        var s = new Uint8Array(32);
+        crypto_scalarmult(s, x, y);
+        return crypto_core_hsalsa20(k, _0, s, sigma);
+      }
+      var crypto_box_afternm = crypto_secretbox;
+      var crypto_box_open_afternm = crypto_secretbox_open;
+      function crypto_box(c, m, d, n, y, x) {
+        var k = new Uint8Array(32);
+        crypto_box_beforenm(k, y, x);
+        return crypto_box_afternm(c, m, d, n, k);
+      }
+      function crypto_box_open(m, c, d, n, y, x) {
+        var k = new Uint8Array(32);
+        crypto_box_beforenm(k, y, x);
+        return crypto_box_open_afternm(m, c, d, n, k);
+      }
+      var K = [
+        1116352408,
+        3609767458,
+        1899447441,
+        602891725,
+        3049323471,
+        3964484399,
+        3921009573,
+        2173295548,
+        961987163,
+        4081628472,
+        1508970993,
+        3053834265,
+        2453635748,
+        2937671579,
+        2870763221,
+        3664609560,
+        3624381080,
+        2734883394,
+        310598401,
+        1164996542,
+        607225278,
+        1323610764,
+        1426881987,
+        3590304994,
+        1925078388,
+        4068182383,
+        2162078206,
+        991336113,
+        2614888103,
+        633803317,
+        3248222580,
+        3479774868,
+        3835390401,
+        2666613458,
+        4022224774,
+        944711139,
+        264347078,
+        2341262773,
+        604807628,
+        2007800933,
+        770255983,
+        1495990901,
+        1249150122,
+        1856431235,
+        1555081692,
+        3175218132,
+        1996064986,
+        2198950837,
+        2554220882,
+        3999719339,
+        2821834349,
+        766784016,
+        2952996808,
+        2566594879,
+        3210313671,
+        3203337956,
+        3336571891,
+        1034457026,
+        3584528711,
+        2466948901,
+        113926993,
+        3758326383,
+        338241895,
+        168717936,
+        666307205,
+        1188179964,
+        773529912,
+        1546045734,
+        1294757372,
+        1522805485,
+        1396182291,
+        2643833823,
+        1695183700,
+        2343527390,
+        1986661051,
+        1014477480,
+        2177026350,
+        1206759142,
+        2456956037,
+        344077627,
+        2730485921,
+        1290863460,
+        2820302411,
+        3158454273,
+        3259730800,
+        3505952657,
+        3345764771,
+        106217008,
+        3516065817,
+        3606008344,
+        3600352804,
+        1432725776,
+        4094571909,
+        1467031594,
+        275423344,
+        851169720,
+        430227734,
+        3100823752,
+        506948616,
+        1363258195,
+        659060556,
+        3750685593,
+        883997877,
+        3785050280,
+        958139571,
+        3318307427,
+        1322822218,
+        3812723403,
+        1537002063,
+        2003034995,
+        1747873779,
+        3602036899,
+        1955562222,
+        1575990012,
+        2024104815,
+        1125592928,
+        2227730452,
+        2716904306,
+        2361852424,
+        442776044,
+        2428436474,
+        593698344,
+        2756734187,
+        3733110249,
+        3204031479,
+        2999351573,
+        3329325298,
+        3815920427,
+        3391569614,
+        3928383900,
+        3515267271,
+        566280711,
+        3940187606,
+        3454069534,
+        4118630271,
+        4000239992,
+        116418474,
+        1914138554,
+        174292421,
+        2731055270,
+        289380356,
+        3203993006,
+        460393269,
+        320620315,
+        685471733,
+        587496836,
+        852142971,
+        1086792851,
+        1017036298,
+        365543100,
+        1126000580,
+        2618297676,
+        1288033470,
+        3409855158,
+        1501505948,
+        4234509866,
+        1607167915,
+        987167468,
+        1816402316,
+        1246189591
+      ];
+      function crypto_hashblocks_hl(hh, hl, m, n) {
+        var wh = new Int32Array(16), wl = new Int32Array(16), bh0, bh1, bh2, bh3, bh4, bh5, bh6, bh7, bl0, bl1, bl2, bl3, bl4, bl5, bl6, bl7, th, tl, i, j, h, l, a, b, c, d;
+        var ah0 = hh[0], ah1 = hh[1], ah2 = hh[2], ah3 = hh[3], ah4 = hh[4], ah5 = hh[5], ah6 = hh[6], ah7 = hh[7], al0 = hl[0], al1 = hl[1], al2 = hl[2], al3 = hl[3], al4 = hl[4], al5 = hl[5], al6 = hl[6], al7 = hl[7];
+        var pos = 0;
+        while (n >= 128) {
+          for (i = 0;i < 16; i++) {
+            j = 8 * i + pos;
+            wh[i] = m[j + 0] << 24 | m[j + 1] << 16 | m[j + 2] << 8 | m[j + 3];
+            wl[i] = m[j + 4] << 24 | m[j + 5] << 16 | m[j + 6] << 8 | m[j + 7];
+          }
+          for (i = 0;i < 80; i++) {
+            bh0 = ah0;
+            bh1 = ah1;
+            bh2 = ah2;
+            bh3 = ah3;
+            bh4 = ah4;
+            bh5 = ah5;
+            bh6 = ah6;
+            bh7 = ah7;
+            bl0 = al0;
+            bl1 = al1;
+            bl2 = al2;
+            bl3 = al3;
+            bl4 = al4;
+            bl5 = al5;
+            bl6 = al6;
+            bl7 = al7;
+            h = ah7;
+            l = al7;
+            a = l & 65535;
+            b = l >>> 16;
+            c = h & 65535;
+            d = h >>> 16;
+            h = (ah4 >>> 14 | al4 << 32 - 14) ^ (ah4 >>> 18 | al4 << 32 - 18) ^ (al4 >>> 41 - 32 | ah4 << 32 - (41 - 32));
+            l = (al4 >>> 14 | ah4 << 32 - 14) ^ (al4 >>> 18 | ah4 << 32 - 18) ^ (ah4 >>> 41 - 32 | al4 << 32 - (41 - 32));
+            a += l & 65535;
+            b += l >>> 16;
+            c += h & 65535;
+            d += h >>> 16;
+            h = ah4 & ah5 ^ ~ah4 & ah6;
+            l = al4 & al5 ^ ~al4 & al6;
+            a += l & 65535;
+            b += l >>> 16;
+            c += h & 65535;
+            d += h >>> 16;
+            h = K[i * 2];
+            l = K[i * 2 + 1];
+            a += l & 65535;
+            b += l >>> 16;
+            c += h & 65535;
+            d += h >>> 16;
+            h = wh[i % 16];
+            l = wl[i % 16];
+            a += l & 65535;
+            b += l >>> 16;
+            c += h & 65535;
+            d += h >>> 16;
+            b += a >>> 16;
+            c += b >>> 16;
+            d += c >>> 16;
+            th = c & 65535 | d << 16;
+            tl = a & 65535 | b << 16;
+            h = th;
+            l = tl;
+            a = l & 65535;
+            b = l >>> 16;
+            c = h & 65535;
+            d = h >>> 16;
+            h = (ah0 >>> 28 | al0 << 32 - 28) ^ (al0 >>> 34 - 32 | ah0 << 32 - (34 - 32)) ^ (al0 >>> 39 - 32 | ah0 << 32 - (39 - 32));
+            l = (al0 >>> 28 | ah0 << 32 - 28) ^ (ah0 >>> 34 - 32 | al0 << 32 - (34 - 32)) ^ (ah0 >>> 39 - 32 | al0 << 32 - (39 - 32));
+            a += l & 65535;
+            b += l >>> 16;
+            c += h & 65535;
+            d += h >>> 16;
+            h = ah0 & ah1 ^ ah0 & ah2 ^ ah1 & ah2;
+            l = al0 & al1 ^ al0 & al2 ^ al1 & al2;
+            a += l & 65535;
+            b += l >>> 16;
+            c += h & 65535;
+            d += h >>> 16;
+            b += a >>> 16;
+            c += b >>> 16;
+            d += c >>> 16;
+            bh7 = c & 65535 | d << 16;
+            bl7 = a & 65535 | b << 16;
+            h = bh3;
+            l = bl3;
+            a = l & 65535;
+            b = l >>> 16;
+            c = h & 65535;
+            d = h >>> 16;
+            h = th;
+            l = tl;
+            a += l & 65535;
+            b += l >>> 16;
+            c += h & 65535;
+            d += h >>> 16;
+            b += a >>> 16;
+            c += b >>> 16;
+            d += c >>> 16;
+            bh3 = c & 65535 | d << 16;
+            bl3 = a & 65535 | b << 16;
+            ah1 = bh0;
+            ah2 = bh1;
+            ah3 = bh2;
+            ah4 = bh3;
+            ah5 = bh4;
+            ah6 = bh5;
+            ah7 = bh6;
+            ah0 = bh7;
+            al1 = bl0;
+            al2 = bl1;
+            al3 = bl2;
+            al4 = bl3;
+            al5 = bl4;
+            al6 = bl5;
+            al7 = bl6;
+            al0 = bl7;
+            if (i % 16 === 15) {
+              for (j = 0;j < 16; j++) {
+                h = wh[j];
+                l = wl[j];
+                a = l & 65535;
+                b = l >>> 16;
+                c = h & 65535;
+                d = h >>> 16;
+                h = wh[(j + 9) % 16];
+                l = wl[(j + 9) % 16];
+                a += l & 65535;
+                b += l >>> 16;
+                c += h & 65535;
+                d += h >>> 16;
+                th = wh[(j + 1) % 16];
+                tl = wl[(j + 1) % 16];
+                h = (th >>> 1 | tl << 32 - 1) ^ (th >>> 8 | tl << 32 - 8) ^ th >>> 7;
+                l = (tl >>> 1 | th << 32 - 1) ^ (tl >>> 8 | th << 32 - 8) ^ (tl >>> 7 | th << 32 - 7);
+                a += l & 65535;
+                b += l >>> 16;
+                c += h & 65535;
+                d += h >>> 16;
+                th = wh[(j + 14) % 16];
+                tl = wl[(j + 14) % 16];
+                h = (th >>> 19 | tl << 32 - 19) ^ (tl >>> 61 - 32 | th << 32 - (61 - 32)) ^ th >>> 6;
+                l = (tl >>> 19 | th << 32 - 19) ^ (th >>> 61 - 32 | tl << 32 - (61 - 32)) ^ (tl >>> 6 | th << 32 - 6);
+                a += l & 65535;
+                b += l >>> 16;
+                c += h & 65535;
+                d += h >>> 16;
+                b += a >>> 16;
+                c += b >>> 16;
+                d += c >>> 16;
+                wh[j] = c & 65535 | d << 16;
+                wl[j] = a & 65535 | b << 16;
+              }
+            }
+          }
+          h = ah0;
+          l = al0;
+          a = l & 65535;
+          b = l >>> 16;
+          c = h & 65535;
+          d = h >>> 16;
+          h = hh[0];
+          l = hl[0];
+          a += l & 65535;
+          b += l >>> 16;
+          c += h & 65535;
+          d += h >>> 16;
+          b += a >>> 16;
+          c += b >>> 16;
+          d += c >>> 16;
+          hh[0] = ah0 = c & 65535 | d << 16;
+          hl[0] = al0 = a & 65535 | b << 16;
+          h = ah1;
+          l = al1;
+          a = l & 65535;
+          b = l >>> 16;
+          c = h & 65535;
+          d = h >>> 16;
+          h = hh[1];
+          l = hl[1];
+          a += l & 65535;
+          b += l >>> 16;
+          c += h & 65535;
+          d += h >>> 16;
+          b += a >>> 16;
+          c += b >>> 16;
+          d += c >>> 16;
+          hh[1] = ah1 = c & 65535 | d << 16;
+          hl[1] = al1 = a & 65535 | b << 16;
+          h = ah2;
+          l = al2;
+          a = l & 65535;
+          b = l >>> 16;
+          c = h & 65535;
+          d = h >>> 16;
+          h = hh[2];
+          l = hl[2];
+          a += l & 65535;
+          b += l >>> 16;
+          c += h & 65535;
+          d += h >>> 16;
+          b += a >>> 16;
+          c += b >>> 16;
+          d += c >>> 16;
+          hh[2] = ah2 = c & 65535 | d << 16;
+          hl[2] = al2 = a & 65535 | b << 16;
+          h = ah3;
+          l = al3;
+          a = l & 65535;
+          b = l >>> 16;
+          c = h & 65535;
+          d = h >>> 16;
+          h = hh[3];
+          l = hl[3];
+          a += l & 65535;
+          b += l >>> 16;
+          c += h & 65535;
+          d += h >>> 16;
+          b += a >>> 16;
+          c += b >>> 16;
+          d += c >>> 16;
+          hh[3] = ah3 = c & 65535 | d << 16;
+          hl[3] = al3 = a & 65535 | b << 16;
+          h = ah4;
+          l = al4;
+          a = l & 65535;
+          b = l >>> 16;
+          c = h & 65535;
+          d = h >>> 16;
+          h = hh[4];
+          l = hl[4];
+          a += l & 65535;
+          b += l >>> 16;
+          c += h & 65535;
+          d += h >>> 16;
+          b += a >>> 16;
+          c += b >>> 16;
+          d += c >>> 16;
+          hh[4] = ah4 = c & 65535 | d << 16;
+          hl[4] = al4 = a & 65535 | b << 16;
+          h = ah5;
+          l = al5;
+          a = l & 65535;
+          b = l >>> 16;
+          c = h & 65535;
+          d = h >>> 16;
+          h = hh[5];
+          l = hl[5];
+          a += l & 65535;
+          b += l >>> 16;
+          c += h & 65535;
+          d += h >>> 16;
+          b += a >>> 16;
+          c += b >>> 16;
+          d += c >>> 16;
+          hh[5] = ah5 = c & 65535 | d << 16;
+          hl[5] = al5 = a & 65535 | b << 16;
+          h = ah6;
+          l = al6;
+          a = l & 65535;
+          b = l >>> 16;
+          c = h & 65535;
+          d = h >>> 16;
+          h = hh[6];
+          l = hl[6];
+          a += l & 65535;
+          b += l >>> 16;
+          c += h & 65535;
+          d += h >>> 16;
+          b += a >>> 16;
+          c += b >>> 16;
+          d += c >>> 16;
+          hh[6] = ah6 = c & 65535 | d << 16;
+          hl[6] = al6 = a & 65535 | b << 16;
+          h = ah7;
+          l = al7;
+          a = l & 65535;
+          b = l >>> 16;
+          c = h & 65535;
+          d = h >>> 16;
+          h = hh[7];
+          l = hl[7];
+          a += l & 65535;
+          b += l >>> 16;
+          c += h & 65535;
+          d += h >>> 16;
+          b += a >>> 16;
+          c += b >>> 16;
+          d += c >>> 16;
+          hh[7] = ah7 = c & 65535 | d << 16;
+          hl[7] = al7 = a & 65535 | b << 16;
+          pos += 128;
+          n -= 128;
+        }
+        return n;
+      }
+      function crypto_hash(out, m, n) {
+        var hh = new Int32Array(8), hl = new Int32Array(8), x = new Uint8Array(256), i, b = n;
+        hh[0] = 1779033703;
+        hh[1] = 3144134277;
+        hh[2] = 1013904242;
+        hh[3] = 2773480762;
+        hh[4] = 1359893119;
+        hh[5] = 2600822924;
+        hh[6] = 528734635;
+        hh[7] = 1541459225;
+        hl[0] = 4089235720;
+        hl[1] = 2227873595;
+        hl[2] = 4271175723;
+        hl[3] = 1595750129;
+        hl[4] = 2917565137;
+        hl[5] = 725511199;
+        hl[6] = 4215389547;
+        hl[7] = 327033209;
+        crypto_hashblocks_hl(hh, hl, m, n);
+        n %= 128;
+        for (i = 0;i < n; i++)
+          x[i] = m[b - n + i];
+        x[n] = 128;
+        n = 256 - 128 * (n < 112 ? 1 : 0);
+        x[n - 9] = 0;
+        ts64(x, n - 8, b / 536870912 | 0, b << 3);
+        crypto_hashblocks_hl(hh, hl, x, n);
+        for (i = 0;i < 8; i++)
+          ts64(out, 8 * i, hh[i], hl[i]);
+        return 0;
+      }
+      function add(p, q) {
+        var a = gf(), b = gf(), c = gf(), d = gf(), e = gf(), f = gf(), g = gf(), h = gf(), t = gf();
+        Z(a, p[1], p[0]);
+        Z(t, q[1], q[0]);
+        M(a, a, t);
+        A(b, p[0], p[1]);
+        A(t, q[0], q[1]);
+        M(b, b, t);
+        M(c, p[3], q[3]);
+        M(c, c, D2);
+        M(d, p[2], q[2]);
+        A(d, d, d);
+        Z(e, b, a);
+        Z(f, d, c);
+        A(g, d, c);
+        A(h, b, a);
+        M(p[0], e, f);
+        M(p[1], h, g);
+        M(p[2], g, f);
+        M(p[3], e, h);
+      }
+      function cswap(p, q, b) {
+        var i;
+        for (i = 0;i < 4; i++) {
+          sel25519(p[i], q[i], b);
+        }
+      }
+      function pack(r, p) {
+        var tx = gf(), ty = gf(), zi = gf();
+        inv25519(zi, p[2]);
+        M(tx, p[0], zi);
+        M(ty, p[1], zi);
+        pack25519(r, ty);
+        r[31] ^= par25519(tx) << 7;
+      }
+      function scalarmult(p, q, s) {
+        var b, i;
+        set25519(p[0], gf0);
+        set25519(p[1], gf1);
+        set25519(p[2], gf1);
+        set25519(p[3], gf0);
+        for (i = 255;i >= 0; --i) {
+          b = s[i / 8 | 0] >> (i & 7) & 1;
+          cswap(p, q, b);
+          add(q, p);
+          add(p, p);
+          cswap(p, q, b);
+        }
+      }
+      function scalarbase(p, s) {
+        var q = [gf(), gf(), gf(), gf()];
+        set25519(q[0], X);
+        set25519(q[1], Y);
+        set25519(q[2], gf1);
+        M(q[3], X, Y);
+        scalarmult(p, q, s);
+      }
+      function crypto_sign_keypair(pk, sk, seeded) {
+        var d = new Uint8Array(64);
+        var p = [gf(), gf(), gf(), gf()];
+        var i;
+        if (!seeded)
+          randombytes(sk, 32);
+        crypto_hash(d, sk, 32);
+        d[0] &= 248;
+        d[31] &= 127;
+        d[31] |= 64;
+        scalarbase(p, d);
+        pack(pk, p);
+        for (i = 0;i < 32; i++)
+          sk[i + 32] = pk[i];
+        return 0;
+      }
+      var L = new Float64Array([237, 211, 245, 92, 26, 99, 18, 88, 214, 156, 247, 162, 222, 249, 222, 20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16]);
+      function modL(r, x) {
+        var carry, i, j, k;
+        for (i = 63;i >= 32; --i) {
+          carry = 0;
+          for (j = i - 32, k = i - 12;j < k; ++j) {
+            x[j] += carry - 16 * x[i] * L[j - (i - 32)];
+            carry = Math.floor((x[j] + 128) / 256);
+            x[j] -= carry * 256;
+          }
+          x[j] += carry;
+          x[i] = 0;
+        }
+        carry = 0;
+        for (j = 0;j < 32; j++) {
+          x[j] += carry - (x[31] >> 4) * L[j];
+          carry = x[j] >> 8;
+          x[j] &= 255;
+        }
+        for (j = 0;j < 32; j++)
+          x[j] -= carry * L[j];
+        for (i = 0;i < 32; i++) {
+          x[i + 1] += x[i] >> 8;
+          r[i] = x[i] & 255;
+        }
+      }
+      function reduce(r) {
+        var x = new Float64Array(64), i;
+        for (i = 0;i < 64; i++)
+          x[i] = r[i];
+        for (i = 0;i < 64; i++)
+          r[i] = 0;
+        modL(r, x);
+      }
+      function crypto_sign(sm, m, n, sk) {
+        var d = new Uint8Array(64), h = new Uint8Array(64), r = new Uint8Array(64);
+        var i, j, x = new Float64Array(64);
+        var p = [gf(), gf(), gf(), gf()];
+        crypto_hash(d, sk, 32);
+        d[0] &= 248;
+        d[31] &= 127;
+        d[31] |= 64;
+        var smlen = n + 64;
+        for (i = 0;i < n; i++)
+          sm[64 + i] = m[i];
+        for (i = 0;i < 32; i++)
+          sm[32 + i] = d[32 + i];
+        crypto_hash(r, sm.subarray(32), n + 32);
+        reduce(r);
+        scalarbase(p, r);
+        pack(sm, p);
+        for (i = 32;i < 64; i++)
+          sm[i] = sk[i];
+        crypto_hash(h, sm, n + 64);
+        reduce(h);
+        for (i = 0;i < 64; i++)
+          x[i] = 0;
+        for (i = 0;i < 32; i++)
+          x[i] = r[i];
+        for (i = 0;i < 32; i++) {
+          for (j = 0;j < 32; j++) {
+            x[i + j] += h[i] * d[j];
+          }
+        }
+        modL(sm.subarray(32), x);
+        return smlen;
+      }
+      function unpackneg(r, p) {
+        var t = gf(), chk = gf(), num = gf(), den = gf(), den2 = gf(), den4 = gf(), den6 = gf();
+        set25519(r[2], gf1);
+        unpack25519(r[1], p);
+        S(num, r[1]);
+        M(den, num, D);
+        Z(num, num, r[2]);
+        A(den, r[2], den);
+        S(den2, den);
+        S(den4, den2);
+        M(den6, den4, den2);
+        M(t, den6, num);
+        M(t, t, den);
+        pow2523(t, t);
+        M(t, t, num);
+        M(t, t, den);
+        M(t, t, den);
+        M(r[0], t, den);
+        S(chk, r[0]);
+        M(chk, chk, den);
+        if (neq25519(chk, num))
+          M(r[0], r[0], I);
+        S(chk, r[0]);
+        M(chk, chk, den);
+        if (neq25519(chk, num))
+          return -1;
+        if (par25519(r[0]) === p[31] >> 7)
+          Z(r[0], gf0, r[0]);
+        M(r[3], r[0], r[1]);
+        return 0;
+      }
+      function crypto_sign_open(m, sm, n, pk) {
+        var i;
+        var t = new Uint8Array(32), h = new Uint8Array(64);
+        var p = [gf(), gf(), gf(), gf()], q = [gf(), gf(), gf(), gf()];
+        if (n < 64)
+          return -1;
+        if (unpackneg(q, pk))
+          return -1;
+        for (i = 0;i < n; i++)
+          m[i] = sm[i];
+        for (i = 0;i < 32; i++)
+          m[i + 32] = pk[i];
+        crypto_hash(h, m, n);
+        reduce(h);
+        scalarmult(p, q, h);
+        scalarbase(q, sm.subarray(32));
+        add(p, q);
+        pack(t, p);
+        n -= 64;
+        if (crypto_verify_32(sm, 0, t, 0)) {
+          for (i = 0;i < n; i++)
+            m[i] = 0;
+          return -1;
+        }
+        for (i = 0;i < n; i++)
+          m[i] = sm[i + 64];
+        return n;
+      }
+      var crypto_secretbox_KEYBYTES = 32, crypto_secretbox_NONCEBYTES = 24, crypto_secretbox_ZEROBYTES = 32, crypto_secretbox_BOXZEROBYTES = 16, crypto_scalarmult_BYTES = 32, crypto_scalarmult_SCALARBYTES = 32, crypto_box_PUBLICKEYBYTES = 32, crypto_box_SECRETKEYBYTES = 32, crypto_box_BEFORENMBYTES = 32, crypto_box_NONCEBYTES = crypto_secretbox_NONCEBYTES, crypto_box_ZEROBYTES = crypto_secretbox_ZEROBYTES, crypto_box_BOXZEROBYTES = crypto_secretbox_BOXZEROBYTES, crypto_sign_BYTES = 64, crypto_sign_PUBLICKEYBYTES = 32, crypto_sign_SECRETKEYBYTES = 64, crypto_sign_SEEDBYTES = 32, crypto_hash_BYTES = 64;
+      nacl.lowlevel = {
+        crypto_core_hsalsa20,
+        crypto_stream_xor,
+        crypto_stream,
+        crypto_stream_salsa20_xor,
+        crypto_stream_salsa20,
+        crypto_onetimeauth,
+        crypto_onetimeauth_verify,
+        crypto_verify_16,
+        crypto_verify_32,
+        crypto_secretbox,
+        crypto_secretbox_open,
+        crypto_scalarmult,
+        crypto_scalarmult_base,
+        crypto_box_beforenm,
+        crypto_box_afternm,
+        crypto_box,
+        crypto_box_open,
+        crypto_box_keypair,
+        crypto_hash,
+        crypto_sign,
+        crypto_sign_keypair,
+        crypto_sign_open,
+        crypto_secretbox_KEYBYTES,
+        crypto_secretbox_NONCEBYTES,
+        crypto_secretbox_ZEROBYTES,
+        crypto_secretbox_BOXZEROBYTES,
+        crypto_scalarmult_BYTES,
+        crypto_scalarmult_SCALARBYTES,
+        crypto_box_PUBLICKEYBYTES,
+        crypto_box_SECRETKEYBYTES,
+        crypto_box_BEFORENMBYTES,
+        crypto_box_NONCEBYTES,
+        crypto_box_ZEROBYTES,
+        crypto_box_BOXZEROBYTES,
+        crypto_sign_BYTES,
+        crypto_sign_PUBLICKEYBYTES,
+        crypto_sign_SECRETKEYBYTES,
+        crypto_sign_SEEDBYTES,
+        crypto_hash_BYTES,
+        gf,
+        D,
+        L,
+        pack25519,
+        unpack25519,
+        M,
+        A,
+        S,
+        Z,
+        pow2523,
+        add,
+        set25519,
+        modL,
+        scalarmult,
+        scalarbase
+      };
+      function checkLengths(k, n) {
+        if (k.length !== crypto_secretbox_KEYBYTES)
+          throw new Error("bad key size");
+        if (n.length !== crypto_secretbox_NONCEBYTES)
+          throw new Error("bad nonce size");
+      }
+      function checkBoxLengths(pk, sk) {
+        if (pk.length !== crypto_box_PUBLICKEYBYTES)
+          throw new Error("bad public key size");
+        if (sk.length !== crypto_box_SECRETKEYBYTES)
+          throw new Error("bad secret key size");
+      }
+      function checkArrayTypes() {
+        for (var i = 0;i < arguments.length; i++) {
+          if (!(arguments[i] instanceof Uint8Array))
+            throw new TypeError("unexpected type, use Uint8Array");
+        }
+      }
+      function cleanup(arr) {
+        for (var i = 0;i < arr.length; i++)
+          arr[i] = 0;
+      }
+      nacl.randomBytes = function(n) {
+        var b = new Uint8Array(n);
+        randombytes(b, n);
+        return b;
+      };
+      nacl.secretbox = function(msg, nonce, key) {
+        checkArrayTypes(msg, nonce, key);
+        checkLengths(key, nonce);
+        var m = new Uint8Array(crypto_secretbox_ZEROBYTES + msg.length);
+        var c = new Uint8Array(m.length);
+        for (var i = 0;i < msg.length; i++)
+          m[i + crypto_secretbox_ZEROBYTES] = msg[i];
+        crypto_secretbox(c, m, m.length, nonce, key);
+        return c.subarray(crypto_secretbox_BOXZEROBYTES);
+      };
+      nacl.secretbox.open = function(box, nonce, key) {
+        checkArrayTypes(box, nonce, key);
+        checkLengths(key, nonce);
+        var c = new Uint8Array(crypto_secretbox_BOXZEROBYTES + box.length);
+        var m = new Uint8Array(c.length);
+        for (var i = 0;i < box.length; i++)
+          c[i + crypto_secretbox_BOXZEROBYTES] = box[i];
+        if (c.length < 32)
+          return null;
+        if (crypto_secretbox_open(m, c, c.length, nonce, key) !== 0)
+          return null;
+        return m.subarray(crypto_secretbox_ZEROBYTES);
+      };
+      nacl.secretbox.keyLength = crypto_secretbox_KEYBYTES;
+      nacl.secretbox.nonceLength = crypto_secretbox_NONCEBYTES;
+      nacl.secretbox.overheadLength = crypto_secretbox_BOXZEROBYTES;
+      nacl.scalarMult = function(n, p) {
+        checkArrayTypes(n, p);
+        if (n.length !== crypto_scalarmult_SCALARBYTES)
+          throw new Error("bad n size");
+        if (p.length !== crypto_scalarmult_BYTES)
+          throw new Error("bad p size");
+        var q = new Uint8Array(crypto_scalarmult_BYTES);
+        crypto_scalarmult(q, n, p);
+        return q;
+      };
+      nacl.scalarMult.base = function(n) {
+        checkArrayTypes(n);
+        if (n.length !== crypto_scalarmult_SCALARBYTES)
+          throw new Error("bad n size");
+        var q = new Uint8Array(crypto_scalarmult_BYTES);
+        crypto_scalarmult_base(q, n);
+        return q;
+      };
+      nacl.scalarMult.scalarLength = crypto_scalarmult_SCALARBYTES;
+      nacl.scalarMult.groupElementLength = crypto_scalarmult_BYTES;
+      nacl.box = function(msg, nonce, publicKey, secretKey) {
+        var k = nacl.box.before(publicKey, secretKey);
+        return nacl.secretbox(msg, nonce, k);
+      };
+      nacl.box.before = function(publicKey, secretKey) {
+        checkArrayTypes(publicKey, secretKey);
+        checkBoxLengths(publicKey, secretKey);
+        var k = new Uint8Array(crypto_box_BEFORENMBYTES);
+        crypto_box_beforenm(k, publicKey, secretKey);
+        return k;
+      };
+      nacl.box.after = nacl.secretbox;
+      nacl.box.open = function(msg, nonce, publicKey, secretKey) {
+        var k = nacl.box.before(publicKey, secretKey);
+        return nacl.secretbox.open(msg, nonce, k);
+      };
+      nacl.box.open.after = nacl.secretbox.open;
+      nacl.box.keyPair = function() {
+        var pk = new Uint8Array(crypto_box_PUBLICKEYBYTES);
+        var sk = new Uint8Array(crypto_box_SECRETKEYBYTES);
+        crypto_box_keypair(pk, sk);
+        return { publicKey: pk, secretKey: sk };
+      };
+      nacl.box.keyPair.fromSecretKey = function(secretKey) {
+        checkArrayTypes(secretKey);
+        if (secretKey.length !== crypto_box_SECRETKEYBYTES)
+          throw new Error("bad secret key size");
+        var pk = new Uint8Array(crypto_box_PUBLICKEYBYTES);
+        crypto_scalarmult_base(pk, secretKey);
+        return { publicKey: pk, secretKey: new Uint8Array(secretKey) };
+      };
+      nacl.box.publicKeyLength = crypto_box_PUBLICKEYBYTES;
+      nacl.box.secretKeyLength = crypto_box_SECRETKEYBYTES;
+      nacl.box.sharedKeyLength = crypto_box_BEFORENMBYTES;
+      nacl.box.nonceLength = crypto_box_NONCEBYTES;
+      nacl.box.overheadLength = nacl.secretbox.overheadLength;
+      nacl.sign = function(msg, secretKey) {
+        checkArrayTypes(msg, secretKey);
+        if (secretKey.length !== crypto_sign_SECRETKEYBYTES)
+          throw new Error("bad secret key size");
+        var signedMsg = new Uint8Array(crypto_sign_BYTES + msg.length);
+        crypto_sign(signedMsg, msg, msg.length, secretKey);
+        return signedMsg;
+      };
+      nacl.sign.open = function(signedMsg, publicKey) {
+        checkArrayTypes(signedMsg, publicKey);
+        if (publicKey.length !== crypto_sign_PUBLICKEYBYTES)
+          throw new Error("bad public key size");
+        var tmp = new Uint8Array(signedMsg.length);
+        var mlen = crypto_sign_open(tmp, signedMsg, signedMsg.length, publicKey);
+        if (mlen < 0)
+          return null;
+        var m = new Uint8Array(mlen);
+        for (var i = 0;i < m.length; i++)
+          m[i] = tmp[i];
+        return m;
+      };
+      nacl.sign.detached = function(msg, secretKey) {
+        var signedMsg = nacl.sign(msg, secretKey);
+        var sig = new Uint8Array(crypto_sign_BYTES);
+        for (var i = 0;i < sig.length; i++)
+          sig[i] = signedMsg[i];
+        return sig;
+      };
+      nacl.sign.detached.verify = function(msg, sig, publicKey) {
+        checkArrayTypes(msg, sig, publicKey);
+        if (sig.length !== crypto_sign_BYTES)
+          throw new Error("bad signature size");
+        if (publicKey.length !== crypto_sign_PUBLICKEYBYTES)
+          throw new Error("bad public key size");
+        var sm = new Uint8Array(crypto_sign_BYTES + msg.length);
+        var m = new Uint8Array(crypto_sign_BYTES + msg.length);
+        var i;
+        for (i = 0;i < crypto_sign_BYTES; i++)
+          sm[i] = sig[i];
+        for (i = 0;i < msg.length; i++)
+          sm[i + crypto_sign_BYTES] = msg[i];
+        return crypto_sign_open(m, sm, sm.length, publicKey) >= 0;
+      };
+      nacl.sign.keyPair = function() {
+        var pk = new Uint8Array(crypto_sign_PUBLICKEYBYTES);
+        var sk = new Uint8Array(crypto_sign_SECRETKEYBYTES);
+        crypto_sign_keypair(pk, sk);
+        return { publicKey: pk, secretKey: sk };
+      };
+      nacl.sign.keyPair.fromSecretKey = function(secretKey) {
+        checkArrayTypes(secretKey);
+        if (secretKey.length !== crypto_sign_SECRETKEYBYTES)
+          throw new Error("bad secret key size");
+        var pk = new Uint8Array(crypto_sign_PUBLICKEYBYTES);
+        for (var i = 0;i < pk.length; i++)
+          pk[i] = secretKey[32 + i];
+        return { publicKey: pk, secretKey: new Uint8Array(secretKey) };
+      };
+      nacl.sign.keyPair.fromSeed = function(seed) {
+        checkArrayTypes(seed);
+        if (seed.length !== crypto_sign_SEEDBYTES)
+          throw new Error("bad seed size");
+        var pk = new Uint8Array(crypto_sign_PUBLICKEYBYTES);
+        var sk = new Uint8Array(crypto_sign_SECRETKEYBYTES);
+        for (var i = 0;i < 32; i++)
+          sk[i] = seed[i];
+        crypto_sign_keypair(pk, sk, true);
+        return { publicKey: pk, secretKey: sk };
+      };
+      nacl.sign.publicKeyLength = crypto_sign_PUBLICKEYBYTES;
+      nacl.sign.secretKeyLength = crypto_sign_SECRETKEYBYTES;
+      nacl.sign.seedLength = crypto_sign_SEEDBYTES;
+      nacl.sign.signatureLength = crypto_sign_BYTES;
+      nacl.hash = function(msg) {
+        checkArrayTypes(msg);
+        var h = new Uint8Array(crypto_hash_BYTES);
+        crypto_hash(h, msg, msg.length);
+        return h;
+      };
+      nacl.hash.hashLength = crypto_hash_BYTES;
+      nacl.verify = function(x, y) {
+        checkArrayTypes(x, y);
+        if (x.length === 0 || y.length === 0)
+          return false;
+        if (x.length !== y.length)
+          return false;
+        return vn(x, 0, y, 0, x.length) === 0 ? true : false;
+      };
+      nacl.setPRNG = function(fn) {
+        randombytes = fn;
+      };
+      (function() {
+        var crypto2 = typeof self !== "undefined" ? self.crypto || self.msCrypto : null;
+        if (crypto2 && crypto2.getRandomValues) {
+          var QUOTA = 65536;
+          nacl.setPRNG(function(x, n) {
+            var i, v = new Uint8Array(n);
+            for (i = 0;i < n; i += QUOTA) {
+              crypto2.getRandomValues(v.subarray(i, i + Math.min(n - i, QUOTA)));
+            }
+            for (i = 0;i < n; i++)
+              x[i] = v[i];
+            cleanup(v);
+          });
+        } else if (true) {
+          crypto2 = (init_crypto(), __toCommonJS(exports_crypto));
+          if (crypto2 && crypto2.randomBytes) {
+            nacl.setPRNG(function(x, n) {
+              var i, v = crypto2.randomBytes(n);
+              for (i = 0;i < n; i++)
+                x[i] = v[i];
+              cleanup(v);
+            });
+          }
+        }
+      })();
+    })(typeof module !== "undefined" && exports ? exports : self.nacl = self.nacl || {});
+  });
+
+  // modules/client-extension/userscript/src/version.ts
+  var CONNECT_VERSION = "0.6.38";
+
+  // modules/client-extension/userscript/src/operation.ts
+  class Operation {
+    progress;
+    expired;
+    now;
+    stage;
+    expiresAt;
+    closed = false;
+    stop;
+    aborted;
+    timer;
+    constructor(stage, budgetMs, progress, expired, now = () => Date.now()) {
+      this.progress = progress;
+      this.expired = expired;
+      this.now = now;
+      if (!Number.isFinite(budgetMs) || budgetMs <= 0)
+        throw new RangeError("The operation needs a finite positive budget.");
+      this.stage = stage;
+      this.expiresAt = this.now() + budgetMs;
+      this.aborted = new Promise((_resolve, reject) => {
+        this.stop = reject;
+      });
+      this.aborted.catch(() => {});
+      this.timer = this.expirationTimer();
+      this.progress(stage);
+    }
+    get deadline() {
+      return this.expiresAt;
+    }
+    resetBudget(budgetMs) {
+      this.assert();
+      if (!Number.isFinite(budgetMs) || budgetMs <= 0)
+        throw new RangeError("The operation needs a finite positive budget.");
+      this.expiresAt = this.now() + budgetMs;
+      clearTimeout(this.timer);
+      this.timer = this.expirationTimer();
+      return this.expiresAt;
+    }
+    expirationTimer() {
+      return setTimeout(() => {
+        if (this.closed)
+          return;
+        const stage = this.stage;
+        this.cancel(this.timeout());
+        this.expired(stage);
+      }, Math.max(1, this.deadline - this.now()));
+    }
+    timeout() {
+      return new Error(`${this.stage} timed out. Try Find accounts again.`);
+    }
+    assert() {
+      if (this.closed)
+        throw new Error("The operation was canceled.");
+      if (this.now() >= this.deadline)
+        throw this.timeout();
+    }
+    get remainingMs() {
+      this.assert();
+      return Math.max(1, this.deadline - this.now());
+    }
+    setStage(stage) {
+      this.assert();
+      this.stage = stage;
+      this.progress(stage);
+    }
+    async run(stage, work) {
+      this.setStage(stage);
+      const result = await Promise.race([Promise.resolve().then(() => {
+        this.assert();
+        return work();
+      }), this.aborted]);
+      this.assert();
+      return result;
+    }
+    cancel(reason = new Error("The operation was canceled.")) {
+      if (this.closed)
+        return;
+      this.closed = true;
+      clearTimeout(this.timer);
+      this.stop(reason);
+    }
+  }
+
+  // modules/client-extension/src/background/utils.ts
+  function toBase64(bytes) {
+    return btoa(String.fromCharCode(...bytes));
+  }
+  function fromBase64(str) {
+    return Uint8Array.from(atob(str), (ch) => ch.charCodeAt(0));
+  }
+  function utf8Bytes(text) {
+    const bytes = new TextEncoder().encode(text);
+    return bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  }
+  function randomBytes(byteLength) {
+    const bytes = new Uint8Array(byteLength);
+    crypto.getRandomValues(bytes);
+    return bytes;
+  }
+  function randomBase64(byteLength) {
+    return toBase64(randomBytes(byteLength));
+  }
+
+  // modules/client-extension/src/background/protocol/connect-protocol.ts
+  var import_tweetnacl = __toESM(require_nacl_fast(), 1);
+
+  // modules/client-extension/src/background/protocol/protocol-error.ts
+  class ProtocolError extends Error {
+    code;
+    constructor(message, code) {
+      super(message);
+      this.code = code;
+    }
+  }
+
+  // modules/client-extension/src/background/protocol/connect-protocol.ts
+  class ConnectProtocol {
+    _keySize = 24;
+    _clientId;
+    _runtime;
+    _transport;
+    _keys;
+    _keewebPublicKey;
+    _connectedAppName;
+    constructor(transport, runtime) {
+      this._transport = transport;
+      this._runtime = runtime;
+      this._clientId = randomBase64(this._keySize);
+      this._keys = import_tweetnacl.box.keyPair();
+    }
+    generateNonce() {
+      return randomBytes(this._keySize);
+    }
+    makeEncryptedRequest(payload) {
+      if (this._runtime.allowDebug !== false && (typeof window !== "undefined" && window.logDecryptedPayload || typeof self !== "undefined" && self.logDecryptedPayload)) {
+        console.log("Request payload", payload);
+      }
+      const json = JSON.stringify(payload);
+      const data = utf8Bytes(json);
+      const nonce = this.generateNonce();
+      if (!this._keewebPublicKey) {
+        throw new Error("KeeWeb public key is not set");
+      }
+      const encrypted = import_tweetnacl.box(data, nonce, this._keewebPublicKey, this._keys.secretKey);
+      return {
+        action: payload.action,
+        message: toBase64(encrypted),
+        nonce: toBase64(nonce),
+        clientID: this._clientId
+      };
+    }
+    static fieldFromBase64(base64, fieldName) {
+      if (!base64) {
+        throw new Error(`Empty value ${fieldName}: expected base64`);
+      }
+      try {
+        return fromBase64(base64);
+      } catch {
+        throw new Error(`Bad value ${fieldName}: failed to decode base64`);
+      }
+    }
+    decryptResponsePayload(request, response) {
+      if (!response.message) {
+        return;
+      }
+      ConnectProtocol.validateNonce(request.nonce, response.nonce);
+      const message = ConnectProtocol.fieldFromBase64(response.message, "message");
+      const nonce = ConnectProtocol.fieldFromBase64(response.nonce, "nonce");
+      if (!this._keewebPublicKey) {
+        throw new Error("KeeWeb public key is not set");
+      }
+      const data = import_tweetnacl.box.open(message, nonce, this._keewebPublicKey, this._keys.secretKey);
+      if (!data) {
+        throw new Error("Error decrypting data");
+      }
+      const json = new TextDecoder().decode(data);
+      const payload = JSON.parse(json);
+      if (this._runtime.allowDebug !== false && (typeof window !== "undefined" && window.logDecryptedPayload || typeof self !== "undefined" && self.logDecryptedPayload)) {
+        console.log("Response payload", payload);
+      }
+      if (!payload) {
+        throw new Error("Empty response payload");
+      }
+      if (payload.nonce !== response.nonce) {
+        throw new Error("Response nonce doesn't match");
+      }
+      return this.checkResponseError(payload);
+    }
+    static validateNonce(nonce, incrementedNonce) {
+      const nonceData = fromBase64(nonce);
+      let i = 0;
+      let c = 1;
+      for (;i < nonceData.length; ++i) {
+        c += nonceData[i];
+        nonceData[i] = c;
+        c >>= 8;
+      }
+      const expected = toBase64(nonceData);
+      if (expected !== incrementedNonce) {
+        throw new Error("Bad nonce in response");
+      }
+    }
+    async request(request) {
+      const response = await this._transport.request(request);
+      return this.checkResponseError(response);
+    }
+    checkResponseError(response) {
+      if (response.error) {
+        if (response.keeWebConnectError) {
+          const locErr = this._runtime.getMessage(response.keeWebConnectError);
+          throw new Error(locErr);
+        } else {
+          const locErr = this._runtime.getMessage("errorAppReturnedError");
+          if (response.errorCode) {
+            const errCodeStr = `[code=${response.errorCode}] `;
+            const resErr = `${errCodeStr}${response.error}`;
+            throw new ProtocolError(`${locErr}: ${resErr}`, response.errorCode);
+          } else {
+            throw new Error(`${locErr}: ${response.error}`);
+          }
+        }
+      }
+      return response;
+    }
+    get connectedAppName() {
+      return this._connectedAppName;
+    }
+    async ping() {
+      const request = { action: "ping", data: randomBase64(10) };
+      const response = await this.request(request);
+      if (response.data !== request.data) {
+        throw new Error("Ping data is different");
+      }
+    }
+    async changePublicKeys() {
+      const request = {
+        action: "change-public-keys",
+        extensionName: "KeeWeb Connect",
+        version: this._runtime.getVersion(),
+        publicKey: toBase64(this._keys.publicKey),
+        nonce: toBase64(this.generateNonce()),
+        clientID: this._clientId
+      };
+      const response = await this.request(request);
+      ConnectProtocol.validateNonce(request.nonce, response.nonce);
+      const publicKey = ConnectProtocol.fieldFromBase64(response.publicKey, "publicKey");
+      if (publicKey.length !== import_tweetnacl.box.publicKeyLength) {
+        throw new Error("Bad publicKey length: expected 32 bytes");
+      }
+      this._keewebPublicKey = publicKey;
+      this._connectedAppName = response.appName;
+    }
+    async encryptedCall(action, fields = {}) {
+      const request = this.makeEncryptedRequest({ action, ...fields });
+      const response = await this.request(request);
+      return this.decryptResponsePayload(request, response);
+    }
+    async pair(identity) {
+      if (!this._keewebPublicKey) {
+        throw new Error("KeeWeb public key is not set");
+      }
+      const signed = new Uint8Array([
+        ...utf8Bytes("kwx-pair-v1"),
+        ...this._keys.publicKey,
+        ...this._keewebPublicKey
+      ]);
+      const signature = import_tweetnacl.sign.detached(signed, identity.secretKey);
+      const payload = await this.encryptedCall("kwx-pair", {
+        identityKey: toBase64(identity.publicKey),
+        signature: toBase64(signature)
+      });
+      return !!payload.known;
+    }
+    features() {
+      return this.encryptedCall("kwx-features");
+    }
+    getEntries(url, query) {
+      return this.encryptedCall("kwx-get-entries", { url, query });
+    }
+    async getEntryFields(handle, fields) {
+      const payload = await this.encryptedCall("kwx-get-entry-fields", {
+        handle,
+        fields
+      });
+      return payload.values;
+    }
+  }
+
+  // modules/client-extension/userscript/src/message-utils.ts
+  var SESSION_TTL = 120000;
+  var uuid = () => crypto.randomUUID();
+  var object = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+  var isId = (value) => typeof value === "string" && /^[a-f0-9-]{36}$/.test(value);
+  var fromThisWindow = (event) => !!event.source && (event.source === window || event.source === event.currentTarget);
+
+  // modules/client-extension/userscript/src/app-bridge.ts
+  var ACTIONS = new Set(["ping", "change-public-keys", "kwx-pair", "kwx-features", "kwx-get-entries", "kwx-get-entry-fields"]);
+  var documentCapabilities = { receipts: false };
+  var appReceiptsSupported = () => documentCapabilities.receipts;
+  function watchAppLockState(changed) {
+    const origin = location.origin;
+    const receive = (event) => {
+      if (!event.isTrusted || !fromThisWindow(event) || event.origin !== origin || !object(event.data) || event.data.kwConnect !== "state")
+        return;
+      if (event.data.action === "database-locked")
+        changed(false);
+      else if (event.data.action === "database-unlocked")
+        changed(true);
+    };
+    addEventListener("message", receive);
+    window.postMessage({ kwConnect: "get-state" }, origin);
+    return () => removeEventListener("message", receive);
+  }
+
+  class AppBridge {
+    origin;
+    websiteOrigin;
+    capabilities;
+    live = true;
+    port = uuid();
+    pending;
+    completed;
+    onAttention = () => {};
+    onLocked = () => {};
+    constructor(origin = location.origin, websiteOrigin, capabilities = documentCapabilities) {
+      this.origin = origin;
+      this.websiteOrigin = websiteOrigin;
+      this.capabilities = capabilities;
+      addEventListener("message", this.receive);
+    }
+    receive = (event) => {
+      if (!event.isTrusted || !fromThisWindow(event) || event.origin !== this.origin || !object(event.data) || event.data.kwConnect !== "response" || event.data.kwConnection !== this.port)
+        return;
+      const response = event.data;
+      if (response.action === "attention-required") {
+        this.onAttention();
+        return;
+      }
+      if (response.action === "database-locked") {
+        this.onLocked();
+        this.reset("KeeWebX is locked.");
+        return;
+      }
+      if (response.action === "database-unlocked")
+        return;
+      const pending = this.pending;
+      if (!pending)
+        return;
+      if ((pending.receipted || response.kwRequest !== undefined) && (response.kwRequest !== pending.id || response.kwAttempt !== pending.attempt))
+        return;
+      const matches = pending.request.action === "ping" ? response.data === pending.request.data || response.action === "ping" : response.action === pending.request.action;
+      if (!matches)
+        return;
+      if (Date.now() >= pending.deadline) {
+        this.reset("The KeeWebX request expired.");
+        return;
+      }
+      this.pending = undefined;
+      clearTimeout(pending.timer);
+      clearInterval(pending.retry);
+      if (response.kwReceipt === 1 && response.kwRequest === pending.id)
+        this.capabilities.receipts = true;
+      if (response.kwReceipt === 1 && response.kwRequest === pending.id) {
+        this.completed = { request: JSON.stringify(pending.request), payload: pending.payload, deadline: pending.deadline };
+      }
+      const { kwConnect, kwConnection, kwRequest, kwAttempt, kwReceipt, ...wire } = response;
+      pending.resolve(wire);
+    };
+    request(request, deadline = Date.now() + 65000) {
+      return this.send(request, deadline);
+    }
+    replay(request, deadline) {
+      const saved = this.completed;
+      if (!this.capabilities.receipts || !saved || saved.deadline !== deadline || saved.request !== JSON.stringify(request)) {
+        return Promise.reject(new Error("The App request receipt is no longer available. Find accounts again."));
+      }
+      return this.send(request, deadline, { ...saved.payload, kwAttempt: uuid() });
+    }
+    send(request, deadline, previous) {
+      if (!this.live)
+        return Promise.reject(new Error("The connection is closed."));
+      if (!object(request) || !ACTIONS.has(request.action) || JSON.stringify(request).length > 262144)
+        return Promise.reject(new Error("Unsupported Connect request."));
+      if (this.pending)
+        return Promise.reject(new Error("KeeWebX is processing another request."));
+      if (deadline <= Date.now())
+        return Promise.reject(new Error("The request expired."));
+      return new Promise((resolve, reject) => {
+        const id = previous ? String(previous.kwRequest) : uuid();
+        const attempt = previous ? String(previous.kwAttempt) : uuid();
+        const snapshot = { ...request };
+        const payload = previous ?? { ...snapshot, kwConnect: "request", kwConnection: this.port, kwWebsiteOrigin: this.websiteOrigin, kwRequest: id, kwAttempt: attempt, kwDeadline: deadline };
+        const pending = {
+          id,
+          attempt,
+          request: snapshot,
+          payload,
+          deadline,
+          resolve,
+          reject,
+          receipted: this.capabilities.receipts,
+          timer: undefined
+        };
+        pending.timer = setTimeout(() => {
+          if (this.pending === pending)
+            this.reset("The KeeWebX Connect request timed out.");
+        }, deadline - Date.now());
+        this.pending = pending;
+        if (pending.receipted || snapshot.action === "ping")
+          pending.retry = setInterval(() => {
+            if (this.pending !== pending || !this.live || Date.now() >= pending.deadline) {
+              clearInterval(pending.retry);
+              return;
+            }
+            try {
+              window.postMessage(pending.payload, this.origin);
+            } catch {
+              this.reset("The App connection could not send this request.");
+            }
+          }, 750);
+        try {
+          window.postMessage(payload, this.origin);
+        } catch (error) {
+          this.pending = undefined;
+          clearTimeout(pending.timer);
+          clearInterval(pending.retry);
+          reject(error instanceof Error ? error : new Error("The App connection could not send this request."));
+        }
+      });
+    }
+    reset(reason = "The connection was reset.") {
+      if (!this.live)
+        return;
+      const port = this.port;
+      this.completed = undefined;
+      this.port = uuid();
+      const pending = this.pending;
+      this.pending = undefined;
+      if (pending) {
+        clearTimeout(pending.timer);
+        clearInterval(pending.retry);
+        pending.reject(new Error(reason));
+      }
+      try {
+        window.postMessage({ kwConnect: "disconnected", kwConnection: port }, this.origin);
+      } catch {}
+    }
+    dispose() {
+      this.reset();
+      this.live = false;
+      removeEventListener("message", this.receive);
+    }
+  }
+
+  // modules/client-extension/userscript/src/route-lock.ts
+  var lockWorker = `
     self.onmessage = ({ data: name }) => {
         self.onmessage = null;
         navigator.locks.request(name, { mode: 'exclusive' }, () =>
@@ -78,7 +2911,3906 @@ SOFTWARE.
             })
         ).then(() => self.close(), () => self.postMessage('failed'));
     };
-`],{type:"text/javascript"})),J;try{let H=new Worker(X);J=H,await new Promise((F,z)=>{let U=()=>z(Error("The selection lock is unavailable."));H.onerror=H.onmessageerror=U,H.onmessage=(Y)=>Y.data==="held"?F():U(),H.postMessage(w)});try{await $()}finally{H.postMessage("release"),J=void 0}}finally{J?.terminate(),URL.revokeObjectURL(X)}}function _0(w,$,X=!1){if(!X&&GM.info?.scriptHandler==="Violentmonkey"&&typeof GM_addValueChangeListener==="function"&&typeof GM_removeValueChangeListener==="function"){let Y=[],V=()=>{for(let I of Y.splice(0))try{GM_removeValueChangeListener(I)}catch{}};try{for(let I of w)Y.push(GM_addValueChangeListener(I,(C,f,M,j)=>{if(j)$()}));return V}catch{V()}}let J=GM.info?.script?.filename;if(GM.info?.scriptHandler!=="Userscripts"||!J)return()=>{};let H=globalThis,F=H.browser?.storage?.onChanged??H.chrome?.storage?.onChanged;if(!F?.addListener||!F.removeListener)return()=>{};let z=w.map((Y)=>`${J}---${Y}`),U=(Y,V)=>{if(V==="local"&&Object.keys(Y).some((I)=>z.some((C)=>X?I.startsWith(C):I===C)))$()};try{F.addListener(U)}catch{return()=>{}}return()=>{try{F.removeListener(U)}catch{}}}function YG(w,$,X){let J=GM.info?.script?.filename;if(GM.info?.scriptHandler!=="Userscripts"||!J)return()=>{};let H=globalThis,F=H.browser?.storage?.onChanged??H.chrome?.storage?.onChanged;if(!F?.addListener||!F.removeListener)return()=>{};let z=`${J}---${w}`,U=(Y,V)=>{let I=Y[z],C=$();if(V==="local"&&C.revision!==void 0&&I?.oldValue?.host===C.host&&I.oldValue.authorizationRevision===C.revision&&I.newValue?.host!==C.host)X()};try{F.addListener(U)}catch{return()=>{}}return()=>{try{F.removeListener(U)}catch{}}}var GX=L$(e0(),1);var IG=(w)=>j0(JSON.stringify(["keewebx-connect-port-ready-v1",w.appBoot,w.connectionId,w.endpoint,w.siteOrigin]));function PG(w,$){return Sw(GX.sign.detached(IG(w),$))}function DG(w,$,X){if(typeof $!=="string"||$.length!==88)return!1;try{return GX.sign.detached.verify(IG(w),X0($),X0(X))}catch{return!1}}var JX=new Set;function t(w){for(let $ of JX)try{$(w)}catch{}}function BG(w){return JX.add(w),()=>{JX.delete(w)}}var tJ=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;var eJ=["locked","authorized","authorizing","selected","live","direct","hasSession","hasPort","online","visible","persisted"],MG={layer:["userscript","app","website","worker"],state:["Initializing","ReadyToConnect","Connecting","Connected","Error"],action:["open","authorize","revoke","lookup","probe","save","close","panel-open","panel-close","config","accounts","escape","anchor-lost","select-account","preference"],stage:["connect","access","lookup","fields","fill","test","authorize","restore"],event:["receiver-ready","discovery","discovery-reply","discovery-timeout","handoff","port-ready","hello-received","hello-replied","wire-received","wire-replied","wire-error","receipt","suppressed","unavailable","discovery-received","discovery-sent","discovery-rejected","port-received","port-rejected","rpc-sent","rpc-received","rpc-accepted","rpc-rejected","runtime-duplicate","relay-opened","relay-ready","relay-error","mailbox-start","mailbox-notified","mailbox-signal","mailbox-signal-read","mailbox-read-failed","mailbox-request","mailbox-reply","mailbox-preferred","port-message","port-posted","port-closed","page-focus","page-blur","page-show","page-hide","page-interaction"],reason:["timeout","locked","canceled","unavailable","changed","other"],relayCode:["invalid","busy","worker-unavailable","relay-closed","helper-unavailable","noapp","address","disabled","refreshed","unreachable","app-timeout","timeout","expired","inactive"],detail:["wrong-source","wrong-address","wrong-host","wrong-origin","wrong-generation","wrong-port","wrong-shape","bad-signature","no-pending","expired","closed","not-selected","duplicate-runtime","legacy","matched","inactive","missing-key","handler-error","decode-error"]};function wQ(w){if(!w||typeof w!=="object")return;try{let $=Object.getPrototypeOf(w);if($===Object.prototype||$===null)return w}catch{}}function Y$(w,$){try{let X=Object.getOwnPropertyDescriptor(w,$);return X&&"value"in X?X.value:void 0}catch{return}}function l0(w){let $={},X=wQ(w);if(!X)return $;for(let J of eJ){let H=Y$(X,J);if(typeof H==="boolean")$[J]=H}for(let J of["traceId","portId"]){let H=Y$(X,J);if(typeof H==="string"&&H.length===36&&tJ.test(H))$[J]=H}for(let J of["elapsedMs","pending","ports","authorization","runtimeCount","dispatchAt","sentAt"]){let H=Y$(X,J),F=J==="dispatchAt"||J==="sentAt"?8640000000000000:J==="elapsedMs"?3600000:J==="runtimeCount"?32:1e4;if(typeof H==="number"&&Number.isFinite(H)&&H>=0&&H<=F&&(J==="elapsedMs"||Number.isInteger(H)))$[J]=H}for(let J of Object.keys(MG)){let H=Y$(X,J);if(typeof H==="string"&&MG[J].includes(H))$[J]=H}return $}var Tw="keewebx-connect-port-v1",I$=600000,P$=25000;class p0 extends Error{}var KG=(w)=>{if(typeof w!=="string")return!1;try{let $=new URL(w);return $.protocol==="https:"&&$.origin===w}catch{return!1}},AG=(w)=>{try{return Iw(w)&&JSON.stringify(w).length<=300000}catch{return!1}},P0=(w)=>typeof w==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(w)?w:void 0,xw=(w,$,X,J)=>{t({event:w,detail:X,runtimeCount:J,...Iw($)?{traceId:P0($.traceId),portId:P0($.connectionId)}:{}})};class HX{endpoint;route;port;helper;id;nonce;sent=!1;ready=!1;verifiedReady=!1;verifiedReply=!1;consecutiveTimeouts=0;lastSeen=0;promise;openingFailure;resolve;reject;timer;transfer;closingRequested=!1;setupDeadline=0;listeners=new Set;closed=new Set;onGrantEnded=()=>{};generation=0;href=location.href;constructor(w){this.endpoint=w;addEventListener("message",this.receive)}get connectionId(){return this.port?this.id:void 0}get authenticatedReady(){return this.ready&&this.verifiedReady&&this.href===location.href}get hasVerifiedReply(){return this.verifiedReply&&this.href===location.href}configure(w){if(this.route&&(w.host!==this.route.host||w.publicKey!==this.route.publicKey))this.reset("The selected KeeWebX App changed. Reconnect.");this.route=w}open(w=!1){if(this.href!==location.href)this.reset("The website navigated."),this.href=location.href;if(!this.route||this.route.messagePort!==1)throw Error("Authorize the updated Connect script in your existing KeeWebX tab first.");if(w||this.ready&&Date.now()-this.lastSeen>I$)this.reset("The idle connection expired.");if(this.ready||this.promise)return;this.openingFailure=void 0;let $=new MessageChannel;this.port=$.port1,this.transfer=$.port2,this.id=Rw(),this.nonce=Rw(),this.sent=!1,this.closingRequested=!1,this.promise=new Promise((z,U)=>{this.resolve=z,this.reject=U}),this.promise.catch(()=>{});let X=this.port,J=this.generation;this.setupDeadline=Date.now()+P$;let H=(z)=>{xw("discovery-timeout",{connectionId:this.id},"expired"),this.failSetup(new p0(z))};X.onmessage=(z)=>{if(this.port!==X||J!==this.generation){xw("port-rejected",z.data,"wrong-generation");return}if(!AG(z.data)||z.data.marker!==Tw){xw("port-rejected",z.data,"wrong-shape");return}let U=z.data;if(xw("port-received",U),!this.ready&&Date.now()>=this.setupDeadline){H("The connection attempt expired. Return to the existing KeeWebX App, then reconnect.");return}if(U.kind==="error"){let V=typeof U.message==="string"?U.message:"The original App could not receive the connection.";if(!this.ready&&this.relayError(U))return;this.failSetup(Error(V));return}let Y=U.connectionId!==this.id?"wrong-port":U.appBoot!==this.route?.host?"wrong-host":U.endpoint!==this.endpoint.href?"wrong-address":U.siteOrigin!==location.origin?"wrong-origin":void 0;if(Y){xw("port-rejected",U,Y);return}if(U.kind==="ready"&&!this.ready){let V=DG(U,U.proof,this.route.publicKey);if(!V&&(this.route?.readyProof===1||U.proof!==void 0)){xw("port-rejected",U,"bad-signature"),this.reset("The App port signature could not be verified. Reconnect to your original App.");return}if(xw("port-ready",U,V?"matched":"legacy"),this.ready=!0,this.verifiedReady=V,this.lastSeen=Date.now(),clearTimeout(this.timer),V)this.confirm();this.resolve?.(),this.resolve=this.reject=void 0}else if(U.kind==="reply"&&this.ready){this.lastSeen=Date.now();for(let V of this.listeners)V(U.value)}else if(U.kind==="closed"){if(U.reason==="authorization-ended")this.onGrantEnded();this.reset("KeeWebX disconnected this port. Reconnect to the existing App.")}},X.onmessageerror=()=>{if(this.port===X)this.reset("The connection could not decode a reply. Reconnect.")},X.start();let F=new URL("connect-port/relay.html",this.endpoint);if(F.searchParams.set("site",location.origin),F.searchParams.set("nonce",this.nonce),F.searchParams.set("endpoint",this.endpoint.href),this.helper=window.open(F.href,Tw+":"+this.id)||void 0,!this.helper){this.failSetup(Error("Safari blocked the temporary connection page. Allow pop-ups and retry."));return}xw("relay-opened",{connectionId:this.id}),this.timer=setTimeout(()=>{if(this.port===X&&!this.ready)H("The original KeeWebX App did not reply. Visit that tab, then reconnect.")},Math.max(0,this.setupDeadline-Date.now()))}failSetup(w){let $=!this.ready;if(this.reset(w),$)this.openingFailure=w}relayError(w){let $=w.code==="worker-unavailable"||w.code==="timeout";if(w.nonce!==this.nonce||this.id!==w.connectionId&&!($&&w.connectionId==="")||typeof w.code!=="string"||typeof w.message!=="string"||w.message.length>2048)return!1;let X=$||w.code==="app-timeout"||w.code==="helper-unavailable";if(t({event:"relay-error",portId:this.id,...l0({relayCode:w.code}),reason:w.code==="app-timeout"||w.code==="timeout"?"timeout":"unavailable"}),w.code==="app-timeout")xw("discovery-timeout",w);return this.failSetup(X?new p0(w.message):Error(w.message)),!0}receive=(w)=>{if(!w.isTrusted||!this.helper||w.source!==this.helper||w.origin!==this.endpoint.origin||!Iw(w.data)||w.ports.length||w.data.marker!==Tw||w.data.nonce!==this.nonce)return;if(w.data.kind==="error"&&!this.ready){this.relayError(w.data);return}if(w.data.kind!=="relay-ready"||w.data.endpoint!==this.endpoint.href||this.sent||!this.transfer||!this.route)return;xw("relay-ready",{connectionId:this.id}),this.sent=!0;let $=w.data.appReceipt==="broadcast-v1"?{publicKey:this.route.publicKey,deadline:String(this.setupDeadline)}:{};try{this.helper.postMessage({marker:Tw,kind:"attach",nonce:this.nonce,appBoot:this.route.host,connectionId:this.id,endpoint:this.endpoint.href,siteOrigin:location.origin,...$},this.endpoint.origin,[this.transfer]),this.transfer=void 0}catch{this.failSetup(new p0("The temporary connection page could not receive its port. Reconnect."))}};async connect(){if(!this.promise)throw this.openingFailure??Error("Select Find accounts or Test connection again to reconnect to the existing App.");if(await this.promise,!this.ready||!this.port||this.href!==location.href)throw Error("The website connection changed. Reconnect.");return this.generation}confirm(){if(!this.ready||!this.helper)return;let w=this.helper;try{if(w.closed){this.helper=void 0;return}}catch{}if(!this.closingRequested){this.closingRequested=!0;try{w.postMessage({marker:Tw,kind:"relay-complete",nonce:this.nonce,connectionId:this.id,endpoint:this.endpoint.href},this.endpoint.origin)}catch{}try{w.close()}catch{}}try{if(w.closed&&this.helper===w)this.helper=void 0}catch{}}assert(w){if(!this.ready||!this.port||w!==this.generation||this.href!==location.href)throw Error("The website port is no longer connected. Reconnect to the existing App.")}requestTimedOut(w){if(w!==this.generation)return;if(!this.authenticatedReady||++this.consecutiveTimeouts>=2)this.reset("The KeeWebX port timed out. Reconnect to the original App.")}acknowledge(w){this.assert(w),this.verifiedReply=!0,this.consecutiveTimeouts=0}send(w){this.assert(this.generation),this.lastSeen=Date.now();try{this.port.postMessage({marker:Tw,kind:"request",connectionId:this.id,value:w}),t({event:"port-posted",portId:this.id,traceId:Iw(w)&&Iw(w.packet)?P0(w.packet.id):void 0})}catch($){throw this.reset("The website port could not send a request. Reconnect."),$}}subscribe(w,$){if(this.listeners.add(w),$)this.closed.add($);return()=>{if(this.listeners.delete(w),$)this.closed.delete($)}}reset(w="The website connection closed."){let $=typeof w==="string"?Error(w):w;if(this.openingFailure=void 0,this.port)xw("port-rejected",{connectionId:this.id},"closed");if(this.generation++,clearTimeout(this.timer),this.helper)if(this.closingRequested)try{this.helper.postMessage({marker:Tw,kind:"relay-complete",nonce:this.nonce,connectionId:this.id,endpoint:this.endpoint.href},this.endpoint.origin)}catch{}else{try{this.helper.postMessage({marker:Tw,kind:"relay-cancel",nonce:this.nonce,connectionId:this.id,endpoint:this.endpoint.href},this.endpoint.origin)}catch{}try{this.helper.close()}catch{}}this.helper=void 0;try{this.port?.postMessage({marker:Tw,kind:"close",connectionId:this.id})}catch{}this.port?.close(),this.transfer?.close(),this.port=this.transfer=void 0,this.ready=!1,this.verifiedReady=!1,this.verifiedReply=!1,this.consecutiveTimeouts=0,this.sent=!1,this.promise=void 0;for(let X of[...this.closed])X($.message);this.reject?.($),this.resolve=this.reject=void 0}dispose(){this.reset(),this.listeners.clear(),this.closed.clear(),removeEventListener("message",this.receive)}}var QX=Symbol.for(Tw+":app-receivers");class qG{container;receivers=new Set;constructor(w){this.container=w;w.addEventListener("message",this.receive)}get size(){return Math.min(32,this.receivers.size)}add(w){if(this.receivers.add(w),this.receivers.size>1)xw("runtime-duplicate",void 0,"duplicate-runtime",this.size);return()=>{if(this.receivers.delete(w),!this.receivers.size){if(this.container.removeEventListener("message",this.receive),this.container[QX]===this)delete this.container[QX]}}}receive=(w)=>{let $=Date.now(),X=performance.now(),J=w.data;if(!Iw(J)||J.marker!==Tw||!["find-app","attach-port"].includes(J.kind))return;let H=J.kind==="find-app"?"discovery-received":"port-received",F=J.kind==="find-app"?"discovery-rejected":"port-rejected";t({event:H,traceId:P0(J.traceId),portId:P0(J.connectionId),runtimeCount:this.size,dispatchAt:$,...l0({sentAt:J.sentAt}),elapsedMs:Math.max(0,performance.now()-X)});let z;try{z=w.source?.scriptURL}catch{}let U=[...this.receivers].filter((I)=>I.workerURL===z);if(!U.length){xw(F,J,"wrong-source",this.size);return}if(w.ports.length!==1){xw(F,J,"wrong-port",this.size);return}let V=U.find((I)=>I.host()===J.appBoot)??(J.kind==="find-app"?U.find((I)=>I.endpoint===J.endpoint)??U[0]:void 0);if(!V){xw(F,J,"wrong-host",this.size);return}V.receive(w)}}class WX{endpoint;snapshot;request;released;diagnostic;admit;prove;ports=new Map;probes=new Map;coordinator;unregister;idleTimer;disposed=!1;constructor(w,$,X,J,H=()=>{},F=()=>this.snapshot().active,z){this.endpoint=w;this.snapshot=$;this.request=X;this.released=J;this.diagnostic=H;this.admit=F;this.prove=z;let U=navigator.serviceWorker;this.coordinator=U[QX]??=new qG(U),this.unregister=this.coordinator.add({host:()=>this.snapshot().host,endpoint:w.href,workerURL:new URL("connect-port/worker.js",w).href,receive:this.receive}),navigator.serviceWorker.startMessages?.(),this.diagnostic("Direct receiver registered"),this.idleTimer=setInterval(()=>{for(let[Y,V]of this.ports)if(Date.now()-V.lastSeen>I$)this.remove(Y)},30000)}get runtimeCount(){return this.coordinator.size}get portCount(){return this.ports.size}closeProbe(w){clearTimeout(this.probes.get(w)),this.probes.delete(w),w.onmessage=null,w.close()}remove(w,$="expired"){let X=this.ports.get(w);if(!X)return;t({event:"port-closed",portId:w,reason:$==="expired"?"timeout":$==="authorization-ended"||$==="replaced"?"changed":$==="peer-closed"?"canceled":"unavailable"}),clearTimeout(X.setupTimer);try{X.port.postMessage({marker:Tw,kind:"closed",connectionId:w,appBoot:this.snapshot().host,endpoint:this.endpoint.href,siteOrigin:X.origin,reason:$})}catch{}X.port.close(),this.ports.delete(w),this.released(w)}receive=(w)=>{if(this.disposed)return;let $=w.data;if(!Iw($)||$.marker!==Tw)return;let X=!1;try{X=!!w.source&&w.source.scriptURL===new URL("connect-port/worker.js",this.endpoint).href}catch{}let J=$.endpoint===this.endpoint.href;if(this.diagnostic(`${$.kind==="find-app"?"Discovery":"Handoff"}: worker=${X?"match":"rejected"}; address=${J?"match":"different"}; ports=${w.ports.length}; trusted=${w.isTrusted}`),!X||w.ports.length!==1)return;let H=w.ports[0],F=this.snapshot();if($.kind==="attach-port"&&$.appBoot!==F.host)return;if($.kind==="attach-port"&&$.handoffDeadline!==void 0&&(!Number.isFinite($.handoffDeadline)||$.handoffDeadline<=Date.now()||$.handoffDeadline>Date.now()+P$)){xw("port-rejected",$,"expired",this.runtimeCount),H.postMessage({marker:Tw,kind:"error",code:"expired",message:"The connection attempt expired. Reconnect from the website."}),H.close();return}if($.kind==="find-app"){let M={marker:Tw,kind:J&&F.active&&$.appBoot===F.host?"app-ready":"app-state",appBoot:F.host,endpoint:$.endpoint,state:!J?"address-mismatch":F.active?"enabled":"disabled",receiverVersion:I0,...P0($.traceId)?{traceId:$.traceId}:{}};try{H.postMessage(M)}catch{}if($.replyViaWorker===!0&&M.traceId)try{w.source.postMessage(M)}catch{}xw("discovery-sent",$,!J?"wrong-address":$.appBoot!==F.host?"wrong-host":"matched",this.runtimeCount),this.diagnostic(`Discovery reply posted: ${F.active?"enabled":"disabled"}; selected=${$.appBoot===F.host?"match":"changed"}`),this.probes.set(H,setTimeout(()=>this.closeProbe(H),1e4)),H.onmessage=(j)=>{if(j.data?.marker===Tw&&j.data.kind==="probe-done"){let m=["ready","refreshed","disabled","address-mismatch","timeout","unreachable"].includes(j.data.state)?j.data.state:"received";this.diagnostic("Discovery worker result: "+m)}this.closeProbe(H)},H.start();return}if($.kind!=="attach-port"||!J||!cw($.connectionId)||!KG($.siteOrigin)){xw("port-rejected",$,!J?"wrong-address":!KG($.siteOrigin)?"wrong-origin":"wrong-shape",this.runtimeCount),H.close();return}if(!F.active){xw("port-rejected",$,"not-selected",this.runtimeCount),H.postMessage({marker:Tw,kind:"error",code:"disabled",message:"Connect is disabled in this KeeWebX App. Unlock it and authorize Connect, then retry."}),H.close();return}if(this.diagnostic("Handoff received; validating selected App grant"),!this.admit()){xw("port-rejected",$,"not-selected",this.runtimeCount),this.diagnostic("Handoff rejected: selected App grant unavailable"),H.postMessage({marker:Tw,kind:"error",code:"inactive",message:"The selected App grant is unavailable. Select this tab again in Connect."}),H.close();return}let z={marker:Tw,kind:"ready",connectionId:$.connectionId,appBoot:F.host,endpoint:this.endpoint.href,siteOrigin:$.siteOrigin},U;try{U=this.prove?.(z)}catch{xw("port-rejected",$,"bad-signature",this.runtimeCount),this.diagnostic("Handoff rejected: port signing failed"),H.postMessage({marker:Tw,kind:"error",message:"The App could not authenticate this port. Reconnect."}),H.close();return}for(let[M,j]of this.ports)if(Date.now()-j.lastSeen>I$)this.remove(M);if(this.ports.size>=32){H.postMessage({marker:Tw,kind:"error",message:"Too many website connections. Close an old website and retry."}),H.close();return}let{connectionId:Y,siteOrigin:V}=$;this.remove(Y,"replaced");let I={port:H,origin:V,lastSeen:Date.now(),setupDeadline:Date.now()+P$,setupTimer:void 0};this.ports.set(Y,I),I.setupTimer=setTimeout(()=>{if(this.ports.get(Y)===I)this.remove(Y)},P$);let C=(M)=>{let j=Iw(M)&&Iw(M.packet)?P0(M.packet.id):void 0;if(this.ports.get(Y)===I&&this.snapshot().active){if(I.setupTimer!==void 0&&Date.now()>=I.setupDeadline){this.remove(Y);return}clearTimeout(I.setupTimer),I.setupTimer=void 0,I.lastSeen=Date.now(),H.postMessage({marker:Tw,kind:"reply",connectionId:Y,appBoot:F.host,endpoint:this.endpoint.href,siteOrigin:V,value:M}),t({event:"port-posted",portId:Y,traceId:j})}else t({event:"port-rejected",portId:Y,traceId:j,detail:this.ports.get(Y)!==I?"wrong-generation":"inactive"})};H.onmessage=(M)=>{let j=M.data,m=Iw(j)&&Iw(j.value)&&Iw(j.value.packet)?P0(j.value.packet.id):void 0;t({event:"port-message",portId:Y,traceId:m});let h=this.ports.get(Y)!==I?"wrong-generation":!AG(j)||j.marker!==Tw?"wrong-shape":j.connectionId!==Y?"wrong-port":void 0;if(h){t({event:"port-rejected",portId:Y,traceId:m,detail:h});return}if(I.setupTimer!==void 0&&Date.now()>=I.setupDeadline){this.remove(Y);return}if(!this.snapshot().active){this.remove(Y,"inactive");return}if(Date.now()-I.lastSeen>I$){this.remove(Y);return}if(j.kind==="close"){this.remove(Y,"peer-closed");return}if(I.lastSeen=Date.now(),j.kind==="request")this.request(j.value,C,V,Y).catch(()=>{t({event:"rpc-rejected",portId:Y,traceId:m,detail:"handler-error"}),this.remove(Y,"handler-error")})},H.onmessageerror=()=>{t({event:"port-rejected",portId:Y,detail:"decode-error"}),this.remove(Y,"decode-error")},H.start();let f={...z,...U?{proof:U}:{}};if(H.postMessage(f),U&&$.handoffDeadline!==void 0){let M;try{M=new BroadcastChannel(`${Tw}:ready:${Y}`),M.postMessage(f)}catch{}finally{M?.close()}}xw("port-ready",$,U?"matched":"legacy",this.runtimeCount),this.diagnostic(U?"Authenticated port ready posted":"Legacy port ready posted")};clear(){for(let w of[...this.ports.keys()])this.remove(w,"authorization-ended")}dispose(){if(this.disposed)return;this.disposed=!0,this.unregister(),clearInterval(this.idleTimer);for(let w of this.probes.keys())this.closeProbe(w);this.clear()}}class ZX{now;latest;constructor(w=()=>Date.now()){this.now=w}remember(w,$){if(this.clear(),Number.isFinite(w.deadline)&&w.deadline>this.now())this.latest={binding:{...w},reply:$}}read(w){let $=this.latest;if(!$)return;if($.binding.deadline<=this.now()){this.clear();return}let X=$.binding;if(X.request===w.request&&X.port===w.port&&X.authorization===w.authorization&&X.key===w.key&&X.deadline===w.deadline)return $.reply}clear(){this.latest=void 0}}var YX=L$(e0(),1);var D$=L$(e0(),1);var fG="keewebx-userscript-connect-identity-v1";async function x0(w=!1){let $=await GM.getValue(fG);if($){if(typeof $.publicKey!=="string"||typeof $.secretKey!=="string")throw Error("The userscript identity is invalid. Initialize it again in KeeWebX.");let J=X0($.secretKey);if(J.length!==D$.sign.secretKeyLength)throw Error("The userscript identity key is invalid.");let H=D$.sign.keyPair.fromSecretKey(J);if(Sw(H.publicKey)!==$.publicKey)throw Error("The userscript identity data is inconsistent.");return H}if(!w)throw Error("Open your KeeWebX tab, unlock a vault and tap the floating KeeWebX icon → Authorize Connect.");let X=D$.sign.keyPair();return await GM.setValue(fG,{publicKey:Sw(X.publicKey),secretKey:Sw(X.secretKey)}),X}var D0="keewebx-connect-relay-setup-v1",$Q=8000,XQ=(w)=>/^https:\/\/[^/]+$/.test(w);class FX{linked;waiting;options;peer;origin;pending;timer;constructor(w,$,X=()=>{},J={}){this.linked=$;this.waiting=X;this.options=J;this.peer=w,addEventListener("message",this.receive)}expect(w,$){this.pause(),this.peer=w,this.origin=$,this.challenge(w,$)}restart(){if(this.options.followOpener&&window.opener)this.peer=window.opener;if(this.peer&&!this.peer.closed)this.challenge(this.peer,this.options.followOpener?void 0:this.origin)}recover(){if(this.options.followOpener&&window.opener&&window.opener!==this.peer){this.restart();return}if(this.pending&&Date.now()<this.pending.deadline)this.send();else this.restart()}challenge(w,$){this.pause(),this.pending={peer:w,origin:$,nonce:crypto.randomUUID(),deadline:Date.now()+$Q},this.waiting(!1),this.send(),this.timer=setInterval(()=>this.send(),400)}send(){let w=this.pending;if(!w)return;if(Date.now()>=w.deadline||w.peer.closed){this.pause(),this.waiting(!0);return}w.peer.postMessage({marker:D0,kind:"ready",nonce:w.nonce,routingId:this.options.routingId,endpoint:this.options.endpoint},w.origin||"*")}receive=(w)=>{if(!w.isTrusted||!w.source||N0(w)||!XQ(w.origin)||w.data?.marker!==D0||w.data.routingId!==this.options.routingId||w.data.endpoint!==this.options.endpoint)return;let $=w.source;if(w.data.kind==="reconnect"){if(this.origin?w.origin!==this.origin&&!(this.options.followOpener&&$===this.peer):$!==this.peer)return;let J=this.pending;if(J&&J.peer===$&&J.origin===w.origin&&Date.now()<J.deadline)this.send();else this.challenge($,w.origin);return}let X=this.pending;if(w.data.kind!=="site"||!X||$!==X.peer||X.origin&&X.origin!==w.origin||w.data.nonce!==X.nonce)return;if(Date.now()>=X.deadline){this.challenge($,w.origin);return}this.pause(),this.pending=void 0,this.peer=$,this.origin=w.origin,this.linked($,w.origin)};pause(){clearInterval(this.timer),this.timer=void 0}dispose(){this.pause(),this.pending=void 0,removeEventListener("message",this.receive)}}var B$="keewebx-connect-mailbox-v1:",NX="keewebx-connect-mailbox-wake-v1",GQ=1500,X$=(w,$,X)=>`${B$}${w}:${$}:${X}`,B0=(w)=>{Promise.resolve().then(()=>GM.deleteValue(w)).catch(()=>{})},E0=(w)=>new Promise(($,X)=>{let J=setTimeout(()=>X(Error("Userscripts storage did not respond.")),5000);Promise.resolve().then(w).then((H)=>{clearTimeout(J),$(H)},(H)=>{clearTimeout(J),X(H)})}),UX=(w,$,X=()=>!0)=>E0(async()=>{if(!X()||$.packet.deadline<=Date.now())return;if(await GM.setValue(w,$),!X()||$.packet.deadline<=Date.now())B0(w)});function TG(w){let{host:$,id:X,deadline:J}=w.packet;if(J<=Date.now())return;E0(()=>GM.setValue(NX,{host:$,id:X,deadline:J})).then(()=>t({event:"mailbox-signal",traceId:X}),()=>t({event:"mailbox-signal",traceId:X,reason:"unavailable"}))}function RG(w,$,X){w.sort();let J=w.findIndex((F)=>F>$),H=J<0?0:J;return[...w.slice(H),...w.slice(0,H)].slice(0,X)}class CX{host;deliver;failed;live=!1;busy=!1;wakePending=!1;generation=0;requestCursor="";cleanupCursor="";pollIdle=!0;timer;wakeTimer;lastSignal;unwatch;constructor(w,$,X){this.host=w;this.deliver=$;this.failed=X}get available(){return typeof GM.listValues==="function"}start(w=!0,$=!1){if(this.live||!this.available)return;let X=GM.info?.scriptHandler==="Violentmonkey";if(this.pollIdle=w&&!X,this.live=!0,this.generation++,this.unwatch=_0([X?NX:`${B$}request:${this.host}:`],()=>{t({event:"mailbox-notified"}),this.wake()},!X),addEventListener("focus",this.wake),addEventListener("pageshow",this.wake),addEventListener("visibilitychange",this.wake),this.wake(),$||X)this.scheduleWakeCheck(this.generation)}stop(){this.live=!1,this.generation++,this.busy=!1,this.wakePending=!1,clearTimeout(this.timer),clearTimeout(this.wakeTimer),this.lastSignal=void 0,this.unwatch?.(),this.unwatch=void 0,removeEventListener("focus",this.wake),removeEventListener("pageshow",this.wake),removeEventListener("visibilitychange",this.wake)}scheduleWakeCheck(w){this.wakeTimer=setTimeout(async()=>{let $=()=>this.live&&w===this.generation;try{let X=await E0(()=>GM.getValue(NX));if($()&&X?.host===this.host&&typeof X.id==="string"&&X.id!==this.lastSignal&&Number.isFinite(X.deadline)&&X.deadline>Date.now())this.lastSignal=X.id,t({event:"mailbox-signal-read",traceId:X.id}),this.wake()}catch{if($())t({event:"mailbox-read-failed",reason:"unavailable"})}finally{if($())this.scheduleWakeCheck(w)}},GQ)}wake=()=>{if(!this.live)return;if(this.busy){this.wakePending=!0;return}clearTimeout(this.timer),this.read()};async read(){this.busy=!0,this.wakePending=!1;let w=!1,$=this.generation,X=()=>this.live&&$===this.generation;try{let J=await E0(()=>GM.listValues());if(!X())return;let H=`${B$}request:${this.host}:`;for(let F of RG(J.filter((z)=>z.startsWith(H)),this.requestCursor,128)){if(!X())return;this.requestCursor=F;let z=await E0(()=>GM.getValue(F)),U=z?.packet;if(!X())return;if(!U||!Number.isFinite(U.deadline)||U.deadline<=Date.now()||U.deadline>Date.now()+66000){B0(F);continue}if(F!==X$("request",this.host,U.id)||U.host!==this.host)continue;w=!0,B0(F),t({event:"mailbox-request",traceId:U.id}),this.deliver(z,async(Y)=>{if(await UX(X$("reply",this.host,U.id),Y,X),X())t({event:"mailbox-reply",traceId:U.id})}).catch((Y)=>{if(X())this.failed(Y instanceof Error?Y:Error("Connect request failed."))})}for(let F of RG(J.filter((z)=>z.startsWith(B$)&&!z.startsWith(H)),this.cleanupCursor,32)){if(!X())return;this.cleanupCursor=F;let z=await E0(()=>GM.getValue(F)),U=z?.packet?.deadline;if(!X())return;if(!Number.isFinite(U)||U<=Date.now()||U>Date.now()+66000)B0(F)}}catch(J){if(X())t({event:"mailbox-read-failed",reason:"unavailable"}),this.failed(J instanceof Error?J:Error("Userscripts storage is unavailable."))}finally{if(X()){if(this.busy=!1,this.wakePending)this.timer=setTimeout(this.wake,0);else if(this.pollIdle||w)this.timer=setTimeout(this.wake,150)}}}}function SG(w,$,X){let J=w.packet,H=X$("request",J.host,J.id),F=X$("reply",J.host,J.id),z=!0,U=!1,Y,V=async()=>{if(!z||U)return;U=!0;try{let C=await E0(()=>GM.getValue(F));if(z&&C)$(C)}catch(C){if(z)X(C instanceof Error?C:Error("Userscripts storage is unavailable."))}finally{if(U=!1,z)Y=setTimeout(V,100)}},I=_0([F],()=>{clearTimeout(Y),V()});return UX(H,w,()=>z).then(()=>{if(z)TG(w),V();else B0(H)},(C)=>{if(z)X(C instanceof Error?C:Error("Could not send the Connect request."))}),()=>{z=!1,clearTimeout(Y),I(),B0(H),B0(F)}}function jG(w){let $=X$("request",w.packet.host,w.packet.id);UX($,w).then(()=>{TG(w),setTimeout(()=>B0($),Math.max(0,w.packet.deadline-Date.now()))},()=>{})}function M$(w,$){return w.host===$.host&&w.owner===$.owner&&w.endpoint===$.endpoint&&w.publicKey===$.publicKey&&w.authorizationRevision===$.authorizationRevision&&w.mailbox===$.mailbox&&w.messagePort===$.messagePort}class zX{epoch=0;preference;current(w){return w?.epoch===this.epoch}begin(w,$,X=!1){if(X)this.clear();return this.refresh(w,$),{epoch:++this.epoch,mailbox:this.preference!==void 0}}refresh(w,$){let X=this.preference;if(X&&(!w||!M$(X.route,w)||X.href!==$||Date.now()<X.observedAt||Date.now()-X.observedAt>=30000))this.clear()}verified(w,$,X,J){if(!w||w.epoch!==this.epoch||!$.mailbox||$.messagePort!==1||!Number.isFinite(J)||J>Date.now()||Date.now()-J>=30000)return;this.preference={route:{...$},href:X,observedAt:J}}failed(w){if(this.current(w))this.preference=void 0}clear(){this.preference=void 0,this.epoch++}}var yw="keewebx-native-connect-v1",JQ=3000,LX=60000,QQ=2000;class M0 extends Error{}class VX extends Error{}var _G=(w)=>`${yw}:${w.href}`,K0=(w)=>`${yw}:selected:${w.href}`,G$=()=>GM.info?.scriptHandler==="Userscripts"&&(/iPhone|iPad|iPod/.test(navigator.userAgent)||navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1),kG=()=>GM.info?.scriptHandler==="Violentmonkey"&&/Firefox\//.test(navigator.userAgent),y0=(w)=>Array.isArray(w)?w.map(y0):Iw(w)?Object.fromEntries(Object.keys(w).sort().filter(($)=>w[$]!==void 0).map(($)=>[$,y0(w[$])])):w,xG=(w)=>j0(JSON.stringify(y0(w))),V0=(w,$)=>({packet:y0(JSON.parse(JSON.stringify(w))),signature:Sw(YX.sign.detached(xG(w),$.secretKey))}),IX=(w,$)=>{if(!Iw(w)||!Iw(w.packet)||typeof w.signature!=="string")return!1;try{return YX.sign.detached.verify(xG(w.packet),X0(w.signature),$)}catch{return!1}};function bw(w,$="Userscripts settings",X=5000){return new Promise((J,H)=>{let F=setTimeout(()=>H(Error(`${$} did not respond.`)),X);Promise.resolve().then(w).then((z)=>{clearTimeout(F),J(z)},(z)=>{clearTimeout(F),H(z)})})}async function G0(w,$=!1){let X=await bw(()=>GM.getValue(K0(w)));if(Iw(X)&&cw(X.host)&&cw(X.owner)&&X.endpoint===w.href&&typeof X.publicKey==="string")return X;if($&&X!=null)throw Error("Saved app selection is invalid. Reauthorize your existing KeeWebX tab.")}var EG=(w)=>cw(w.host)&&cw(w.id)&&cw(w.document)&&/^https:\/\/[^/]+$/.test(w.origin)&&Number.isFinite(w.deadline)&&w.deadline>Date.now()&&w.deadline<=Date.now()+66000&&["hello","wire","probe","focus","release"].includes(w.operation),OX=new Map;function g0(w){let $=OX.get(w.href);if(!$){$={link:new HX(w),revision:0,recovery:new zX},OX.set(w.href,$);let X=$;X.link.onGrantEnded=()=>{X.recovery.clear(),X.revision++,X.route=void 0,X.keys=void 0},addEventListener("pagehide",()=>{X.recovery.clear(),X.link.reset(),X.revision++})}return $}async function yG(w){let $=g0(w),X=++$.revision;try{let J=await G0(w),H=J?.messagePort===1?await bw(()=>x0()):void 0;if($.revision!==X)return;if(!J||J.publicKey!==(H?Sw(H.publicKey):J.publicKey)){$.recovery.clear(),$.link.reset("The saved Connect authorization changed."),$.route=void 0,$.keys=void 0;return}if($.recovery.refresh(J,location.href),$.route&&$.route.host!==J.host)$.link.reset("The selected KeeWebX App changed.");if($.route=J,$.keys=H,J.messagePort===1)$.link.configure(J)}catch(J){if($.revision===X)$.route=void 0,$.keys=void 0,$.recovery.clear();throw J}}function gG(w){let $=OX.get(w.href);if(!$)return;$.revision++,$.recovery.clear(),$.link.reset("The selected KeeWebX App changed."),$.route=$.keys=$.attempt=void 0}function bG(w,$){let X=g0(w);return _0([K0(w)],()=>{X.revision++,$()})}function mG(w){return g0(w).keys}function PX(w,$=!1,X=!1){let J=g0(w);if(J.route?.messagePort!==1||!J.keys)return!1;if(J.attempt=J.recovery.begin(J.route,location.href,X),J.attempt.mailbox)return J.link.reset("Starting a new local connection."),t({event:"mailbox-preferred"}),!0;return J.link.open($),!0}class DX{endpoint;onError;diagnostic;host=Rw();owner=Rw();ownerReady;authorization=0;publishedAuthorization;channel;mailbox;keys;live=!1;locked=!1;direct;leaseKey;consumed=new Map;session;constructor(w,$=()=>{},X=()=>{}){this.endpoint=w;this.onError=$;this.diagnostic=X;this.leaseKey=`${yw}:active:${w.href}`;try{if(navigator.serviceWorker)this.direct=new WX(w,()=>({host:this.host,active:this.live&&!!this.keys&&this.canServe()}),(H,F,z,U)=>this.receive(H,F,{origin:z,id:U}),(H)=>{if(this.session?.port===H)this.session.bridge.dispose(),this.session=void 0},this.diagnostic,()=>this.live&&!!this.keys&&this.canServe()&&this.selectedDirect(),(H)=>{if(!this.keys)throw Error("Connect is inactive.");return PG(H,this.keys.secretKey)}),addEventListener("storage",(H)=>{if(H.key===this.leaseKey&&!this.selectedDirect())this.direct?.clear(),this.session?.bridge.dispose(),this.session=void 0});else this.diagnostic("Direct receiver unavailable: ServiceWorker API missing")}catch(H){this.diagnostic("Direct receiver startup failed: "+(H instanceof Error?H.name:"Error"))}YG(K0(w),()=>({host:this.host,revision:this.publishedAuthorization}),()=>{if(this.selectedDirect())localStorage.removeItem(this.leaseKey);this.direct?.clear(),this.session?.bridge.dispose(),this.session=void 0});let J=`${yw}:owner:${w.href}`;this.ownerReady=bw(async()=>{if(!GM.getTab||!GM.saveTab)return;let H=await GM.getTab(),F=Iw(H)?H:{},z=cw(F[J])?F[J]:this.owner;await GM.saveTab({...F,[J]:z}),this.owner=z}).catch(()=>{}),this.channel=new BroadcastChannel(_G(w)),this.channel.onmessage=(H)=>{if(H.isTrusted&&H.origin===location.origin&&H.data?.marker===yw)this.receive(H.data.value).catch((F)=>this.onError(F instanceof Error?F:Error("Connection settings are unavailable.")))},this.mailbox=new CX(this.host,(H,F)=>this.receive(H,F),(H)=>{if(!this.direct)this.onError(H)})}get canReceive(){return!!this.direct||kG()&&this.mailbox.available}get hasDirectReceiver(){return!!this.direct}diagnostics(){return Object.freeze({locked:this.locked||!!this.session?.locked,live:this.live&&this.canServe(),selected:this.canServe()&&this.selectedDirect(),direct:!!this.direct,hasSession:!!this.session,authorization:this.authorization,runtimeCount:this.direct?.runtimeCount??0,ports:this.direct?.portCount??0})}appRole(){return typeof document>"u"?void 0:document.documentElement?.dataset?.appInstance}canServe(){let w=this.appRole();return w===void 0||w==="primary"}selectedDirect(){try{return localStorage.getItem(this.leaseKey)===this.host}catch{return!1}}async selectedForMailbox(w){let $=await G0(this.endpoint);return $?.host===this.host&&$.publicKey===Sw(w.publicKey)&&$.authorizationRevision===this.publishedAuthorization}restorationBlocked(){try{return localStorage.getItem(this.leaseKey+":restore-blocked")==="1"}catch{return!1}}async selected(){if(await this.ownerReady,!this.canServe()||this.restorationBlocked())return!1;let w=await G0(this.endpoint);return this.canServe()&&(!w||w.owner===this.owner||this.appRole()==="primary")}updateRoute(w){return bw(async()=>{if(typeof navigator>"u"||typeof navigator.locks?.request!=="function")throw Error("This browser needs Web Locks support to change the selected KeeWebX app safely.");let $=!1;try{let X=`${yw}:route:${this.endpoint.href}`,J=async()=>{$=!0,await w()};if(kG())await OG(X,J);else await navigator.locks.request(X,{mode:"exclusive"},J)}catch(X){if(!$)throw Error("The browser could not lock the KeeWebX app selection. Retry authorization.");throw X}},"KeeWebX app selection")}async authorize(w,$=()=>!0,X="explicit"){let J=++this.authorization,H=()=>J===this.authorization&&this.canServe()&&$();if(await this.ownerReady,!H())throw Error("Authorization was canceled.");try{await this.updateRoute(async()=>{if(!H())throw Error("Authorization was canceled.");if(X==="restore"){if(this.restorationBlocked())throw Error("Connect was disconnected. Authorize this App explicitly to enable it again.");let F=await G0(this.endpoint,!0);if(!H())throw Error("Authorization was canceled.");if(F&&F.publicKey!==Sw(w.publicKey))throw Error("The saved Connect identity changed. Authorize this App explicitly.");if(F&&F.owner!==this.owner&&this.appRole()!=="primary")throw Error("Another KeeWebX tab was selected. Authorize this tab explicitly to replace it.")}if(typeof localStorage<"u")localStorage.removeItem(this.leaseKey);if(await GM.setValue(K0(this.endpoint),{host:this.host,owner:this.owner,endpoint:this.endpoint.href,publicKey:Sw(w.publicKey),authorizationRevision:J,mailbox:this.mailbox.available,...this.direct?{messagePort:1,readyProof:1,...O$()?{wireReceipt:1}:{}}:{}}),!H()){await GM.deleteValue(K0(this.endpoint));return}try{if(this.direct)localStorage.setItem(this.leaseKey,this.host);if(X==="explicit"&&typeof localStorage<"u")localStorage.removeItem(this.leaseKey+":restore-blocked");this.publishedAuthorization=J}catch(F){throw await GM.deleteValue(K0(this.endpoint)),F}})}catch(F){if(J===this.authorization)this.authorization++;throw F}if(!H())throw Error("Authorization was canceled.");this.keys=w,this.locked=!1,this.live=!0,this.mailbox.start(!this.direct,!!this.direct)}resume(){if(this.keys&&this.canServe())this.live=!0,this.mailbox.start(!this.direct,!!this.direct)}unlock(){if(!this.canServe()||!this.direct||!this.live||!this.keys||!this.selectedDirect())return!1;if(this.locked||this.session?.locked)this.session?.bridge.dispose(),this.session=void 0;return this.locked=!1,!0}lock(){this.locked=!0,this.session?.bridge.dispose(),this.session=void 0}pause(){this.authorization++,this.live=!1,this.mailbox.stop(),this.direct?.clear(),this.session?.bridge.dispose(),this.session=void 0}async revoke(w=!0){if(this.pause(),this.keys=void 0,w)try{localStorage.setItem(this.leaseKey+":restore-blocked","1")}catch{}await this.updateRoute(async()=>{let $;try{$=await bw(()=>GM.getValue(K0(this.endpoint)),"Revocation ownership check",1000)}catch{if(this.selectedDirect())localStorage.removeItem(this.leaseKey);return}if($?.host===this.host)await GM.deleteValue(K0(this.endpoint));if(this.selectedDirect())localStorage.removeItem(this.leaseKey)})}async receive(w,$=(J)=>this.channel.postMessage({marker:yw,value:J}),X){let J=this.authorization,H=this.keys,F=Iw(w)&&Iw(w.packet)&&cw(w.packet.id)?w.packet.id:void 0,z=(C)=>{t({event:"rpc-rejected",portId:X?.id,traceId:F,detail:C})};if(!this.canServe()){z("not-selected");return}if(!this.live){z("inactive");return}if(!H){z("missing-key");return}if(!IX(w,H.publicKey)){z("bad-signature");return}let U=w.packet;if(U.type!=="request"){z("wrong-shape");return}if(U.host!==this.host){z("wrong-host");return}if(U.endpoint!==this.endpoint.href){z("wrong-address");return}if(!EG(U)){z(U.deadline<=Date.now()?"expired":"wrong-shape");return}if(X&&U.origin!==X.origin){z("wrong-origin");return}if(X)t({event:"rpc-received",traceId:U.id,portId:X.id});for(let[C,f]of this.consumed)if(f<=Date.now())this.consumed.delete(C);if(X&&U.operation==="hello")this.diagnostic("Signed hello received; checking selected App grant");let Y=X?this.selectedDirect():await this.selectedForMailbox(H);if(!this.canServe()||!Y||J!==this.authorization||!this.live||this.keys!==H||Date.now()>=U.deadline){if(X)t({event:"rpc-rejected",traceId:U.id,portId:X.id,detail:!Y?"not-selected":Date.now()>=U.deadline?"expired":"wrong-generation"});if(X&&U.operation==="hello")this.diagnostic(`Hello rejected: selected=${Y}; current=${J===this.authorization&&this.live&&this.keys===H}; expired=${Date.now()>=U.deadline}`);return}if(this.consumed.has(U.id)){let C=this.session;if(X&&U.operation==="hello"&&!this.locked&&C&&!C.locked&&C.port===X.id&&C.expiresAt>Date.now()&&C.hello?.authorization===J&&C.hello.keys===H&&C.hello.request===JSON.stringify(y0(U)))try{await $(C.hello.reply),t({event:"rpc-sent",traceId:U.id,portId:X.id}),this.diagnostic("Cached signed hello reply posted")}catch(f){this.diagnostic("Hello reply failed: "+(f instanceof Error?f.name:"Error")),this.onError(f instanceof Error?f:Error("The connection page is unavailable."))}else if(X&&U.operation==="wire"&&!this.locked&&C&&!C.locked&&!C.busy&&!C.replay&&C.port===X.id&&C.scope===U.scope&&C.document===U.document&&C.origin===U.origin&&C.expiresAt>Date.now()){if(C.wire.read(this.receiptBinding(U,X.id,J,H))){let f=Promise.resolve().then(()=>C.bridge.replay(U.body,Math.min(U.deadline,C.expiresAt)));C.replay=f;try{let M=await f;if(this.canServe()&&this.session===C&&!C.locked&&!this.locked&&this.live&&J===this.authorization&&this.keys===H&&this.selectedDirect()&&Date.now()<U.deadline)await $(V0({...U,type:"reply",body:M},H)),t({event:"rpc-sent",traceId:U.id,portId:X.id}),this.diagnostic("Revalidated encrypted protocol receipt posted")}catch(M){if(this.canServe()&&this.session===C&&J===this.authorization&&this.live&&this.keys===H&&this.selectedDirect()&&Date.now()<U.deadline)await $(V0({...U,type:"reply",body:void 0,error:M instanceof Error?M.message:"The App receipt could not be checked. Find accounts again."},H))}finally{if(C.replay===f)C.replay=void 0}}}return}if(this.consumed.size>=1024)return;this.consumed.set(U.id,U.deadline);let V,I;try{if(this.locked)throw Error("KeeWebX is locked. Unlock that app tab, then retry.");let C=this.session;if(U.operation==="hello"){if(C?.busy||C?.replay)throw Error("Another website request is finishing. Retry.");C?.bridge.dispose(),C={document:U.document,origin:U.origin,scope:Rw(),expiresAt:Date.now()+w$,bridge:new $$(location.origin,U.origin),locked:!1,busy:!1,port:X?.id,wire:new ZX};let f=C;C.bridge.onLocked=()=>{f.locked=!0,f.hello=void 0,f.wire.clear()},this.session=C,V={scope:C.scope,appBoot:this.host,expiresAt:C.expiresAt}}else{if(!C||C.document!==U.document||C.origin!==U.origin||C.scope!==U.scope||C.port!==X?.id||C.expiresAt<=Date.now())throw Error("The website session changed. Find accounts again.");if(U.operation==="release"){C.bridge.dispose(),this.session=void 0;return}if(U.operation==="probe"||U.operation==="focus")V={visibility:document.visibilityState,appBoot:this.host};else{if(C.locked)throw Error("KeeWebX is locked. Unlock that app tab, then retry.");if(C.busy)throw Error("A request is already running. Retry.");C.busy=!0,this.diagnostic("Encrypted protocol request received");try{if(C.replay){if(await C.replay.catch(()=>{}),this.session!==C||!this.canServe()||J!==this.authorization||!this.live||this.keys!==H||!this.selectedDirect()||Date.now()>=U.deadline)return;if(this.locked||C.locked)throw Error("KeeWebX is locked. Unlock that app tab, then retry.");if(C.expiresAt<=Date.now())throw Error("The website session changed. Find accounts again.")}V=await C.bridge.request(U.body,Math.min(U.deadline,C.expiresAt))}finally{C.busy=!1}}if(this.session!==C)return}}catch(C){I=C instanceof Error?C.message:"KeeWebX could not complete the request."}if(!X){let C=this.session;if(!await this.selectedForMailbox(H)||C!==this.session)return;if(!I&&(this.locked||C?.locked))return}if(this.canServe()&&J===this.authorization&&this.live&&this.keys===H&&(!X||this.selectedDirect())&&Date.now()<U.deadline)try{let C=V0({...U,type:"reply",body:V,error:I},H);if(X&&U.operation==="hello"&&!I&&this.session?.port===X.id)this.session.hello={request:JSON.stringify(y0(U)),reply:C,authorization:J,keys:H};if(X&&U.operation==="wire"&&this.session?.port===X.id&&this.session.scope===U.scope)this.session.wire.remember(this.receiptBinding(U,X.id,J,H),!0);if(await $(C),X)t({event:"rpc-sent",traceId:U.id,portId:X.id});if(X&&U.operation==="wire")this.diagnostic(I?"Encrypted protocol error reply posted":"Encrypted protocol reply posted");if(X&&U.operation==="hello")this.diagnostic(I?"Signed hello error reply posted":"Signed hello reply posted")}catch(C){if(X&&U.operation==="hello")this.diagnostic("Hello reply failed: "+(C instanceof Error?C.name:"Error"));this.onError(C instanceof Error?C:Error("The connection page is unavailable."))}else if(X&&U.operation==="hello")this.diagnostic("Hello reply suppressed: grant changed or request expired")}receiptBinding(w,$,X,J){return{request:JSON.stringify(y0(w)),port:$,authorization:X,key:J,deadline:w.deadline}}}var d0=new Map,aw;async function hG(){let w=`${yw}:client-tab`;return bw(async()=>{if(!GM.getTab||!GM.saveTab)throw Error("This script manager must support GM.getTab and GM.saveTab.");let $=await GM.getTab(),X=Iw($)?$:{},J=cw(X[w])?X[w]:Rw();return await GM.saveTab({...X,[w]:J}),J})}function cG(w,$,X){aw={endpoint:w,id:$,recovered:X}}var vG=(w,$)=>`${yw}:${w.href}:${$}`,K$;addEventListener("message",(w)=>{if(!w.isTrusted||!w.source||N0(w))return;let $=w.source;if(aw&&w.origin===aw.endpoint.origin&&w.data?.marker===D0&&w.data.kind==="ready"&&w.data.routingId===aw.id&&w.data.endpoint===aw.endpoint.href)d0.set($,{origin:w.origin,routingId:aw.id}),aw.recovered($);let X=d0.get($);if(!X||X.origin!==w.origin||w.data?.routingId!==X.routingId)return;if(aw&&w.data?.marker===yw&&w.data.kind==="return-to-website"&&w.origin===aw.endpoint.origin&&X.routingId===aw.id&&w.data.endpoint===aw.endpoint.href&&w.data.websiteOrigin===location.origin&&cw(w.data.nonce)){K$?.();let J=w.data.nonce,H=location.origin,F=aw.endpoint.href,z=Date.now()+1800,U,Y,V,I=()=>{clearTimeout(Y),Y=void 0,V=void 0},C=()=>{if(clearTimeout(U),I(),removeEventListener("focus",f),removeEventListener("blur",I),removeEventListener("visibilitychange",f),removeEventListener("pagehide",C),K$===C)K$=void 0},f=()=>{if(Date.now()>=z||d0.get($)!==X||location.origin!==H||!aw||aw.id!==X.routingId||aw.endpoint.href!==F||$.closed){C();return}if(document.visibilityState!=="visible"||!document.hasFocus()){I();return}if(V===void 0){V=Date.now(),Y=setTimeout(f,200);return}if(Date.now()-V<200)return;C(),$.postMessage({marker:yw,kind:"website-focused",routingId:X.routingId,endpoint:F,websiteOrigin:H,nonce:J,visible:!0,focused:!0},X.origin)};K$=C,addEventListener("focus",f),addEventListener("blur",I),addEventListener("visibilitychange",f),addEventListener("pagehide",C),U=setTimeout(C,1800),f()}if(w.data?.marker===D0&&w.data.kind==="ready"&&typeof w.data.nonce==="string")$.postMessage({marker:D0,kind:"site",nonce:w.data.nonce,routingId:X.routingId,endpoint:w.data.endpoint},w.origin)});function lG(w,$,X){let J=X;if(!J||J.closed){let H=new URL("connect.html",w);if(H.searchParams.set("kwx-native","1"),H.searchParams.set("kwx-client",$),J=window.open("",vG(w,$))||void 0,!J)throw Error("Allow this connection page to open, then retry.");try{if(J.location.href==="about:blank")J.location.href=H.href}catch{}}d0.set(J,{origin:w.origin,routingId:$});try{J.postMessage({marker:D0,kind:"reconnect",routingId:$,endpoint:w.href},w.origin)}catch{}try{J.focus()}catch{}return J}class A${endpoint;peer;progress;setupTimeout;document=Rw();href=location.href;route;keys;window;live=!0;scope;expiresAt=0;direct;directGeneration;authenticated=!1;recoveryAttempt;mailboxReplyAt=0;unsubscribeDirect;cancelSetup;pending=new Map;constructor(w,$,X=()=>{},J=2000){this.endpoint=w;this.peer=$;this.progress=X;this.setupTimeout=J;addEventListener("message",this.receive)}assertCurrent(){if(!this.live||location.href!==this.href||this.window?.closed)throw Error("The website or connection page changed. Connect again.");if(this.direct&&this.directGeneration!==void 0)this.direct.assert(this.directGeneration);if(this.scope&&Date.now()>=this.expiresAt)throw Error("The account list expired. Find accounts again.")}async assertSelected(){this.assertCurrent();let w=await G0(this.endpoint);if(this.assertCurrent(),!this.route||!w||!M$(w,this.route))throw Error("The selected app changed. Find accounts again.")}async connect(w=Date.now()+35000,$,X={}){try{await this.connectAttempt(w,$,X)}catch(J){throw this.resetUnauthenticatedDirect("The connection attempt failed."),this.connectionError(J)}}async connectAttempt(w,$,{waitForWebsite:X}){if(!Number.isFinite(w)||w<=Date.now())throw new M0("The connection attempt expired. Try again.");if(this.window=this.peer(),this.window?.closed)this.window=void 0;this.assertCurrent(),this.progress("Checking saved authorization");let J=g0(this.endpoint);this.recoveryAttempt=J.attempt;let H=!1;if(J.route?.messagePort===1&&J.keys){if(this.route=J.route,this.keys=J.keys,this.window=void 0,H=this.recoveryAttempt?.mailbox===!0&&J.recovery.current(this.recoveryAttempt),!H){this.direct=J.link,this.unsubscribeDirect=this.direct.subscribe(this.accept,(f)=>{for(let M of this.pending.values())clearTimeout(M.timer),M.stop?.(),M.reject(Error(f));this.pending.clear()}),this.progress("Connecting directly to the original KeeWebX App"),this.directGeneration=this.direct.generation;try{await this.direct.connect()}catch(f){if(!(f instanceof p0)||!this.route.mailbox||Date.now()>=w)throw f;this.leaveDirect(),H=!0}}this.assertCurrent()}else this.keys=await bw(()=>x0()),this.route=await G0(this.endpoint),this.assertCurrent();if(!this.direct&&!H&&this.route?.messagePort===1)throw Error("Connection settings are loading. Tap Find accounts or Test connection again to connect directly.");if(!this.route||!this.keys||this.route.publicKey!==Sw(this.keys.publicKey))throw Error("In your saved KeeWebX tab, unlock a vault and tap the floating KeeWebX icon → Authorize Connect. Then retry here.");let F=this.route,z=X&&G$()&&this.recoveryAttempt?.mailbox,U=$&&(!this.recoveryAttempt?.mailbox||z)?$:void 0,Y=async()=>{if(U)w=U(LX);await this.checkMailbox(F)};if(H)await Y();if(!this.direct&&this.window)try{this.progress("Connecting the website window"),await new Promise((f,M)=>{let j=(c)=>{if(clearTimeout(h),removeEventListener("message",m),this.cancelSetup=void 0,c)M(c);else f()},m=(c)=>{if(c.isTrusted&&c.source===this.window&&c.origin===this.endpoint.origin&&c.data?.marker===yw&&c.data.kind==="ready"&&c.data.routingId===d0.get(this.window)?.routingId&&c.data.endpoint===this.endpoint.href)j()},h=setTimeout(()=>j(Error("The connection page did not respond.")),this.setupTimeout);this.cancelSetup=()=>j(Error("The operation was canceled.")),addEventListener("message",m),this.window.postMessage({marker:D0,kind:"reconnect",routingId:d0.get(this.window)?.routingId,endpoint:this.endpoint.href},this.endpoint.origin)}),this.assertCurrent()}catch(f){if(this.window=void 0,this.assertCurrent(),!this.route.mailbox)throw f}if(!this.direct&&!this.window&&!this.route.mailbox)throw Error("Update Connect in your existing KeeWebX app tab, or open its connection page once.");if(!H)this.progress("Contacting the selected app");let V=this.route.mailbox&&this.direct?.hasVerifiedReply,I,C=async(f=8000)=>{let M=H&&z&&U?setTimeout(()=>{if(this.live)this.progress("Waiting for KeeWebX. If needed, visit your existing KeeWebX tab once, then return to this website")},QQ):void 0;try{return await this.call("hello",void 0,H&&U?LX:f,w)}finally{clearTimeout(M)}};try{I=await C(V?JQ:8000)}catch(f){if(!(f instanceof M0)||Date.now()>=w)throw f;if(V)this.leaveDirect(!0),await Y(),H=!0;else{if(!this.direct?.authenticatedReady)throw f;this.assertCurrent(),this.progress("Resuming the existing KeeWebX connection")}I=await C()}if(!Iw(I)||!cw(I.scope)||I.appBoot!==this.route.host||!Number.isFinite(I.expiresAt)||I.expiresAt<=Date.now()||I.expiresAt>Date.now()+w$+1000)throw Error("Invalid app handshake.");if(this.scope=I.scope,this.expiresAt=I.expiresAt,this.direct?.confirm(),this.rememberRecovery(),X||H&&$){if(document.hidden){if(this.direct&&$)w=$(LX);this.progress("Return to this website to continue")}await this.waitForWebsiteReturn(w)}}rememberRecovery(){if(!this.live||this.direct||this.window||!this.scope||!this.route||!this.mailboxReplyAt)return;g0(this.endpoint).recovery.verified(this.recoveryAttempt,this.route,this.href,this.mailboxReplyAt)}failRecovery(){g0(this.endpoint).recovery.failed(this.recoveryAttempt)}connectionError(w){if(this.failRecovery(),this.live&&this.href===location.href&&this.route&&!this.direct&&!this.window&&this.recoveryAttempt?.mailbox&&G$()&&(w instanceof M0||w instanceof VX))return Error("The local connection did not reply. Try again to connect directly, or visit your existing KeeWebX tab.");return w}leaveDirect(w=!1){if(this.unsubscribeDirect?.(),this.unsubscribeDirect=void 0,w&&this.direct&&this.direct.generation===this.directGeneration)this.direct.reset("The reused KeeWebX port stopped responding.");this.direct=void 0,this.directGeneration=void 0}async checkMailbox(w){this.assertCurrent(),t({event:"mailbox-start"}),this.progress(this.recoveryAttempt?.mailbox?"Connecting to the authorized KeeWebX App":"Waiting for your original KeeWebX tab. If needed, visit that tab, then return here");let $=await G0(this.endpoint);if(this.assertCurrent(),!$?.mailbox||!M$($,w))throw Error("The selected KeeWebX App changed. Find accounts again.")}async waitForWebsiteReturn(w){let $=()=>new M0("Return to the website and try Connect again.");if(document.hidden)await new Promise((X,J)=>{let H=(U)=>{if(clearTimeout(z),document.removeEventListener("visibilitychange",F),this.cancelSetup=void 0,U)J(U);else X()},F=()=>{if(!document.hidden)H()},z=setTimeout(()=>H($()),Math.max(0,w-Date.now()));this.cancelSetup=()=>H(Error("The operation was canceled.")),document.addEventListener("visibilitychange",F)});if(this.assertCurrent(),Date.now()>=w)throw $()}receive=(w)=>{if(!w.isTrusted||w.source!==this.window||w.origin!==this.endpoint.origin||w.data?.marker!==yw||!Iw(w.data.value)||!Iw(w.data.value.packet))return;this.accept(w.data.value)};accept=(w)=>{let X={traceId:Iw(w)&&Iw(w.packet)&&cw(w.packet.id)?w.packet.id:void 0,portId:this.direct?.connectionId};if(t({...X,event:"rpc-received"}),!this.keys||!IX(w,this.keys.publicKey)){t({...X,event:"rpc-rejected",detail:"bad-signature"});return}let J=w.packet,H=this.pending.get(J.id);if(!H){t({...X,event:"rpc-rejected",detail:"no-pending"});return}let F=H.packet;if(J.type!=="reply"||J.host!==F.host||J.endpoint!==F.endpoint||J.document!==F.document||J.origin!==F.origin||J.operation!==F.operation||J.scope!==F.scope||J.deadline!==F.deadline){t({...X,event:"rpc-rejected",detail:J.host!==F.host?"wrong-host":J.origin!==F.origin?"wrong-origin":"wrong-shape"});return}this.pending.delete(J.id),clearTimeout(H.timer),H.stop?.();try{if(this.assertCurrent(),Date.now()>=J.deadline){if(t({...X,event:"rpc-rejected",detail:"expired"}),this.direct&&this.directGeneration!==void 0)this.direct.requestTimedOut(this.directGeneration);throw new M0("The reply expired. Retry.")}if(this.direct&&this.directGeneration!==void 0)this.direct.acknowledge(this.directGeneration),this.authenticated=!0,this.direct.confirm();if(t({...X,event:"rpc-accepted",pending:this.pending.size}),J.error)throw Error(J.error);if(!this.direct&&!this.window)this.mailboxReplyAt=Date.now(),this.rememberRecovery();H.resolve(J.body)}catch(z){H.reject(z instanceof Error?z:Error("Invalid reply."))}};async call(w,$,X=15000,J=1/0){try{return await this.request(w,$,X,J)}catch(H){throw w==="hello"?H:this.connectionError(H)}}async request(w,$,X=15000,J=1/0){if(!this.direct)await this.assertSelected();if(this.assertCurrent(),Date.now()>=J)throw new M0("The connection attempt expired. Try again.");let H=this.route,F=this.keys,z=this.window;if(!H||!F)throw Error("Connect to KeeWebX first.");let U={type:"request",host:H.host,endpoint:this.endpoint.href,id:Rw(),document:this.document,origin:location.origin,operation:w,scope:this.scope,deadline:Math.min(Date.now()+X,this.scope?this.expiresAt:1/0,J),body:$};return new Promise((Y,V)=>{let I=setTimeout(()=>{let C=this.pending.get(U.id);if(!C)return;if(C.stop?.(),this.pending.delete(U.id),t({event:"rpc-rejected",traceId:U.id,portId:this.direct?.connectionId,detail:"expired"}),this.direct&&this.directGeneration!==void 0)this.direct.requestTimedOut(this.directGeneration);V(new M0("The KeeWebX request timed out. Try Find accounts again."))},Math.max(1,U.deadline-Date.now()));this.pending.set(U.id,{packet:U,resolve:Y,reject:V,timer:I}),t({event:"rpc-sent",traceId:U.id,portId:this.direct?.connectionId,pending:this.pending.size});try{if(this.direct){let C=V0(U,F),f=this.direct,M=f.generation;if(w==="hello"||w==="wire"&&H.wireReceipt===1){let j=setInterval(()=>{if(!this.pending.has(U.id)||Date.now()>=U.deadline){clearInterval(j);return}try{this.assertCurrent(),f.assert(M),f.send(C)}catch(m){let h=this.pending.get(U.id);if(h)h.stop?.(),clearTimeout(h.timer),this.pending.delete(U.id),h.reject(m instanceof Error?m:Error("The website port is unavailable."))}},750);this.pending.get(U.id).stop=()=>clearInterval(j)}this.direct.send(C)}else if(z)z.postMessage({marker:yw,value:V0(U,F)},this.endpoint.origin);else this.pending.get(U.id).stop=SG(V0(U,F),this.accept,(C)=>{this.pending.get(U.id)?.stop?.(),this.pending.delete(U.id),clearTimeout(I),V(new VX(C.message))})}catch(C){clearTimeout(I),this.pending.get(U.id)?.stop?.(),this.pending.delete(U.id),V(C)}})}resetUnauthenticatedDirect(w){if(this.direct&&!this.authenticated&&this.directGeneration===this.direct.generation)this.direct.reset(w)}dispose(){if(!this.live)return;if(this.pending.size||!this.scope)this.failRecovery();this.live=!1,removeEventListener("message",this.receive),this.unsubscribeDirect?.(),this.unsubscribeDirect=void 0,this.cancelSetup?.();for(let w of this.pending.values())clearTimeout(w.timer),w.stop?.(),w.reject(Error("The operation was canceled."));if(this.pending.clear(),this.scope&&this.route&&this.keys)try{let w={type:"request",host:this.route.host,endpoint:this.endpoint.href,id:Rw(),document:this.document,origin:new URL(this.href).origin,operation:"release",scope:this.scope,deadline:Date.now()+3000};if(this.direct)this.direct.assert(this.directGeneration),this.direct.send(V0(w,this.keys));else if(this.window&&!this.window.closed)this.window.postMessage({marker:yw,value:V0(w,this.keys)},this.endpoint.origin);else if(this.route.mailbox)jG(V0(w,this.keys))}catch{}if(this.direct&&this.direct.generation===this.directGeneration)this.direct.reset("The operation ended.");this.direct=void 0,this.directGeneration=void 0,this.scope=void 0,this.expiresAt=0,this.authenticated=!1,this.keys=void 0,this.route=void 0,this.window=void 0}}function pG(w){let $=new URL(location.href).searchParams.get("kwx-client");if(!cw($)){document.querySelector('#connect-helper-loading [role="status"]').textContent="This connection page is from an older version. Close it and choose Connect to KeeWebX once on your website.";return}window.name=vG(w,$),document.getElementById("connect-helper-loading")?.remove();let X=document.createElement("main");X.style.cssText="max-width:420px;margin:12vh auto;padding:24px;font:16px/1.6 system-ui;color:CanvasText;background:Canvas;border-radius:20px";let J=document.createElement("h1");J.textContent="KeeWebX Connect",J.style.fontSize="24px";let H=document.createElement("p");H.textContent="Connecting to your website…",H.setAttribute("role","status");let F=document.createElement("button");F.textContent="Back to website",F.disabled=!0,F.style.cssText="font:inherit;padding:12px 20px;border:0;border-radius:12px;background:#1769e0;color:white";let z=document.createElement("a");z.textContent="Open a new KeeWebX tab",z.href=w.href,z.target="_blank",z.rel="noopener noreferrer",z.style.marginLeft="16px",z.hidden=!0;let U=document.createElement("p");U.textContent="This connection page restores the link to the KeeWebX tab you already authorized. It does not open another vault. If that app does not reply, visit its existing tab, unlock if needed, and return.",U.style.fontSize="13px";let Y=document.createElement("p");if(Y.hidden=!0,Y.setAttribute("aria-live","polite"),Y.setAttribute("data-role","website-return-status"),X.append(J,H,F,z,U,Y),document.body.append(X),G0(w,!0).then((E)=>{if(!E&&window.opener)z.hidden=!1,U.textContent="No app is authorized. Authorize Connect in an existing KeeWebX tab first. Open a new tab only if you do not already have one."}).catch(()=>{U.textContent="Connection settings could not be read. Return to your existing KeeWebX tab and retry; do not open another vault."}),!window.opener){H.textContent="This website did not keep a window link. Return to it and choose Find accounts; the authorized app can be used without this page.",U.textContent="You can close this optional connection page.",z.hidden=!0,F.disabled=!1,F.textContent="Close connection page",F.onclick=(E)=>{if(E.isTrusted)window.close()};return}let V=new BroadcastChannel(_G(w)),I,C,f=!0,M,j=()=>{clearTimeout(M?.timer),M=void 0,F.textContent="Back to website"},m=(E)=>{j(),F.disabled=!1,Y.hidden=!1,Y.textContent=E?"Your website is visible and focused. Keep this connection page open while using Connect.":"The website has not confirmed focus. Use Safari’s tabs button to switch to your existing website. Keep this connection page open so Connect stays linked."},h=new Map,c=new FX(window.opener,(E,k)=>{if(I!==E||C!==k){if(h.clear(),M)m(!1)}I=E,C=k,F.disabled=!1,H.textContent=`Connection page ready for ${k}. Checking your existing KeeWebX tab…`,I.postMessage({marker:yw,kind:"ready",routingId:$,endpoint:w.href},k)},(E)=>{if(!I||E)H.textContent="Return to your website and choose Reconnect to existing tab if needed."},{followOpener:!0,routingId:$,endpoint:w.href});F.onclick=(E)=>{if(!E.isTrusted||!f)return;if(j(),!I||I.closed||!C){m(!1);return}let k={peer:I,origin:C,nonce:Rw(),deadline:Date.now()+2000,timer:void 0};M=k,F.disabled=!0,F.textContent="Checking website…",Y.hidden=!1,Y.textContent="Switching to your existing website and checking that it is visible and focused…",k.timer=setTimeout(()=>{if(M===k)m(!1)},2000);try{I.focus(),I.postMessage({marker:yw,kind:"return-to-website",routingId:$,endpoint:w.href,websiteOrigin:C,nonce:k.nonce},C)}catch{m(!1)}},addEventListener("message",(E)=>{if(!f||!E.isTrusted||E.source!==I||E.origin!==C||E.data?.marker!==yw)return;if(E.data.kind==="website-focused"){if(M&&E.source===M.peer&&E.origin===M.origin&&!M.peer.closed&&Date.now()<M.deadline&&E.data.nonce===M.nonce&&E.data.routingId===$&&E.data.endpoint===w.href&&E.data.websiteOrigin===C&&E.data.visible===!0&&E.data.focused===!0)m(!0);return}if(!Iw(E.data.value?.packet))return;let k=E.data.value.packet;if(k.type!=="request"||k.origin!==E.origin||k.endpoint!==w.href||!EG(k))return;for(let[Yw,u]of h)if(u.deadline<=Date.now())h.delete(Yw);if(h.size>=32)return;if(k.operation!=="release")h.set(k.id,k);V.postMessage({marker:yw,value:E.data.value})}),V.onmessage=(E)=>{(async()=>{if(!f||!E.isTrusted||E.origin!==location.origin||E.data?.marker!==yw||!Iw(E.data.value?.packet))return;let k=E.data.value.packet,Yw=h.get(k.id);if(!Yw||k.type!=="reply"||!I||I.closed||k.origin!==C||k.document!==Yw.document||k.host!==Yw.host||k.endpoint!==Yw.endpoint||k.scope!==Yw.scope||k.operation!==Yw.operation||k.deadline!==Yw.deadline||Date.now()>=k.deadline)return;let u=I,Lw=C,Nw=await G0(w,!0);if(!Nw||Nw.host!==k.host||!IX(E.data.value,X0(Nw.publicKey))||!f||I!==u||C!==Lw||h.get(k.id)!==Yw||Date.now()>=k.deadline)return;if(["hello","probe"].includes(k.operation)){if(z.hidden=!0,k.error)H.textContent="Your existing KeeWebX tab replied but is not ready. Visit that tab, unlock if needed, then return to the website.";else if(k.body?.appBoot===Nw.host)H.textContent="Connected to your existing KeeWebX tab. Return to the website to find accounts."}h.delete(k.id),u.postMessage({marker:yw,value:E.data.value},Lw)})().catch(()=>{H.textContent="Could not verify the existing app connection. Return to your existing KeeWebX tab, then retry."})};let s=()=>{f=!0,c.restart()};addEventListener("pagehide",()=>{if(f=!1,c.pause(),h.clear(),M)m(!1)}),addEventListener("pageshow",(E)=>{if(E.persisted)s()}),addEventListener("visibilitychange",()=>{if(f&&!document.hidden)c.restart()}),s()}var dG="keewebx-connect-userscript-settings",BX="https://keewebx.app",uG="https://beta.keewebx.app";var MX=BX+"/app";var KX="keewebx-userscript-connect-settings-v1";function oG(w){let $=new URL(w);if($.protocol!=="https:"||$.username||$.password)throw Error("Enter a valid HTTPS address for KeeWebX.");return $.hash="",$}function sG(w,$){if(w.protocol!=="https:"||w.username||w.password)return;let X=w.pathname.replace(/\/$/,""),J=X==="/app"||w.pathname==="/next.html"||w.pathname==="/index.html";if(w.origin===$.origin&&(X===$.pathname.replace(/\/$/,"")||$.pathname==="/app"&&J))return $;if(J&&(w.origin===BX||w.origin===uG))return new URL("/app",w.origin)}function q$(w){return _0([KX],w)}async function u0(){let w=await GM.getValue(KX);return oG(typeof w?.endpoint==="string"?w.endpoint:MX)}async function f$(w){let $=oG(w);return await GM.setValue(KX,{endpoint:$.href}),$}var AX=(w)=>w instanceof Error?w.message:String(w);function aG(w,$,X,J){let H=new DX($,(u)=>w.state("Error",AX(u))),F=new $$,z=0,U=!1,Y=!1,V=!1,I=!1,C=!1,f=!1,M;w.connectionSnapshot=()=>{let u=H.diagnostics();return{...u,locked:M===void 0?u.locked:!M,authorized:C,authorizing:U,...U&&{stage:Y?"authorize":"restore"}}};let j=!1,m=0,h=()=>w.state("ReadyToConnect","Authorize Connect to use this app server for website logins.");if(!X)h();let c=async(u)=>{if(U&&(!u||Y))return;let Lw=++z;if(U)F.reset();if(U=!0,Y=u,u)++m,f=!1,w.action("authorize",{disabled:!0}),w.state("Connecting","Connecting to this KeeWebX tab…");else w.state("Connecting","Checking saved authorization…");let Nw=()=>{if(Lw!==z)throw Error("Authorization was canceled.")};try{if(!H.canReceive)throw Error("The direct receiver could not start. Reload your existing App tab, then retry.");let Uw=await bw(()=>x0(u));if(Nw(),!u&&!await H.selected())return;Nw();let Cw=new F0({request:(uw)=>{Nw();let H0=u&&uw.action==="kwx-get-entries";return F.request(uw,Date.now()+(H0?65000:8000))}},J);if(await Cw.ping(),Nw(),u)w.state("Connecting","Verifying Connect permissions…");await Cw.changePublicKeys(),await Cw.pair(Uw),Nw();let dw=await Cw.features();if(Nw(),dw.locked){if(u)throw Error("Unlock this database, then authorize Connect once.");return}if(u&&!dw.canList){w.state("Connecting","Approve account listing in the KeeWebX dialog. This authorization works for all websites.");let uw=await Cw.getEntries(void 0,void 0);if(Nw(),uw.locked)throw Error("Unlock this database before authorizing Connect.");dw=await Cw.features(),Nw()}if(!dw.paired||!dw.canList){if(u)throw Error("Allow account listing to enable Connect for all websites.");return}if(!O$())throw Error("Save database changes and reload KeeWebX to update its Connect receiver.");if(u)w.state("Connecting","Saving authorization for this tab…");let U0=await bw(u0);if(Nw(),!u&&U0.href!==$.href)return;if(await H.authorize(Uw,()=>Lw===z,u?"explicit":"restore"),Nw(),u&&U0.href!==$.href)try{await bw(()=>f$($.href)),Nw()}catch(uw){if(Lw===z)C=!1,await H.revoke(!1).catch(()=>{});throw uw}X=!0,I=!1,C=!0,V=!0,w.state("Connected","Authorized. All websites can use this tab. Return to your website and select an account."),w.action("authorize",{label:"Use this tab for all websites"})}catch(Uw){if(Lw===z&&u)w.state("Error",AX(Uw))}finally{if(Lw===z){if(U=!1,w.action("authorize",{disabled:!1}),F.reset(),!u&&!C)w.state("ReadyToConnect","Choose Authorize Connect in this tab to allow website logins.");let Uw=!u&&f&&!C&&!I;if(f=!1,Uw)queueMicrotask(E)}}};w.on("authorize",(u)=>{if(u.isTrusted)c(!0)}),w.on("revoke",(u)=>{if(!u.isTrusted)return;I=!0,C=!1,f=!1,j=!1,z++,U=!1,F.reset(),w.action("authorize",{disabled:!1,label:"Authorize Connect"});let Lw=z;H.revoke().then(()=>{if(Lw===z)w.state("ReadyToConnect","Disconnected. Authorize this tab once to enable all websites again.")},(Nw)=>{if(Lw===z)w.state("Error",`Disconnected in this tab. ${AX(Nw)}`)})}),w.onClose=()=>{if(!U||!Y)return;let u=C;if(z++,U=!1,C=!1,V=!0,f=!1,H.pause(),F.reset(),w.action("authorize",{disabled:!1}),w.state("ReadyToConnect","Connection setup canceled."),u)queueMicrotask(E)};let s=()=>{if(j){let Lw=document.documentElement.dataset.appInstance;if(Lw!==void 0&&Lw!=="primary")return;if(j=!1,X&&!I)H.resume();V=!1}if(!(M??!!document.querySelector(".vault"))){if(H.lock(),U)z++,U=!1,F.reset(),w.action("authorize",{disabled:!1});if(!I&&(C||V||M===!1))w.state("ReadyToConnect","KeeWebX is locked. Unlock a vault in this tab to use Connect.");V=!1,C=!1;return}if(!X)return;if(!C&&!I&&!U&&H.unlock()){C=!0,V=!0,w.state("Connected","Authorized. Connect resumed; existing vault permissions still apply.");return}if(C||V||I||U)return;V=!0,c(!1)};VG((u)=>{M=u,s()}),new MutationObserver(s).observe(document.body,{childList:!0,subtree:!0}),new MutationObserver(()=>{if(j)s()}).observe(document.documentElement,{attributes:!0,attributeFilter:["data-app-instance"]}),s();let E=()=>{if(document.hidden||C||I)return;if(U){f=!0;return}V=!1,s()},k=()=>{if(document.hidden||U&&Y)return;let u=++m;bw(u0).then((Lw)=>{if(u!==m)return;let Nw=Lw.href===$.href;if(X&&!Nw)z++,U=C=V=f=!1,F.reset(),H.pause(),w.action("authorize",{disabled:!1,label:"Authorize Connect"}),h();if(X=Nw,X)E()}).catch(()=>{})},Yw=q$(k);if(w.onOpen=k,addEventListener("focus",k),addEventListener("visibilitychange",k),new URL(location.href).searchParams.has("kwx-connect"))w.show("config");addEventListener("pagehide",(u)=>{if(++m,!u.persisted)Yw();if(j=!1,z++,U=!1,F.reset(),w.action("authorize",{disabled:!1}),u.persisted)H.pause();else H.revoke(!1).catch(()=>{})}),addEventListener("pageshow",(u)=>{if(u.persisted)j=!0,s(),k()})}var E$,qw,eG,WQ,A0,iG,wJ,$J,qX,T$,J$,XJ,SX,fX,RX,ZQ,k$={},_$=[],FQ=/acit|ex(?:s|g|n|p|$)|rph|grid|ows|mnc|ntw|ine[ch]|zoo|^ord|itera/i,y$=Array.isArray;function O0(w,$){for(var X in $)w[X]=$[X];return w}function jX(w){w&&w.parentNode&&w.parentNode.removeChild(w)}function rw(w,$,X){var J,H,F,z={};for(F in $)F=="key"?J=$[F]:F=="ref"?H=$[F]:z[F]=$[F];if(arguments.length>2&&(z.children=arguments.length>3?E$.call(arguments,2):X),typeof w=="function"&&w.defaultProps!=null)for(F in w.defaultProps)z[F]===void 0&&(z[F]=w.defaultProps[F]);return S$(w,z,J,H,null)}function S$(w,$,X,J,H){var F={type:w,props:$,key:X,ref:J,__k:null,__:null,__b:0,__e:null,__c:null,constructor:void 0,__v:H==null?++eG:H,__i:-1,__u:0};return H==null&&qw.vnode!=null&&qw.vnode(F),F}function J0(w){return w.children}function j$(w,$){this.props=w,this.context=$}function o0(w,$){if($==null)return w.__?o0(w.__,w.__i+1):null;for(var X;$<w.__k.length;$++)if((X=w.__k[$])!=null&&X.__e!=null)return X.__e;return typeof w.type=="function"?o0(w):null}function NQ(w){if(w.__P&&w.__d){var $=w.__v,X=$.__e,J=[],H=[],F=O0({},$);F.__v=$.__v+1,qw.vnode&&qw.vnode(F),kX(w.__P,F,$,w.__n,w.__P.namespaceURI,32&$.__u?[X]:null,J,X==null?o0($):X,!!(32&$.__u),H),F.__v=$.__v,F.__.__k[F.__i]=F,HJ(J,F,H),$.__e=$.__=null,F.__e!=X&&GJ(F)}}function GJ(w){if((w=w.__)!=null&&w.__c!=null)return w.__e=w.__c.base=null,w.__k.some(function($){if($!=null&&$.__e!=null)return w.__e=w.__c.base=$.__e}),GJ(w)}function nG(w){(!w.__d&&(w.__d=!0)&&A0.push(w)&&!x$.__r++||iG!=qw.debounceRendering)&&((iG=qw.debounceRendering)||wJ)(x$)}function x$(){try{for(var w,$=1;A0.length;)A0.length>$&&A0.sort($J),w=A0.shift(),$=A0.length,NQ(w)}finally{A0.length=x$.__r=0}}function JJ(w,$,X,J,H,F,z,U,Y,V,I){var C,f,M,j,m,h,c,s=J&&J.__k||_$,E=$.length;for(Y=UQ(X,$,s,Y,E),C=0;C<E;C++)(M=X.__k[C])!=null&&(f=M.__i!=-1&&s[M.__i]||k$,M.__i=C,h=kX(w,M,f,H,F,z,U,Y,V,I),j=M.__e,M.ref&&f.ref!=M.ref&&(f.ref&&_X(f.ref,null,M),I.push(M.ref,M.__c||j,M)),m==null&&j!=null&&(m=j),(c=!!(4&M.__u))||f.__k===M.__k?(Y=QJ(M,Y,w,c),c&&f.__e&&(f.__e=null)):typeof M.type=="function"&&h!==void 0?Y=h:j&&(Y=j.nextSibling),M.__u&=-7);return X.__e=m,Y}function UQ(w,$,X,J,H){var F,z,U,Y,V,I=X.length,C=I,f=0;for(w.__k=Array(H),F=0;F<H;F++)(z=$[F])!=null&&typeof z!="boolean"&&typeof z!="function"?(typeof z=="string"||typeof z=="number"||typeof z=="bigint"||z.constructor==String?z=w.__k[F]=S$(null,z,null,null,null):y$(z)?z=w.__k[F]=S$(J0,{children:z},null,null,null):z.constructor===void 0&&z.__b>0?z=w.__k[F]=S$(z.type,z.props,z.key,z.ref?z.ref:null,z.__v):w.__k[F]=z,Y=F+f,z.__=w,z.__b=w.__b+1,U=null,(V=z.__i=CQ(z,X,Y,C))!=-1&&(C--,(U=X[V])&&(U.__u|=2)),U==null||U.__v==null?(V==-1&&(H>I?f--:H<I&&f++),typeof z.type!="function"&&(z.__u|=4)):V!=Y&&(V==Y-1?f--:V==Y+1?f++:(V>Y?f--:f++,z.__u|=4))):w.__k[F]=null;if(C)for(F=0;F<I;F++)(U=X[F])!=null&&(2&U.__u)==0&&(U.__e==J&&(J=o0(U)),ZJ(U,U));return J}function QJ(w,$,X,J){var H,F;if(typeof w.type=="function"){for(H=w.__k,F=0;H&&F<H.length;F++)H[F]&&(H[F].__=w,$=QJ(H[F],$,X,J));return $}w.__e!=$&&(J&&($&&w.type&&!$.parentNode&&($=o0(w)),X.insertBefore(w.__e,$||null)),$=w.__e);do $=$&&$.nextSibling;while($!=null&&$.nodeType==8);return $}function CQ(w,$,X,J){var H,F,z,U=w.key,Y=w.type,V=$[X],I=V!=null&&(2&V.__u)==0;if(V===null&&U==null||I&&U==V.key&&Y==V.type)return X;if(J>(I?1:0)){for(H=X-1,F=X+1;H>=0||F<$.length;)if((V=$[z=H>=0?H--:F++])!=null&&(2&V.__u)==0&&U==V.key&&Y==V.type)return z}return-1}function rG(w,$,X){$[0]=="-"?w.setProperty($,X==null?"":X):w[$]=X==null?"":typeof X!="number"||FQ.test($)?X:X+"px"}function R$(w,$,X,J,H){var F,z;w:if($=="style")if(typeof X=="string")w.style.cssText=X;else{if(typeof J=="string"&&(w.style.cssText=J=""),J)for($ in J)X&&$ in X||rG(w.style,$,"");if(X)for($ in X)J&&X[$]==J[$]||rG(w.style,$,X[$])}else if($[0]=="o"&&$[1]=="n")F=$!=($=$.replace(XJ,"$1")),z=$.toLowerCase(),$=z in w||$=="onFocusOut"||$=="onFocusIn"?z.slice(2):$.slice(2),w.l||(w.l={}),w.l[$+F]=X,X?J?X[J$]=J[J$]:(X[J$]=SX,w.addEventListener($,F?RX:fX,F)):w.removeEventListener($,F?RX:fX,F);else{if(H=="http://www.w3.org/2000/svg")$=$.replace(/xlink(H|:h)/,"h").replace(/sName$/,"s");else if($!="width"&&$!="height"&&$!="href"&&$!="list"&&$!="form"&&$!="tabIndex"&&$!="download"&&$!="rowSpan"&&$!="colSpan"&&$!="role"&&$!="popover"&&$ in w)try{w[$]=X==null?"":X;break w}catch(U){}typeof X=="function"||(X==null||X===!1&&$[4]!="-"?w.removeAttribute($):w.setAttribute($,$=="popover"&&X==1?"":X))}}function tG(w){return function($){if(this.l){var X=this.l[$.type+w];if($[T$]==null)$[T$]=SX++;else if($[T$]<X[J$])return;return X(qw.event?qw.event($):$)}}}function kX(w,$,X,J,H,F,z,U,Y,V){var I,C,f,M,j,m,h,c,s,E,k,Yw,u,Lw,Nw,Uw=$.type;if($.constructor!==void 0)return null;128&X.__u&&(Y=!!(32&X.__u),F=[U=$.__e=X.__e]),(I=qw.__b)&&I($);w:if(typeof Uw=="function")try{if(c=$.props,s=Uw.prototype&&Uw.prototype.render,E=(I=Uw.contextType)&&J[I.__c],k=I?E?E.props.value:I.__:J,X.__c?h=(C=$.__c=X.__c).__=C.__E:(s?$.__c=C=new Uw(c,k):($.__c=C=new j$(c,k),C.constructor=Uw,C.render=LQ),E&&E.sub(C),C.state||(C.state={}),C.__n=J,f=C.__d=!0,C.__h=[],C._sb=[]),s&&C.__s==null&&(C.__s=C.state),s&&Uw.getDerivedStateFromProps!=null&&(C.__s==C.state&&(C.__s=O0({},C.__s)),O0(C.__s,Uw.getDerivedStateFromProps(c,C.__s))),M=C.props,j=C.state,C.__v=$,f)s&&Uw.getDerivedStateFromProps==null&&C.componentWillMount!=null&&C.componentWillMount(),s&&C.componentDidMount!=null&&C.__h.push(C.componentDidMount);else{if(s&&Uw.getDerivedStateFromProps==null&&c!==M&&C.componentWillReceiveProps!=null&&C.componentWillReceiveProps(c,k),$.__v==X.__v||!C.__e&&C.shouldComponentUpdate!=null&&C.shouldComponentUpdate(c,C.__s,k)===!1){$.__v!=X.__v&&(C.props=c,C.state=C.__s,C.__d=!1),$.__e=X.__e,$.__k=X.__k,$.__k.some(function(Cw){Cw&&(Cw.__=$)}),_$.push.apply(C.__h,C._sb),C._sb=[],C.__h.length&&z.push(C);break w}C.componentWillUpdate!=null&&C.componentWillUpdate(c,C.__s,k),s&&C.componentDidUpdate!=null&&C.__h.push(function(){C.componentDidUpdate(M,j,m)})}if(C.context=k,C.props=c,C.__P=w,C.__e=!1,Yw=qw.__r,u=0,s)C.state=C.__s,C.__d=!1,Yw&&Yw($),I=C.render(C.props,C.state,C.context),_$.push.apply(C.__h,C._sb),C._sb=[];else do C.__d=!1,Yw&&Yw($),I=C.render(C.props,C.state,C.context),C.state=C.__s;while(C.__d&&++u<25);C.state=C.__s,C.getChildContext!=null&&(J=O0(O0({},J),C.getChildContext())),s&&!f&&C.getSnapshotBeforeUpdate!=null&&(m=C.getSnapshotBeforeUpdate(M,j)),Lw=I!=null&&I.type===J0&&I.key==null?WJ(I.props.children):I,U=JJ(w,y$(Lw)?Lw:[Lw],$,X,J,H,F,z,U,Y,V),C.base=$.__e,$.__u&=-161,C.__h.length&&z.push(C),h&&(C.__E=C.__=null)}catch(Cw){if($.__v=null,Y||F!=null)if(Cw.then){for($.__u|=Y?160:128;U&&U.nodeType==8&&U.nextSibling;)U=U.nextSibling;F[F.indexOf(U)]=null,$.__e=U}else{for(Nw=F.length;Nw--;)jX(F[Nw]);TX($)}else $.__e=X.__e,$.__k=X.__k,Cw.then||TX($);qw.__e(Cw,$,X)}else F==null&&$.__v==X.__v?($.__k=X.__k,$.__e=X.__e):U=$.__e=zQ(X.__e,$,X,J,H,F,z,Y,V);return(I=qw.diffed)&&I($),128&$.__u?void 0:U}function TX(w){w&&(w.__c&&(w.__c.__e=!0),w.__k&&w.__k.some(TX))}function HJ(w,$,X){for(var J=0;J<X.length;J++)_X(X[J],X[++J],X[++J]);qw.__c&&qw.__c($,w),w.some(function(H){try{w=H.__h,H.__h=[],w.some(function(F){F.call(H)})}catch(F){qw.__e(F,H.__v)}})}function WJ(w){return typeof w!="object"||w==null||w.__b>0?w:y$(w)?w.map(WJ):O0({},w)}function zQ(w,$,X,J,H,F,z,U,Y){var V,I,C,f,M,j,m,h=X.props||k$,c=$.props,s=$.type;if(s=="svg"?H="http://www.w3.org/2000/svg":s=="math"?H="http://www.w3.org/1998/Math/MathML":H||(H="http://www.w3.org/1999/xhtml"),F!=null){for(V=0;V<F.length;V++)if((M=F[V])&&"setAttribute"in M==!!s&&(s?M.localName==s:M.nodeType==3)){w=M,F[V]=null;break}}if(w==null){if(s==null)return document.createTextNode(c);w=document.createElementNS(H,s,c.is&&c),U&&(qw.__m&&qw.__m($,F),U=!1),F=null}if(s==null)h===c||U&&w.data==c||(w.data=c);else{if(F=F&&E$.call(w.childNodes),!U&&F!=null)for(h={},V=0;V<w.attributes.length;V++)h[(M=w.attributes[V]).name]=M.value;for(V in h)M=h[V],V=="dangerouslySetInnerHTML"?C=M:V=="children"||(V in c)||V=="value"&&("defaultValue"in c)||V=="checked"&&("defaultChecked"in c)||R$(w,V,null,M,H);for(V in c)M=c[V],V=="children"?f=M:V=="dangerouslySetInnerHTML"?I=M:V=="value"?j=M:V=="checked"?m=M:U&&typeof M!="function"||h[V]===M||R$(w,V,M,h[V],H);if(I)U||C&&(I.__html==C.__html||I.__html==w.innerHTML)||(w.innerHTML=I.__html),$.__k=[];else if(C&&(w.innerHTML=""),JJ($.type=="template"?w.content:w,y$(f)?f:[f],$,X,J,s=="foreignObject"?"http://www.w3.org/1999/xhtml":H,F,z,F?F[0]:X.__k&&o0(X,0),U,Y),F!=null)for(V=F.length;V--;)jX(F[V]);U||(V="value",s=="progress"&&j==null?w.removeAttribute("value"):j!=null&&(j!==w[V]||s=="progress"&&!j||s=="option"&&j!=h[V])&&R$(w,V,j,h[V],H),V="checked",m!=null&&m!=w[V]&&R$(w,V,m,h[V],H))}return w}function _X(w,$,X){try{if(typeof w=="function"){var J=typeof w.__u=="function";J&&w.__u(),J&&$==null||(w.__u=w($))}else w.current=$}catch(H){qw.__e(H,X)}}function ZJ(w,$,X){var J,H;if(qw.unmount&&qw.unmount(w),(J=w.ref)&&(J.current&&J.current!=w.__e||_X(J,null,$)),(J=w.__c)!=null){if(J.componentWillUnmount)try{J.componentWillUnmount()}catch(F){qw.__e(F,$)}J.base=J.__P=null}if(J=w.__k)for(H=0;H<J.length;H++)J[H]&&ZJ(J[H],$,X||typeof w.type!="function");X||jX(w.__e),w.__c=w.__=w.__e=void 0}function LQ(w,$,X){return this.constructor(w,X)}function xX(w,$,X){var J,H,F,z;$==document&&($=document.documentElement),qw.__&&qw.__(w,$),H=(J=typeof X=="function")?null:X&&X.__k||$.__k,F=[],z=[],kX($,w=(!J&&X||$).__k=rw(J0,null,[w]),H||k$,k$,$.namespaceURI,!J&&X?[X]:H?null:$.firstChild?E$.call($.childNodes):null,F,!J&&X?X:H?H.__e:$.firstChild,J,z),HJ(F,w,z)}E$=_$.slice,qw={__e:function(w,$,X,J){for(var H,F,z;$=$.__;)if((H=$.__c)&&!H.__)try{if((F=H.constructor)&&F.getDerivedStateFromError!=null&&(H.setState(F.getDerivedStateFromError(w)),z=H.__d),H.componentDidCatch!=null&&(H.componentDidCatch(w,J||{}),z=H.__d),z)return H.__E=H}catch(U){w=U}throw w}},eG=0,WQ=function(w){return w!=null&&w.constructor===void 0},j$.prototype.setState=function(w,$){var X;X=this.__s!=null&&this.__s!=this.state?this.__s:this.__s=O0({},this.state),typeof w=="function"&&(w=w(O0({},X),this.props)),w&&O0(X,w),w!=null&&this.__v&&($&&this._sb.push($),nG(this))},j$.prototype.forceUpdate=function(w){this.__v&&(this.__e=!0,w&&this.__h.push(w),nG(this))},j$.prototype.render=J0,A0=[],wJ=typeof Promise=="function"?Promise.prototype.then.bind(Promise.resolve()):setTimeout,$J=function(w,$){return w.__v.__b-$.__v.__b},x$.__r=0,qX=Math.random().toString(8),T$="__d"+qX,J$="__a"+qX,XJ=/(PointerCapture)$|Capture$/i,SX=0,fX=tG(!1),RX=tG(!0),ZQ=0;var VQ=0;function _(w,$,X,J,H,F){$||($={});var z,U,Y=$;if("ref"in Y)for(U in Y={},$)U=="ref"?z=$[U]:Y[U]=$[U];var V={type:w,props:Y,key:X,ref:z,__k:null,__:null,__b:0,__e:null,__c:null,constructor:void 0,__v:--VQ,__i:-1,__u:0,__source:H,__self:F};if(typeof w=="function"&&(z=w.defaultProps))for(U in z)Y[U]===void 0&&(Y[U]=z[U]);return qw.vnode&&qw.vnode(V),V}function EX({size:w}){return _("svg",{width:w,height:w,viewBox:"0 0 512 512","aria-hidden":"true",focusable:"false",children:[_("path",{fill:"#0a6fe8",d:"M160 0H352C460 0 512 52 512 160V352C512 460 460 512 352 512H160C52 512 0 460 0 352V160C0 52 52 0 160 0Z"},void 0,!1,void 0,this),_("g",{transform:"translate(256 256) scale(0.88) translate(-256 -256)",children:[_("g",{fill:"#16181d",transform:"rotate(-40 256 262)",children:[_("rect",{x:"234",y:"78",width:"44",height:"140",rx:"7"},void 0,!1,void 0,this),_("rect",{x:"234",y:"306",width:"44",height:"140",rx:"7"},void 0,!1,void 0,this)]},void 0,!0,void 0,this),_("g",{fill:"none",stroke:"#fff","stroke-linecap":"round",transform:"rotate(40 256 262)",children:[_("circle",{cx:"256",cy:"122",r:"42.5","stroke-width":"39"},void 0,!1,void 0,this),_("path",{d:"M256 192V420","stroke-width":"44"},void 0,!1,void 0,this),_("path",{d:"M256 372H314","stroke-width":"42.5"},void 0,!1,void 0,this)]},void 0,!0,void 0,this)]},void 0,!0,void 0,this)]},void 0,!0,void 0,this)}function yX({state:w,onAction:$,onSelectAccount:X}){let J=w.actions.lookup;return _("div",{class:"kwx-connect__accounts",children:[_("div",{class:"kwx-connect__actions",children:_("button",{type:"button",class:`kwx-connect__button kwx-connect__button--${J.variant??"secondary"}`,"data-action":"lookup",hidden:J.hidden,disabled:J.disabled||w.preferencePending,onClick:(H)=>$("lookup",H),children:J.label},void 0,!1,void 0,this)},void 0,!1,void 0,this),_("div",{class:"kwx-connect__entries","data-role":"entries",children:[w.accounts.map((H)=>_("button",{type:"button",class:"kwx-connect__button kwx-connect__entry","data-action":`entry-${H.id}`,disabled:w.busy,onClick:(F)=>X(H.id,F),children:[_("strong",{class:"kwx-connect__entry-title",children:H.title||"Untitled account"},void 0,!1,void 0,this),_("span",{class:"kwx-connect__entry-username",children:H.username||"No username"},void 0,!1,void 0,this)]},H.id,!0,void 0,this)),w.accounts.length===0&&w.emptyMessage&&_("p",{class:"kwx-connect__empty",children:w.emptyMessage},void 0,!1,void 0,this)]},void 0,!0,void 0,this),_("p",{class:"kwx-connect__note",children:"Select an account to fill it. The login form will not be submitted automatically."},void 0,!1,void 0,this)]},void 0,!0,void 0,this)}function gX({state:w,idPrefix:$="kwx-connect",onAction:X,onAddressInput:J,onAutoFillSingleChange:H}){let F=(z)=>{let U=w.actions[z];return _("button",{type:"button",class:`kwx-connect__button kwx-connect__button--${U.variant??"secondary"}`,"data-action":z,hidden:U.hidden,disabled:U.disabled||z==="probe"&&w.preferencePending,onClick:(Y)=>X(z,Y),children:U.label},z,!1,void 0,this)};return _("div",{class:"kwx-connect__settings",children:[_("div",{class:"kwx-connect__pairing",hidden:w.pairingOrigin===void 0,role:"group","aria-labelledby":`${$}-pairing-title`,"aria-describedby":`${$}-pairing-origin`,children:[_("h3",{class:"kwx-connect__pairing-title",id:`${$}-pairing-title`,children:"Website connection request"},void 0,!1,void 0,this),_("p",{class:"kwx-connect__note",children:"Connect this KeeWebX tab to:"},void 0,!1,void 0,this),_("p",{class:"kwx-connect__pairing-origin",id:`${$}-pairing-origin`,dir:"ltr",children:w.pairingOrigin},void 0,!1,void 0,this),_("div",{class:"kwx-connect__actions",children:["pair","decline"].map(F)},void 0,!1,void 0,this)]},void 0,!0,void 0,this),_("label",{class:"kwx-connect__label",for:`${$}-address`,children:"KeeWebX address"},void 0,!1,void 0,this),_("input",{id:`${$}-address`,class:"kwx-connect__input",type:"url",inputMode:"url",autoComplete:"off",spellcheck:!1,readOnly:w.mode==="app"||w.addressReadOnly,value:w.address,onInput:(z)=>J(z.currentTarget.value,z)},void 0,!1,void 0,this),_("div",{class:"kwx-connect__actions",children:["save","open","authorize","return","revoke","probe"].map(F)},void 0,!1,void 0,this),_("div",{class:"kwx-connect__preference",hidden:w.mode!=="website","aria-busy":w.preferencePending,children:[_("label",{class:"kwx-connect__check-label",for:`${$}-auto-fill-single`,children:[_("input",{id:`${$}-auto-fill-single`,class:"kwx-connect__checkbox",type:"checkbox","data-action":"auto-fill-single",checked:w.autoFillSingle,disabled:w.preferencePending,"aria-describedby":`${$}-auto-fill-hint${w.preferenceError?` ${$}-preference-error`:""}`,onChange:(z)=>H(z.currentTarget.checked,z)},void 0,!1,void 0,this),_("span",{children:"Fill a single matching account automatically"},void 0,!1,void 0,this)]},void 0,!0,void 0,this),_("p",{class:"kwx-connect__note kwx-connect__preference-hint",id:`${$}-auto-fill-hint`,children:"Only fills when exactly one account matches. The login form will not be submitted automatically."},void 0,!1,void 0,this),w.preferenceError&&_("p",{class:"kwx-connect__error",id:`${$}-preference-error`,role:"alert",children:w.preferenceError},void 0,!1,void 0,this)]},void 0,!0,void 0,this),w.note&&_("p",{class:"kwx-connect__note",children:w.note},void 0,!1,void 0,this)]},void 0,!0,void 0,this)}function bX({state:w,idPrefix:$="kwx-connect"}){return _("p",{class:"kwx-connect__status",id:`${$}-status`,role:"status","aria-live":"polite","aria-atomic":"true",children:[_("span",{class:"kwx-connect__indicator","data-state":w.status,"aria-hidden":"true"},void 0,!1,void 0,this),_("span",{children:w.message},void 0,!1,void 0,this)]},void 0,!0,void 0,this)}function mX({state:w,idPrefix:$="kwx-connect",panelStyle:X,panelRef:J,launcherRef:H,connectionExtra:F,...z}){let U=w.mode==="website"&&w.tab==="accounts",Y=w.mode==="relay",V=w.mode==="app"&&!!H;return _("div",{class:"kwx-connect","data-mode":w.mode,onKeyDown:z.onPanelKeyDown,children:[_("section",{class:"kwx-connect__panel",id:`${$}-panel`,role:"dialog","aria-labelledby":`${$}-title`,"aria-describedby":`${$}-status`,hidden:!w.open,style:X,ref:J,children:[_("header",{class:"kwx-connect__header",children:[_("h2",{class:"kwx-connect__title",id:`${$}-title`,children:[_(EX,{size:22},void 0,!1,void 0,this),_("span",{children:"KeeWebX Connect"},void 0,!1,void 0,this)]},void 0,!0,void 0,this),_("button",{type:"button",class:"kwx-connect__button kwx-connect__close","data-action":"close",hidden:Y,"aria-label":"Close",onClick:z.onClose,children:_("span",{"aria-hidden":"true",children:"×"},void 0,!1,void 0,this)},void 0,!1,void 0,this)]},void 0,!0,void 0,this),_("div",{class:"kwx-connect__tabs",role:"tablist","aria-label":"KeeWebX Connect",hidden:Y,children:[_("button",{type:"button",class:"kwx-connect__button kwx-connect__tab",id:`${$}-accounts-tab`,"data-action":"accounts-tab",role:"tab","aria-controls":`${$}-accounts`,"aria-selected":U,hidden:w.mode!=="website",onClick:(I)=>z.onTab("accounts",I),children:"Accounts"},void 0,!1,void 0,this),_("button",{type:"button",class:"kwx-connect__button kwx-connect__tab",id:`${$}-config-tab`,"data-action":"config-tab",role:"tab","aria-controls":`${$}-config`,"aria-selected":!U,onClick:(I)=>z.onTab("config",I),children:"Connection"},void 0,!1,void 0,this)]},void 0,!0,void 0,this),_(bX,{state:w,idPrefix:$},void 0,!1,void 0,this),_("section",{class:"kwx-connect__tab-panel",id:`${$}-accounts`,role:"tabpanel","aria-labelledby":`${$}-accounts-tab`,hidden:!U,children:_(yX,{state:w,onAction:z.onAction,onSelectAccount:z.onSelectAccount},void 0,!1,void 0,this)},void 0,!1,void 0,this),_("section",{class:"kwx-connect__tab-panel",id:`${$}-config`,role:Y?void 0:"tabpanel","aria-labelledby":Y?`${$}-title`:`${$}-config-tab`,hidden:U,children:[_(gX,{state:w,idPrefix:$,onAction:z.onAction,onAddressInput:z.onAddressInput,onAutoFillSingleChange:z.onAutoFillSingleChange},void 0,!1,void 0,this),F]},void 0,!0,void 0,this),_("footer",{class:"kwx-connect__version","data-role":"version",children:w.version},void 0,!1,void 0,this)]},void 0,!0,void 0,this),_("button",{type:"button",class:"kwx-connect__button kwx-connect__toggle","data-action":"toggle","data-draggable":V||void 0,hidden:Y||!w.launcherVisible,"aria-label":"KeeWebX Connect","aria-controls":`${$}-panel`,"aria-expanded":w.open,"aria-haspopup":"dialog","aria-describedby":V?`${$}-move-hint`:void 0,title:V?"Drag to move. Arrow keys move; Shift moves farther.":void 0,ref:V?H:void 0,onClick:z.onToggle,children:_(EX,{size:44},void 0,!1,void 0,this)},void 0,!1,void 0,this),V&&_("span",{class:"kwx-connect__move-hint",id:`${$}-move-hint`,children:"Drag to move. When focused, use arrow keys to move, or Shift and arrow keys to move farther. Enter or Space opens Connect."},void 0,!1,void 0,this)]},void 0,!0,void 0,this)}var hX=`
+`;
+  async function withWorkerLock(name, operation) {
+    const url = URL.createObjectURL(new Blob([lockWorker], { type: "text/javascript" }));
+    let worker;
+    try {
+      const lock = new Worker(url);
+      worker = lock;
+      await new Promise((resolve, reject) => {
+        const failed = () => reject(new Error("The selection lock is unavailable."));
+        lock.onerror = lock.onmessageerror = failed;
+        lock.onmessage = (event) => event.data === "held" ? resolve() : failed();
+        lock.postMessage(name);
+      });
+      try {
+        await operation();
+      } finally {
+        lock.postMessage("release");
+        worker = undefined;
+      }
+    } finally {
+      worker?.terminate();
+      URL.revokeObjectURL(url);
+    }
+  }
+
+  // modules/client-extension/userscript/src/manager-events.ts
+  function watchManagerStorage(keys, changed, prefix = false) {
+    if (!prefix && GM.info?.scriptHandler === "Violentmonkey" && typeof GM_addValueChangeListener === "function" && typeof GM_removeValueChangeListener === "function") {
+      const ids = [];
+      const remove = () => {
+        for (const id of ids.splice(0))
+          try {
+            GM_removeValueChangeListener(id);
+          } catch {}
+      };
+      try {
+        for (const key of keys)
+          ids.push(GM_addValueChangeListener(key, (_key, _old, _next, remote) => {
+            if (remote)
+              changed();
+          }));
+        return remove;
+      } catch {
+        remove();
+      }
+    }
+    const filename = GM.info?.script?.filename;
+    if (GM.info?.scriptHandler !== "Userscripts" || !filename)
+      return () => {};
+    const environment = globalThis;
+    const events = environment.browser?.storage?.onChanged ?? environment.chrome?.storage?.onChanged;
+    if (!events?.addListener || !events.removeListener)
+      return () => {};
+    const names = keys.map((key) => `${filename}---${key}`);
+    const listener = (changes, area) => {
+      if (area === "local" && Object.keys(changes).some((key) => names.some((name) => prefix ? key.startsWith(name) : key === name)))
+        changed();
+    };
+    try {
+      events.addListener(listener);
+    } catch {
+      return () => {};
+    }
+    return () => {
+      try {
+        events.removeListener(listener);
+      } catch {}
+    };
+  }
+  function watchManagerGrant(key, current, revoke) {
+    const filename = GM.info?.script?.filename;
+    if (GM.info?.scriptHandler !== "Userscripts" || !filename)
+      return () => {};
+    const environment = globalThis;
+    const events = environment.browser?.storage?.onChanged ?? environment.chrome?.storage?.onChanged;
+    if (!events?.addListener || !events.removeListener)
+      return () => {};
+    const name = `${filename}---${key}`;
+    const listener = (changes, area) => {
+      const change = changes[name];
+      const selected = current();
+      if (area === "local" && selected.revision !== undefined && change?.oldValue?.host === selected.host && change.oldValue.authorizationRevision === selected.revision && change.newValue?.host !== selected.host)
+        revoke();
+    };
+    try {
+      events.addListener(listener);
+    } catch {
+      return () => {};
+    }
+    return () => {
+      try {
+        events.removeListener(listener);
+      } catch {}
+    };
+  }
+
+  // modules/client-extension/userscript/src/port-auth.ts
+  var import_tweetnacl2 = __toESM(require_nacl_fast(), 1);
+  var bytes = (value) => utf8Bytes(JSON.stringify([
+    "keewebx-connect-port-ready-v1",
+    value.appBoot,
+    value.connectionId,
+    value.endpoint,
+    value.siteOrigin
+  ]));
+  function signPortReady(value, secretKey) {
+    return toBase64(import_tweetnacl2.sign.detached(bytes(value), secretKey));
+  }
+  function verifyPortReady(value, proof, publicKey) {
+    if (typeof proof !== "string" || proof.length !== 88)
+      return false;
+    try {
+      return import_tweetnacl2.sign.detached.verify(bytes(value), fromBase64(proof), fromBase64(publicKey));
+    } catch {
+      return false;
+    }
+  }
+
+  // modules/client-extension/userscript/src/transport-events.ts
+  var listeners = new Set;
+  function transportEvent(data) {
+    for (const listener of listeners) {
+      try {
+        listener(data);
+      } catch {}
+    }
+  }
+  function watchTransport(listener) {
+    listeners.add(listener);
+    return () => {
+      listeners.delete(listener);
+    };
+  }
+
+  // modules/diagnostics/src/schema.ts
+  var SESSION_MS = 3600000;
+  var UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+  var codes = new Set([
+    "session.started",
+    "session.stopped",
+    "page.visible",
+    "page.hidden",
+    "page.show",
+    "page.hide",
+    "connect.state",
+    "connect.action",
+    "connect.stage",
+    "connect.error",
+    "app.locked",
+    "app.unlocked",
+    "app.receiver",
+    "transport.event",
+    "command.result"
+  ]);
+  var booleans = [
+    "locked",
+    "authorized",
+    "authorizing",
+    "selected",
+    "live",
+    "direct",
+    "hasSession",
+    "hasPort",
+    "online",
+    "visible",
+    "persisted"
+  ];
+  var enums = {
+    layer: ["userscript", "app", "website", "worker"],
+    state: ["Initializing", "ReadyToConnect", "Connecting", "Connected", "Error"],
+    action: [
+      "open",
+      "authorize",
+      "revoke",
+      "lookup",
+      "probe",
+      "save",
+      "close",
+      "panel-open",
+      "panel-close",
+      "config",
+      "accounts",
+      "escape",
+      "anchor-lost",
+      "select-account",
+      "preference"
+    ],
+    stage: ["connect", "access", "lookup", "fields", "fill", "test", "authorize", "restore"],
+    event: [
+      "receiver-ready",
+      "discovery",
+      "discovery-reply",
+      "discovery-timeout",
+      "handoff",
+      "port-ready",
+      "hello-received",
+      "hello-replied",
+      "wire-received",
+      "wire-replied",
+      "wire-error",
+      "receipt",
+      "suppressed",
+      "unavailable",
+      "discovery-received",
+      "discovery-sent",
+      "discovery-rejected",
+      "port-received",
+      "port-rejected",
+      "rpc-sent",
+      "rpc-received",
+      "rpc-accepted",
+      "rpc-rejected",
+      "runtime-duplicate",
+      "relay-opened",
+      "relay-ready",
+      "relay-error",
+      "mailbox-start",
+      "mailbox-notified",
+      "mailbox-signal",
+      "mailbox-signal-read",
+      "mailbox-read-failed",
+      "mailbox-request",
+      "mailbox-reply",
+      "mailbox-preferred",
+      "port-message",
+      "port-posted",
+      "port-closed",
+      "page-focus",
+      "page-blur",
+      "page-show",
+      "page-hide",
+      "page-interaction"
+    ],
+    reason: ["timeout", "locked", "canceled", "unavailable", "changed", "other"],
+    relayCode: [
+      "invalid",
+      "busy",
+      "worker-unavailable",
+      "relay-closed",
+      "helper-unavailable",
+      "noapp",
+      "address",
+      "disabled",
+      "refreshed",
+      "unreachable",
+      "app-timeout",
+      "timeout",
+      "expired",
+      "inactive"
+    ],
+    detail: [
+      "wrong-source",
+      "wrong-address",
+      "wrong-host",
+      "wrong-origin",
+      "wrong-generation",
+      "wrong-port",
+      "wrong-shape",
+      "bad-signature",
+      "no-pending",
+      "expired",
+      "closed",
+      "not-selected",
+      "duplicate-runtime",
+      "legacy",
+      "matched",
+      "inactive",
+      "missing-key",
+      "handler-error",
+      "decode-error"
+    ]
+  };
+  function object2(value) {
+    if (!value || typeof value !== "object")
+      return;
+    try {
+      const prototype = Object.getPrototypeOf(value);
+      if (prototype === Object.prototype || prototype === null)
+        return value;
+    } catch {}
+  }
+  function field(value, key) {
+    try {
+      const descriptor = Object.getOwnPropertyDescriptor(value, key);
+      return descriptor && "value" in descriptor ? descriptor.value : undefined;
+    } catch {
+      return;
+    }
+  }
+  function sanitizeData(value) {
+    const result = {};
+    const record = object2(value);
+    if (!record)
+      return result;
+    for (const key of booleans) {
+      const item = field(record, key);
+      if (typeof item === "boolean")
+        result[key] = item;
+    }
+    for (const key of ["traceId", "portId"]) {
+      const item = field(record, key);
+      if (typeof item === "string" && item.length === 36 && UUID.test(item))
+        result[key] = item;
+    }
+    for (const key of ["elapsedMs", "pending", "ports", "authorization", "runtimeCount", "dispatchAt", "sentAt"]) {
+      const item = field(record, key);
+      const maximum = key === "dispatchAt" || key === "sentAt" ? 8640000000000000 : key === "elapsedMs" ? SESSION_MS : key === "runtimeCount" ? 32 : 1e4;
+      if (typeof item === "number" && Number.isFinite(item) && item >= 0 && item <= maximum && (key === "elapsedMs" || Number.isInteger(item)))
+        result[key] = item;
+    }
+    for (const key of Object.keys(enums)) {
+      const item = field(record, key);
+      if (typeof item === "string" && enums[key].includes(item))
+        result[key] = item;
+    }
+    return result;
+  }
+
+  // modules/client-extension/userscript/src/direct-ports.ts
+  var PORT_MARK = "keewebx-connect-port-v1";
+  var PORT_IDLE_MS = 10 * 60 * 1000;
+  var PORT_SETUP_MS = 25000;
+
+  class AppSetupTimeoutError extends Error {
+  }
+  var originValid = (value) => {
+    if (typeof value !== "string")
+      return false;
+    try {
+      const url = new URL(value);
+      return url.protocol === "https:" && url.origin === value;
+    } catch {
+      return false;
+    }
+  };
+  var small = (value) => {
+    try {
+      return object(value) && JSON.stringify(value).length <= 300000;
+    } catch {
+      return false;
+    }
+  };
+  var protocolId = (value) => typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value) ? value : undefined;
+  var recordPortEvent = (event, data, detail, runtimeCount) => {
+    transportEvent({ event, detail, runtimeCount, ...object(data) ? {
+      traceId: protocolId(data.traceId),
+      portId: protocolId(data.connectionId)
+    } : {} });
+  };
+
+  class SitePortLink {
+    endpoint;
+    route;
+    port;
+    helper;
+    id;
+    nonce;
+    sent = false;
+    ready = false;
+    verifiedReady = false;
+    verifiedReply = false;
+    consecutiveTimeouts = 0;
+    lastSeen = 0;
+    promise;
+    openingFailure;
+    resolve;
+    reject;
+    timer;
+    transfer;
+    closingRequested = false;
+    setupDeadline = 0;
+    listeners = new Set;
+    closed = new Set;
+    onGrantEnded = () => {};
+    generation = 0;
+    href = location.href;
+    constructor(endpoint) {
+      this.endpoint = endpoint;
+      addEventListener("message", this.receive);
+    }
+    get connectionId() {
+      return this.port ? this.id : undefined;
+    }
+    get authenticatedReady() {
+      return this.ready && this.verifiedReady && this.href === location.href;
+    }
+    get hasVerifiedReply() {
+      return this.verifiedReply && this.href === location.href;
+    }
+    configure(route) {
+      if (this.route && (route.host !== this.route.host || route.publicKey !== this.route.publicKey))
+        this.reset("The selected KeeWebX App changed. Reconnect.");
+      this.route = route;
+    }
+    open(force = false) {
+      if (this.href !== location.href) {
+        this.reset("The website navigated.");
+        this.href = location.href;
+      }
+      if (!this.route || this.route.messagePort !== 1)
+        throw new Error("Authorize the updated Connect script in your existing KeeWebX tab first.");
+      if (force || this.ready && Date.now() - this.lastSeen > PORT_IDLE_MS)
+        this.reset("The idle connection expired.");
+      if (this.ready || this.promise)
+        return;
+      this.openingFailure = undefined;
+      const channel = new MessageChannel;
+      this.port = channel.port1;
+      this.transfer = channel.port2;
+      this.id = uuid();
+      this.nonce = uuid();
+      this.sent = false;
+      this.closingRequested = false;
+      this.promise = new Promise((resolve, reject) => {
+        this.resolve = resolve;
+        this.reject = reject;
+      });
+      this.promise.catch(() => {});
+      const current = this.port, generation = this.generation;
+      this.setupDeadline = Date.now() + PORT_SETUP_MS;
+      const expire = (message) => {
+        recordPortEvent("discovery-timeout", { connectionId: this.id }, "expired");
+        this.failSetup(new AppSetupTimeoutError(message));
+      };
+      current.onmessage = (event) => {
+        if (this.port !== current || generation !== this.generation) {
+          recordPortEvent("port-rejected", event.data, "wrong-generation");
+          return;
+        }
+        if (!small(event.data) || event.data.marker !== PORT_MARK) {
+          recordPortEvent("port-rejected", event.data, "wrong-shape");
+          return;
+        }
+        const data = event.data;
+        recordPortEvent("port-received", data);
+        if (!this.ready && Date.now() >= this.setupDeadline) {
+          expire("The connection attempt expired. Return to the existing KeeWebX App, then reconnect.");
+          return;
+        }
+        if (data.kind === "error") {
+          const message = typeof data.message === "string" ? data.message : "The original App could not receive the connection.";
+          if (!this.ready && this.relayError(data))
+            return;
+          this.failSetup(new Error(message));
+          return;
+        }
+        const mismatch = data.connectionId !== this.id ? "wrong-port" : data.appBoot !== this.route?.host ? "wrong-host" : data.endpoint !== this.endpoint.href ? "wrong-address" : data.siteOrigin !== location.origin ? "wrong-origin" : undefined;
+        if (mismatch) {
+          recordPortEvent("port-rejected", data, mismatch);
+          return;
+        }
+        if (data.kind === "ready" && !this.ready) {
+          const authenticated = verifyPortReady(data, data.proof, this.route.publicKey);
+          if (!authenticated && (this.route?.readyProof === 1 || data.proof !== undefined)) {
+            recordPortEvent("port-rejected", data, "bad-signature");
+            this.reset("The App port signature could not be verified. Reconnect to your original App.");
+            return;
+          }
+          recordPortEvent("port-ready", data, authenticated ? "matched" : "legacy");
+          this.ready = true;
+          this.verifiedReady = authenticated;
+          this.lastSeen = Date.now();
+          clearTimeout(this.timer);
+          if (authenticated)
+            this.confirm();
+          this.resolve?.();
+          this.resolve = this.reject = undefined;
+        } else if (data.kind === "reply" && this.ready) {
+          this.lastSeen = Date.now();
+          for (const listener of this.listeners)
+            listener(data.value);
+        } else if (data.kind === "closed") {
+          if (data.reason === "authorization-ended")
+            this.onGrantEnded();
+          this.reset("KeeWebX disconnected this port. Reconnect to the existing App.");
+        }
+      };
+      current.onmessageerror = () => {
+        if (this.port === current)
+          this.reset("The connection could not decode a reply. Reconnect.");
+      };
+      current.start();
+      const url = new URL("connect-port/relay.html", this.endpoint);
+      url.searchParams.set("site", location.origin);
+      url.searchParams.set("nonce", this.nonce);
+      url.searchParams.set("endpoint", this.endpoint.href);
+      this.helper = window.open(url.href, PORT_MARK + ":" + this.id) || undefined;
+      if (!this.helper) {
+        this.failSetup(new Error("Safari blocked the temporary connection page. Allow pop-ups and retry."));
+        return;
+      }
+      recordPortEvent("relay-opened", { connectionId: this.id });
+      this.timer = setTimeout(() => {
+        if (this.port === current && !this.ready)
+          expire("The original KeeWebX App did not reply. Visit that tab, then reconnect.");
+      }, Math.max(0, this.setupDeadline - Date.now()));
+    }
+    failSetup(error) {
+      const opening = !this.ready;
+      this.reset(error);
+      if (opening)
+        this.openingFailure = error;
+    }
+    relayError(data) {
+      const startupFailure = data.code === "worker-unavailable" || data.code === "timeout";
+      if (data.nonce !== this.nonce || this.id !== data.connectionId && !(startupFailure && data.connectionId === "") || typeof data.code !== "string" || typeof data.message !== "string" || data.message.length > 2048)
+        return false;
+      const recoverable = startupFailure || data.code === "app-timeout" || data.code === "helper-unavailable";
+      transportEvent({
+        event: "relay-error",
+        portId: this.id,
+        ...sanitizeData({ relayCode: data.code }),
+        reason: data.code === "app-timeout" || data.code === "timeout" ? "timeout" : "unavailable"
+      });
+      if (data.code === "app-timeout")
+        recordPortEvent("discovery-timeout", data);
+      this.failSetup(recoverable ? new AppSetupTimeoutError(data.message) : new Error(data.message));
+      return true;
+    }
+    receive = (event) => {
+      if (!event.isTrusted || !this.helper || event.source !== this.helper || event.origin !== this.endpoint.origin || !object(event.data) || event.ports.length || event.data.marker !== PORT_MARK || event.data.nonce !== this.nonce)
+        return;
+      if (event.data.kind === "error" && !this.ready) {
+        this.relayError(event.data);
+        return;
+      }
+      if (event.data.kind !== "relay-ready" || event.data.endpoint !== this.endpoint.href || this.sent || !this.transfer || !this.route)
+        return;
+      recordPortEvent("relay-ready", { connectionId: this.id });
+      this.sent = true;
+      const receipt = event.data.appReceipt === "broadcast-v1" ? { publicKey: this.route.publicKey, deadline: String(this.setupDeadline) } : {};
+      try {
+        this.helper.postMessage({
+          marker: PORT_MARK,
+          kind: "attach",
+          nonce: this.nonce,
+          appBoot: this.route.host,
+          connectionId: this.id,
+          endpoint: this.endpoint.href,
+          siteOrigin: location.origin,
+          ...receipt
+        }, this.endpoint.origin, [this.transfer]);
+        this.transfer = undefined;
+      } catch {
+        this.failSetup(new AppSetupTimeoutError("The temporary connection page could not receive its port. Reconnect."));
+      }
+    };
+    async connect() {
+      if (!this.promise)
+        throw this.openingFailure ?? new Error("Select Find accounts or Test connection again to reconnect to the existing App.");
+      await this.promise;
+      if (!this.ready || !this.port || this.href !== location.href)
+        throw new Error("The website connection changed. Reconnect.");
+      return this.generation;
+    }
+    confirm() {
+      if (!this.ready || !this.helper)
+        return;
+      const helper = this.helper;
+      try {
+        if (helper.closed) {
+          this.helper = undefined;
+          return;
+        }
+      } catch {}
+      if (!this.closingRequested) {
+        this.closingRequested = true;
+        try {
+          helper.postMessage({
+            marker: PORT_MARK,
+            kind: "relay-complete",
+            nonce: this.nonce,
+            connectionId: this.id,
+            endpoint: this.endpoint.href
+          }, this.endpoint.origin);
+        } catch {}
+        try {
+          helper.close();
+        } catch {}
+      }
+      try {
+        if (helper.closed && this.helper === helper)
+          this.helper = undefined;
+      } catch {}
+    }
+    assert(generation) {
+      if (!this.ready || !this.port || generation !== this.generation || this.href !== location.href)
+        throw new Error("The website port is no longer connected. Reconnect to the existing App.");
+    }
+    requestTimedOut(generation) {
+      if (generation !== this.generation)
+        return;
+      if (!this.authenticatedReady || ++this.consecutiveTimeouts >= 2)
+        this.reset("The KeeWebX port timed out. Reconnect to the original App.");
+    }
+    acknowledge(generation) {
+      this.assert(generation);
+      this.verifiedReply = true;
+      this.consecutiveTimeouts = 0;
+    }
+    send(value) {
+      this.assert(this.generation);
+      this.lastSeen = Date.now();
+      try {
+        this.port.postMessage({ marker: PORT_MARK, kind: "request", connectionId: this.id, value });
+        transportEvent({
+          event: "port-posted",
+          portId: this.id,
+          traceId: object(value) && object(value.packet) ? protocolId(value.packet.id) : undefined
+        });
+      } catch (error) {
+        this.reset("The website port could not send a request. Reconnect.");
+        throw error;
+      }
+    }
+    subscribe(listener, closed) {
+      this.listeners.add(listener);
+      if (closed)
+        this.closed.add(closed);
+      return () => {
+        this.listeners.delete(listener);
+        if (closed)
+          this.closed.delete(closed);
+      };
+    }
+    reset(reason = "The website connection closed.") {
+      const error = typeof reason === "string" ? new Error(reason) : reason;
+      this.openingFailure = undefined;
+      if (this.port)
+        recordPortEvent("port-rejected", { connectionId: this.id }, "closed");
+      this.generation++;
+      clearTimeout(this.timer);
+      if (this.helper) {
+        if (this.closingRequested) {
+          try {
+            this.helper.postMessage({
+              marker: PORT_MARK,
+              kind: "relay-complete",
+              nonce: this.nonce,
+              connectionId: this.id,
+              endpoint: this.endpoint.href
+            }, this.endpoint.origin);
+          } catch {}
+        } else {
+          try {
+            this.helper.postMessage({
+              marker: PORT_MARK,
+              kind: "relay-cancel",
+              nonce: this.nonce,
+              connectionId: this.id,
+              endpoint: this.endpoint.href
+            }, this.endpoint.origin);
+          } catch {}
+          try {
+            this.helper.close();
+          } catch {}
+        }
+      }
+      this.helper = undefined;
+      try {
+        this.port?.postMessage({ marker: PORT_MARK, kind: "close", connectionId: this.id });
+      } catch {}
+      this.port?.close();
+      this.transfer?.close();
+      this.port = this.transfer = undefined;
+      this.ready = false;
+      this.verifiedReady = false;
+      this.verifiedReply = false;
+      this.consecutiveTimeouts = 0;
+      this.sent = false;
+      this.promise = undefined;
+      for (const closed of [...this.closed])
+        closed(error.message);
+      this.reject?.(error);
+      this.resolve = this.reject = undefined;
+    }
+    dispose() {
+      this.reset();
+      this.listeners.clear();
+      this.closed.clear();
+      removeEventListener("message", this.receive);
+    }
+  }
+  var appReceiverCoordinator = Symbol.for(PORT_MARK + ":app-receivers");
+
+  class AppReceiverCoordinator {
+    container;
+    receivers = new Set;
+    constructor(container) {
+      this.container = container;
+      container.addEventListener("message", this.receive);
+    }
+    get size() {
+      return Math.min(32, this.receivers.size);
+    }
+    add(receiver) {
+      this.receivers.add(receiver);
+      if (this.receivers.size > 1)
+        recordPortEvent("runtime-duplicate", undefined, "duplicate-runtime", this.size);
+      return () => {
+        this.receivers.delete(receiver);
+        if (!this.receivers.size) {
+          this.container.removeEventListener("message", this.receive);
+          if (this.container[appReceiverCoordinator] === this)
+            delete this.container[appReceiverCoordinator];
+        }
+      };
+    }
+    receive = (event) => {
+      const dispatchAt = Date.now(), started = performance.now();
+      const data = event.data;
+      if (!object(data) || data.marker !== PORT_MARK || !["find-app", "attach-port"].includes(data.kind))
+        return;
+      const received = data.kind === "find-app" ? "discovery-received" : "port-received";
+      const rejected = data.kind === "find-app" ? "discovery-rejected" : "port-rejected";
+      transportEvent({
+        event: received,
+        traceId: protocolId(data.traceId),
+        portId: protocolId(data.connectionId),
+        runtimeCount: this.size,
+        dispatchAt,
+        ...sanitizeData({ sentAt: data.sentAt }),
+        elapsedMs: Math.max(0, performance.now() - started)
+      });
+      let workerURL;
+      try {
+        workerURL = event.source?.scriptURL;
+      } catch {}
+      const candidates = [...this.receivers].filter((receiver2) => receiver2.workerURL === workerURL);
+      if (!candidates.length) {
+        recordPortEvent(rejected, data, "wrong-source", this.size);
+        return;
+      }
+      if (event.ports.length !== 1) {
+        recordPortEvent(rejected, data, "wrong-port", this.size);
+        return;
+      }
+      const owner = candidates.find((receiver2) => receiver2.host() === data.appBoot);
+      const receiver = owner ?? (data.kind === "find-app" ? candidates.find((receiver2) => receiver2.endpoint === data.endpoint) ?? candidates[0] : undefined);
+      if (!receiver) {
+        recordPortEvent(rejected, data, "wrong-host", this.size);
+        return;
+      }
+      receiver.receive(event);
+    };
+  }
+
+  class AppPortReceiver {
+    endpoint;
+    snapshot;
+    request;
+    released;
+    diagnostic;
+    admit;
+    prove;
+    ports = new Map;
+    probes = new Map;
+    coordinator;
+    unregister;
+    idleTimer;
+    disposed = false;
+    constructor(endpoint, snapshot, request, released, diagnostic = () => {}, admit = () => this.snapshot().active, prove) {
+      this.endpoint = endpoint;
+      this.snapshot = snapshot;
+      this.request = request;
+      this.released = released;
+      this.diagnostic = diagnostic;
+      this.admit = admit;
+      this.prove = prove;
+      const container = navigator.serviceWorker;
+      this.coordinator = container[appReceiverCoordinator] ??= new AppReceiverCoordinator(container);
+      this.unregister = this.coordinator.add({
+        host: () => this.snapshot().host,
+        endpoint: endpoint.href,
+        workerURL: new URL("connect-port/worker.js", endpoint).href,
+        receive: this.receive
+      });
+      navigator.serviceWorker.startMessages?.();
+      this.diagnostic("Direct receiver registered");
+      this.idleTimer = setInterval(() => {
+        for (const [id, peer] of this.ports)
+          if (Date.now() - peer.lastSeen > PORT_IDLE_MS)
+            this.remove(id);
+      }, 30000);
+    }
+    get runtimeCount() {
+      return this.coordinator.size;
+    }
+    get portCount() {
+      return this.ports.size;
+    }
+    closeProbe(port) {
+      clearTimeout(this.probes.get(port));
+      this.probes.delete(port);
+      port.onmessage = null;
+      port.close();
+    }
+    remove(id, reason = "expired") {
+      const peer = this.ports.get(id);
+      if (!peer)
+        return;
+      transportEvent({ event: "port-closed", portId: id, reason: reason === "expired" ? "timeout" : reason === "authorization-ended" || reason === "replaced" ? "changed" : reason === "peer-closed" ? "canceled" : "unavailable" });
+      clearTimeout(peer.setupTimer);
+      try {
+        peer.port.postMessage({
+          marker: PORT_MARK,
+          kind: "closed",
+          connectionId: id,
+          appBoot: this.snapshot().host,
+          endpoint: this.endpoint.href,
+          siteOrigin: peer.origin,
+          reason
+        });
+      } catch {}
+      peer.port.close();
+      this.ports.delete(id);
+      this.released(id);
+    }
+    receive = (event) => {
+      if (this.disposed)
+        return;
+      const data = event.data;
+      if (!object(data) || data.marker !== PORT_MARK)
+        return;
+      let sourceMatches = false;
+      try {
+        sourceMatches = !!event.source && event.source.scriptURL === new URL("connect-port/worker.js", this.endpoint).href;
+      } catch {}
+      const matchesAddress = data.endpoint === this.endpoint.href;
+      this.diagnostic(`${data.kind === "find-app" ? "Discovery" : "Handoff"}: worker=${sourceMatches ? "match" : "rejected"}; address=${matchesAddress ? "match" : "different"}; ports=${event.ports.length}; trusted=${event.isTrusted}`);
+      if (!sourceMatches || event.ports.length !== 1)
+        return;
+      const port = event.ports[0], state = this.snapshot();
+      if (data.kind === "attach-port" && data.appBoot !== state.host)
+        return;
+      if (data.kind === "attach-port" && data.handoffDeadline !== undefined && (!Number.isFinite(data.handoffDeadline) || data.handoffDeadline <= Date.now() || data.handoffDeadline > Date.now() + PORT_SETUP_MS)) {
+        recordPortEvent("port-rejected", data, "expired", this.runtimeCount);
+        port.postMessage({ marker: PORT_MARK, kind: "error", code: "expired", message: "The connection attempt expired. Reconnect from the website." });
+        port.close();
+        return;
+      }
+      if (data.kind === "find-app") {
+        const reply2 = {
+          marker: PORT_MARK,
+          kind: matchesAddress && state.active && data.appBoot === state.host ? "app-ready" : "app-state",
+          appBoot: state.host,
+          endpoint: data.endpoint,
+          state: !matchesAddress ? "address-mismatch" : state.active ? "enabled" : "disabled",
+          receiverVersion: CONNECT_VERSION,
+          ...protocolId(data.traceId) ? { traceId: data.traceId } : {}
+        };
+        try {
+          port.postMessage(reply2);
+        } catch {}
+        if (data.replyViaWorker === true && reply2.traceId) {
+          try {
+            event.source.postMessage(reply2);
+          } catch {}
+        }
+        recordPortEvent("discovery-sent", data, !matchesAddress ? "wrong-address" : data.appBoot !== state.host ? "wrong-host" : "matched", this.runtimeCount);
+        this.diagnostic(`Discovery reply posted: ${state.active ? "enabled" : "disabled"}; selected=${data.appBoot === state.host ? "match" : "changed"}`);
+        this.probes.set(port, setTimeout(() => this.closeProbe(port), 1e4));
+        port.onmessage = (event2) => {
+          if (event2.data?.marker === PORT_MARK && event2.data.kind === "probe-done") {
+            const result = ["ready", "refreshed", "disabled", "address-mismatch", "timeout", "unreachable"].includes(event2.data.state) ? event2.data.state : "received";
+            this.diagnostic("Discovery worker result: " + result);
+          }
+          this.closeProbe(port);
+        };
+        port.start();
+        return;
+      }
+      if (data.kind !== "attach-port" || !matchesAddress || !isId(data.connectionId) || !originValid(data.siteOrigin)) {
+        recordPortEvent("port-rejected", data, !matchesAddress ? "wrong-address" : !originValid(data.siteOrigin) ? "wrong-origin" : "wrong-shape", this.runtimeCount);
+        port.close();
+        return;
+      }
+      if (!state.active) {
+        recordPortEvent("port-rejected", data, "not-selected", this.runtimeCount);
+        port.postMessage({
+          marker: PORT_MARK,
+          kind: "error",
+          code: "disabled",
+          message: "Connect is disabled in this KeeWebX App. Unlock it and authorize Connect, then retry."
+        });
+        port.close();
+        return;
+      }
+      this.diagnostic("Handoff received; validating selected App grant");
+      if (!this.admit()) {
+        recordPortEvent("port-rejected", data, "not-selected", this.runtimeCount);
+        this.diagnostic("Handoff rejected: selected App grant unavailable");
+        port.postMessage({ marker: PORT_MARK, kind: "error", code: "inactive", message: "The selected App grant is unavailable. Select this tab again in Connect." });
+        port.close();
+        return;
+      }
+      const ready = { marker: PORT_MARK, kind: "ready", connectionId: data.connectionId, appBoot: state.host, endpoint: this.endpoint.href, siteOrigin: data.siteOrigin };
+      let proof;
+      try {
+        proof = this.prove?.(ready);
+      } catch {
+        recordPortEvent("port-rejected", data, "bad-signature", this.runtimeCount);
+        this.diagnostic("Handoff rejected: port signing failed");
+        port.postMessage({ marker: PORT_MARK, kind: "error", message: "The App could not authenticate this port. Reconnect." });
+        port.close();
+        return;
+      }
+      for (const [id2, peer2] of this.ports)
+        if (Date.now() - peer2.lastSeen > PORT_IDLE_MS)
+          this.remove(id2);
+      if (this.ports.size >= 32) {
+        port.postMessage({ marker: PORT_MARK, kind: "error", message: "Too many website connections. Close an old website and retry." });
+        port.close();
+        return;
+      }
+      const { connectionId: id, siteOrigin: origin } = data;
+      this.remove(id, "replaced");
+      const peer = {
+        port,
+        origin,
+        lastSeen: Date.now(),
+        setupDeadline: Date.now() + PORT_SETUP_MS,
+        setupTimer: undefined
+      };
+      this.ports.set(id, peer);
+      peer.setupTimer = setTimeout(() => {
+        if (this.ports.get(id) === peer)
+          this.remove(id);
+      }, PORT_SETUP_MS);
+      const reply = (value) => {
+        const traceId = object(value) && object(value.packet) ? protocolId(value.packet.id) : undefined;
+        if (this.ports.get(id) === peer && this.snapshot().active) {
+          if (peer.setupTimer !== undefined && Date.now() >= peer.setupDeadline) {
+            this.remove(id);
+            return;
+          }
+          clearTimeout(peer.setupTimer);
+          peer.setupTimer = undefined;
+          peer.lastSeen = Date.now();
+          port.postMessage({
+            marker: PORT_MARK,
+            kind: "reply",
+            connectionId: id,
+            appBoot: state.host,
+            endpoint: this.endpoint.href,
+            siteOrigin: origin,
+            value
+          });
+          transportEvent({ event: "port-posted", portId: id, traceId });
+        } else
+          transportEvent({
+            event: "port-rejected",
+            portId: id,
+            traceId,
+            detail: this.ports.get(id) !== peer ? "wrong-generation" : "inactive"
+          });
+      };
+      port.onmessage = (message) => {
+        const value = message.data;
+        const traceId = object(value) && object(value.value) && object(value.value.packet) ? protocolId(value.value.packet.id) : undefined;
+        transportEvent({ event: "port-message", portId: id, traceId });
+        const rejection = this.ports.get(id) !== peer ? "wrong-generation" : !small(value) || value.marker !== PORT_MARK ? "wrong-shape" : value.connectionId !== id ? "wrong-port" : undefined;
+        if (rejection) {
+          transportEvent({ event: "port-rejected", portId: id, traceId, detail: rejection });
+          return;
+        }
+        if (peer.setupTimer !== undefined && Date.now() >= peer.setupDeadline) {
+          this.remove(id);
+          return;
+        }
+        if (!this.snapshot().active) {
+          this.remove(id, "inactive");
+          return;
+        }
+        if (Date.now() - peer.lastSeen > PORT_IDLE_MS) {
+          this.remove(id);
+          return;
+        }
+        if (value.kind === "close") {
+          this.remove(id, "peer-closed");
+          return;
+        }
+        peer.lastSeen = Date.now();
+        if (value.kind === "request")
+          this.request(value.value, reply, origin, id).catch(() => {
+            transportEvent({ event: "rpc-rejected", portId: id, traceId, detail: "handler-error" });
+            this.remove(id, "handler-error");
+          });
+      };
+      port.onmessageerror = () => {
+        transportEvent({ event: "port-rejected", portId: id, detail: "decode-error" });
+        this.remove(id, "decode-error");
+      };
+      port.start();
+      const receipt = { ...ready, ...proof ? { proof } : {} };
+      port.postMessage(receipt);
+      if (proof && data.handoffDeadline !== undefined) {
+        let channel;
+        try {
+          channel = new BroadcastChannel(`${PORT_MARK}:ready:${id}`);
+          channel.postMessage(receipt);
+        } catch {} finally {
+          channel?.close();
+        }
+      }
+      recordPortEvent("port-ready", data, proof ? "matched" : "legacy", this.runtimeCount);
+      this.diagnostic(proof ? "Authenticated port ready posted" : "Legacy port ready posted");
+    };
+    clear() {
+      for (const id of [...this.ports.keys()])
+        this.remove(id, "authorization-ended");
+    }
+    dispose() {
+      if (this.disposed)
+        return;
+      this.disposed = true;
+      this.unregister();
+      clearInterval(this.idleTimer);
+      for (const port of this.probes.keys())
+        this.closeProbe(port);
+      this.clear();
+    }
+  }
+
+  // modules/client-extension/userscript/src/reply-receipt.ts
+  class ReplyReceipt {
+    now;
+    latest;
+    constructor(now = () => Date.now()) {
+      this.now = now;
+    }
+    remember(binding, reply) {
+      this.clear();
+      if (Number.isFinite(binding.deadline) && binding.deadline > this.now()) {
+        this.latest = { binding: { ...binding }, reply };
+      }
+    }
+    read(binding) {
+      const entry = this.latest;
+      if (!entry)
+        return;
+      if (entry.binding.deadline <= this.now()) {
+        this.clear();
+        return;
+      }
+      const saved = entry.binding;
+      if (saved.request === binding.request && saved.port === binding.port && saved.authorization === binding.authorization && saved.key === binding.key && saved.deadline === binding.deadline)
+        return entry.reply;
+    }
+    clear() {
+      this.latest = undefined;
+    }
+  }
+
+  // modules/client-extension/userscript/src/native-connect.ts
+  var import_tweetnacl4 = __toESM(require_nacl_fast(), 1);
+
+  // modules/client-extension/userscript/src/identity.ts
+  var import_tweetnacl3 = __toESM(require_nacl_fast(), 1);
+  var KEY = "keewebx-userscript-connect-identity-v1";
+  async function identity(create = false) {
+    const stored = await GM.getValue(KEY);
+    if (stored) {
+      if (typeof stored.publicKey !== "string" || typeof stored.secretKey !== "string")
+        throw new Error("The userscript identity is invalid. Initialize it again in KeeWebX.");
+      const secretKey = fromBase64(stored.secretKey);
+      if (secretKey.length !== import_tweetnacl3.sign.secretKeyLength)
+        throw new Error("The userscript identity key is invalid.");
+      const keys2 = import_tweetnacl3.sign.keyPair.fromSecretKey(secretKey);
+      if (toBase64(keys2.publicKey) !== stored.publicKey)
+        throw new Error("The userscript identity data is inconsistent.");
+      return keys2;
+    }
+    if (!create)
+      throw new Error("Open your KeeWebX tab, unlock a vault and tap the floating KeeWebX icon → Authorize Connect.");
+    const keys = import_tweetnacl3.sign.keyPair();
+    await GM.setValue(KEY, { publicKey: toBase64(keys.publicKey), secretKey: toBase64(keys.secretKey) });
+    return keys;
+  }
+
+  // modules/client-extension/userscript/src/site-link.ts
+  var SETUP_MARK = "keewebx-connect-relay-setup-v1";
+  var TIMEOUT = 8000;
+  var httpsOrigin = (value) => /^https:\/\/[^/]+$/.test(value);
+
+  class SiteLink {
+    linked;
+    waiting;
+    options;
+    peer;
+    origin;
+    pending;
+    timer;
+    constructor(peer, linked, waiting = () => {}, options = {}) {
+      this.linked = linked;
+      this.waiting = waiting;
+      this.options = options;
+      this.peer = peer;
+      addEventListener("message", this.receive);
+    }
+    expect(peer, origin) {
+      this.pause();
+      this.peer = peer;
+      this.origin = origin;
+      this.challenge(peer, origin);
+    }
+    restart() {
+      if (this.options.followOpener && window.opener)
+        this.peer = window.opener;
+      if (this.peer && !this.peer.closed)
+        this.challenge(this.peer, this.options.followOpener ? undefined : this.origin);
+    }
+    recover() {
+      if (this.options.followOpener && window.opener && window.opener !== this.peer) {
+        this.restart();
+        return;
+      }
+      if (this.pending && Date.now() < this.pending.deadline)
+        this.send();
+      else
+        this.restart();
+    }
+    challenge(peer, origin) {
+      this.pause();
+      this.pending = { peer, origin, nonce: crypto.randomUUID(), deadline: Date.now() + TIMEOUT };
+      this.waiting(false);
+      this.send();
+      this.timer = setInterval(() => this.send(), 400);
+    }
+    send() {
+      const pending = this.pending;
+      if (!pending)
+        return;
+      if (Date.now() >= pending.deadline || pending.peer.closed) {
+        this.pause();
+        this.waiting(true);
+        return;
+      }
+      pending.peer.postMessage({ marker: SETUP_MARK, kind: "ready", nonce: pending.nonce, routingId: this.options.routingId, endpoint: this.options.endpoint }, pending.origin || "*");
+    }
+    receive = (event) => {
+      if (!event.isTrusted || !event.source || fromThisWindow(event) || !httpsOrigin(event.origin) || event.data?.marker !== SETUP_MARK || event.data.routingId !== this.options.routingId || event.data.endpoint !== this.options.endpoint)
+        return;
+      const peer = event.source;
+      if (event.data.kind === "reconnect") {
+        if (this.origin ? event.origin !== this.origin && !(this.options.followOpener && peer === this.peer) : peer !== this.peer)
+          return;
+        const pending2 = this.pending;
+        if (pending2 && pending2.peer === peer && pending2.origin === event.origin && Date.now() < pending2.deadline)
+          this.send();
+        else
+          this.challenge(peer, event.origin);
+        return;
+      }
+      const pending = this.pending;
+      if (event.data.kind !== "site" || !pending || peer !== pending.peer || pending.origin && pending.origin !== event.origin || event.data.nonce !== pending.nonce)
+        return;
+      if (Date.now() >= pending.deadline) {
+        this.challenge(peer, event.origin);
+        return;
+      }
+      this.pause();
+      this.pending = undefined;
+      this.peer = peer;
+      this.origin = event.origin;
+      this.linked(peer, event.origin);
+    };
+    pause() {
+      clearInterval(this.timer);
+      this.timer = undefined;
+    }
+    dispose() {
+      this.pause();
+      this.pending = undefined;
+      removeEventListener("message", this.receive);
+    }
+  }
+
+  // modules/client-extension/userscript/src/connect-mailbox.ts
+  var ROOT = "keewebx-connect-mailbox-v1:";
+  var WAKE_KEY = "keewebx-connect-mailbox-wake-v1";
+  var WAKE_CHECK_MS = 1500;
+  var key = (kind, host, id) => `${ROOT}${kind}:${host}:${id}`;
+  var discard = (name) => {
+    Promise.resolve().then(() => GM.deleteValue(name)).catch(() => {});
+  };
+  var bounded = (operation) => new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("Userscripts storage did not respond.")), 5000);
+    Promise.resolve().then(operation).then((value) => {
+      clearTimeout(timer);
+      resolve(value);
+    }, (error) => {
+      clearTimeout(timer);
+      reject(error);
+    });
+  });
+  var write = (name, value, current = () => true) => bounded(async () => {
+    if (!current() || value.packet.deadline <= Date.now())
+      return;
+    await GM.setValue(name, value);
+    if (!current() || value.packet.deadline <= Date.now())
+      discard(name);
+  });
+  function signal(value) {
+    const { host, id, deadline } = value.packet;
+    if (deadline <= Date.now())
+      return;
+    bounded(() => GM.setValue(WAKE_KEY, { host, id, deadline })).then(() => transportEvent({ event: "mailbox-signal", traceId: id }), () => transportEvent({ event: "mailbox-signal", traceId: id, reason: "unavailable" }));
+  }
+  function batch(names, after, limit) {
+    names.sort();
+    const found = names.findIndex((name) => name > after), start = found < 0 ? 0 : found;
+    return [...names.slice(start), ...names.slice(0, start)].slice(0, limit);
+  }
+
+  class ConnectMailbox {
+    host;
+    deliver;
+    failed;
+    live = false;
+    busy = false;
+    wakePending = false;
+    generation = 0;
+    requestCursor = "";
+    cleanupCursor = "";
+    pollIdle = true;
+    timer;
+    wakeTimer;
+    lastSignal;
+    unwatch;
+    constructor(host, deliver, failed) {
+      this.host = host;
+      this.deliver = deliver;
+      this.failed = failed;
+    }
+    get available() {
+      return typeof GM.listValues === "function";
+    }
+    start(pollIdle = true, checkMissedEvents = false) {
+      if (this.live || !this.available)
+        return;
+      const exactWake = GM.info?.scriptHandler === "Violentmonkey";
+      this.pollIdle = pollIdle && !exactWake;
+      this.live = true;
+      this.generation++;
+      this.unwatch = watchManagerStorage([exactWake ? WAKE_KEY : `${ROOT}request:${this.host}:`], () => {
+        transportEvent({ event: "mailbox-notified" });
+        this.wake();
+      }, !exactWake);
+      addEventListener("focus", this.wake);
+      addEventListener("pageshow", this.wake);
+      addEventListener("visibilitychange", this.wake);
+      this.wake();
+      if (checkMissedEvents || exactWake)
+        this.scheduleWakeCheck(this.generation);
+    }
+    stop() {
+      this.live = false;
+      this.generation++;
+      this.busy = false;
+      this.wakePending = false;
+      clearTimeout(this.timer);
+      clearTimeout(this.wakeTimer);
+      this.lastSignal = undefined;
+      this.unwatch?.();
+      this.unwatch = undefined;
+      removeEventListener("focus", this.wake);
+      removeEventListener("pageshow", this.wake);
+      removeEventListener("visibilitychange", this.wake);
+    }
+    scheduleWakeCheck(generation) {
+      this.wakeTimer = setTimeout(async () => {
+        const current = () => this.live && generation === this.generation;
+        try {
+          const hint = await bounded(() => GM.getValue(WAKE_KEY));
+          if (current() && hint?.host === this.host && typeof hint.id === "string" && hint.id !== this.lastSignal && Number.isFinite(hint.deadline) && hint.deadline > Date.now()) {
+            this.lastSignal = hint.id;
+            transportEvent({ event: "mailbox-signal-read", traceId: hint.id });
+            this.wake();
+          }
+        } catch {
+          if (current())
+            transportEvent({ event: "mailbox-read-failed", reason: "unavailable" });
+        } finally {
+          if (current())
+            this.scheduleWakeCheck(generation);
+        }
+      }, WAKE_CHECK_MS);
+    }
+    wake = () => {
+      if (!this.live)
+        return;
+      if (this.busy) {
+        this.wakePending = true;
+        return;
+      }
+      clearTimeout(this.timer);
+      this.read();
+    };
+    async read() {
+      this.busy = true;
+      this.wakePending = false;
+      let pendingRequests = false;
+      const generation = this.generation, current = () => this.live && generation === this.generation;
+      try {
+        const names = await bounded(() => GM.listValues());
+        if (!current())
+          return;
+        const requestPrefix = `${ROOT}request:${this.host}:`;
+        for (const name of batch(names.filter((name2) => name2.startsWith(requestPrefix)), this.requestCursor, 128)) {
+          if (!current())
+            return;
+          this.requestCursor = name;
+          const value = await bounded(() => GM.getValue(name)), p = value?.packet;
+          if (!current())
+            return;
+          if (!p || !Number.isFinite(p.deadline) || p.deadline <= Date.now() || p.deadline > Date.now() + 66000) {
+            discard(name);
+            continue;
+          }
+          if (name !== key("request", this.host, p.id) || p.host !== this.host)
+            continue;
+          pendingRequests = true;
+          discard(name);
+          transportEvent({ event: "mailbox-request", traceId: p.id });
+          this.deliver(value, async (reply) => {
+            await write(key("reply", this.host, p.id), reply, current);
+            if (current())
+              transportEvent({ event: "mailbox-reply", traceId: p.id });
+          }).catch((error) => {
+            if (current())
+              this.failed(error instanceof Error ? error : new Error("Connect request failed."));
+          });
+        }
+        for (const name of batch(names.filter((name2) => name2.startsWith(ROOT) && !name2.startsWith(requestPrefix)), this.cleanupCursor, 32)) {
+          if (!current())
+            return;
+          this.cleanupCursor = name;
+          const value = await bounded(() => GM.getValue(name)), deadline = value?.packet?.deadline;
+          if (!current())
+            return;
+          if (!Number.isFinite(deadline) || deadline <= Date.now() || deadline > Date.now() + 66000)
+            discard(name);
+        }
+      } catch (error) {
+        if (current()) {
+          transportEvent({ event: "mailbox-read-failed", reason: "unavailable" });
+          this.failed(error instanceof Error ? error : new Error("Userscripts storage is unavailable."));
+        }
+      } finally {
+        if (current()) {
+          this.busy = false;
+          if (this.wakePending)
+            this.timer = setTimeout(this.wake, 0);
+          else if (this.pollIdle || pendingRequests)
+            this.timer = setTimeout(this.wake, 150);
+        }
+      }
+    }
+  }
+  function mailboxRequest(value, reply, failed) {
+    const p = value.packet, requestKey = key("request", p.host, p.id), replyKey = key("reply", p.host, p.id);
+    let active = true, reading = false, timer;
+    const read = async () => {
+      if (!active || reading)
+        return;
+      reading = true;
+      try {
+        const result = await bounded(() => GM.getValue(replyKey));
+        if (active && result)
+          reply(result);
+      } catch (error) {
+        if (active)
+          failed(error instanceof Error ? error : new Error("Userscripts storage is unavailable."));
+      } finally {
+        reading = false;
+        if (active)
+          timer = setTimeout(read, 100);
+      }
+    };
+    const unwatch = watchManagerStorage([replyKey], () => {
+      clearTimeout(timer);
+      read();
+    });
+    write(requestKey, value, () => active).then(() => {
+      if (active) {
+        signal(value);
+        read();
+      } else
+        discard(requestKey);
+    }, (error) => {
+      if (active)
+        failed(error instanceof Error ? error : new Error("Could not send the Connect request."));
+    });
+    return () => {
+      active = false;
+      clearTimeout(timer);
+      unwatch();
+      discard(requestKey);
+      discard(replyKey);
+    };
+  }
+  function mailboxRelease(value) {
+    const name = key("request", value.packet.host, value.packet.id);
+    write(name, value).then(() => {
+      signal(value);
+      setTimeout(() => discard(name), Math.max(0, value.packet.deadline - Date.now()));
+    }, () => {});
+  }
+
+  // modules/client-extension/userscript/src/mailbox-recovery.ts
+  var MAILBOX_RECOVERY_MS = 30000;
+  function sameRecoveryRoute(left, right) {
+    return left.host === right.host && left.owner === right.owner && left.endpoint === right.endpoint && left.publicKey === right.publicKey && left.authorizationRevision === right.authorizationRevision && left.mailbox === right.mailbox && left.messagePort === right.messagePort;
+  }
+
+  class MailboxRecovery {
+    epoch = 0;
+    preference;
+    current(attempt) {
+      return attempt?.epoch === this.epoch;
+    }
+    begin(route, href, retryDirect = false) {
+      if (retryDirect)
+        this.clear();
+      this.refresh(route, href);
+      return { epoch: ++this.epoch, mailbox: this.preference !== undefined };
+    }
+    refresh(route, href) {
+      const choice = this.preference;
+      if (choice && (!route || !sameRecoveryRoute(choice.route, route) || choice.href !== href || Date.now() < choice.observedAt || Date.now() - choice.observedAt >= MAILBOX_RECOVERY_MS))
+        this.clear();
+    }
+    verified(attempt, route, href, receivedAt) {
+      if (!attempt || attempt.epoch !== this.epoch || !route.mailbox || route.messagePort !== 1 || !Number.isFinite(receivedAt) || receivedAt > Date.now() || Date.now() - receivedAt >= MAILBOX_RECOVERY_MS)
+        return;
+      this.preference = { route: { ...route }, href, observedAt: receivedAt };
+    }
+    failed(attempt) {
+      if (this.current(attempt))
+        this.preference = undefined;
+    }
+    clear() {
+      this.preference = undefined;
+      this.epoch++;
+    }
+  }
+
+  // modules/client-extension/userscript/src/native-connect.ts
+  var MARK = "keewebx-native-connect-v1";
+  var REUSED_PORT_HELLO_MS = 3000;
+  var APP_VISIT_BUDGET_MS = 60000;
+  var LOCAL_APP_WAIT_HINT_MS = 2000;
+
+  class RequestDeadlineError extends Error {
+  }
+
+  class MailboxDeliveryError extends Error {
+  }
+  var channelName = (endpoint) => `${MARK}:${endpoint.href}`;
+  var routeKey = (endpoint) => `${MARK}:selected:${endpoint.href}`;
+  var isIOSUserscripts = () => GM.info?.scriptHandler === "Userscripts" && (/iPhone|iPad|iPod/.test(navigator.userAgent) || navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  var firefoxManager = () => GM.info?.scriptHandler === "Violentmonkey" && /Firefox\//.test(navigator.userAgent);
+  var canonical = (value) => Array.isArray(value) ? value.map(canonical) : object(value) ? Object.fromEntries(Object.keys(value).sort().filter((key2) => value[key2] !== undefined).map((key2) => [key2, canonical(value[key2])])) : value;
+  var bytes2 = (value) => utf8Bytes(JSON.stringify(canonical(value)));
+  var signed = (packet, keys) => ({ packet: canonical(JSON.parse(JSON.stringify(packet))), signature: toBase64(import_tweetnacl4.sign.detached(bytes2(packet), keys.secretKey)) });
+  var verified = (value, key2) => {
+    if (!object(value) || !object(value.packet) || typeof value.signature !== "string")
+      return false;
+    try {
+      return import_tweetnacl4.sign.detached.verify(bytes2(value.packet), fromBase64(value.signature), key2);
+    } catch {
+      return false;
+    }
+  };
+  function managerCall(operation, description = "Userscripts settings", timeout = 5000) {
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error(`${description} did not respond.`)), timeout);
+      Promise.resolve().then(operation).then((value) => {
+        clearTimeout(timer);
+        resolve(value);
+      }, (error) => {
+        clearTimeout(timer);
+        reject(error);
+      });
+    });
+  }
+  async function approvedRoute(endpoint, strict = false) {
+    const route = await managerCall(() => GM.getValue(routeKey(endpoint)));
+    if (object(route) && isId(route.host) && isId(route.owner) && route.endpoint === endpoint.href && typeof route.publicKey === "string")
+      return route;
+    if (strict && route != null)
+      throw new Error("Saved app selection is invalid. Reauthorize your existing KeeWebX tab.");
+  }
+  var valid = (p) => isId(p.host) && isId(p.id) && isId(p.document) && /^https:\/\/[^/]+$/.test(p.origin) && Number.isFinite(p.deadline) && p.deadline > Date.now() && p.deadline <= Date.now() + 66000 && ["hello", "wire", "probe", "focus", "release"].includes(p.operation);
+  var directClients = new Map;
+  function directClient(endpoint) {
+    let client = directClients.get(endpoint.href);
+    if (!client) {
+      client = { link: new SitePortLink(endpoint), revision: 0, recovery: new MailboxRecovery };
+      directClients.set(endpoint.href, client);
+      const current = client;
+      current.link.onGrantEnded = () => {
+        current.recovery.clear();
+        current.revision++;
+        current.route = undefined;
+        current.keys = undefined;
+      };
+      addEventListener("pagehide", () => {
+        current.recovery.clear();
+        current.link.reset();
+        current.revision++;
+      });
+    }
+    return client;
+  }
+  async function prepareDirect(endpoint) {
+    const client = directClient(endpoint), revision = ++client.revision;
+    try {
+      const route = await approvedRoute(endpoint);
+      const keys = route?.messagePort === 1 ? await managerCall(() => identity()) : undefined;
+      if (client.revision !== revision)
+        return;
+      if (!route || route.publicKey !== (keys ? toBase64(keys.publicKey) : route.publicKey)) {
+        client.recovery.clear();
+        client.link.reset("The saved Connect authorization changed.");
+        client.route = undefined;
+        client.keys = undefined;
+        return;
+      }
+      client.recovery.refresh(route, location.href);
+      if (client.route && client.route.host !== route.host)
+        client.link.reset("The selected KeeWebX App changed.");
+      client.route = route;
+      client.keys = keys;
+      if (route.messagePort === 1)
+        client.link.configure(route);
+    } catch (error) {
+      if (client.revision === revision) {
+        client.route = undefined;
+        client.keys = undefined;
+        client.recovery.clear();
+      }
+      throw error;
+    }
+  }
+  function forgetDirect(endpoint) {
+    const client = directClients.get(endpoint.href);
+    if (!client)
+      return;
+    client.revision++;
+    client.recovery.clear();
+    client.link.reset("The selected KeeWebX App changed.");
+    client.route = client.keys = client.attempt = undefined;
+  }
+  function watchApprovedRoute(endpoint, onChange) {
+    const client = directClient(endpoint);
+    return watchManagerStorage([routeKey(endpoint)], () => {
+      client.revision++;
+      onChange();
+    });
+  }
+  function directCredentials(endpoint) {
+    return directClient(endpoint).keys;
+  }
+  function openDirect(endpoint, force = false, retryDirect = false) {
+    const client = directClient(endpoint);
+    if (client.route?.messagePort !== 1 || !client.keys)
+      return false;
+    client.attempt = client.recovery.begin(client.route, location.href, retryDirect);
+    if (client.attempt.mailbox) {
+      client.link.reset("Starting a new local connection.");
+      transportEvent({ event: "mailbox-preferred" });
+      return true;
+    }
+    client.link.open(force);
+    return true;
+  }
+
+  class NativeHost {
+    endpoint;
+    onError;
+    diagnostic;
+    host = uuid();
+    owner = uuid();
+    ownerReady;
+    authorization = 0;
+    publishedAuthorization;
+    channel;
+    mailbox;
+    keys;
+    live = false;
+    locked = false;
+    direct;
+    leaseKey;
+    consumed = new Map;
+    session;
+    constructor(endpoint, onError = () => {}, diagnostic = () => {}) {
+      this.endpoint = endpoint;
+      this.onError = onError;
+      this.diagnostic = diagnostic;
+      this.leaseKey = `${MARK}:active:${endpoint.href}`;
+      try {
+        if (navigator.serviceWorker) {
+          this.direct = new AppPortReceiver(endpoint, () => ({ host: this.host, active: this.live && !!this.keys && this.canServe() }), (value, reply, origin, id) => this.receive(value, reply, { origin, id }), (id) => {
+            if (this.session?.port === id) {
+              this.session.bridge.dispose();
+              this.session = undefined;
+            }
+          }, this.diagnostic, () => this.live && !!this.keys && this.canServe() && this.selectedDirect(), (value) => {
+            if (!this.keys)
+              throw new Error("Connect is inactive.");
+            return signPortReady(value, this.keys.secretKey);
+          });
+          addEventListener("storage", (event) => {
+            if (event.key === this.leaseKey && !this.selectedDirect()) {
+              this.direct?.clear();
+              this.session?.bridge.dispose();
+              this.session = undefined;
+            }
+          });
+        } else
+          this.diagnostic("Direct receiver unavailable: ServiceWorker API missing");
+      } catch (error) {
+        this.diagnostic("Direct receiver startup failed: " + (error instanceof Error ? error.name : "Error"));
+      }
+      watchManagerGrant(routeKey(endpoint), () => ({ host: this.host, revision: this.publishedAuthorization }), () => {
+        if (this.selectedDirect())
+          localStorage.removeItem(this.leaseKey);
+        this.direct?.clear();
+        this.session?.bridge.dispose();
+        this.session = undefined;
+      });
+      const key2 = `${MARK}:owner:${endpoint.href}`;
+      this.ownerReady = managerCall(async () => {
+        if (!GM.getTab || !GM.saveTab)
+          return;
+        const saved = await GM.getTab();
+        const tab = object(saved) ? saved : {};
+        const owner = isId(tab[key2]) ? tab[key2] : this.owner;
+        await GM.saveTab({ ...tab, [key2]: owner });
+        this.owner = owner;
+      }).catch(() => {});
+      this.channel = new BroadcastChannel(channelName(endpoint));
+      this.channel.onmessage = (event) => {
+        if (event.isTrusted && event.origin === location.origin && event.data?.marker === MARK) {
+          this.receive(event.data.value).catch((error) => this.onError(error instanceof Error ? error : new Error("Connection settings are unavailable.")));
+        }
+      };
+      this.mailbox = new ConnectMailbox(this.host, (value, reply) => this.receive(value, reply), (error) => {
+        if (!this.direct)
+          this.onError(error);
+      });
+    }
+    get canReceive() {
+      return !!this.direct || firefoxManager() && this.mailbox.available;
+    }
+    get hasDirectReceiver() {
+      return !!this.direct;
+    }
+    diagnostics() {
+      return Object.freeze({
+        locked: this.locked || !!this.session?.locked,
+        live: this.live && this.canServe(),
+        selected: this.canServe() && this.selectedDirect(),
+        direct: !!this.direct,
+        hasSession: !!this.session,
+        authorization: this.authorization,
+        runtimeCount: this.direct?.runtimeCount ?? 0,
+        ports: this.direct?.portCount ?? 0
+      });
+    }
+    appRole() {
+      return typeof document === "undefined" ? undefined : document.documentElement?.dataset?.appInstance;
+    }
+    canServe() {
+      const role = this.appRole();
+      return role === undefined || role === "primary";
+    }
+    selectedDirect() {
+      try {
+        return localStorage.getItem(this.leaseKey) === this.host;
+      } catch {
+        return false;
+      }
+    }
+    async selectedForMailbox(keys) {
+      const route = await approvedRoute(this.endpoint);
+      return route?.host === this.host && route.publicKey === toBase64(keys.publicKey) && route.authorizationRevision === this.publishedAuthorization;
+    }
+    restorationBlocked() {
+      try {
+        return localStorage.getItem(this.leaseKey + ":restore-blocked") === "1";
+      } catch {
+        return false;
+      }
+    }
+    async selected() {
+      await this.ownerReady;
+      if (!this.canServe() || this.restorationBlocked())
+        return false;
+      const route = await approvedRoute(this.endpoint);
+      return this.canServe() && (!route || route.owner === this.owner || this.appRole() === "primary");
+    }
+    updateRoute(operation) {
+      return managerCall(async () => {
+        if (typeof navigator === "undefined" || typeof navigator.locks?.request !== "function") {
+          throw new Error("This browser needs Web Locks support to change the selected KeeWebX app safely.");
+        }
+        let acquired = false;
+        try {
+          const name = `${MARK}:route:${this.endpoint.href}`;
+          const run = async () => {
+            acquired = true;
+            await operation();
+          };
+          if (firefoxManager())
+            await withWorkerLock(name, run);
+          else
+            await navigator.locks.request(name, { mode: "exclusive" }, run);
+        } catch (error) {
+          if (!acquired)
+            throw new Error("The browser could not lock the KeeWebX app selection. Retry authorization.");
+          throw error;
+        }
+      }, "KeeWebX app selection");
+    }
+    async authorize(keys, current = () => true, mode = "explicit") {
+      const generation = ++this.authorization;
+      const valid2 = () => generation === this.authorization && this.canServe() && current();
+      await this.ownerReady;
+      if (!valid2())
+        throw new Error("Authorization was canceled.");
+      try {
+        await this.updateRoute(async () => {
+          if (!valid2())
+            throw new Error("Authorization was canceled.");
+          if (mode === "restore") {
+            if (this.restorationBlocked())
+              throw new Error("Connect was disconnected. Authorize this App explicitly to enable it again.");
+            const route = await approvedRoute(this.endpoint, true);
+            if (!valid2())
+              throw new Error("Authorization was canceled.");
+            if (route && route.publicKey !== toBase64(keys.publicKey))
+              throw new Error("The saved Connect identity changed. Authorize this App explicitly.");
+            if (route && route.owner !== this.owner && this.appRole() !== "primary")
+              throw new Error("Another KeeWebX tab was selected. Authorize this tab explicitly to replace it.");
+          }
+          if (typeof localStorage !== "undefined")
+            localStorage.removeItem(this.leaseKey);
+          await GM.setValue(routeKey(this.endpoint), { host: this.host, owner: this.owner, endpoint: this.endpoint.href, publicKey: toBase64(keys.publicKey), authorizationRevision: generation, mailbox: this.mailbox.available, ...this.direct ? { messagePort: 1, readyProof: 1, ...appReceiptsSupported() ? { wireReceipt: 1 } : {} } : {} });
+          if (!valid2()) {
+            await GM.deleteValue(routeKey(this.endpoint));
+            return;
+          }
+          try {
+            if (this.direct)
+              localStorage.setItem(this.leaseKey, this.host);
+            if (mode === "explicit" && typeof localStorage !== "undefined")
+              localStorage.removeItem(this.leaseKey + ":restore-blocked");
+            this.publishedAuthorization = generation;
+          } catch (error) {
+            await GM.deleteValue(routeKey(this.endpoint));
+            throw error;
+          }
+        });
+      } catch (error) {
+        if (generation === this.authorization)
+          this.authorization++;
+        throw error;
+      }
+      if (!valid2())
+        throw new Error("Authorization was canceled.");
+      this.keys = keys;
+      this.locked = false;
+      this.live = true;
+      this.mailbox.start(!this.direct, !!this.direct);
+    }
+    resume() {
+      if (this.keys && this.canServe()) {
+        this.live = true;
+        this.mailbox.start(!this.direct, !!this.direct);
+      }
+    }
+    unlock() {
+      if (!this.canServe() || !this.direct || !this.live || !this.keys || !this.selectedDirect())
+        return false;
+      if (this.locked || this.session?.locked) {
+        this.session?.bridge.dispose();
+        this.session = undefined;
+      }
+      this.locked = false;
+      return true;
+    }
+    lock() {
+      this.locked = true;
+      this.session?.bridge.dispose();
+      this.session = undefined;
+    }
+    pause() {
+      this.authorization++;
+      this.live = false;
+      this.mailbox.stop();
+      this.direct?.clear();
+      this.session?.bridge.dispose();
+      this.session = undefined;
+    }
+    async revoke(explicit = true) {
+      this.pause();
+      this.keys = undefined;
+      if (explicit)
+        try {
+          localStorage.setItem(this.leaseKey + ":restore-blocked", "1");
+        } catch {}
+      await this.updateRoute(async () => {
+        let route;
+        try {
+          route = await managerCall(() => GM.getValue(routeKey(this.endpoint)), "Revocation ownership check", 1000);
+        } catch {
+          if (this.selectedDirect())
+            localStorage.removeItem(this.leaseKey);
+          return;
+        }
+        if (route?.host === this.host)
+          await GM.deleteValue(routeKey(this.endpoint));
+        if (this.selectedDirect())
+          localStorage.removeItem(this.leaseKey);
+      });
+    }
+    async receive(value, reply = (value2) => this.channel.postMessage({ marker: MARK, value: value2 }), direct) {
+      const authorization = this.authorization;
+      const keys = this.keys;
+      const traceId = object(value) && object(value.packet) && isId(value.packet.id) ? value.packet.id : undefined;
+      const reject = (detail) => {
+        transportEvent({ event: "rpc-rejected", portId: direct?.id, traceId, detail });
+      };
+      if (!this.canServe()) {
+        reject("not-selected");
+        return;
+      }
+      if (!this.live) {
+        reject("inactive");
+        return;
+      }
+      if (!keys) {
+        reject("missing-key");
+        return;
+      }
+      if (!verified(value, keys.publicKey)) {
+        reject("bad-signature");
+        return;
+      }
+      const p = value.packet;
+      if (p.type !== "request") {
+        reject("wrong-shape");
+        return;
+      }
+      if (p.host !== this.host) {
+        reject("wrong-host");
+        return;
+      }
+      if (p.endpoint !== this.endpoint.href) {
+        reject("wrong-address");
+        return;
+      }
+      if (!valid(p)) {
+        reject(p.deadline <= Date.now() ? "expired" : "wrong-shape");
+        return;
+      }
+      if (direct && p.origin !== direct.origin) {
+        reject("wrong-origin");
+        return;
+      }
+      if (direct)
+        transportEvent({ event: "rpc-received", traceId: p.id, portId: direct.id });
+      for (const [id, until] of this.consumed)
+        if (until <= Date.now())
+          this.consumed.delete(id);
+      if (direct && p.operation === "hello")
+        this.diagnostic("Signed hello received; checking selected App grant");
+      const selected = direct ? this.selectedDirect() : await this.selectedForMailbox(keys);
+      if (!this.canServe() || !selected || authorization !== this.authorization || !this.live || this.keys !== keys || Date.now() >= p.deadline) {
+        if (direct)
+          transportEvent({
+            event: "rpc-rejected",
+            traceId: p.id,
+            portId: direct.id,
+            detail: !selected ? "not-selected" : Date.now() >= p.deadline ? "expired" : "wrong-generation"
+          });
+        if (direct && p.operation === "hello")
+          this.diagnostic(`Hello rejected: selected=${selected}; current=${authorization === this.authorization && this.live && this.keys === keys}; expired=${Date.now() >= p.deadline}`);
+        return;
+      }
+      if (this.consumed.has(p.id)) {
+        const session = this.session;
+        if (direct && p.operation === "hello" && !this.locked && session && !session.locked && session.port === direct.id && session.expiresAt > Date.now() && session.hello?.authorization === authorization && session.hello.keys === keys && session.hello.request === JSON.stringify(canonical(p))) {
+          try {
+            await reply(session.hello.reply);
+            transportEvent({ event: "rpc-sent", traceId: p.id, portId: direct.id });
+            this.diagnostic("Cached signed hello reply posted");
+          } catch (reason) {
+            this.diagnostic("Hello reply failed: " + (reason instanceof Error ? reason.name : "Error"));
+            this.onError(reason instanceof Error ? reason : new Error("The connection page is unavailable."));
+          }
+        } else if (direct && p.operation === "wire" && !this.locked && session && !session.locked && !session.busy && !session.replay && session.port === direct.id && session.scope === p.scope && session.document === p.document && session.origin === p.origin && session.expiresAt > Date.now()) {
+          if (session.wire.read(this.receiptBinding(p, direct.id, authorization, keys))) {
+            const replay = Promise.resolve().then(() => session.bridge.replay(p.body, Math.min(p.deadline, session.expiresAt)));
+            session.replay = replay;
+            try {
+              const body2 = await replay;
+              if (this.canServe() && this.session === session && !session.locked && !this.locked && this.live && authorization === this.authorization && this.keys === keys && this.selectedDirect() && Date.now() < p.deadline) {
+                await reply(signed({ ...p, type: "reply", body: body2 }, keys));
+                transportEvent({ event: "rpc-sent", traceId: p.id, portId: direct.id });
+                this.diagnostic("Revalidated encrypted protocol receipt posted");
+              }
+            } catch (error2) {
+              if (this.canServe() && this.session === session && authorization === this.authorization && this.live && this.keys === keys && this.selectedDirect() && Date.now() < p.deadline) {
+                await reply(signed({ ...p, type: "reply", body: undefined, error: error2 instanceof Error ? error2.message : "The App receipt could not be checked. Find accounts again." }, keys));
+              }
+            } finally {
+              if (session.replay === replay)
+                session.replay = undefined;
+            }
+          }
+        }
+        return;
+      }
+      if (this.consumed.size >= 1024)
+        return;
+      this.consumed.set(p.id, p.deadline);
+      let body, error;
+      try {
+        if (this.locked)
+          throw new Error("KeeWebX is locked. Unlock that app tab, then retry.");
+        let session = this.session;
+        if (p.operation === "hello") {
+          if (session?.busy || session?.replay)
+            throw new Error("Another website request is finishing. Retry.");
+          session?.bridge.dispose();
+          session = { document: p.document, origin: p.origin, scope: uuid(), expiresAt: Date.now() + SESSION_TTL, bridge: new AppBridge(location.origin, p.origin), locked: false, busy: false, port: direct?.id, wire: new ReplyReceipt };
+          const current = session;
+          session.bridge.onLocked = () => {
+            current.locked = true;
+            current.hello = undefined;
+            current.wire.clear();
+          };
+          this.session = session;
+          body = { scope: session.scope, appBoot: this.host, expiresAt: session.expiresAt };
+        } else {
+          if (!session || session.document !== p.document || session.origin !== p.origin || session.scope !== p.scope || session.port !== direct?.id || session.expiresAt <= Date.now())
+            throw new Error("The website session changed. Find accounts again.");
+          if (p.operation === "release") {
+            session.bridge.dispose();
+            this.session = undefined;
+            return;
+          }
+          if (p.operation === "probe" || p.operation === "focus")
+            body = { visibility: document.visibilityState, appBoot: this.host };
+          else {
+            if (session.locked)
+              throw new Error("KeeWebX is locked. Unlock that app tab, then retry.");
+            if (session.busy)
+              throw new Error("A request is already running. Retry.");
+            session.busy = true;
+            this.diagnostic("Encrypted protocol request received");
+            try {
+              if (session.replay) {
+                await session.replay.catch(() => {});
+                if (this.session !== session || !this.canServe() || authorization !== this.authorization || !this.live || this.keys !== keys || !this.selectedDirect() || Date.now() >= p.deadline)
+                  return;
+                if (this.locked || session.locked)
+                  throw new Error("KeeWebX is locked. Unlock that app tab, then retry.");
+                if (session.expiresAt <= Date.now())
+                  throw new Error("The website session changed. Find accounts again.");
+              }
+              body = await session.bridge.request(p.body, Math.min(p.deadline, session.expiresAt));
+            } finally {
+              session.busy = false;
+            }
+          }
+          if (this.session !== session)
+            return;
+        }
+      } catch (reason) {
+        error = reason instanceof Error ? reason.message : "KeeWebX could not complete the request.";
+      }
+      if (!direct) {
+        const session = this.session;
+        if (!await this.selectedForMailbox(keys) || session !== this.session)
+          return;
+        if (!error && (this.locked || session?.locked))
+          return;
+      }
+      if (this.canServe() && authorization === this.authorization && this.live && this.keys === keys && (!direct || this.selectedDirect()) && Date.now() < p.deadline) {
+        try {
+          const response = signed({ ...p, type: "reply", body, error }, keys);
+          if (direct && p.operation === "hello" && !error && this.session?.port === direct.id) {
+            this.session.hello = { request: JSON.stringify(canonical(p)), reply: response, authorization, keys };
+          }
+          if (direct && p.operation === "wire" && this.session?.port === direct.id && this.session.scope === p.scope) {
+            this.session.wire.remember(this.receiptBinding(p, direct.id, authorization, keys), true);
+          }
+          await reply(response);
+          if (direct)
+            transportEvent({ event: "rpc-sent", traceId: p.id, portId: direct.id });
+          if (direct && p.operation === "wire")
+            this.diagnostic(error ? "Encrypted protocol error reply posted" : "Encrypted protocol reply posted");
+          if (direct && p.operation === "hello")
+            this.diagnostic(error ? "Signed hello error reply posted" : "Signed hello reply posted");
+        } catch (reason) {
+          if (direct && p.operation === "hello")
+            this.diagnostic("Hello reply failed: " + (reason instanceof Error ? reason.name : "Error"));
+          this.onError(reason instanceof Error ? reason : new Error("The connection page is unavailable."));
+        }
+      } else if (direct && p.operation === "hello") {
+        this.diagnostic("Hello reply suppressed: grant changed or request expired");
+      }
+    }
+    receiptBinding(request, port, authorization, keys) {
+      return { request: JSON.stringify(canonical(request)), port, authorization, key: keys, deadline: request.deadline };
+    }
+  }
+  var peers = new Map;
+  var client;
+  async function connectorTabId() {
+    const key2 = `${MARK}:client-tab`;
+    return managerCall(async () => {
+      if (!GM.getTab || !GM.saveTab)
+        throw new Error("This script manager must support GM.getTab and GM.saveTab.");
+      const saved = await GM.getTab(), tab = object(saved) ? saved : {};
+      const id = isId(tab[key2]) ? tab[key2] : uuid();
+      await GM.saveTab({ ...tab, [key2]: id });
+      return id;
+    });
+  }
+  function registerConnector(endpoint, id, recovered) {
+    client = { endpoint, id, recovered };
+  }
+  var connectorName = (endpoint, id) => `${MARK}:${endpoint.href}:${id}`;
+  var cancelWebsiteReturn;
+  addEventListener("message", (event) => {
+    if (!event.isTrusted || !event.source || fromThisWindow(event))
+      return;
+    const peer = event.source;
+    if (client && event.origin === client.endpoint.origin && event.data?.marker === SETUP_MARK && event.data.kind === "ready" && event.data.routingId === client.id && event.data.endpoint === client.endpoint.href) {
+      peers.set(peer, { origin: event.origin, routingId: client.id });
+      client.recovered(peer);
+    }
+    const binding = peers.get(peer);
+    if (!binding || binding.origin !== event.origin || event.data?.routingId !== binding.routingId)
+      return;
+    if (client && event.data?.marker === MARK && event.data.kind === "return-to-website" && event.origin === client.endpoint.origin && binding.routingId === client.id && event.data.endpoint === client.endpoint.href && event.data.websiteOrigin === location.origin && isId(event.data.nonce)) {
+      cancelWebsiteReturn?.();
+      const nonce = event.data.nonce, websiteOrigin = location.origin, endpoint = client.endpoint.href;
+      const deadline = Date.now() + 1800;
+      let timer;
+      let stableTimer, focusedAt;
+      const resetFocus = () => {
+        clearTimeout(stableTimer);
+        stableTimer = undefined;
+        focusedAt = undefined;
+      };
+      const stop = () => {
+        clearTimeout(timer);
+        resetFocus();
+        removeEventListener("focus", check);
+        removeEventListener("blur", resetFocus);
+        removeEventListener("visibilitychange", check);
+        removeEventListener("pagehide", stop);
+        if (cancelWebsiteReturn === stop)
+          cancelWebsiteReturn = undefined;
+      };
+      const check = () => {
+        if (Date.now() >= deadline || peers.get(peer) !== binding || location.origin !== websiteOrigin || !client || client.id !== binding.routingId || client.endpoint.href !== endpoint || peer.closed) {
+          stop();
+          return;
+        }
+        if (document.visibilityState !== "visible" || !document.hasFocus()) {
+          resetFocus();
+          return;
+        }
+        if (focusedAt === undefined) {
+          focusedAt = Date.now();
+          stableTimer = setTimeout(check, 200);
+          return;
+        }
+        if (Date.now() - focusedAt < 200)
+          return;
+        stop();
+        peer.postMessage({
+          marker: MARK,
+          kind: "website-focused",
+          routingId: binding.routingId,
+          endpoint,
+          websiteOrigin,
+          nonce,
+          visible: true,
+          focused: true
+        }, binding.origin);
+      };
+      cancelWebsiteReturn = stop;
+      addEventListener("focus", check);
+      addEventListener("blur", resetFocus);
+      addEventListener("visibilitychange", check);
+      addEventListener("pagehide", stop);
+      timer = setTimeout(stop, 1800);
+      check();
+    }
+    if (event.data?.marker === SETUP_MARK && event.data.kind === "ready" && typeof event.data.nonce === "string") {
+      peer.postMessage({ marker: SETUP_MARK, kind: "site", nonce: event.data.nonce, routingId: binding.routingId, endpoint: event.data.endpoint }, event.origin);
+    }
+  });
+  function openConnector(endpoint, id, existing) {
+    let peer = existing;
+    if (!peer || peer.closed) {
+      const url = new URL("connect.html", endpoint);
+      url.searchParams.set("kwx-native", "1");
+      url.searchParams.set("kwx-client", id);
+      peer = window.open("", connectorName(endpoint, id)) || undefined;
+      if (!peer)
+        throw new Error("Allow this connection page to open, then retry.");
+      try {
+        if (peer.location.href === "about:blank")
+          peer.location.href = url.href;
+      } catch {}
+    }
+    peers.set(peer, { origin: endpoint.origin, routingId: id });
+    try {
+      peer.postMessage({ marker: SETUP_MARK, kind: "reconnect", routingId: id, endpoint: endpoint.href }, endpoint.origin);
+    } catch {}
+    try {
+      peer.focus();
+    } catch {}
+    return peer;
+  }
+
+  class NativeRpc {
+    endpoint;
+    peer;
+    progress;
+    setupTimeout;
+    document = uuid();
+    href = location.href;
+    route;
+    keys;
+    window;
+    live = true;
+    scope;
+    expiresAt = 0;
+    direct;
+    directGeneration;
+    authenticated = false;
+    recoveryAttempt;
+    mailboxReplyAt = 0;
+    unsubscribeDirect;
+    cancelSetup;
+    pending = new Map;
+    constructor(endpoint, peer, progress = () => {}, setupTimeout = 2000) {
+      this.endpoint = endpoint;
+      this.peer = peer;
+      this.progress = progress;
+      this.setupTimeout = setupTimeout;
+      addEventListener("message", this.receive);
+    }
+    assertCurrent() {
+      if (!this.live || location.href !== this.href || this.window?.closed)
+        throw new Error("The website or connection page changed. Connect again.");
+      if (this.direct && this.directGeneration !== undefined)
+        this.direct.assert(this.directGeneration);
+      if (this.scope && Date.now() >= this.expiresAt)
+        throw new Error("The account list expired. Find accounts again.");
+    }
+    async assertSelected() {
+      this.assertCurrent();
+      const current = await approvedRoute(this.endpoint);
+      this.assertCurrent();
+      if (!this.route || !current || !sameRecoveryRoute(current, this.route))
+        throw new Error("The selected app changed. Find accounts again.");
+    }
+    async connect(deadline = Date.now() + 35000, onAppVisit, options = {}) {
+      try {
+        await this.connectAttempt(deadline, onAppVisit, options);
+      } catch (error) {
+        this.resetUnauthenticatedDirect("The connection attempt failed.");
+        throw this.connectionError(error);
+      }
+    }
+    async connectAttempt(deadline, onAppVisit, { waitForWebsite }) {
+      if (!Number.isFinite(deadline) || deadline <= Date.now())
+        throw new RequestDeadlineError("The connection attempt expired. Try again.");
+      this.window = this.peer();
+      if (this.window?.closed)
+        this.window = undefined;
+      this.assertCurrent();
+      this.progress("Checking saved authorization");
+      const prepared = directClient(this.endpoint);
+      this.recoveryAttempt = prepared.attempt;
+      let useMailbox = false;
+      if (prepared.route?.messagePort === 1 && prepared.keys) {
+        this.route = prepared.route;
+        this.keys = prepared.keys;
+        this.window = undefined;
+        useMailbox = this.recoveryAttempt?.mailbox === true && prepared.recovery.current(this.recoveryAttempt);
+        if (!useMailbox) {
+          this.direct = prepared.link;
+          this.unsubscribeDirect = this.direct.subscribe(this.accept, (reason) => {
+            for (const item of this.pending.values()) {
+              clearTimeout(item.timer);
+              item.stop?.();
+              item.reject(new Error(reason));
+            }
+            this.pending.clear();
+          });
+          this.progress("Connecting directly to the original KeeWebX App");
+          this.directGeneration = this.direct.generation;
+          try {
+            await this.direct.connect();
+          } catch (error) {
+            if (!(error instanceof AppSetupTimeoutError) || !this.route.mailbox || Date.now() >= deadline)
+              throw error;
+            this.leaveDirect();
+            useMailbox = true;
+          }
+        }
+        this.assertCurrent();
+      } else {
+        this.keys = await managerCall(() => identity());
+        this.route = await approvedRoute(this.endpoint);
+        this.assertCurrent();
+      }
+      if (!this.direct && !useMailbox && this.route?.messagePort === 1)
+        throw new Error("Connection settings are loading. Tap Find accounts or Test connection again to connect directly.");
+      if (!this.route || !this.keys || this.route.publicKey !== toBase64(this.keys.publicKey))
+        throw new Error("In your saved KeeWebX tab, unlock a vault and tap the floating KeeWebX icon → Authorize Connect. Then retry here.");
+      const route = this.route;
+      const waitOnPreferredMailbox = waitForWebsite && isIOSUserscripts() && this.recoveryAttempt?.mailbox;
+      const allowAppVisit = onAppVisit && (!this.recoveryAttempt?.mailbox || waitOnPreferredMailbox) ? onAppVisit : undefined;
+      const startMailbox = async () => {
+        if (allowAppVisit)
+          deadline = allowAppVisit(APP_VISIT_BUDGET_MS);
+        await this.checkMailbox(route);
+      };
+      if (useMailbox)
+        await startMailbox();
+      if (!this.direct && this.window)
+        try {
+          this.progress("Connecting the website window");
+          await new Promise((resolve, reject) => {
+            const finish = (error) => {
+              clearTimeout(timer);
+              removeEventListener("message", receive);
+              this.cancelSetup = undefined;
+              if (error)
+                reject(error);
+              else
+                resolve();
+            };
+            const receive = (event) => {
+              if (event.isTrusted && event.source === this.window && event.origin === this.endpoint.origin && event.data?.marker === MARK && event.data.kind === "ready" && event.data.routingId === peers.get(this.window)?.routingId && event.data.endpoint === this.endpoint.href)
+                finish();
+            };
+            const timer = setTimeout(() => finish(new Error("The connection page did not respond.")), this.setupTimeout);
+            this.cancelSetup = () => finish(new Error("The operation was canceled."));
+            addEventListener("message", receive);
+            this.window.postMessage({ marker: SETUP_MARK, kind: "reconnect", routingId: peers.get(this.window)?.routingId, endpoint: this.endpoint.href }, this.endpoint.origin);
+          });
+          this.assertCurrent();
+        } catch (error) {
+          this.window = undefined;
+          this.assertCurrent();
+          if (!this.route.mailbox)
+            throw error;
+        }
+      if (!this.direct && !this.window && !this.route.mailbox)
+        throw new Error("Update Connect in your existing KeeWebX app tab, or open its connection page once.");
+      if (!useMailbox)
+        this.progress("Contacting the selected app");
+      const recoverReusedPort = this.route.mailbox && this.direct?.hasVerifiedReply;
+      let result;
+      const hello = async (timeout = 8000) => {
+        const hint = useMailbox && waitOnPreferredMailbox && allowAppVisit ? setTimeout(() => {
+          if (this.live)
+            this.progress("Waiting for KeeWebX. If needed, visit your existing KeeWebX tab once, then return to this website");
+        }, LOCAL_APP_WAIT_HINT_MS) : undefined;
+        try {
+          return await this.call("hello", undefined, useMailbox && allowAppVisit ? APP_VISIT_BUDGET_MS : timeout, deadline);
+        } finally {
+          clearTimeout(hint);
+        }
+      };
+      try {
+        result = await hello(recoverReusedPort ? REUSED_PORT_HELLO_MS : 8000);
+      } catch (error) {
+        if (!(error instanceof RequestDeadlineError) || Date.now() >= deadline)
+          throw error;
+        if (recoverReusedPort) {
+          this.leaveDirect(true);
+          await startMailbox();
+          useMailbox = true;
+        } else {
+          if (!this.direct?.authenticatedReady)
+            throw error;
+          this.assertCurrent();
+          this.progress("Resuming the existing KeeWebX connection");
+        }
+        result = await hello();
+      }
+      if (!object(result) || !isId(result.scope) || result.appBoot !== this.route.host || !Number.isFinite(result.expiresAt) || result.expiresAt <= Date.now() || result.expiresAt > Date.now() + SESSION_TTL + 1000)
+        throw new Error("Invalid app handshake.");
+      this.scope = result.scope;
+      this.expiresAt = result.expiresAt;
+      this.direct?.confirm();
+      this.rememberRecovery();
+      if (waitForWebsite || useMailbox && onAppVisit) {
+        if (document.hidden) {
+          if (this.direct && onAppVisit)
+            deadline = onAppVisit(APP_VISIT_BUDGET_MS);
+          this.progress("Return to this website to continue");
+        }
+        await this.waitForWebsiteReturn(deadline);
+      }
+    }
+    rememberRecovery() {
+      if (!this.live || this.direct || this.window || !this.scope || !this.route || !this.mailboxReplyAt)
+        return;
+      directClient(this.endpoint).recovery.verified(this.recoveryAttempt, this.route, this.href, this.mailboxReplyAt);
+    }
+    failRecovery() {
+      directClient(this.endpoint).recovery.failed(this.recoveryAttempt);
+    }
+    connectionError(error) {
+      this.failRecovery();
+      if (this.live && this.href === location.href && this.route && !this.direct && !this.window && this.recoveryAttempt?.mailbox && isIOSUserscripts() && (error instanceof RequestDeadlineError || error instanceof MailboxDeliveryError)) {
+        return new Error("The local connection did not reply. Try again to connect directly, or visit your existing KeeWebX tab.");
+      }
+      return error;
+    }
+    leaveDirect(reset = false) {
+      this.unsubscribeDirect?.();
+      this.unsubscribeDirect = undefined;
+      if (reset && this.direct && this.direct.generation === this.directGeneration) {
+        this.direct.reset("The reused KeeWebX port stopped responding.");
+      }
+      this.direct = undefined;
+      this.directGeneration = undefined;
+    }
+    async checkMailbox(route) {
+      this.assertCurrent();
+      transportEvent({ event: "mailbox-start" });
+      this.progress(this.recoveryAttempt?.mailbox ? "Connecting to the authorized KeeWebX App" : "Waiting for your original KeeWebX tab. If needed, visit that tab, then return here");
+      const selected = await approvedRoute(this.endpoint);
+      this.assertCurrent();
+      if (!selected?.mailbox || !sameRecoveryRoute(selected, route)) {
+        throw new Error("The selected KeeWebX App changed. Find accounts again.");
+      }
+    }
+    async waitForWebsiteReturn(deadline) {
+      const timeout = () => new RequestDeadlineError("Return to the website and try Connect again.");
+      if (document.hidden)
+        await new Promise((resolve, reject) => {
+          const finish = (error) => {
+            clearTimeout(timer);
+            document.removeEventListener("visibilitychange", visible);
+            this.cancelSetup = undefined;
+            if (error)
+              reject(error);
+            else
+              resolve();
+          };
+          const visible = () => {
+            if (!document.hidden)
+              finish();
+          };
+          const timer = setTimeout(() => finish(timeout()), Math.max(0, deadline - Date.now()));
+          this.cancelSetup = () => finish(new Error("The operation was canceled."));
+          document.addEventListener("visibilitychange", visible);
+        });
+      this.assertCurrent();
+      if (Date.now() >= deadline)
+        throw timeout();
+    }
+    receive = (event) => {
+      if (!event.isTrusted || event.source !== this.window || event.origin !== this.endpoint.origin || event.data?.marker !== MARK || !object(event.data.value) || !object(event.data.value.packet))
+        return;
+      this.accept(event.data.value);
+    };
+    accept = (value) => {
+      const traceId = object(value) && object(value.packet) && isId(value.packet.id) ? value.packet.id : undefined;
+      const trace = { traceId, portId: this.direct?.connectionId };
+      transportEvent({ ...trace, event: "rpc-received" });
+      if (!this.keys || !verified(value, this.keys.publicKey)) {
+        transportEvent({ ...trace, event: "rpc-rejected", detail: "bad-signature" });
+        return;
+      }
+      const p = value.packet, pending = this.pending.get(p.id);
+      if (!pending) {
+        transportEvent({ ...trace, event: "rpc-rejected", detail: "no-pending" });
+        return;
+      }
+      const q = pending.packet;
+      if (p.type !== "reply" || p.host !== q.host || p.endpoint !== q.endpoint || p.document !== q.document || p.origin !== q.origin || p.operation !== q.operation || p.scope !== q.scope || p.deadline !== q.deadline) {
+        transportEvent({ ...trace, event: "rpc-rejected", detail: p.host !== q.host ? "wrong-host" : p.origin !== q.origin ? "wrong-origin" : "wrong-shape" });
+        return;
+      }
+      this.pending.delete(p.id);
+      clearTimeout(pending.timer);
+      pending.stop?.();
+      try {
+        this.assertCurrent();
+        if (Date.now() >= p.deadline) {
+          transportEvent({ ...trace, event: "rpc-rejected", detail: "expired" });
+          if (this.direct && this.directGeneration !== undefined)
+            this.direct.requestTimedOut(this.directGeneration);
+          throw new RequestDeadlineError("The reply expired. Retry.");
+        }
+        if (this.direct && this.directGeneration !== undefined) {
+          this.direct.acknowledge(this.directGeneration);
+          this.authenticated = true;
+          this.direct.confirm();
+        }
+        transportEvent({ ...trace, event: "rpc-accepted", pending: this.pending.size });
+        if (p.error)
+          throw new Error(p.error);
+        if (!this.direct && !this.window) {
+          this.mailboxReplyAt = Date.now();
+          this.rememberRecovery();
+        }
+        pending.resolve(p.body);
+      } catch (error) {
+        pending.reject(error instanceof Error ? error : new Error("Invalid reply."));
+      }
+    };
+    async call(operation, body, timeout = 15000, deadline = Infinity) {
+      try {
+        return await this.request(operation, body, timeout, deadline);
+      } catch (error) {
+        throw operation === "hello" ? error : this.connectionError(error);
+      }
+    }
+    async request(operation, body, timeout = 15000, deadline = Infinity) {
+      if (!this.direct)
+        await this.assertSelected();
+      this.assertCurrent();
+      if (Date.now() >= deadline)
+        throw new RequestDeadlineError("The connection attempt expired. Try again.");
+      const route = this.route, keys = this.keys, peer = this.window;
+      if (!route || !keys)
+        throw new Error("Connect to KeeWebX first.");
+      const p = {
+        type: "request",
+        host: route.host,
+        endpoint: this.endpoint.href,
+        id: uuid(),
+        document: this.document,
+        origin: location.origin,
+        operation,
+        scope: this.scope,
+        deadline: Math.min(Date.now() + timeout, this.scope ? this.expiresAt : Infinity, deadline),
+        body
+      };
+      return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => {
+          const pending = this.pending.get(p.id);
+          if (!pending)
+            return;
+          pending.stop?.();
+          this.pending.delete(p.id);
+          transportEvent({ event: "rpc-rejected", traceId: p.id, portId: this.direct?.connectionId, detail: "expired" });
+          if (this.direct && this.directGeneration !== undefined)
+            this.direct.requestTimedOut(this.directGeneration);
+          reject(new RequestDeadlineError("The KeeWebX request timed out. Try Find accounts again."));
+        }, Math.max(1, p.deadline - Date.now()));
+        this.pending.set(p.id, { packet: p, resolve, reject, timer });
+        transportEvent({ event: "rpc-sent", traceId: p.id, portId: this.direct?.connectionId, pending: this.pending.size });
+        try {
+          if (this.direct) {
+            const envelope = signed(p, keys), port = this.direct, generation = port.generation;
+            if (operation === "hello" || operation === "wire" && route.wireReceipt === 1) {
+              const retry = setInterval(() => {
+                if (!this.pending.has(p.id) || Date.now() >= p.deadline) {
+                  clearInterval(retry);
+                  return;
+                }
+                try {
+                  this.assertCurrent();
+                  port.assert(generation);
+                  port.send(envelope);
+                } catch (error) {
+                  const pending = this.pending.get(p.id);
+                  if (pending) {
+                    pending.stop?.();
+                    clearTimeout(pending.timer);
+                    this.pending.delete(p.id);
+                    pending.reject(error instanceof Error ? error : new Error("The website port is unavailable."));
+                  }
+                }
+              }, 750);
+              this.pending.get(p.id).stop = () => clearInterval(retry);
+            }
+            this.direct.send(envelope);
+          } else if (peer)
+            peer.postMessage({ marker: MARK, value: signed(p, keys) }, this.endpoint.origin);
+          else
+            this.pending.get(p.id).stop = mailboxRequest(signed(p, keys), this.accept, (error) => {
+              this.pending.get(p.id)?.stop?.();
+              this.pending.delete(p.id);
+              clearTimeout(timer);
+              reject(new MailboxDeliveryError(error.message));
+            });
+        } catch (error) {
+          clearTimeout(timer);
+          this.pending.get(p.id)?.stop?.();
+          this.pending.delete(p.id);
+          reject(error);
+        }
+      });
+    }
+    resetUnauthenticatedDirect(reason) {
+      if (this.direct && !this.authenticated && this.directGeneration === this.direct.generation)
+        this.direct.reset(reason);
+    }
+    dispose() {
+      if (!this.live)
+        return;
+      if (this.pending.size || !this.scope)
+        this.failRecovery();
+      this.live = false;
+      removeEventListener("message", this.receive);
+      this.unsubscribeDirect?.();
+      this.unsubscribeDirect = undefined;
+      this.cancelSetup?.();
+      for (const item of this.pending.values()) {
+        clearTimeout(item.timer);
+        item.stop?.();
+        item.reject(new Error("The operation was canceled."));
+      }
+      this.pending.clear();
+      if (this.scope && this.route && this.keys) {
+        try {
+          const p = {
+            type: "request",
+            host: this.route.host,
+            endpoint: this.endpoint.href,
+            id: uuid(),
+            document: this.document,
+            origin: new URL(this.href).origin,
+            operation: "release",
+            scope: this.scope,
+            deadline: Date.now() + 3000
+          };
+          if (this.direct) {
+            this.direct.assert(this.directGeneration);
+            this.direct.send(signed(p, this.keys));
+          } else if (this.window && !this.window.closed)
+            this.window.postMessage({ marker: MARK, value: signed(p, this.keys) }, this.endpoint.origin);
+          else if (this.route.mailbox)
+            mailboxRelease(signed(p, this.keys));
+        } catch {}
+      }
+      if (this.direct && this.direct.generation === this.directGeneration)
+        this.direct.reset("The operation ended.");
+      this.direct = undefined;
+      this.directGeneration = undefined;
+      this.scope = undefined;
+      this.expiresAt = 0;
+      this.authenticated = false;
+      this.keys = undefined;
+      this.route = undefined;
+      this.window = undefined;
+    }
+  }
+  function startConnector(endpoint) {
+    const routingId = new URL(location.href).searchParams.get("kwx-client");
+    if (!isId(routingId)) {
+      document.querySelector('#connect-helper-loading [role="status"]').textContent = "This connection page is from an older version. Close it and choose Connect to KeeWebX once on your website.";
+      return;
+    }
+    window.name = connectorName(endpoint, routingId);
+    document.getElementById("connect-helper-loading")?.remove();
+    const panel = document.createElement("main");
+    panel.style.cssText = "max-width:420px;margin:12vh auto;padding:24px;font:16px/1.6 system-ui;color:CanvasText;background:Canvas;border-radius:20px";
+    const heading = document.createElement("h1");
+    heading.textContent = "KeeWebX Connect";
+    heading.style.fontSize = "24px";
+    const status = document.createElement("p");
+    status.textContent = "Connecting to your website…";
+    status.setAttribute("role", "status");
+    const back = document.createElement("button");
+    back.textContent = "Back to website";
+    back.disabled = true;
+    back.style.cssText = "font:inherit;padding:12px 20px;border:0;border-radius:12px;background:#1769e0;color:white";
+    const app = document.createElement("a");
+    app.textContent = "Open a new KeeWebX tab";
+    app.href = endpoint.href;
+    app.target = "_blank";
+    app.rel = "noopener noreferrer";
+    app.style.marginLeft = "16px";
+    app.hidden = true;
+    const note = document.createElement("p");
+    note.textContent = "This connection page restores the link to the KeeWebX tab you already authorized. It does not open another vault. If that app does not reply, visit its existing tab, unlock if needed, and return.";
+    note.style.fontSize = "13px";
+    const returnStatus = document.createElement("p");
+    returnStatus.hidden = true;
+    returnStatus.setAttribute("aria-live", "polite");
+    returnStatus.setAttribute("data-role", "website-return-status");
+    panel.append(heading, status, back, app, note, returnStatus);
+    document.body.append(panel);
+    approvedRoute(endpoint, true).then((selected) => {
+      if (!selected && window.opener) {
+        app.hidden = false;
+        note.textContent = "No app is authorized. Authorize Connect in an existing KeeWebX tab first. Open a new tab only if you do not already have one.";
+      }
+    }).catch(() => {
+      note.textContent = "Connection settings could not be read. Return to your existing KeeWebX tab and retry; do not open another vault.";
+    });
+    if (!window.opener) {
+      status.textContent = "This website did not keep a window link. Return to it and choose Find accounts; the authorized app can be used without this page.";
+      note.textContent = "You can close this optional connection page.";
+      app.hidden = true;
+      back.disabled = false;
+      back.textContent = "Close connection page";
+      back.onclick = (event) => {
+        if (event.isTrusted)
+          window.close();
+      };
+      return;
+    }
+    const channel = new BroadcastChannel(channelName(endpoint));
+    let peer, origin, active = true;
+    let returning;
+    const stopReturn = () => {
+      clearTimeout(returning?.timer);
+      returning = undefined;
+      back.textContent = "Back to website";
+    };
+    const finishReturn = (focused) => {
+      stopReturn();
+      back.disabled = false;
+      returnStatus.hidden = false;
+      returnStatus.textContent = focused ? "Your website is visible and focused. Keep this connection page open while using Connect." : "The website has not confirmed focus. Use Safari’s tabs button to switch to your existing website. Keep this connection page open so Connect stays linked.";
+    };
+    const pending = new Map;
+    const link = new SiteLink(window.opener, (window2, site) => {
+      if (peer !== window2 || origin !== site) {
+        pending.clear();
+        if (returning)
+          finishReturn(false);
+      }
+      peer = window2;
+      origin = site;
+      back.disabled = false;
+      status.textContent = `Connection page ready for ${site}. Checking your existing KeeWebX tab…`;
+      peer.postMessage({ marker: MARK, kind: "ready", routingId, endpoint: endpoint.href }, site);
+    }, (expired) => {
+      if (!peer || expired)
+        status.textContent = "Return to your website and choose Reconnect to existing tab if needed.";
+    }, { followOpener: true, routingId, endpoint: endpoint.href });
+    back.onclick = (event) => {
+      if (!event.isTrusted || !active)
+        return;
+      stopReturn();
+      if (!peer || peer.closed || !origin) {
+        finishReturn(false);
+        return;
+      }
+      const attempt = { peer, origin, nonce: uuid(), deadline: Date.now() + 2000, timer: undefined };
+      returning = attempt;
+      back.disabled = true;
+      back.textContent = "Checking website…";
+      returnStatus.hidden = false;
+      returnStatus.textContent = "Switching to your existing website and checking that it is visible and focused…";
+      attempt.timer = setTimeout(() => {
+        if (returning === attempt)
+          finishReturn(false);
+      }, 2000);
+      try {
+        peer.focus();
+        peer.postMessage({
+          marker: MARK,
+          kind: "return-to-website",
+          routingId,
+          endpoint: endpoint.href,
+          websiteOrigin: origin,
+          nonce: attempt.nonce
+        }, origin);
+      } catch {
+        finishReturn(false);
+      }
+    };
+    addEventListener("message", (event) => {
+      if (!active || !event.isTrusted || event.source !== peer || event.origin !== origin || event.data?.marker !== MARK)
+        return;
+      if (event.data.kind === "website-focused") {
+        if (returning && event.source === returning.peer && event.origin === returning.origin && !returning.peer.closed && Date.now() < returning.deadline && event.data.nonce === returning.nonce && event.data.routingId === routingId && event.data.endpoint === endpoint.href && event.data.websiteOrigin === origin && event.data.visible === true && event.data.focused === true)
+          finishReturn(true);
+        return;
+      }
+      if (!object(event.data.value?.packet))
+        return;
+      const p = event.data.value.packet;
+      if (p.type !== "request" || p.origin !== event.origin || p.endpoint !== endpoint.href || !valid(p))
+        return;
+      for (const [id, request] of pending)
+        if (request.deadline <= Date.now())
+          pending.delete(id);
+      if (pending.size >= 32)
+        return;
+      if (p.operation !== "release")
+        pending.set(p.id, p);
+      channel.postMessage({ marker: MARK, value: event.data.value });
+    });
+    channel.onmessage = (event) => {
+      (async () => {
+        if (!active || !event.isTrusted || event.origin !== location.origin || event.data?.marker !== MARK || !object(event.data.value?.packet))
+          return;
+        const p = event.data.value.packet, q = pending.get(p.id);
+        if (!q || p.type !== "reply" || !peer || peer.closed || p.origin !== origin || p.document !== q.document || p.host !== q.host || p.endpoint !== q.endpoint || p.scope !== q.scope || p.operation !== q.operation || p.deadline !== q.deadline || Date.now() >= p.deadline)
+          return;
+        const destination = peer, site = origin;
+        const selected = await approvedRoute(endpoint, true);
+        if (!selected || selected.host !== p.host || !verified(event.data.value, fromBase64(selected.publicKey)) || !active || peer !== destination || origin !== site || pending.get(p.id) !== q || Date.now() >= p.deadline)
+          return;
+        if (["hello", "probe"].includes(p.operation)) {
+          app.hidden = true;
+          if (p.error)
+            status.textContent = "Your existing KeeWebX tab replied but is not ready. Visit that tab, unlock if needed, then return to the website.";
+          else if (p.body?.appBoot === selected.host)
+            status.textContent = "Connected to your existing KeeWebX tab. Return to the website to find accounts.";
+        }
+        pending.delete(p.id);
+        destination.postMessage({ marker: MARK, value: event.data.value }, site);
+      })().catch(() => {
+        status.textContent = "Could not verify the existing app connection. Return to your existing KeeWebX tab, then retry.";
+      });
+    };
+    const resume = () => {
+      active = true;
+      link.restart();
+    };
+    addEventListener("pagehide", () => {
+      active = false;
+      link.pause();
+      pending.clear();
+      if (returning)
+        finishReturn(false);
+    });
+    addEventListener("pageshow", (event) => {
+      if (event.persisted)
+        resume();
+    });
+    addEventListener("visibilitychange", () => {
+      if (active && !document.hidden)
+        link.restart();
+    });
+    resume();
+  }
+
+  // modules/ui-kit/src/connect/app-server.ts
+  var CONNECT_SETTINGS_ID = "keewebx-connect-userscript-settings";
+  var OFFICIAL_ORIGIN = "https://keewebx.app";
+  var BETA_ORIGIN = "https://beta.keewebx.app";
+
+  // modules/client-extension/userscript/src/settings.ts
+  var DEFAULT_ENDPOINT = OFFICIAL_ORIGIN + "/app";
+  var KEY2 = "keewebx-userscript-connect-settings-v1";
+  function endpoint(value) {
+    const url = new URL(value);
+    if (url.protocol !== "https:" || url.username || url.password)
+      throw new Error("Enter a valid HTTPS address for KeeWebX.");
+    url.hash = "";
+    return url;
+  }
+  function resolveAppEndpoint(page, saved) {
+    if (page.protocol !== "https:" || page.username || page.password)
+      return;
+    const path = page.pathname.replace(/\/$/, "");
+    const appPath = path === "/app" || page.pathname === "/next.html" || page.pathname === "/index.html";
+    if (page.origin === saved.origin && (path === saved.pathname.replace(/\/$/, "") || saved.pathname === "/app" && appPath))
+      return saved;
+    if (appPath && (page.origin === OFFICIAL_ORIGIN || page.origin === BETA_ORIGIN)) {
+      return new URL("/app", page.origin);
+    }
+  }
+  function watchEndpoint(changed) {
+    return watchManagerStorage([KEY2], changed);
+  }
+  async function loadEndpoint() {
+    const stored = await GM.getValue(KEY2);
+    return endpoint(typeof stored?.endpoint === "string" ? stored.endpoint : DEFAULT_ENDPOINT);
+  }
+  async function saveEndpoint(value) {
+    const url = endpoint(value);
+    await GM.setValue(KEY2, { endpoint: url.href });
+    return url;
+  }
+
+  // modules/client-extension/userscript/src/app-authorization.ts
+  var message = (error) => error instanceof Error ? error.message : String(error);
+  function startAppAuthorization(ui, endpoint2, selected, runtime) {
+    const host = new NativeHost(endpoint2, (error) => ui.state("Error" /* Error */, message(error)));
+    const bridge = new AppBridge;
+    let generation = 0, authorizing = false, authorizationExplicit = false, attempted = false, revoked = false, authorized = false, restoreRequested = false;
+    let appUnlocked;
+    ui.connectionSnapshot = () => {
+      const receiver = host.diagnostics();
+      return {
+        ...receiver,
+        locked: appUnlocked === undefined ? receiver.locked : !appUnlocked,
+        authorized,
+        authorizing,
+        ...authorizing && { stage: authorizationExplicit ? "authorize" : "restore" }
+      };
+    };
+    let resumePending = false, selectionRevision = 0;
+    const inactive = () => ui.state("ReadyToConnect" /* ReadyToConnect */, "Authorize Connect to use this app server for website logins.");
+    if (!selected)
+      inactive();
+    const authorize = async (explicit) => {
+      if (authorizing && (!explicit || authorizationExplicit))
+        return;
+      const epoch = ++generation;
+      if (authorizing)
+        bridge.reset();
+      authorizing = true;
+      authorizationExplicit = explicit;
+      if (explicit) {
+        ++selectionRevision;
+        restoreRequested = false;
+        ui.action("authorize", { disabled: true });
+        ui.state("Connecting" /* Connecting */, "Connecting to this KeeWebX tab…");
+      } else {
+        ui.state("Connecting" /* Connecting */, "Checking saved authorization…");
+      }
+      const guard = () => {
+        if (epoch !== generation)
+          throw new Error("Authorization was canceled.");
+      };
+      try {
+        if (!host.canReceive)
+          throw new Error("The direct receiver could not start. Reload your existing App tab, then retry.");
+        const keys = await managerCall(() => identity(explicit));
+        guard();
+        if (!explicit && !await host.selected())
+          return;
+        guard();
+        const protocol = new ConnectProtocol({ request: (request) => {
+          guard();
+          const permission = explicit && request.action === "kwx-get-entries";
+          return bridge.request(request, Date.now() + (permission ? 65000 : 8000));
+        } }, runtime);
+        await protocol.ping();
+        guard();
+        if (explicit)
+          ui.state("Connecting" /* Connecting */, "Verifying Connect permissions…");
+        await protocol.changePublicKeys();
+        await protocol.pair(keys);
+        guard();
+        let features = await protocol.features();
+        guard();
+        if (features.locked) {
+          if (explicit)
+            throw new Error("Unlock this database, then authorize Connect once.");
+          return;
+        }
+        if (explicit && !features.canList) {
+          ui.state("Connecting" /* Connecting */, "Approve account listing in the KeeWebX dialog. This authorization works for all websites.");
+          const list = await protocol.getEntries(undefined, undefined);
+          guard();
+          if (list.locked)
+            throw new Error("Unlock this database before authorizing Connect.");
+          features = await protocol.features();
+          guard();
+        }
+        if (!features.paired || !features.canList) {
+          if (explicit)
+            throw new Error("Allow account listing to enable Connect for all websites.");
+          return;
+        }
+        if (!appReceiptsSupported())
+          throw new Error("Save database changes and reload KeeWebX to update its Connect receiver.");
+        if (explicit)
+          ui.state("Connecting" /* Connecting */, "Saving authorization for this tab…");
+        const saved = await managerCall(loadEndpoint);
+        guard();
+        if (!explicit && saved.href !== endpoint2.href)
+          return;
+        await host.authorize(keys, () => epoch === generation, explicit ? "explicit" : "restore");
+        guard();
+        if (explicit && saved.href !== endpoint2.href) {
+          try {
+            await managerCall(() => saveEndpoint(endpoint2.href));
+            guard();
+          } catch (error) {
+            if (epoch === generation) {
+              authorized = false;
+              await host.revoke(false).catch(() => {});
+            }
+            throw error;
+          }
+        }
+        selected = true;
+        revoked = false;
+        authorized = true;
+        attempted = true;
+        ui.state("Connected" /* Connected */, "Authorized. All websites can use this tab. Return to your website and select an account.");
+        ui.action("authorize", { label: "Use this tab for all websites" });
+      } catch (error) {
+        if (epoch === generation && explicit)
+          ui.state("Error" /* Error */, message(error));
+      } finally {
+        if (epoch === generation) {
+          authorizing = false;
+          ui.action("authorize", { disabled: false });
+          bridge.reset();
+          if (!explicit && !authorized)
+            ui.state("ReadyToConnect" /* ReadyToConnect */, "Choose Authorize Connect in this tab to allow website logins.");
+          const retry = !explicit && restoreRequested && !authorized && !revoked;
+          restoreRequested = false;
+          if (retry)
+            queueMicrotask(retryRestore);
+        }
+      }
+    };
+    ui.on("authorize", (event) => {
+      if (event.isTrusted)
+        authorize(true);
+    });
+    ui.on("revoke", (event) => {
+      if (!event.isTrusted)
+        return;
+      revoked = true;
+      authorized = false;
+      restoreRequested = false;
+      resumePending = false;
+      generation++;
+      authorizing = false;
+      bridge.reset();
+      ui.action("authorize", { disabled: false, label: "Authorize Connect" });
+      const epoch = generation;
+      host.revoke().then(() => {
+        if (epoch === generation)
+          ui.state("ReadyToConnect" /* ReadyToConnect */, "Disconnected. Authorize this tab once to enable all websites again.");
+      }, (error) => {
+        if (epoch === generation)
+          ui.state("Error" /* Error */, `Disconnected in this tab. ${message(error)}`);
+      });
+    });
+    ui.onClose = () => {
+      if (!authorizing || !authorizationExplicit)
+        return;
+      const resumeAuthorized = authorized;
+      generation++;
+      authorizing = false;
+      authorized = false;
+      attempted = true;
+      restoreRequested = false;
+      host.pause();
+      bridge.reset();
+      ui.action("authorize", { disabled: false });
+      ui.state("ReadyToConnect" /* ReadyToConnect */, "Connection setup canceled.");
+      if (resumeAuthorized)
+        queueMicrotask(retryRestore);
+    };
+    const restored = () => {
+      if (resumePending) {
+        const role = document.documentElement.dataset.appInstance;
+        if (role !== undefined && role !== "primary")
+          return;
+        resumePending = false;
+        if (selected && !revoked)
+          host.resume();
+        attempted = false;
+      }
+      const unlocked = appUnlocked ?? !!document.querySelector(".vault");
+      if (!unlocked) {
+        host.lock();
+        if (authorizing) {
+          generation++;
+          authorizing = false;
+          bridge.reset();
+          ui.action("authorize", { disabled: false });
+        }
+        if (!revoked && (authorized || attempted || appUnlocked === false))
+          ui.state("ReadyToConnect" /* ReadyToConnect */, "KeeWebX is locked. Unlock a vault in this tab to use Connect.");
+        attempted = false;
+        authorized = false;
+        return;
+      }
+      if (!selected)
+        return;
+      if (!authorized && !revoked && !authorizing && host.unlock()) {
+        authorized = true;
+        attempted = true;
+        ui.state("Connected" /* Connected */, "Authorized. Connect resumed; existing vault permissions still apply.");
+        return;
+      }
+      if (authorized || attempted || revoked || authorizing)
+        return;
+      attempted = true;
+      authorize(false);
+    };
+    watchAppLockState((unlocked) => {
+      appUnlocked = unlocked;
+      restored();
+    });
+    new MutationObserver(restored).observe(document.body, { childList: true, subtree: true });
+    new MutationObserver(() => {
+      if (resumePending)
+        restored();
+    }).observe(document.documentElement, { attributes: true, attributeFilter: ["data-app-instance"] });
+    restored();
+    const retryRestore = () => {
+      if (document.hidden || authorized || revoked)
+        return;
+      if (authorizing) {
+        restoreRequested = true;
+        return;
+      }
+      attempted = false;
+      restored();
+    };
+    const refreshServer = () => {
+      if (document.hidden || authorizing && authorizationExplicit)
+        return;
+      const revision = ++selectionRevision;
+      managerCall(loadEndpoint).then((saved) => {
+        if (revision !== selectionRevision)
+          return;
+        const current = saved.href === endpoint2.href;
+        if (selected && !current) {
+          generation++;
+          authorizing = authorized = attempted = restoreRequested = false;
+          bridge.reset();
+          host.pause();
+          ui.action("authorize", { disabled: false, label: "Authorize Connect" });
+          inactive();
+        }
+        selected = current;
+        if (selected)
+          retryRestore();
+      }).catch(() => {});
+    };
+    const unwatch = watchEndpoint(refreshServer);
+    ui.onOpen = refreshServer;
+    ui.onSettingsOpen = refreshServer;
+    addEventListener("focus", refreshServer);
+    addEventListener("visibilitychange", refreshServer);
+    if (new URL(location.href).searchParams.has("kwx-connect"))
+      ui.show("config");
+    addEventListener("pagehide", (event) => {
+      ++selectionRevision;
+      if (!event.persisted)
+        unwatch();
+      resumePending = false;
+      generation++;
+      authorizing = false;
+      bridge.reset();
+      ui.action("authorize", { disabled: false });
+      if (event.persisted)
+        host.pause();
+      else
+        host.revoke(false).catch(() => {});
+    });
+    addEventListener("pageshow", (event) => {
+      if (event.persisted) {
+        resumePending = true;
+        restored();
+        refreshServer();
+      }
+    });
+  }
+
+  // node_modules/.bun/preact@10.29.1/node_modules/preact/dist/preact.module.js
+  var n;
+  var l;
+  var u;
+  var t;
+  var i;
+  var r;
+  var o;
+  var e;
+  var f;
+  var c;
+  var s;
+  var a;
+  var h;
+  var p;
+  var v;
+  var y;
+  var d = {};
+  var w = [];
+  var _ = /acit|ex(?:s|g|n|p|$)|rph|grid|ows|mnc|ntw|ine[ch]|zoo|^ord|itera/i;
+  var g = Array.isArray;
+  function m(n2, l2) {
+    for (var u2 in l2)
+      n2[u2] = l2[u2];
+    return n2;
+  }
+  function b(n2) {
+    n2 && n2.parentNode && n2.parentNode.removeChild(n2);
+  }
+  function k(l2, u2, t2) {
+    var i2, r2, o2, e2 = {};
+    for (o2 in u2)
+      o2 == "key" ? i2 = u2[o2] : o2 == "ref" ? r2 = u2[o2] : e2[o2] = u2[o2];
+    if (arguments.length > 2 && (e2.children = arguments.length > 3 ? n.call(arguments, 2) : t2), typeof l2 == "function" && l2.defaultProps != null)
+      for (o2 in l2.defaultProps)
+        e2[o2] === undefined && (e2[o2] = l2.defaultProps[o2]);
+    return x(l2, e2, i2, r2, null);
+  }
+  function x(n2, t2, i2, r2, o2) {
+    var e2 = { type: n2, props: t2, key: i2, ref: r2, __k: null, __: null, __b: 0, __e: null, __c: null, constructor: undefined, __v: o2 == null ? ++u : o2, __i: -1, __u: 0 };
+    return o2 == null && l.vnode != null && l.vnode(e2), e2;
+  }
+  function S(n2) {
+    return n2.children;
+  }
+  function C(n2, l2) {
+    this.props = n2, this.context = l2;
+  }
+  function $(n2, l2) {
+    if (l2 == null)
+      return n2.__ ? $(n2.__, n2.__i + 1) : null;
+    for (var u2;l2 < n2.__k.length; l2++)
+      if ((u2 = n2.__k[l2]) != null && u2.__e != null)
+        return u2.__e;
+    return typeof n2.type == "function" ? $(n2) : null;
+  }
+  function I(n2) {
+    if (n2.__P && n2.__d) {
+      var u2 = n2.__v, t2 = u2.__e, i2 = [], r2 = [], o2 = m({}, u2);
+      o2.__v = u2.__v + 1, l.vnode && l.vnode(o2), q(n2.__P, o2, u2, n2.__n, n2.__P.namespaceURI, 32 & u2.__u ? [t2] : null, i2, t2 == null ? $(u2) : t2, !!(32 & u2.__u), r2), o2.__v = u2.__v, o2.__.__k[o2.__i] = o2, D(i2, o2, r2), u2.__e = u2.__ = null, o2.__e != t2 && P(o2);
+    }
+  }
+  function P(n2) {
+    if ((n2 = n2.__) != null && n2.__c != null)
+      return n2.__e = n2.__c.base = null, n2.__k.some(function(l2) {
+        if (l2 != null && l2.__e != null)
+          return n2.__e = n2.__c.base = l2.__e;
+      }), P(n2);
+  }
+  function A(n2) {
+    (!n2.__d && (n2.__d = true) && i.push(n2) && !H.__r++ || r != l.debounceRendering) && ((r = l.debounceRendering) || o)(H);
+  }
+  function H() {
+    try {
+      for (var n2, l2 = 1;i.length; )
+        i.length > l2 && i.sort(e), n2 = i.shift(), l2 = i.length, I(n2);
+    } finally {
+      i.length = H.__r = 0;
+    }
+  }
+  function L(n2, l2, u2, t2, i2, r2, o2, e2, f2, c2, s2) {
+    var a2, h2, p2, v2, y2, _2, g2, m2 = t2 && t2.__k || w, b2 = l2.length;
+    for (f2 = T(u2, l2, m2, f2, b2), a2 = 0;a2 < b2; a2++)
+      (p2 = u2.__k[a2]) != null && (h2 = p2.__i != -1 && m2[p2.__i] || d, p2.__i = a2, _2 = q(n2, p2, h2, i2, r2, o2, e2, f2, c2, s2), v2 = p2.__e, p2.ref && h2.ref != p2.ref && (h2.ref && J(h2.ref, null, p2), s2.push(p2.ref, p2.__c || v2, p2)), y2 == null && v2 != null && (y2 = v2), (g2 = !!(4 & p2.__u)) || h2.__k === p2.__k ? (f2 = j(p2, f2, n2, g2), g2 && h2.__e && (h2.__e = null)) : typeof p2.type == "function" && _2 !== undefined ? f2 = _2 : v2 && (f2 = v2.nextSibling), p2.__u &= -7);
+    return u2.__e = y2, f2;
+  }
+  function T(n2, l2, u2, t2, i2) {
+    var r2, o2, e2, f2, c2, s2 = u2.length, a2 = s2, h2 = 0;
+    for (n2.__k = new Array(i2), r2 = 0;r2 < i2; r2++)
+      (o2 = l2[r2]) != null && typeof o2 != "boolean" && typeof o2 != "function" ? (typeof o2 == "string" || typeof o2 == "number" || typeof o2 == "bigint" || o2.constructor == String ? o2 = n2.__k[r2] = x(null, o2, null, null, null) : g(o2) ? o2 = n2.__k[r2] = x(S, { children: o2 }, null, null, null) : o2.constructor === undefined && o2.__b > 0 ? o2 = n2.__k[r2] = x(o2.type, o2.props, o2.key, o2.ref ? o2.ref : null, o2.__v) : n2.__k[r2] = o2, f2 = r2 + h2, o2.__ = n2, o2.__b = n2.__b + 1, e2 = null, (c2 = o2.__i = O(o2, u2, f2, a2)) != -1 && (a2--, (e2 = u2[c2]) && (e2.__u |= 2)), e2 == null || e2.__v == null ? (c2 == -1 && (i2 > s2 ? h2-- : i2 < s2 && h2++), typeof o2.type != "function" && (o2.__u |= 4)) : c2 != f2 && (c2 == f2 - 1 ? h2-- : c2 == f2 + 1 ? h2++ : (c2 > f2 ? h2-- : h2++, o2.__u |= 4))) : n2.__k[r2] = null;
+    if (a2)
+      for (r2 = 0;r2 < s2; r2++)
+        (e2 = u2[r2]) != null && (2 & e2.__u) == 0 && (e2.__e == t2 && (t2 = $(e2)), K(e2, e2));
+    return t2;
+  }
+  function j(n2, l2, u2, t2) {
+    var i2, r2;
+    if (typeof n2.type == "function") {
+      for (i2 = n2.__k, r2 = 0;i2 && r2 < i2.length; r2++)
+        i2[r2] && (i2[r2].__ = n2, l2 = j(i2[r2], l2, u2, t2));
+      return l2;
+    }
+    n2.__e != l2 && (t2 && (l2 && n2.type && !l2.parentNode && (l2 = $(n2)), u2.insertBefore(n2.__e, l2 || null)), l2 = n2.__e);
+    do {
+      l2 = l2 && l2.nextSibling;
+    } while (l2 != null && l2.nodeType == 8);
+    return l2;
+  }
+  function O(n2, l2, u2, t2) {
+    var i2, r2, o2, e2 = n2.key, f2 = n2.type, c2 = l2[u2], s2 = c2 != null && (2 & c2.__u) == 0;
+    if (c2 === null && e2 == null || s2 && e2 == c2.key && f2 == c2.type)
+      return u2;
+    if (t2 > (s2 ? 1 : 0)) {
+      for (i2 = u2 - 1, r2 = u2 + 1;i2 >= 0 || r2 < l2.length; )
+        if ((c2 = l2[o2 = i2 >= 0 ? i2-- : r2++]) != null && (2 & c2.__u) == 0 && e2 == c2.key && f2 == c2.type)
+          return o2;
+    }
+    return -1;
+  }
+  function z(n2, l2, u2) {
+    l2[0] == "-" ? n2.setProperty(l2, u2 == null ? "" : u2) : n2[l2] = u2 == null ? "" : typeof u2 != "number" || _.test(l2) ? u2 : u2 + "px";
+  }
+  function N(n2, l2, u2, t2, i2) {
+    var r2, o2;
+    n:
+      if (l2 == "style")
+        if (typeof u2 == "string")
+          n2.style.cssText = u2;
+        else {
+          if (typeof t2 == "string" && (n2.style.cssText = t2 = ""), t2)
+            for (l2 in t2)
+              u2 && l2 in u2 || z(n2.style, l2, "");
+          if (u2)
+            for (l2 in u2)
+              t2 && u2[l2] == t2[l2] || z(n2.style, l2, u2[l2]);
+        }
+      else if (l2[0] == "o" && l2[1] == "n")
+        r2 = l2 != (l2 = l2.replace(a, "$1")), o2 = l2.toLowerCase(), l2 = o2 in n2 || l2 == "onFocusOut" || l2 == "onFocusIn" ? o2.slice(2) : l2.slice(2), n2.l || (n2.l = {}), n2.l[l2 + r2] = u2, u2 ? t2 ? u2[s] = t2[s] : (u2[s] = h, n2.addEventListener(l2, r2 ? v : p, r2)) : n2.removeEventListener(l2, r2 ? v : p, r2);
+      else {
+        if (i2 == "http://www.w3.org/2000/svg")
+          l2 = l2.replace(/xlink(H|:h)/, "h").replace(/sName$/, "s");
+        else if (l2 != "width" && l2 != "height" && l2 != "href" && l2 != "list" && l2 != "form" && l2 != "tabIndex" && l2 != "download" && l2 != "rowSpan" && l2 != "colSpan" && l2 != "role" && l2 != "popover" && l2 in n2)
+          try {
+            n2[l2] = u2 == null ? "" : u2;
+            break n;
+          } catch (n3) {}
+        typeof u2 == "function" || (u2 == null || u2 === false && l2[4] != "-" ? n2.removeAttribute(l2) : n2.setAttribute(l2, l2 == "popover" && u2 == 1 ? "" : u2));
+      }
+  }
+  function V(n2) {
+    return function(u2) {
+      if (this.l) {
+        var t2 = this.l[u2.type + n2];
+        if (u2[c] == null)
+          u2[c] = h++;
+        else if (u2[c] < t2[s])
+          return;
+        return t2(l.event ? l.event(u2) : u2);
+      }
+    };
+  }
+  function q(n2, u2, t2, i2, r2, o2, e2, f2, c2, s2) {
+    var a2, h2, p2, v2, y2, d2, _2, k2, x2, M, $2, I2, P2, A2, H2, T2 = u2.type;
+    if (u2.constructor !== undefined)
+      return null;
+    128 & t2.__u && (c2 = !!(32 & t2.__u), o2 = [f2 = u2.__e = t2.__e]), (a2 = l.__b) && a2(u2);
+    n:
+      if (typeof T2 == "function")
+        try {
+          if (k2 = u2.props, x2 = T2.prototype && T2.prototype.render, M = (a2 = T2.contextType) && i2[a2.__c], $2 = a2 ? M ? M.props.value : a2.__ : i2, t2.__c ? _2 = (h2 = u2.__c = t2.__c).__ = h2.__E : (x2 ? u2.__c = h2 = new T2(k2, $2) : (u2.__c = h2 = new C(k2, $2), h2.constructor = T2, h2.render = Q), M && M.sub(h2), h2.state || (h2.state = {}), h2.__n = i2, p2 = h2.__d = true, h2.__h = [], h2._sb = []), x2 && h2.__s == null && (h2.__s = h2.state), x2 && T2.getDerivedStateFromProps != null && (h2.__s == h2.state && (h2.__s = m({}, h2.__s)), m(h2.__s, T2.getDerivedStateFromProps(k2, h2.__s))), v2 = h2.props, y2 = h2.state, h2.__v = u2, p2)
+            x2 && T2.getDerivedStateFromProps == null && h2.componentWillMount != null && h2.componentWillMount(), x2 && h2.componentDidMount != null && h2.__h.push(h2.componentDidMount);
+          else {
+            if (x2 && T2.getDerivedStateFromProps == null && k2 !== v2 && h2.componentWillReceiveProps != null && h2.componentWillReceiveProps(k2, $2), u2.__v == t2.__v || !h2.__e && h2.shouldComponentUpdate != null && h2.shouldComponentUpdate(k2, h2.__s, $2) === false) {
+              u2.__v != t2.__v && (h2.props = k2, h2.state = h2.__s, h2.__d = false), u2.__e = t2.__e, u2.__k = t2.__k, u2.__k.some(function(n3) {
+                n3 && (n3.__ = u2);
+              }), w.push.apply(h2.__h, h2._sb), h2._sb = [], h2.__h.length && e2.push(h2);
+              break n;
+            }
+            h2.componentWillUpdate != null && h2.componentWillUpdate(k2, h2.__s, $2), x2 && h2.componentDidUpdate != null && h2.__h.push(function() {
+              h2.componentDidUpdate(v2, y2, d2);
+            });
+          }
+          if (h2.context = $2, h2.props = k2, h2.__P = n2, h2.__e = false, I2 = l.__r, P2 = 0, x2)
+            h2.state = h2.__s, h2.__d = false, I2 && I2(u2), a2 = h2.render(h2.props, h2.state, h2.context), w.push.apply(h2.__h, h2._sb), h2._sb = [];
+          else
+            do {
+              h2.__d = false, I2 && I2(u2), a2 = h2.render(h2.props, h2.state, h2.context), h2.state = h2.__s;
+            } while (h2.__d && ++P2 < 25);
+          h2.state = h2.__s, h2.getChildContext != null && (i2 = m(m({}, i2), h2.getChildContext())), x2 && !p2 && h2.getSnapshotBeforeUpdate != null && (d2 = h2.getSnapshotBeforeUpdate(v2, y2)), A2 = a2 != null && a2.type === S && a2.key == null ? E(a2.props.children) : a2, f2 = L(n2, g(A2) ? A2 : [A2], u2, t2, i2, r2, o2, e2, f2, c2, s2), h2.base = u2.__e, u2.__u &= -161, h2.__h.length && e2.push(h2), _2 && (h2.__E = h2.__ = null);
+        } catch (n3) {
+          if (u2.__v = null, c2 || o2 != null)
+            if (n3.then) {
+              for (u2.__u |= c2 ? 160 : 128;f2 && f2.nodeType == 8 && f2.nextSibling; )
+                f2 = f2.nextSibling;
+              o2[o2.indexOf(f2)] = null, u2.__e = f2;
+            } else {
+              for (H2 = o2.length;H2--; )
+                b(o2[H2]);
+              B(u2);
+            }
+          else
+            u2.__e = t2.__e, u2.__k = t2.__k, n3.then || B(u2);
+          l.__e(n3, u2, t2);
+        }
+      else
+        o2 == null && u2.__v == t2.__v ? (u2.__k = t2.__k, u2.__e = t2.__e) : f2 = u2.__e = G(t2.__e, u2, t2, i2, r2, o2, e2, c2, s2);
+    return (a2 = l.diffed) && a2(u2), 128 & u2.__u ? undefined : f2;
+  }
+  function B(n2) {
+    n2 && (n2.__c && (n2.__c.__e = true), n2.__k && n2.__k.some(B));
+  }
+  function D(n2, u2, t2) {
+    for (var i2 = 0;i2 < t2.length; i2++)
+      J(t2[i2], t2[++i2], t2[++i2]);
+    l.__c && l.__c(u2, n2), n2.some(function(u3) {
+      try {
+        n2 = u3.__h, u3.__h = [], n2.some(function(n3) {
+          n3.call(u3);
+        });
+      } catch (n3) {
+        l.__e(n3, u3.__v);
+      }
+    });
+  }
+  function E(n2) {
+    return typeof n2 != "object" || n2 == null || n2.__b > 0 ? n2 : g(n2) ? n2.map(E) : m({}, n2);
+  }
+  function G(u2, t2, i2, r2, o2, e2, f2, c2, s2) {
+    var a2, h2, p2, v2, y2, w2, _2, m2 = i2.props || d, k2 = t2.props, x2 = t2.type;
+    if (x2 == "svg" ? o2 = "http://www.w3.org/2000/svg" : x2 == "math" ? o2 = "http://www.w3.org/1998/Math/MathML" : o2 || (o2 = "http://www.w3.org/1999/xhtml"), e2 != null) {
+      for (a2 = 0;a2 < e2.length; a2++)
+        if ((y2 = e2[a2]) && "setAttribute" in y2 == !!x2 && (x2 ? y2.localName == x2 : y2.nodeType == 3)) {
+          u2 = y2, e2[a2] = null;
+          break;
+        }
+    }
+    if (u2 == null) {
+      if (x2 == null)
+        return document.createTextNode(k2);
+      u2 = document.createElementNS(o2, x2, k2.is && k2), c2 && (l.__m && l.__m(t2, e2), c2 = false), e2 = null;
+    }
+    if (x2 == null)
+      m2 === k2 || c2 && u2.data == k2 || (u2.data = k2);
+    else {
+      if (e2 = e2 && n.call(u2.childNodes), !c2 && e2 != null)
+        for (m2 = {}, a2 = 0;a2 < u2.attributes.length; a2++)
+          m2[(y2 = u2.attributes[a2]).name] = y2.value;
+      for (a2 in m2)
+        y2 = m2[a2], a2 == "dangerouslySetInnerHTML" ? p2 = y2 : a2 == "children" || (a2 in k2) || a2 == "value" && ("defaultValue" in k2) || a2 == "checked" && ("defaultChecked" in k2) || N(u2, a2, null, y2, o2);
+      for (a2 in k2)
+        y2 = k2[a2], a2 == "children" ? v2 = y2 : a2 == "dangerouslySetInnerHTML" ? h2 = y2 : a2 == "value" ? w2 = y2 : a2 == "checked" ? _2 = y2 : c2 && typeof y2 != "function" || m2[a2] === y2 || N(u2, a2, y2, m2[a2], o2);
+      if (h2)
+        c2 || p2 && (h2.__html == p2.__html || h2.__html == u2.innerHTML) || (u2.innerHTML = h2.__html), t2.__k = [];
+      else if (p2 && (u2.innerHTML = ""), L(t2.type == "template" ? u2.content : u2, g(v2) ? v2 : [v2], t2, i2, r2, x2 == "foreignObject" ? "http://www.w3.org/1999/xhtml" : o2, e2, f2, e2 ? e2[0] : i2.__k && $(i2, 0), c2, s2), e2 != null)
+        for (a2 = e2.length;a2--; )
+          b(e2[a2]);
+      c2 || (a2 = "value", x2 == "progress" && w2 == null ? u2.removeAttribute("value") : w2 != null && (w2 !== u2[a2] || x2 == "progress" && !w2 || x2 == "option" && w2 != m2[a2]) && N(u2, a2, w2, m2[a2], o2), a2 = "checked", _2 != null && _2 != u2[a2] && N(u2, a2, _2, m2[a2], o2));
+    }
+    return u2;
+  }
+  function J(n2, u2, t2) {
+    try {
+      if (typeof n2 == "function") {
+        var i2 = typeof n2.__u == "function";
+        i2 && n2.__u(), i2 && u2 == null || (n2.__u = n2(u2));
+      } else
+        n2.current = u2;
+    } catch (n3) {
+      l.__e(n3, t2);
+    }
+  }
+  function K(n2, u2, t2) {
+    var i2, r2;
+    if (l.unmount && l.unmount(n2), (i2 = n2.ref) && (i2.current && i2.current != n2.__e || J(i2, null, u2)), (i2 = n2.__c) != null) {
+      if (i2.componentWillUnmount)
+        try {
+          i2.componentWillUnmount();
+        } catch (n3) {
+          l.__e(n3, u2);
+        }
+      i2.base = i2.__P = null;
+    }
+    if (i2 = n2.__k)
+      for (r2 = 0;r2 < i2.length; r2++)
+        i2[r2] && K(i2[r2], u2, t2 || typeof n2.type != "function");
+    t2 || b(n2.__e), n2.__c = n2.__ = n2.__e = undefined;
+  }
+  function Q(n2, l2, u2) {
+    return this.constructor(n2, u2);
+  }
+  function R(u2, t2, i2) {
+    var r2, o2, e2, f2;
+    t2 == document && (t2 = document.documentElement), l.__ && l.__(u2, t2), o2 = (r2 = typeof i2 == "function") ? null : i2 && i2.__k || t2.__k, e2 = [], f2 = [], q(t2, u2 = (!r2 && i2 || t2).__k = k(S, null, [u2]), o2 || d, d, t2.namespaceURI, !r2 && i2 ? [i2] : o2 ? null : t2.firstChild ? n.call(t2.childNodes) : null, e2, !r2 && i2 ? i2 : o2 ? o2.__e : t2.firstChild, r2, f2), D(e2, u2, f2);
+  }
+  n = w.slice, l = { __e: function(n2, l2, u2, t2) {
+    for (var i2, r2, o2;l2 = l2.__; )
+      if ((i2 = l2.__c) && !i2.__)
+        try {
+          if ((r2 = i2.constructor) && r2.getDerivedStateFromError != null && (i2.setState(r2.getDerivedStateFromError(n2)), o2 = i2.__d), i2.componentDidCatch != null && (i2.componentDidCatch(n2, t2 || {}), o2 = i2.__d), o2)
+            return i2.__E = i2;
+        } catch (l3) {
+          n2 = l3;
+        }
+    throw n2;
+  } }, u = 0, t = function(n2) {
+    return n2 != null && n2.constructor === undefined;
+  }, C.prototype.setState = function(n2, l2) {
+    var u2;
+    u2 = this.__s != null && this.__s != this.state ? this.__s : this.__s = m({}, this.state), typeof n2 == "function" && (n2 = n2(m({}, u2), this.props)), n2 && m(u2, n2), n2 != null && this.__v && (l2 && this._sb.push(l2), A(this));
+  }, C.prototype.forceUpdate = function(n2) {
+    this.__v && (this.__e = true, n2 && this.__h.push(n2), A(this));
+  }, C.prototype.render = S, i = [], o = typeof Promise == "function" ? Promise.prototype.then.bind(Promise.resolve()) : setTimeout, e = function(n2, l2) {
+    return n2.__v.__b - l2.__v.__b;
+  }, H.__r = 0, f = Math.random().toString(8), c = "__d" + f, s = "__a" + f, a = /(PointerCapture)$|Capture$/i, h = 0, p = V(false), v = V(true), y = 0;
+  // node_modules/.bun/preact@10.29.1/node_modules/preact/jsx-runtime/dist/jsxRuntime.module.js
+  var f2 = 0;
+  function u2(e2, t2, n2, o2, i2, u3) {
+    t2 || (t2 = {});
+    var a2, c2, p2 = t2;
+    if ("ref" in p2)
+      for (c2 in p2 = {}, t2)
+        c2 == "ref" ? a2 = t2[c2] : p2[c2] = t2[c2];
+    var l2 = { type: e2, props: p2, key: n2, ref: a2, __k: null, __: null, __b: 0, __e: null, __c: null, constructor: undefined, __v: --f2, __i: -1, __u: 0, __source: i2, __self: u3 };
+    if (typeof e2 == "function" && (a2 = e2.defaultProps))
+      for (c2 in a2)
+        p2[c2] === undefined && (p2[c2] = a2[c2]);
+    return l.vnode && l.vnode(l2), l2;
+  }
+
+  // modules/client-extension/userscript/src/app-settings.tsx
+  var supportsInlineSettings = () => !!document.querySelector('meta[name="keewebx-connect-settings"][content="inline-v1"]');
+  function mountAppSettings(controls, opened, closed) {
+    const mounts = new WeakMap;
+    let current;
+    const mount = () => {
+      const slot = document.getElementById(CONNECT_SETTINGS_ID) ?? undefined;
+      if (slot === current)
+        return;
+      if (current) {
+        controls.remove();
+        current = undefined;
+        if (!slot)
+          closed();
+      }
+      if (!slot)
+        return;
+      let root = mounts.get(slot);
+      if (!root) {
+        try {
+          root = slot.attachShadow({ mode: "closed" });
+        } catch {
+          return;
+        }
+        mounts.set(slot, root);
+      }
+      root.append(controls);
+      current = slot;
+      opened();
+    };
+    new MutationObserver(mount).observe(document.body, { childList: true, subtree: true });
+    mount();
+  }
+  var styles = `
+    :host { display:block; padding:12px 16px; overflow-wrap:anywhere; }
+    small, p { color:var(--kx-muted); font-size:13px; line-height:1.5; }
+    strong { display:block; margin-top:4px; font-size:14px; }
+    p { margin:6px 0 12px; }
+    [role=alert] { color:var(--kx-error); }
+    .actions { display:flex; gap:8px; flex-wrap:wrap; }
+    button { font:inherit; font-weight:600; font-size:14px; cursor:pointer; min-height:44px;
+        color:var(--kx-text); background:var(--kx-sub); border:none;
+        border-radius:var(--kx-radius-control); padding:10px 16px; }
+    .actions button:first-child { background:var(--kx-acc); color:var(--kx-acc-text); }
+    button:disabled { opacity:0.65; cursor:default; }
+    details { margin-top:12px; font-size:13px; }
+    summary { cursor:pointer; padding:8px 0; }
+    label { display:flex; gap:6px; align-items:center; }
+    textarea { box-sizing:border-box; width:100%; margin-top:8px; background:var(--kx-sub); color:var(--kx-text); }
+`;
+  function AppSettings({ state, onAction, children }) {
+    const button = (name) => /* @__PURE__ */ u2("button", {
+      type: "button",
+      "data-action": name,
+      disabled: state.actions[name].disabled,
+      onClick: (event) => onAction(name, event),
+      children: state.actions[name].label
+    });
+    return /* @__PURE__ */ u2(S, {
+      children: [
+        /* @__PURE__ */ u2("style", {
+          children: styles
+        }),
+        /* @__PURE__ */ u2("small", {
+          children: [
+            "App server · ",
+            state.version
+          ]
+        }),
+        /* @__PURE__ */ u2("strong", {
+          dir: "ltr",
+          children: state.address
+        }),
+        /* @__PURE__ */ u2("p", {
+          role: state.status === "Error" ? "alert" : "status",
+          children: state.message
+        }),
+        /* @__PURE__ */ u2("div", {
+          class: "actions",
+          children: [
+            button("authorize"),
+            button("revoke")
+          ]
+        }),
+        children
+      ]
+    });
+  }
+
+  // modules/ui-kit/src/brand-mark.tsx
+  function Mark({ size }) {
+    return /* @__PURE__ */ u2("svg", {
+      width: size,
+      height: size,
+      viewBox: "0 0 512 512",
+      "aria-hidden": "true",
+      focusable: "false",
+      children: [
+        /* @__PURE__ */ u2("path", {
+          fill: "#0a6fe8",
+          d: "M160 0H352C460 0 512 52 512 160V352C512 460 460 512 352 512H160C52 512 0 460 0 352V160C0 52 52 0 160 0Z"
+        }),
+        /* @__PURE__ */ u2("g", {
+          transform: "translate(256 256) scale(0.88) translate(-256 -256)",
+          children: [
+            /* @__PURE__ */ u2("g", {
+              fill: "#16181d",
+              transform: "rotate(-40 256 262)",
+              children: [
+                /* @__PURE__ */ u2("rect", {
+                  x: "234",
+                  y: "78",
+                  width: "44",
+                  height: "140",
+                  rx: "7"
+                }),
+                /* @__PURE__ */ u2("rect", {
+                  x: "234",
+                  y: "306",
+                  width: "44",
+                  height: "140",
+                  rx: "7"
+                })
+              ]
+            }),
+            /* @__PURE__ */ u2("g", {
+              fill: "none",
+              stroke: "#fff",
+              "stroke-linecap": "round",
+              transform: "rotate(40 256 262)",
+              children: [
+                /* @__PURE__ */ u2("circle", {
+                  cx: "256",
+                  cy: "122",
+                  r: "42.5",
+                  "stroke-width": "39"
+                }),
+                /* @__PURE__ */ u2("path", {
+                  d: "M256 192V420",
+                  "stroke-width": "44"
+                }),
+                /* @__PURE__ */ u2("path", {
+                  d: "M256 372H314",
+                  "stroke-width": "42.5"
+                })
+              ]
+            })
+          ]
+        })
+      ]
+    });
+  }
+
+  // modules/ui-kit/src/connect/account-list.tsx
+  function AccountList({ state, onAction, onSelectAccount }) {
+    const action = state.actions.lookup;
+    return /* @__PURE__ */ u2("div", {
+      class: "kwx-connect__accounts",
+      children: [
+        /* @__PURE__ */ u2("div", {
+          class: "kwx-connect__actions",
+          children: /* @__PURE__ */ u2("button", {
+            type: "button",
+            class: `kwx-connect__button kwx-connect__button--${action.variant ?? "secondary"}`,
+            "data-action": "lookup",
+            hidden: action.hidden,
+            disabled: action.disabled || state.preferencePending,
+            onClick: (event) => onAction("lookup", event),
+            children: action.label
+          })
+        }),
+        /* @__PURE__ */ u2("div", {
+          class: "kwx-connect__entries",
+          "data-role": "entries",
+          children: [
+            state.accounts.map((account) => /* @__PURE__ */ u2("button", {
+              type: "button",
+              class: "kwx-connect__button kwx-connect__entry",
+              "data-action": `entry-${account.id}`,
+              disabled: state.busy,
+              onClick: (event) => onSelectAccount(account.id, event),
+              children: [
+                /* @__PURE__ */ u2("strong", {
+                  class: "kwx-connect__entry-title",
+                  children: account.title || "Untitled account"
+                }),
+                /* @__PURE__ */ u2("span", {
+                  class: "kwx-connect__entry-username",
+                  children: account.username || "No username"
+                })
+              ]
+            }, account.id)),
+            state.accounts.length === 0 && state.emptyMessage && /* @__PURE__ */ u2("p", {
+              class: "kwx-connect__empty",
+              children: state.emptyMessage
+            })
+          ]
+        }),
+        /* @__PURE__ */ u2("p", {
+          class: "kwx-connect__note",
+          children: "Select an account to fill it. The login form will not be submitted automatically."
+        })
+      ]
+    });
+  }
+
+  // modules/ui-kit/src/connect/connection-settings.tsx
+  function ConnectionSettings({
+    state,
+    idPrefix = "kwx-connect",
+    onAction,
+    onAddressInput,
+    onAutoFillSingleChange
+  }) {
+    const actionButton = (name) => {
+      const action = state.actions[name];
+      return /* @__PURE__ */ u2("button", {
+        type: "button",
+        class: `kwx-connect__button kwx-connect__button--${action.variant ?? "secondary"}`,
+        "data-action": name,
+        hidden: action.hidden,
+        disabled: action.disabled || name === "probe" && state.preferencePending,
+        onClick: (event) => onAction(name, event),
+        children: action.label
+      }, name);
+    };
+    return /* @__PURE__ */ u2("div", {
+      class: "kwx-connect__settings",
+      children: [
+        /* @__PURE__ */ u2("div", {
+          class: "kwx-connect__pairing",
+          hidden: state.pairingOrigin === undefined,
+          role: "group",
+          "aria-labelledby": `${idPrefix}-pairing-title`,
+          "aria-describedby": `${idPrefix}-pairing-origin`,
+          children: [
+            /* @__PURE__ */ u2("h3", {
+              class: "kwx-connect__pairing-title",
+              id: `${idPrefix}-pairing-title`,
+              children: "Website connection request"
+            }),
+            /* @__PURE__ */ u2("p", {
+              class: "kwx-connect__note",
+              children: "Connect this KeeWebX tab to:"
+            }),
+            /* @__PURE__ */ u2("p", {
+              class: "kwx-connect__pairing-origin",
+              id: `${idPrefix}-pairing-origin`,
+              dir: "ltr",
+              children: state.pairingOrigin
+            }),
+            /* @__PURE__ */ u2("div", {
+              class: "kwx-connect__actions",
+              children: ["pair", "decline"].map(actionButton)
+            })
+          ]
+        }),
+        /* @__PURE__ */ u2("label", {
+          class: "kwx-connect__label",
+          for: `${idPrefix}-address`,
+          children: "KeeWebX address"
+        }),
+        /* @__PURE__ */ u2("input", {
+          id: `${idPrefix}-address`,
+          class: "kwx-connect__input",
+          type: "url",
+          inputMode: "url",
+          autoComplete: "off",
+          spellcheck: false,
+          readOnly: state.mode === "app" || state.addressReadOnly,
+          value: state.address,
+          onInput: (event) => onAddressInput(event.currentTarget.value, event)
+        }),
+        /* @__PURE__ */ u2("div", {
+          class: "kwx-connect__actions",
+          children: ["save", "open", "authorize", "return", "revoke", "probe"].map(actionButton)
+        }),
+        /* @__PURE__ */ u2("div", {
+          class: "kwx-connect__preference",
+          hidden: state.mode !== "website",
+          "aria-busy": state.preferencePending,
+          children: [
+            /* @__PURE__ */ u2("label", {
+              class: "kwx-connect__check-label",
+              for: `${idPrefix}-auto-fill-single`,
+              children: [
+                /* @__PURE__ */ u2("input", {
+                  id: `${idPrefix}-auto-fill-single`,
+                  class: "kwx-connect__checkbox",
+                  type: "checkbox",
+                  "data-action": "auto-fill-single",
+                  checked: state.autoFillSingle,
+                  disabled: state.preferencePending,
+                  "aria-describedby": `${idPrefix}-auto-fill-hint${state.preferenceError ? ` ${idPrefix}-preference-error` : ""}`,
+                  onChange: (event) => onAutoFillSingleChange(event.currentTarget.checked, event)
+                }),
+                /* @__PURE__ */ u2("span", {
+                  children: "Fill a single matching account automatically"
+                })
+              ]
+            }),
+            /* @__PURE__ */ u2("p", {
+              class: "kwx-connect__note kwx-connect__preference-hint",
+              id: `${idPrefix}-auto-fill-hint`,
+              children: "Only fills when exactly one account matches. The login form will not be submitted automatically."
+            }),
+            state.preferenceError && /* @__PURE__ */ u2("p", {
+              class: "kwx-connect__error",
+              id: `${idPrefix}-preference-error`,
+              role: "alert",
+              children: state.preferenceError
+            })
+          ]
+        }),
+        state.note && /* @__PURE__ */ u2("p", {
+          class: "kwx-connect__note",
+          children: state.note
+        })
+      ]
+    });
+  }
+
+  // modules/ui-kit/src/connect/connection-status.tsx
+  function ConnectionStatus({ state, idPrefix = "kwx-connect" }) {
+    return /* @__PURE__ */ u2("p", {
+      class: "kwx-connect__status",
+      id: `${idPrefix}-status`,
+      role: "status",
+      "aria-live": "polite",
+      "aria-atomic": "true",
+      children: [
+        /* @__PURE__ */ u2("span", {
+          class: "kwx-connect__indicator",
+          "data-state": state.status,
+          "aria-hidden": "true"
+        }),
+        /* @__PURE__ */ u2("span", {
+          children: state.message
+        })
+      ]
+    });
+  }
+
+  // modules/ui-kit/src/connect/panel.tsx
+  function ConnectPanel({
+    state,
+    idPrefix = "kwx-connect",
+    panelStyle,
+    panelRef,
+    launcherRef,
+    connectionExtra,
+    ...callbacks
+  }) {
+    const accountsActive = state.mode === "website" && state.tab === "accounts";
+    const relay = state.mode === "relay";
+    const draggable = state.mode === "app" && !!launcherRef;
+    return /* @__PURE__ */ u2("div", {
+      class: "kwx-connect",
+      "data-mode": state.mode,
+      onKeyDown: callbacks.onPanelKeyDown,
+      children: [
+        /* @__PURE__ */ u2("section", {
+          class: "kwx-connect__panel",
+          id: `${idPrefix}-panel`,
+          role: "dialog",
+          "aria-labelledby": `${idPrefix}-title`,
+          "aria-describedby": `${idPrefix}-status`,
+          hidden: !state.open,
+          style: panelStyle,
+          ref: panelRef,
+          children: [
+            /* @__PURE__ */ u2("header", {
+              class: "kwx-connect__header",
+              children: [
+                /* @__PURE__ */ u2("h2", {
+                  class: "kwx-connect__title",
+                  id: `${idPrefix}-title`,
+                  children: [
+                    /* @__PURE__ */ u2(Mark, {
+                      size: 22
+                    }),
+                    /* @__PURE__ */ u2("span", {
+                      children: "KeeWebX Connect"
+                    })
+                  ]
+                }),
+                /* @__PURE__ */ u2("button", {
+                  type: "button",
+                  class: "kwx-connect__button kwx-connect__close",
+                  "data-action": "close",
+                  hidden: relay,
+                  "aria-label": "Close",
+                  onClick: callbacks.onClose,
+                  children: /* @__PURE__ */ u2("span", {
+                    "aria-hidden": "true",
+                    children: "×"
+                  })
+                })
+              ]
+            }),
+            /* @__PURE__ */ u2("div", {
+              class: "kwx-connect__tabs",
+              role: "tablist",
+              "aria-label": "KeeWebX Connect",
+              hidden: relay,
+              children: [
+                /* @__PURE__ */ u2("button", {
+                  type: "button",
+                  class: "kwx-connect__button kwx-connect__tab",
+                  id: `${idPrefix}-accounts-tab`,
+                  "data-action": "accounts-tab",
+                  role: "tab",
+                  "aria-controls": `${idPrefix}-accounts`,
+                  "aria-selected": accountsActive,
+                  hidden: state.mode !== "website",
+                  onClick: (event) => callbacks.onTab("accounts", event),
+                  children: "Accounts"
+                }),
+                /* @__PURE__ */ u2("button", {
+                  type: "button",
+                  class: "kwx-connect__button kwx-connect__tab",
+                  id: `${idPrefix}-config-tab`,
+                  "data-action": "config-tab",
+                  role: "tab",
+                  "aria-controls": `${idPrefix}-config`,
+                  "aria-selected": !accountsActive,
+                  onClick: (event) => callbacks.onTab("config", event),
+                  children: "Connection"
+                })
+              ]
+            }),
+            /* @__PURE__ */ u2(ConnectionStatus, {
+              state,
+              idPrefix
+            }),
+            /* @__PURE__ */ u2("section", {
+              class: "kwx-connect__tab-panel",
+              id: `${idPrefix}-accounts`,
+              role: "tabpanel",
+              "aria-labelledby": `${idPrefix}-accounts-tab`,
+              hidden: !accountsActive,
+              children: /* @__PURE__ */ u2(AccountList, {
+                state,
+                onAction: callbacks.onAction,
+                onSelectAccount: callbacks.onSelectAccount
+              })
+            }),
+            /* @__PURE__ */ u2("section", {
+              class: "kwx-connect__tab-panel",
+              id: `${idPrefix}-config`,
+              role: relay ? undefined : "tabpanel",
+              "aria-labelledby": relay ? `${idPrefix}-title` : `${idPrefix}-config-tab`,
+              hidden: accountsActive,
+              children: [
+                /* @__PURE__ */ u2(ConnectionSettings, {
+                  state,
+                  idPrefix,
+                  onAction: callbacks.onAction,
+                  onAddressInput: callbacks.onAddressInput,
+                  onAutoFillSingleChange: callbacks.onAutoFillSingleChange
+                }),
+                connectionExtra
+              ]
+            }),
+            /* @__PURE__ */ u2("footer", {
+              class: "kwx-connect__version",
+              "data-role": "version",
+              children: state.version
+            })
+          ]
+        }),
+        /* @__PURE__ */ u2("button", {
+          type: "button",
+          class: "kwx-connect__button kwx-connect__toggle",
+          "data-action": "toggle",
+          "data-draggable": draggable || undefined,
+          hidden: relay || !state.launcherVisible,
+          "aria-label": "KeeWebX Connect",
+          "aria-controls": `${idPrefix}-panel`,
+          "aria-expanded": state.open,
+          "aria-haspopup": "dialog",
+          "aria-describedby": draggable ? `${idPrefix}-move-hint` : undefined,
+          title: draggable ? "Drag to move. Arrow keys move; Shift moves farther." : undefined,
+          ref: draggable ? launcherRef : undefined,
+          onClick: callbacks.onToggle,
+          children: /* @__PURE__ */ u2(Mark, {
+            size: 44
+          })
+        }),
+        draggable && /* @__PURE__ */ u2("span", {
+          class: "kwx-connect__move-hint",
+          id: `${idPrefix}-move-hint`,
+          children: "Drag to move. When focused, use arrow keys to move, or Shift and arrow keys to move farther. Enter or Space opens Connect."
+        })
+      ]
+    });
+  }
+  // modules/ui-kit/src/connect/styles.ts
+  var connectStyles = `
 .kwx-connect {
     all: initial;
     display: block;
@@ -202,21 +6934,1632 @@ SOFTWARE.
 @media (max-width: 480px) {
     .kwx-connect .kwx-connect__input { font-size: 16px; }
 }
-`;class cX{host;moved;launcher;position;gesture;suppressClick=!1;constructor(w,$){this.host=w;this.moved=$;try{let X=JSON.parse(localStorage.getItem("keewebx-connect-launcher-position-v1")||"null");if(X&&Number.isFinite(X.x)&&Number.isFinite(X.y))this.position={x:X.x,y:X.y}}catch{}addEventListener("resize",this.reposition),addEventListener("orientationchange",this.reposition),visualViewport?.addEventListener("resize",this.reposition),visualViewport?.addEventListener("scroll",this.reposition)}ref=(w)=>{if(this.launcher===w)return;if(this.launcher)this.launcher.removeEventListener("pointerdown",this.pointerDown),this.launcher.removeEventListener("pointermove",this.pointerMove),this.launcher.removeEventListener("pointerup",this.pointerEnd),this.launcher.removeEventListener("pointercancel",this.pointerEnd),this.launcher.removeEventListener("lostpointercapture",this.pointerEnd),this.launcher.removeEventListener("click",this.click,!0),this.launcher.removeEventListener("keydown",this.keyDown);this.launcher=w??void 0,this.gesture=void 0,w?.addEventListener("pointerdown",this.pointerDown),w?.addEventListener("pointermove",this.pointerMove),w?.addEventListener("pointerup",this.pointerEnd),w?.addEventListener("pointercancel",this.pointerEnd),w?.addEventListener("lostpointercapture",this.pointerEnd),w?.addEventListener("click",this.click,!0),w?.addEventListener("keydown",this.keyDown)};reposition=()=>{if(!this.launcher?.isConnected)return;let w=this.launcher.getBoundingClientRect();this.move(this.position??{x:w.left,y:w.top})};move(w){if(!this.launcher)return;let $=visualViewport?.offsetLeft||0,X=visualViewport?.offsetTop||0,J=visualViewport?.width||innerWidth,H=visualViewport?.height||innerHeight,F=this.launcher.getBoundingClientRect(),z=(U,Y,V)=>Math.min(Math.max(U,Y),Math.max(Y,V));this.position={x:z(w.x,$+8,$+J-F.width-8),y:z(w.y,X+8,X+H-F.height-8)},this.host.style.left=`${this.position.x}px`,this.host.style.top=`${this.position.y}px`,this.host.style.right="auto",this.host.style.bottom="auto",this.moved()}save(){try{localStorage.setItem("keewebx-connect-launcher-position-v1",JSON.stringify(this.position))}catch{}}pointerDown=(w)=>{if(!w.isTrusted||!w.isPrimary||w.button!==0||this.gesture||!this.launcher)return;this.suppressClick=!1;let $=this.launcher.getBoundingClientRect();this.gesture={pointerId:w.pointerId,x:w.clientX,y:w.clientY,start:{x:$.left,y:$.top},dragging:!1},this.launcher.setPointerCapture(w.pointerId),w.stopPropagation()};pointerMove=(w)=>{let $=this.gesture;if(!w.isTrusted||!$||$.pointerId!==w.pointerId)return;let X=w.clientX-$.x,J=w.clientY-$.y;if(!$.dragging&&Math.hypot(X,J)<6)return;$.dragging=!0,this.suppressClick=!0,this.launcher?.setAttribute("data-dragging","true"),w.preventDefault(),w.stopPropagation(),this.move({x:$.start.x+X,y:$.start.y+J})};pointerEnd=(w)=>{let $=this.gesture;if(!w.isTrusted||!$||$.pointerId!==w.pointerId)return;if(this.gesture=void 0,this.launcher?.removeAttribute("data-dragging"),this.launcher?.hasPointerCapture(w.pointerId))this.launcher.releasePointerCapture(w.pointerId);if($.dragging)this.save(),w.preventDefault(),w.stopPropagation()};click=(w)=>{if(!this.suppressClick||w.detail===0)return;this.suppressClick=!1,w.preventDefault(),w.stopImmediatePropagation()};keyDown=(w)=>{if(!w.isTrusted||w.altKey||w.ctrlKey||w.metaKey||!this.launcher)return;let X={ArrowLeft:{x:-1,y:0},ArrowRight:{x:1,y:0},ArrowUp:{x:0,y:-1},ArrowDown:{x:0,y:1}}[w.key];if(!X)return;w.preventDefault(),w.stopPropagation();let J=this.launcher.getBoundingClientRect(),H=w.shiftKey?50:10;this.move({x:J.left+X.x*H,y:J.top+X.y*H}),this.save()}}var Q$,gw,vX,FJ,b$=0,YJ=[],mw=qw,NJ=mw.__b,UJ=mw.__r,CJ=mw.diffed,zJ=mw.__c,LJ=mw.unmount,VJ=mw.__;function pX(w,$){mw.__h&&mw.__h(gw,w,b$||$),b$=0;var X=gw.__H||(gw.__H={__:[],__h:[]});return w>=X.__.length&&X.__.push({}),X.__[w]}function m$(w){return b$=1,OQ(PJ,w)}function OQ(w,$,X){var J=pX(Q$++,2);if(J.t=w,!J.__c&&(J.__=[X?X($):PJ(void 0,$),function(U){var Y=J.__N?J.__N[0]:J.__[0],V=J.t(Y,U);Y!==V&&(J.__N=[V,J.__[1]],J.__c.setState({}))}],J.__c=gw,!gw.__f)){var H=function(U,Y,V){if(!J.__c.__H)return!0;var I=J.__c.__H.__.filter(function(f){return f.__c});if(I.every(function(f){return!f.__N}))return!F||F.call(this,U,Y,V);var C=J.__c.props!==U;return I.some(function(f){if(f.__N){var M=f.__[0];f.__=f.__N,f.__N=void 0,M!==f.__[0]&&(C=!0)}}),F&&F.call(this,U,Y,V)||C};gw.__f=!0;var{shouldComponentUpdate:F,componentWillUpdate:z}=gw;gw.componentWillUpdate=function(U,Y,V){if(this.__e){var I=F;F=void 0,H(U,Y,V),F=I}z&&z.call(this,U,Y,V)},gw.shouldComponentUpdate=H}return J.__N||J.__}function h$(w,$){var X=pX(Q$++,3);!mw.__s&&IJ(X.__H,$)&&(X.__=w,X.u=$,gw.__H.__h.push(X))}function H$(w){return b$=5,YQ(function(){return{current:w}},[])}function YQ(w,$){var X=pX(Q$++,7);return IJ(X.__H,$)&&(X.__=w(),X.__H=$,X.__h=w),X.__}function IQ(){for(var w;w=YJ.shift();){var $=w.__H;if(w.__P&&$)try{$.__h.some(g$),$.__h.some(lX),$.__h=[]}catch(X){$.__h=[],mw.__e(X,w.__v)}}}mw.__b=function(w){gw=null,NJ&&NJ(w)},mw.__=function(w,$){w&&$.__k&&$.__k.__m&&(w.__m=$.__k.__m),VJ&&VJ(w,$)},mw.__r=function(w){UJ&&UJ(w),Q$=0;var $=(gw=w.__c).__H;$&&(vX===gw?($.__h=[],gw.__h=[],$.__.some(function(X){X.__N&&(X.__=X.__N),X.u=X.__N=void 0})):($.__h.some(g$),$.__h.some(lX),$.__h=[],Q$=0)),vX=gw},mw.diffed=function(w){CJ&&CJ(w);var $=w.__c;$&&$.__H&&($.__H.__h.length&&(YJ.push($)!==1&&FJ===mw.requestAnimationFrame||((FJ=mw.requestAnimationFrame)||PQ)(IQ)),$.__H.__.some(function(X){X.u&&(X.__H=X.u),X.u=void 0})),vX=gw=null},mw.__c=function(w,$){$.some(function(X){try{X.__h.some(g$),X.__h=X.__h.filter(function(J){return!J.__||lX(J)})}catch(J){$.some(function(H){H.__h&&(H.__h=[])}),$=[],mw.__e(J,X.__v)}}),zJ&&zJ(w,$)},mw.unmount=function(w){LJ&&LJ(w);var $,X=w.__c;X&&X.__H&&(X.__H.__.some(function(J){try{g$(J)}catch(H){$=H}}),X.__H=void 0,$&&mw.__e($,X.__v))};var OJ=typeof requestAnimationFrame=="function";function PQ(w){var $,X=function(){clearTimeout(J),OJ&&cancelAnimationFrame($),setTimeout(w)},J=setTimeout(X,35);OJ&&($=requestAnimationFrame(X))}function g$(w){var $=gw,X=w.__c;typeof X=="function"&&(w.__c=void 0,X()),gw=$}function lX(w){var $=gw;w.__c=w.__(),gw=$}function IJ(w,$){return!w||w.length!==$.length||$.some(function(X,J){return X!==w[J]})}function PJ(w,$){return typeof $=="function"?$(w):$}var c$=Promise.resolve(),dX={async load(){try{return await c$,await GM.getValue("keewebx-userscript-local-log-enabled-v1")===!0}catch{return!1}},save(w){return c$=c$.then(async()=>{try{await GM.setValue("keewebx-userscript-local-log-enabled-v1",w)}catch{}}),c$}};var DJ="keewebx-connect-observer-v1",uX="data-kwx-connect-local-log",DQ=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i,BQ=new Set(["main-discovery","main-handoff","main-enabled","main-visible","main-hidden","main-page-show","main-page-hide"]),b0=(w,$)=>{try{let X=Object.getOwnPropertyDescriptor(w,$);return X&&"value"in X?X.value:void 0}catch{return}};function oX(w){if(w)document.documentElement?.setAttribute(uX,"true");else document.documentElement?.removeAttribute(uX)}function MQ(w){if(!Array.isArray(w)||w.length>100)return[];let $=[];for(let X of w){if(!X||typeof X!=="object")continue;let J=b0(X,"at"),H=b0(X,"event"),F=b0(X,"visible");if(typeof J!=="number"||!Number.isFinite(J)||J<0||J>8640000000000000||typeof H!=="string"||!BQ.has(H)||typeof F!=="boolean")continue;let z={event:H,visible:F};for(let I of["traceId","portId"]){let C=b0(X,I);if(typeof C==="string"&&DQ.test(C))z[I]=C}let U=b0(X,"sentAt");if(typeof U==="number"&&Number.isInteger(U)&&U>=0&&U<=8640000000000000)z.sentAt=U;let Y=b0(X,"dataReadMs"),V=b0(X,"persisted");if(typeof Y==="number"&&Number.isFinite(Y)&&Y>=0&&Y<=3600000)z.dataReadMs=Y;if(typeof V==="boolean")z.persisted=V;$.push(`${new Date(J).toISOString().slice(11,23)}Z ${JSON.stringify(z)}`)}return $}function BJ(){if(document.documentElement?.getAttribute(uX)!=="true")return Promise.resolve([]);let w=crypto.randomUUID();return new Promise(($)=>{let X=(F)=>{clearTimeout(H),window.removeEventListener("message",J),$(F)},J=(F)=>{if(!F.isTrusted||!N0(F)||F.origin!==location.origin||F.ports.length)return;let z=F.data;if(!z||z.marker!==DJ||z.kind!=="snapshot-reply"||z.nonce!==w)return;X(MQ(z.records))},H=setTimeout(()=>X([]),300);window.addEventListener("message",J);try{window.postMessage({marker:DJ,kind:"snapshot",nonce:w},location.origin)}catch{X([])}})}var KQ=300;function MJ({mode:w,snapshot:$}){let[X,J]=m$(!1),[H,F]=m$(""),[z,U]=m$(!1),Y=H$([]),V=H$(null),I=H$(!1),C=H$(!1);return h$(()=>{let M=!0;return dX.load().then((j)=>{if(!M||C.current)return;I.current=j,J(j)}),()=>{M=!1,I.current=!1}},[]),h$(()=>{if(w!=="app")return;return oX(X),()=>oX(!1)},[X,w]),h$(()=>{if(!X)return;let M=(s)=>{if(!I.current)return;let E=l0(s);if(!Object.keys(E).length)return;if(Y.current.push(`${new Date().toISOString().slice(11,23)}Z ${JSON.stringify(E)}`),Y.current.length>KQ)Y.current.shift()},j=()=>M({...$(),visible:!document.hidden}),m=(s)=>{let E={focus:"page-focus",blur:"page-blur",pageshow:"page-show",pagehide:"page-hide",pointerdown:"page-interaction"};if(!s.isTrusted)return;M({...$(),event:E[s.type],visible:!document.hidden,...s instanceof PageTransitionEvent?{persisted:s.persisted}:{}})};j();let h=BG(M);document.addEventListener("visibilitychange",j);let c=["focus","blur","pageshow","pagehide","pointerdown"];for(let s of c)window.addEventListener(s,m,!0);return()=>{h(),document.removeEventListener("visibilitychange",j);for(let s of c)window.removeEventListener(s,m,!0)}},[X,$]),_("details",{class:"kwx-connect__local-log",children:[_("summary",{children:"Connection log"},void 0,!1,void 0,this),_("label",{class:"kwx-connect__check-label",children:[_("input",{class:"kwx-connect__checkbox",type:"checkbox",checked:X,onChange:(M)=>{if(!M.isTrusted)return;C.current=!0,I.current=M.currentTarget.checked,Y.current=[],F(""),U(!1),J(I.current),dX.save(I.current)}},void 0,!1,void 0,this),"Record local connection events"]},void 0,!0,void 0,this),_("p",{class:"kwx-connect__note",children:"Your recording preference is saved for future tabs and reloads. This tab keeps the latest 300 events in memory until you turn logging off or reload. You can copy the log manually."},void 0,!1,void 0,this),X&&_("button",{type:"button",class:"kwx-connect__button",onClick:async(M)=>{if(!M.isTrusted||!I.current)return;let j=[`KeeWebX Connect ${I0} · ${w} · local log`,`Current state ${JSON.stringify(l0({...$(),visible:!document.hidden}))}`,...Y.current].join(`
-`),m=w==="app"?BJ().then((h)=>j+`
+`;
+  // modules/client-extension/userscript/src/connect-drag.ts
+  var POSITION_KEY = "keewebx-connect-launcher-position-v1";
+  var DRAG_THRESHOLD = 6;
+  var MARGIN = 8;
+
+  class ConnectLauncherDrag {
+    host;
+    moved;
+    launcher;
+    position;
+    gesture;
+    suppressClick = false;
+    constructor(host, moved) {
+      this.host = host;
+      this.moved = moved;
+      try {
+        const value = JSON.parse(localStorage.getItem(POSITION_KEY) || "null");
+        if (value && Number.isFinite(value.x) && Number.isFinite(value.y))
+          this.position = { x: value.x, y: value.y };
+      } catch {}
+      addEventListener("resize", this.reposition);
+      addEventListener("orientationchange", this.reposition);
+      visualViewport?.addEventListener("resize", this.reposition);
+      visualViewport?.addEventListener("scroll", this.reposition);
+    }
+    ref = (element) => {
+      if (this.launcher === element)
+        return;
+      if (this.launcher) {
+        this.launcher.removeEventListener("pointerdown", this.pointerDown);
+        this.launcher.removeEventListener("pointermove", this.pointerMove);
+        this.launcher.removeEventListener("pointerup", this.pointerEnd);
+        this.launcher.removeEventListener("pointercancel", this.pointerEnd);
+        this.launcher.removeEventListener("lostpointercapture", this.pointerEnd);
+        this.launcher.removeEventListener("click", this.click, true);
+        this.launcher.removeEventListener("keydown", this.keyDown);
+      }
+      this.launcher = element ?? undefined;
+      this.gesture = undefined;
+      element?.addEventListener("pointerdown", this.pointerDown);
+      element?.addEventListener("pointermove", this.pointerMove);
+      element?.addEventListener("pointerup", this.pointerEnd);
+      element?.addEventListener("pointercancel", this.pointerEnd);
+      element?.addEventListener("lostpointercapture", this.pointerEnd);
+      element?.addEventListener("click", this.click, true);
+      element?.addEventListener("keydown", this.keyDown);
+    };
+    reposition = () => {
+      if (!this.launcher?.isConnected)
+        return;
+      const rect = this.launcher.getBoundingClientRect();
+      this.move(this.position ?? { x: rect.left, y: rect.top });
+    };
+    move(point) {
+      if (!this.launcher)
+        return;
+      const vx = visualViewport?.offsetLeft || 0, vy = visualViewport?.offsetTop || 0;
+      const vw = visualViewport?.width || innerWidth, vh = visualViewport?.height || innerHeight;
+      const rect = this.launcher.getBoundingClientRect();
+      const clamp = (value, min, max) => Math.min(Math.max(value, min), Math.max(min, max));
+      this.position = {
+        x: clamp(point.x, vx + MARGIN, vx + vw - rect.width - MARGIN),
+        y: clamp(point.y, vy + MARGIN, vy + vh - rect.height - MARGIN)
+      };
+      this.host.style.left = `${this.position.x}px`;
+      this.host.style.top = `${this.position.y}px`;
+      this.host.style.right = "auto";
+      this.host.style.bottom = "auto";
+      this.moved();
+    }
+    save() {
+      try {
+        localStorage.setItem(POSITION_KEY, JSON.stringify(this.position));
+      } catch {}
+    }
+    pointerDown = (event) => {
+      if (!event.isTrusted || !event.isPrimary || event.button !== 0 || this.gesture || !this.launcher)
+        return;
+      this.suppressClick = false;
+      const rect = this.launcher.getBoundingClientRect();
+      this.gesture = {
+        pointerId: event.pointerId,
+        x: event.clientX,
+        y: event.clientY,
+        start: { x: rect.left, y: rect.top },
+        dragging: false
+      };
+      this.launcher.setPointerCapture(event.pointerId);
+      event.stopPropagation();
+    };
+    pointerMove = (event) => {
+      const gesture = this.gesture;
+      if (!event.isTrusted || !gesture || gesture.pointerId !== event.pointerId)
+        return;
+      const dx = event.clientX - gesture.x, dy = event.clientY - gesture.y;
+      if (!gesture.dragging && Math.hypot(dx, dy) < DRAG_THRESHOLD)
+        return;
+      gesture.dragging = true;
+      this.suppressClick = true;
+      this.launcher?.setAttribute("data-dragging", "true");
+      event.preventDefault();
+      event.stopPropagation();
+      this.move({ x: gesture.start.x + dx, y: gesture.start.y + dy });
+    };
+    pointerEnd = (event) => {
+      const gesture = this.gesture;
+      if (!event.isTrusted || !gesture || gesture.pointerId !== event.pointerId)
+        return;
+      this.gesture = undefined;
+      this.launcher?.removeAttribute("data-dragging");
+      if (this.launcher?.hasPointerCapture(event.pointerId))
+        this.launcher.releasePointerCapture(event.pointerId);
+      if (gesture.dragging) {
+        this.save();
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    };
+    click = (event) => {
+      if (!this.suppressClick || event.detail === 0)
+        return;
+      this.suppressClick = false;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    };
+    keyDown = (event) => {
+      if (!event.isTrusted || event.altKey || event.ctrlKey || event.metaKey || !this.launcher)
+        return;
+      const directions = {
+        ArrowLeft: { x: -1, y: 0 },
+        ArrowRight: { x: 1, y: 0 },
+        ArrowUp: { x: 0, y: -1 },
+        ArrowDown: { x: 0, y: 1 }
+      };
+      const direction = directions[event.key];
+      if (!direction)
+        return;
+      event.preventDefault();
+      event.stopPropagation();
+      const rect = this.launcher.getBoundingClientRect(), step = event.shiftKey ? 50 : 10;
+      this.move({ x: rect.left + direction.x * step, y: rect.top + direction.y * step });
+      this.save();
+    };
+  }
+
+  // node_modules/.bun/preact@10.29.1/node_modules/preact/hooks/dist/hooks.module.js
+  var t2;
+  var r2;
+  var u3;
+  var i2;
+  var o2 = 0;
+  var f3 = [];
+  var c2 = l;
+  var e2 = c2.__b;
+  var a2 = c2.__r;
+  var v2 = c2.diffed;
+  var l2 = c2.__c;
+  var m2 = c2.unmount;
+  var s2 = c2.__;
+  function p2(n2, t3) {
+    c2.__h && c2.__h(r2, n2, o2 || t3), o2 = 0;
+    var u4 = r2.__H || (r2.__H = { __: [], __h: [] });
+    return n2 >= u4.__.length && u4.__.push({}), u4.__[n2];
+  }
+  function d2(n2) {
+    return o2 = 1, h2(D2, n2);
+  }
+  function h2(n2, u4, i3) {
+    var o3 = p2(t2++, 2);
+    if (o3.t = n2, !o3.__c && (o3.__ = [i3 ? i3(u4) : D2(undefined, u4), function(n3) {
+      var t3 = o3.__N ? o3.__N[0] : o3.__[0], r3 = o3.t(t3, n3);
+      t3 !== r3 && (o3.__N = [r3, o3.__[1]], o3.__c.setState({}));
+    }], o3.__c = r2, !r2.__f)) {
+      var f4 = function(n3, t3, r3) {
+        if (!o3.__c.__H)
+          return true;
+        var u5 = o3.__c.__H.__.filter(function(n4) {
+          return n4.__c;
+        });
+        if (u5.every(function(n4) {
+          return !n4.__N;
+        }))
+          return !c3 || c3.call(this, n3, t3, r3);
+        var i4 = o3.__c.props !== n3;
+        return u5.some(function(n4) {
+          if (n4.__N) {
+            var t4 = n4.__[0];
+            n4.__ = n4.__N, n4.__N = undefined, t4 !== n4.__[0] && (i4 = true);
+          }
+        }), c3 && c3.call(this, n3, t3, r3) || i4;
+      };
+      r2.__f = true;
+      var { shouldComponentUpdate: c3, componentWillUpdate: e3 } = r2;
+      r2.componentWillUpdate = function(n3, t3, r3) {
+        if (this.__e) {
+          var u5 = c3;
+          c3 = undefined, f4(n3, t3, r3), c3 = u5;
+        }
+        e3 && e3.call(this, n3, t3, r3);
+      }, r2.shouldComponentUpdate = f4;
+    }
+    return o3.__N || o3.__;
+  }
+  function y2(n2, u4) {
+    var i3 = p2(t2++, 3);
+    !c2.__s && C2(i3.__H, u4) && (i3.__ = n2, i3.u = u4, r2.__H.__h.push(i3));
+  }
+  function A2(n2) {
+    return o2 = 5, T2(function() {
+      return { current: n2 };
+    }, []);
+  }
+  function T2(n2, r3) {
+    var u4 = p2(t2++, 7);
+    return C2(u4.__H, r3) && (u4.__ = n2(), u4.__H = r3, u4.__h = n2), u4.__;
+  }
+  function j2() {
+    for (var n2;n2 = f3.shift(); ) {
+      var t3 = n2.__H;
+      if (n2.__P && t3)
+        try {
+          t3.__h.some(z2), t3.__h.some(B2), t3.__h = [];
+        } catch (r3) {
+          t3.__h = [], c2.__e(r3, n2.__v);
+        }
+    }
+  }
+  c2.__b = function(n2) {
+    r2 = null, e2 && e2(n2);
+  }, c2.__ = function(n2, t3) {
+    n2 && t3.__k && t3.__k.__m && (n2.__m = t3.__k.__m), s2 && s2(n2, t3);
+  }, c2.__r = function(n2) {
+    a2 && a2(n2), t2 = 0;
+    var i3 = (r2 = n2.__c).__H;
+    i3 && (u3 === r2 ? (i3.__h = [], r2.__h = [], i3.__.some(function(n3) {
+      n3.__N && (n3.__ = n3.__N), n3.u = n3.__N = undefined;
+    })) : (i3.__h.some(z2), i3.__h.some(B2), i3.__h = [], t2 = 0)), u3 = r2;
+  }, c2.diffed = function(n2) {
+    v2 && v2(n2);
+    var t3 = n2.__c;
+    t3 && t3.__H && (t3.__H.__h.length && (f3.push(t3) !== 1 && i2 === c2.requestAnimationFrame || ((i2 = c2.requestAnimationFrame) || w2)(j2)), t3.__H.__.some(function(n3) {
+      n3.u && (n3.__H = n3.u), n3.u = undefined;
+    })), u3 = r2 = null;
+  }, c2.__c = function(n2, t3) {
+    t3.some(function(n3) {
+      try {
+        n3.__h.some(z2), n3.__h = n3.__h.filter(function(n4) {
+          return !n4.__ || B2(n4);
+        });
+      } catch (r3) {
+        t3.some(function(n4) {
+          n4.__h && (n4.__h = []);
+        }), t3 = [], c2.__e(r3, n3.__v);
+      }
+    }), l2 && l2(n2, t3);
+  }, c2.unmount = function(n2) {
+    m2 && m2(n2);
+    var t3, r3 = n2.__c;
+    r3 && r3.__H && (r3.__H.__.some(function(n3) {
+      try {
+        z2(n3);
+      } catch (n4) {
+        t3 = n4;
+      }
+    }), r3.__H = undefined, t3 && c2.__e(t3, r3.__v));
+  };
+  var k2 = typeof requestAnimationFrame == "function";
+  function w2(n2) {
+    var t3, r3 = function() {
+      clearTimeout(u4), k2 && cancelAnimationFrame(t3), setTimeout(n2);
+    }, u4 = setTimeout(r3, 35);
+    k2 && (t3 = requestAnimationFrame(r3));
+  }
+  function z2(n2) {
+    var t3 = r2, u4 = n2.__c;
+    typeof u4 == "function" && (n2.__c = undefined, u4()), r2 = t3;
+  }
+  function B2(n2) {
+    var t3 = r2;
+    n2.__c = n2.__(), r2 = t3;
+  }
+  function C2(n2, t3) {
+    return !n2 || n2.length !== t3.length || t3.some(function(t4, r3) {
+      return t4 !== n2[r3];
+    });
+  }
+  function D2(n2, t3) {
+    return typeof t3 == "function" ? t3(n2) : t3;
+  }
+
+  // modules/client-extension/userscript/src/local-log-preference.ts
+  var KEY3 = "keewebx-userscript-local-log-enabled-v1";
+  var writes = Promise.resolve();
+  var localLogPreference = {
+    async load() {
+      try {
+        await writes;
+        return await GM.getValue(KEY3) === true;
+      } catch {
+        return false;
+      }
+    },
+    save(enabled) {
+      writes = writes.then(async () => {
+        try {
+          await GM.setValue(KEY3, enabled);
+        } catch {}
+      });
+      return writes;
+    }
+  };
+
+  // modules/client-extension/userscript/src/app-receiver-log.ts
+  var MARK2 = "keewebx-connect-observer-v1";
+  var ATTRIBUTE = "data-kwx-connect-local-log";
+  var UUID2 = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+  var EVENTS = new Set(["main-discovery", "main-handoff", "main-enabled", "main-visible", "main-hidden", "main-page-show", "main-page-hide"]);
+  var field2 = (value, key2) => {
+    try {
+      const descriptor = Object.getOwnPropertyDescriptor(value, key2);
+      return descriptor && "value" in descriptor ? descriptor.value : undefined;
+    } catch {
+      return;
+    }
+  };
+  function appLogRecording(enabled) {
+    if (enabled)
+      document.documentElement?.setAttribute(ATTRIBUTE, "true");
+    else
+      document.documentElement?.removeAttribute(ATTRIBUTE);
+  }
+  function mainReceiverLines(value) {
+    if (!Array.isArray(value) || value.length > 100)
+      return [];
+    const lines = [];
+    for (const item of value) {
+      if (!item || typeof item !== "object")
+        continue;
+      const at = field2(item, "at"), event = field2(item, "event"), visible = field2(item, "visible");
+      if (typeof at !== "number" || !Number.isFinite(at) || at < 0 || at > 8640000000000000 || typeof event !== "string" || !EVENTS.has(event) || typeof visible !== "boolean")
+        continue;
+      const safe = { event, visible };
+      for (const key2 of ["traceId", "portId"]) {
+        const id = field2(item, key2);
+        if (typeof id === "string" && UUID2.test(id))
+          safe[key2] = id;
+      }
+      const sentAt = field2(item, "sentAt");
+      if (typeof sentAt === "number" && Number.isInteger(sentAt) && sentAt >= 0 && sentAt <= 8640000000000000)
+        safe.sentAt = sentAt;
+      const read = field2(item, "dataReadMs"), persisted = field2(item, "persisted");
+      if (typeof read === "number" && Number.isFinite(read) && read >= 0 && read <= 3600000)
+        safe.dataReadMs = read;
+      if (typeof persisted === "boolean")
+        safe.persisted = persisted;
+      lines.push(`${new Date(at).toISOString().slice(11, 23)}Z ${JSON.stringify(safe)}`);
+    }
+    return lines;
+  }
+  function readMainReceiverLog() {
+    if (document.documentElement?.getAttribute(ATTRIBUTE) !== "true")
+      return Promise.resolve([]);
+    const nonce = crypto.randomUUID();
+    return new Promise((resolve) => {
+      const finish = (lines) => {
+        clearTimeout(timer);
+        window.removeEventListener("message", receive);
+        resolve(lines);
+      };
+      const receive = (event) => {
+        if (!event.isTrusted || !fromThisWindow(event) || event.origin !== location.origin || event.ports.length)
+          return;
+        const data = event.data;
+        if (!data || data.marker !== MARK2 || data.kind !== "snapshot-reply" || data.nonce !== nonce)
+          return;
+        finish(mainReceiverLines(data.records));
+      };
+      const timer = setTimeout(() => finish([]), 300);
+      window.addEventListener("message", receive);
+      try {
+        window.postMessage({ marker: MARK2, kind: "snapshot", nonce }, location.origin);
+      } catch {
+        finish([]);
+      }
+    });
+  }
+
+  // modules/client-extension/userscript/src/local-connect-log.tsx
+  var MAX_LINES = 300;
+  function LocalConnectLog({ mode, snapshot }) {
+    const [enabled, setEnabled] = d2(false);
+    const [output, setOutput] = d2("");
+    const [copied, setCopied] = d2(false);
+    const lines = A2([]);
+    const textarea = A2(null);
+    const active = A2(false);
+    const toggled = A2(false);
+    y2(() => {
+      let mounted = true;
+      localLogPreference.load().then((saved) => {
+        if (!mounted || toggled.current)
+          return;
+        active.current = saved;
+        setEnabled(saved);
+      });
+      return () => {
+        mounted = false;
+        active.current = false;
+      };
+    }, []);
+    y2(() => {
+      if (mode !== "app")
+        return;
+      appLogRecording(enabled);
+      return () => appLogRecording(false);
+    }, [enabled, mode]);
+    y2(() => {
+      if (!enabled)
+        return;
+      const record = (data) => {
+        if (!active.current)
+          return;
+        const safe = sanitizeData(data);
+        if (!Object.keys(safe).length)
+          return;
+        lines.current.push(`${new Date().toISOString().slice(11, 23)}Z ${JSON.stringify(safe)}`);
+        if (lines.current.length > MAX_LINES)
+          lines.current.shift();
+      };
+      const visible = () => record({ ...snapshot(), visible: !document.hidden });
+      const lifecycle = (event) => {
+        const names = {
+          focus: "page-focus",
+          blur: "page-blur",
+          pageshow: "page-show",
+          pagehide: "page-hide",
+          pointerdown: "page-interaction"
+        };
+        if (!event.isTrusted)
+          return;
+        record({
+          ...snapshot(),
+          event: names[event.type],
+          visible: !document.hidden,
+          ...event instanceof PageTransitionEvent ? { persisted: event.persisted } : {}
+        });
+      };
+      visible();
+      const stop = watchTransport(record);
+      document.addEventListener("visibilitychange", visible);
+      const events = ["focus", "blur", "pageshow", "pagehide", "pointerdown"];
+      for (const event of events)
+        window.addEventListener(event, lifecycle, true);
+      return () => {
+        stop();
+        document.removeEventListener("visibilitychange", visible);
+        for (const event of events)
+          window.removeEventListener(event, lifecycle, true);
+      };
+    }, [enabled, snapshot]);
+    const copy = async (event) => {
+      if (!event.isTrusted || !active.current)
+        return;
+      const base = [
+        `KeeWebX Connect ${CONNECT_VERSION} · ${mode} · local log`,
+        `Current state ${JSON.stringify(sanitizeData({ ...snapshot(), visible: !document.hidden }))}`,
+        ...lines.current
+      ].join(`
+`);
+      const text = mode === "app" ? readMainReceiverLog().then((lines2) => base + `
 
 App page receiver (local only)
-`+(h.length?h.join(`
-`):"No observer records available.")):Promise.resolve(j);F(j),U(!1);try{let c=(w==="app"&&typeof ClipboardItem<"u"&&navigator.clipboard?.write?navigator.clipboard.write([new ClipboardItem({"text/plain":m.then((E)=>new Blob([E],{type:"text/plain"}))})]):navigator.clipboard.writeText(w==="app"?await m:j)).then(()=>!0,()=>!1),s=await m;if(I.current)F(s);if(!await c)throw Error("Clipboard unavailable");if(I.current)U(!0)}catch{let h=await m;if(I.current)F(h),requestAnimationFrame(()=>V.current?.select())}},children:"Copy connection log"},void 0,!1,void 0,this),X&&H&&_(J0,{children:[_("p",{class:"kwx-connect__note","aria-live":"polite",children:z?"Copied.":"You can also select and copy the text below."},void 0,!1,void 0,this),_("textarea",{class:"kwx-connect__log-text","aria-label":"Local connection log",readOnly:!0,rows:5,ref:V,value:H},void 0,!1,void 0,this)]},void 0,!0,void 0,this)]},void 0,!0,void 0,this)}function AQ(w){return{save:{label:"Save address",hidden:w!=="website"},open:{label:w==="relay"?"Open new KeeWebX":"Reconnect to existing tab",hidden:w==="app"},authorize:{label:"Authorize Connect",hidden:w!=="app",variant:"primary"},return:{label:"Back to site",hidden:w!=="relay",disabled:!0,variant:"primary"},revoke:{label:w==="relay"?"Find app tabs again":"Disconnect",hidden:w==="website"},lookup:{label:"Find accounts",variant:"primary"},probe:{label:"Test connection",hidden:w!=="website"},pair:{label:"Connect this tab",variant:"primary"},decline:{label:"Decline"}}}class sX{mode;host=document.createElement("div");shadow=this.host.attachShadow({mode:"closed"});view;settings;panel;panelStyle;appDrag;field;connectionPending=!1;actions=new Map;selections=new Map;onClose=()=>{};onConfig=()=>{};onOpen=(w)=>{};onAutoFillSingleChange=(w)=>{};connectionSnapshot=()=>({});constructor(w,$){this.mode=w;if(this.host.id="keewebx-userscript-connect",this.host.style.cssText=w==="relay"?"position:fixed;inset:0;display:grid;place-items:center;padding:16px;z-index:2147483647;":"position:fixed;right:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));z-index:2147483647;",this.view={mode:w,open:w==="relay",launcherVisible:w==="app",tab:w==="website"?"accounts":"config",busy:!1,status:"Initializing",message:"Not connected",address:$,addressReadOnly:w!=="website",actions:AQ(w),accounts:[],version:`Connect ${I0}`,autoFillSingle:!1,preferencePending:w==="website",note:w==="app"?"Authorize this app once for all websites.":w==="relay"?"Confirm in the existing KeeWebX tab you want to use. No database is opened on this connection page.":"Keep your authorized KeeWebX tab open. If a temporary connection page opens, it closes automatically after connection."},w==="relay")this.panelStyle={position:"relative",inset:"auto",width:"min(420px,calc(100vw - 32px))",maxHeight:"calc(100dvh - 32px)",transform:"none"};if(w==="app")this.appDrag=new cX(this.host,()=>this.place());if(document.body.append(this.host),this.paint(),this.appDrag?.reposition(),w==="app"){let X=new WeakMap,J=()=>{let H=document.getElementById(dG);if(!H){this.settings=void 0;return}if(H===this.settings?.host)return;try{this.settings=X.get(H)??H.attachShadow({mode:"closed"}),X.set(H,this.settings),this.paintSettings()}catch{this.settings=void 0}};new MutationObserver(J).observe(document.body,{childList:!0,subtree:!0}),J()}if(w==="app"&&this.panel)new ResizeObserver(()=>this.place()).observe(this.panel);if(w==="website"){let X=()=>{if(this.field?.isConnected)this.place()};if(addEventListener("scroll",X,!0),addEventListener("resize",X),visualViewport?.addEventListener("resize",X),visualViewport?.addEventListener("scroll",X),this.panel)new ResizeObserver(X).observe(this.panel)}}get address(){return this.view.address}set address(w){this.update({address:w})}on(w,$){this.actions.set(w,$)}action(w,$){this.update({actions:{...this.view.actions,[w]:{...this.view.actions[w],...$}}})}isDisabled(w){return!!this.view.actions[w].disabled||this.connectionPending&&["lookup","probe","open"].includes(w)||this.view.preferencePending&&(w==="lookup"||w==="probe")}preparingConnection(w){if(w===this.connectionPending)return;this.connectionPending=w,this.paint()}preference(w,$=!1,X){this.update({autoFillSingle:w,preferencePending:$,preferenceError:X})}show(w=this.mode==="website"?"accounts":"config",$=!0){this.update({tab:w,open:$}),this.place()}hide(){this.update({open:!1}),this.onClose()}pairing(w){if(this.update({pairingOrigin:w}),w!==void 0)this.show("config")}state(w,$){if(w!==this.view.status)t({state:w});this.update({status:w,message:$})}busy(w){this.update({busy:w,actions:{...this.view.actions,lookup:{...this.view.actions.lookup,disabled:w},probe:{...this.view.actions.probe,disabled:w}}})}clear(){this.selections.clear(),this.update({accounts:[],emptyMessage:void 0})}empty(w){this.selections.clear(),this.update({accounts:[],emptyMessage:w})}entry(w,$,X,J){let H=String(w);this.selections.set(H,J),this.update({accounts:[...this.view.accounts,{id:H,title:$,username:X}]})}anchor(w){if(this.mode!=="website")return;if(this.field=w,this.update({launcherVisible:!!w}),!w){if(this.view.open)t({action:"anchor-lost"}),this.hide();return}this.place()}update(w){this.view={...this.view,...w},this.paint()}dispatch=(w,$)=>{if(!$.isTrusted||this.isDisabled(w))return;if(w!=="return"&&w!=="pair"&&w!=="decline")t({action:w});this.actions.get(w)?.($)};paintSettings(){if(!this.settings)return;let{address:w,status:$,message:X,actions:J,version:H}=this.view,F=(z)=>rw("button",{type:"button","data-action":z,disabled:this.isDisabled(z),onClick:(U)=>this.dispatch(z,U)},J[z].label);xX(rw(J0,null,rw("style",null,`
-            :host { display:block; padding:12px 16px; overflow-wrap:anywhere; }
-            small, p { color:var(--kx-muted); font-size:13px; line-height:1.5; }
-            strong { display:block; margin-top:4px; font-size:14px; }
-            p { margin:6px 0 12px; }
-            [role=alert] { color:var(--kx-error); }
-            div { display:flex; gap:8px; flex-wrap:wrap; }
-            button { font:inherit; font-weight:600; font-size:14px; cursor:pointer; min-height:44px;
-                color:var(--kx-text); background:var(--kx-sub); border:none;
-                border-radius:var(--kx-radius-control); padding:10px 16px; }
-            button:first-child { background:var(--kx-acc); color:var(--kx-acc-text); }
-            button:disabled { opacity:0.65; cursor:default; }
-        `),rw("small",null,"App server · ",H),rw("strong",{dir:"ltr"},w),rw("p",{role:$==="Error"?"alert":"status"},X),rw("div",null,F("authorize"),F("revoke"))),this.settings)}paint(){this.paintSettings();let w=this.connectionPending?{...this.view,busy:!0,actions:{...this.view.actions,lookup:{...this.view.actions.lookup,disabled:!0},probe:{...this.view.actions.probe,disabled:!0},open:{...this.view.actions.open,disabled:!0}}}:this.view;xX(rw(J0,null,rw("style",null,hX),rw(mX,{state:w,panelStyle:this.panelStyle,panelRef:this.panelRef,launcherRef:this.appDrag?.ref,connectionExtra:this.mode==="relay"?void 0:rw(MJ,{mode:this.mode,snapshot:this.readLogSnapshot}),onAction:this.dispatch,onSelectAccount:($,X)=>{if(X.isTrusted&&!this.view.busy&&!this.connectionPending)t({action:"select-account"}),this.selections.get($)?.(X)},onToggle:($)=>{if(!$.isTrusted)return;if(t({action:this.view.open?"panel-close":"panel-open"}),this.view.open)this.hide();else this.show(),this.onOpen($)},onClose:($)=>{if($.isTrusted)t({action:"panel-close"}),this.hide()},onTab:($,X)=>{if(X.isTrusted){if(t({action:$}),$==="config")this.onConfig();this.show($)}},onAddressInput:($,X)=>{if(X.isTrusted)this.update({address:$})},onAutoFillSingleChange:($,X)=>{if(X.isTrusted&&!this.view.preferencePending)t({action:"preference"}),this.onAutoFillSingleChange($)},onPanelKeyDown:($)=>{if($.isTrusted&&$.key==="Escape")$.stopPropagation(),t({action:"escape"}),this.hide()}})),this.shadow)}readLogSnapshot=()=>({...this.connectionSnapshot(),state:this.view.status});panelRef=(w)=>{this.panel=w??void 0};place(){if(this.mode==="app"){if(!this.view.open)return;let M=this.host.getBoundingClientRect(),j=visualViewport?.offsetLeft||0,m=visualViewport?.offsetTop||0,h=visualViewport?.width||innerWidth,c=visualViewport?.height||innerHeight,s=(U0,uw,H0)=>Math.min(Math.max(U0,uw),Math.max(uw,H0)),E=Math.min(348,h-24),k=Math.max(this.panel?.offsetHeight||0,(this.panel?.scrollHeight||0)+2,310),Yw=Math.max(0,M.top-m-24),u=Math.max(0,m+c-M.bottom-24),Lw=Yw>=k||Yw>=u,Nw=Lw?Yw:u,Uw=Math.min(k,Nw),Cw=Lw?M.top-Uw-12:M.bottom+12,dw={position:"fixed",left:`${s(M.right-E,j+12,j+h-E-12)}px`,top:`${s(Cw,m+12,m+c-Uw-12)}px`,right:"auto",bottom:"auto",width:`${E}px`,maxHeight:`${Nw}px`};if(JSON.stringify(dw)!==JSON.stringify(this.panelStyle))this.panelStyle=dw,this.paint();return}let w=this.field;if(this.mode!=="website"||!w?.isConnected)return;let $=w.getBoundingClientRect(),X=visualViewport?.offsetLeft||0,J=visualViewport?.offsetTop||0,H=visualViewport?.width||innerWidth,F=visualViewport?.height||innerHeight,z=(M,j,m)=>Math.min(Math.max(M,j),Math.max(j,m)),U=z($.right+50<=X+H-8?$.right+6:$.right-46,X+8,X+H-52),Y=z($.top+($.height-44)/2,J+8,J+F-52);this.host.style.left=`${U}px`,this.host.style.top=`${Y}px`,this.host.style.right="auto",this.host.style.bottom="auto";let V=Math.min(348,H-24),I=Math.min(this.panel?.offsetHeight||310,F-24),C=$.bottom+8+I<=J+F-8?$.bottom+8:$.top-I-8,f={position:"fixed",left:`${z($.left,X+12,X+H-V-12)}px`,top:`${z(C,J+12,J+F-I-12)}px`,right:"auto",bottom:"auto",width:`${V}px`,maxHeight:`${Math.max(100,F-24)}px`};if(JSON.stringify(f)!==JSON.stringify(this.panelStyle))this.panelStyle=f,this.paint()}}function v$(w){return w.getClientRects().length>0&&getComputedStyle(w).visibility!=="hidden"}function KJ(){let w=[...document.querySelectorAll("input[type=password]")].find(v$);if(!w)return;let $=[...w.form?w.form.querySelectorAll("input"):document.querySelectorAll("input")];for(let X=$.indexOf(w)-1;X>=0;X--){let J=$[X];if(["text","email","tel",""].includes(J.type)&&v$(J))return J}return w}function aX(w,$){let X=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value")?.set;if(X)X.call(w,$);else w.value=$;w.dispatchEvent(new InputEvent("input",{inputType:"insertFromPaste",data:$,bubbles:!0})),w.dispatchEvent(new Event("change",{bubbles:!0}))}function AJ(w){if(!w.form){let X=[...document.querySelectorAll("input")];if(!X.includes(w))return;for(let J=X.indexOf(w)+1;J<X.length;J++){let H=X[J];if(H.form)return;switch(H.type){case"password":return H;case"checkbox":case"hidden":continue;default:return}}return}let $=!1;for(let X of w.form.elements){if($){if(X.tagName==="INPUT"){let J=X;if(J.type==="password")return J}}if(X===w)$=!0}return}function Y0(w){return w instanceof HTMLInputElement&&w.ownerDocument===document&&w.isConnected&&!w.matches(":disabled")&&!w.readOnly&&!w.closest('[inert],[aria-hidden="true"]')&&v$(w)&&["password","text","email","tel"].includes(w.type)&&!/(?:^|\s)(?:new-password|one-time-code)(?:\s|$)/i.test(w.autocomplete)}function W$(w){let $=Y0(w)?w:KJ();if(!Y0($))throw Error("Click a username or password field on this website first.");let X,J;if($.type==="password"){J=$;let H=[...$.form?$.form.querySelectorAll("input"):document.querySelectorAll("input")];X=H.slice(0,H.indexOf($)).reverse().find((F)=>Y0(F)&&F.type!=="password")}else{X=$;let H=AJ($);if(H&&!Y0(H))throw Error("The password field in this form cannot be filled.");if(J=H,!J&&$.type!=="email"&&!/(?:^|\s)username(?:\s|$)/i.test($.autocomplete))throw Error("No login password field was found. Click the correct login field first.")}return{href:location.href,user:X,password:J,userForm:X?.form,passwordForm:J?.form,userType:X?.type,passwordType:J?.type}}function m0(w){if(location.href!==w.href||w.user&&(!Y0(w.user)||w.user.form!==w.userForm||w.user.type!==w.userType)||w.password&&(!Y0(w.password)||w.password.form!==w.passwordForm||w.password.type!==w.passwordType))throw Error("The login page or form changed. Select an account again.")}function qJ(w,$,X=()=>{}){if(w.user&&typeof $.user!=="string")throw Error("KeeWebX did not return a username.");if(w.password&&typeof $.password!=="string")throw Error("KeeWebX did not return a password.");if(X(),m0(w),w.user&&typeof $.user==="string")aX(w.user,$.user);if(X(),m0(w),w.password)aX(w.password,$.password)}var qQ=/(?:^|\s)username(?:\s|$)/i,fQ=/(?:^|[^a-z])(?:log[\s_-]?in|sign[\s_-]?in|authenticate|authentication)(?:$|[^a-z])/i,iX=/(?:^|[^a-z])(?:search|query|newsletter|subscribe|contact|otp|one[\s_-]?time[\s_-]?(?:code|password)|verification[\s_-]?code|sign[\s_-]?up|register|registration|create[\s_-]+(?:an?[\s_-]+)?account|(?:reset|forgot|new)[\s_-]?password)(?:$|[^a-z])/i;function fJ(w){if(w.closest("[hidden]"))return!1;let $=w.getBoundingClientRect(),X=window.visualViewport,J=Math.max($.left,X?.offsetLeft??0),H=Math.max($.top,X?.offsetTop??0),F=Math.min($.right,(X?.offsetLeft??0)+(X?.width??innerWidth)),z=Math.min($.bottom,(X?.offsetTop??0)+(X?.height??innerHeight));for(let U=w;U;U=U.parentElement){let Y=getComputedStyle(U);if(Y.opacity==="0"||Y.visibility==="collapse"||Y.getPropertyValue("content-visibility")==="hidden")return!1;if(U!==w&&U!==document.body&&U!==document.documentElement){let V=U.getBoundingClientRect();if(/^(?:auto|scroll|hidden|clip)$/.test(Y.overflowX))J=Math.max(J,V.left),F=Math.min(F,V.right);if(/^(?:auto|scroll|hidden|clip)$/.test(Y.overflowY))H=Math.max(H,V.top),z=Math.min(z,V.bottom)}}return F>J&&z>H}function Z$(w){let $=["id","class","name","action","aria-label"].map((X)=>w.getAttribute(X)??"");for(let X of(w.getAttribute("aria-labelledby")??"").split(/\s+/))if(X)$.push(document.getElementById(X)?.textContent??"");return $.join(" ").replace(/([a-z])([A-Z])/g,"$1 $2")}function RQ(w){let $=w.form??w.closest('section,dialog,[role="form"],[role="dialog"]')??w.parentElement;if(!$||$===document.body||$===document.documentElement)return!1;let X=[Z$(w),Z$($),...Array.from(w.labels??[],(H)=>H.textContent??"")];for(let H of $.querySelectorAll("h1,h2,h3,h4,h5,h6,legend,button"))X.push(H.textContent??"",Z$(H));let J=X.join(" ");return fQ.test(J)&&!iX.test(J)}function Q0(w){if(!Y0(w)||!fJ(w))return!1;if(w.type==="password")return!0;let $=w.form??w.closest('section,dialog,[role="form"],[role="dialog"]')??w.parentElement,X=[Z$(w),...Array.from(w.labels??[],(J)=>J.textContent??"")].join(" ");if(iX.test(X)||$&&$!==document.body&&$!==document.documentElement&&iX.test(Z$($)))return!1;try{let J=W$(w);if(J.user!==w)return!1;if(J.password)return Y0(J.password)&&fJ(J.password)&&W$(J.password).user===w;return qQ.test(w.autocomplete)||w.type==="email"&&RQ(w)}catch{return!1}}function nX(w){let $,X="",J=!1,H=!1,F,z=()=>{if(F=void 0,H)return;let M=document.activeElement,j=Q0(M)?M:Q0($)?$:Array.from(document.querySelectorAll("input")).find(Q0),m=j?.getBoundingClientRect(),h=window.visualViewport,c=m?[m.left,m.top,m.width,m.height,innerWidth,innerHeight,h?.offsetLeft,h?.offsetTop,h?.width,h?.height].join(","):"";if(!J||j!==$||c!==X)J=!0,$=j,X=c,w(j)},U=()=>{if(!H&&F===void 0)F=requestAnimationFrame(z)},Y=new MutationObserver(U);Y.observe(document,{subtree:!0,childList:!0,attributes:!0,characterData:!0});let V=["focusin","focusout","transitionend","animationend","load"],I=["resize","scroll","pageshow","popstate","hashchange"];for(let M of V)document.addEventListener(M,U,!0);for(let M of I)window.addEventListener(M,U,!0);let C=window.visualViewport;C?.addEventListener("resize",U),C?.addEventListener("scroll",U);let f=()=>{if(H)return;if(H=!0,Y.disconnect(),F!==void 0)cancelAnimationFrame(F);F=void 0;for(let M of V)document.removeEventListener(M,U,!0);for(let M of I)window.removeEventListener(M,U,!0);C?.removeEventListener("resize",U),C?.removeEventListener("scroll",U),$=void 0};try{z()}catch(M){throw f(),M}return f}var RJ={autoFillSingle:!1};function rX(w){return{autoFillSingle:w?.autoFillSingle===!0}}var TJ="keewebx-userscript-connect-preferences-v1",tX={async load(){let w=await bw(()=>GM.getValue(TJ),"Connect preferences");return rX(w??RJ)},async save(w){await bw(()=>GM.setValue(TJ,rX(w)),"Saving Connect preferences")}};var SJ=Symbol.for("keewebx.connect.document-runtime.v1");function jJ(w,$){let X=w[SJ];if(X?.document===$){X.duplicate();return}let J=()=>{};return Object.defineProperty(w,SJ,{value:{document:$,duplicate:()=>J()},configurable:!0}),{onDuplicate:(F)=>{J=F}}}var TQ=I0,kJ=30000,_J={getVersion:()=>TQ,getMessage:(w)=>w==="errorAppReturnedError"?"KeeWebX returned an error":w,allowDebug:!1},q0=(w)=>w instanceof Error?w.message:String(w),eX=(w,$)=>{if(!w.features.includes("website-matching-v1")||w.websiteOrigin!==$)throw Error("Save database changes and reload your existing KeeWebX tab to enable app-side account matching.")};async function SQ(){if(window.top!==window||location.protocol!=="https:"||/\/connect-port(?:-poc)?\//.test(location.pathname))return;if(!jJ(globalThis,document))return;let $;try{$=await bw(u0)}catch{$=new URL(MX)}if(location.origin===$.origin&&location.pathname===new URL("connect.html",$).pathname&&new URL(location.href).searchParams.get("kwx-native")==="1"){pG($);return}let X=sG(new URL(location.href),$),J=new sX(X?"app":"website",(X??$).href);if(X){aG(J,X,X.href===$.href,_J);return}let H=!1,F=0,z=!0,U,Y=()=>{},V=(a)=>{Uw(),gG($),c=void 0,$=a,J.address=a.href,f(),E(),J.state("ReadyToConnect","App server changed. Find accounts to continue.")},I=(a=!1)=>{if(U&&!a)return U;let Ow=++F;J.preparingConnection(!0);let p=(async()=>{let Gw=await bw(u0);if(Ow!==F||!z)return;if(Gw.href!==$.href)V(Gw);await yG($)})().finally(()=>{if(Ow===F&&z)U=void 0,J.preparingConnection(!1)});return U=p,p},C=()=>{if(!z||document.hidden)return;I(!0).catch((a)=>J.state("Error",q0(a)))},f=()=>{Y(),Y=bG($,()=>{if(++F,U=void 0,J.preparingConnection(!0),z&&!document.hidden)I(!0).catch((a)=>J.state("Error",q0(a)))})};f();let M=q$(C),j=tX.load().then((a)=>{H=a.autoFillSingle,J.preference(H)},()=>J.preference(!1,!1,"Preferences could not be loaded. Single-account fill is off."));J.busy(!0),J.action("open",{disabled:!0}),J.state("Connecting","Loading saved Connect settings…"),Promise.all([I(),j]).then(()=>{J.state("ReadyToConnect","Ready. Find matching accounts or test the connection.")},(a)=>J.state("Error",q0(a))).finally(()=>{J.busy(!1),J.action("open",{disabled:!1})}),addEventListener("focus",C);let m,h,c,s,E=()=>{if(s)cG($,s,(a)=>{if(!c||c.closed)c=a,J.state("ReadyToConnect","Connection page linked to this browser tab. Find accounts to continue.")})};hG().then((a)=>{s=a,E()}).catch((a)=>J.state("Error",q0(a)));let k=0,Yw=!1,u,Lw,Nw,Uw=()=>{u?.cancel(),u=void 0,k++,Lw?.dispose(),Lw=void 0,Nw?.rpc.dispose(),Nw=void 0,Yw=!1,J.clear(),J.busy(!1),J.state("ReadyToConnect","Connection test or lookup stopped. You can retry.")},Cw=(a)=>{if(a!==k)throw Error("The operation was canceled. Find accounts again.")},dw=(a,Ow)=>{let p=new e$(a,kJ,(Gw)=>{if(Ow===k)J.state("Connecting",Gw+"…")},(Gw)=>{if(Ow!==k)return;Uw(),J.state("Error",`${Gw} timed out. Try Find accounts again.`)});return u=p,p},U0=()=>Math.min(15000,u?.remainingMs??15000);J.onClose=Uw,J.onConfig=()=>{if(Lw)return;Uw(),J.state("ReadyToConnect","Your authorized KeeWebX tab is used on every website. Test the connection here.")},J.on("save",async(a)=>{if(!a.isTrusted)return;Uw();let Ow=k;try{let p=await bw(()=>f$(J.address));if(Cw(Ow),p.href!==$.href)V(p);let Gw=k;await I(!0),Cw(Gw),J.state("ReadyToConnect","Address saved. Authorize that KeeWebX tab once.")}catch(p){if(Ow===k)J.state("Error",q0(p))}}),J.onAutoFillSingleChange=(a)=>{Uw(),J.preference(a,!0),tX.save({autoFillSingle:a}).then(()=>{H=a,J.preference(a)},()=>J.preference(H,!1,"Could not save this preference. Try again."))},J.on("open",(a)=>{if(a.isTrusted)f0(!0)});let uw=()=>{J.show("config"),J.state("ReadyToConnect","Authorize Connect once in your existing KeeWebX tab, then return here and find accounts.")};async function H0(a,Ow){let p=Nw;if(!p||Yw)return;let Gw=k;Yw=!0,J.busy(!0);let n=Ow??dw("Checking account access",Gw);try{if(p.rpc.assertCurrent(),m0(p.target),await n.run("Checking account access",()=>p.rpc.assertSelected()),Cw(Gw),location.origin!==p.origin)throw Error("The website changed. Filling stopped.");let fw=await n.run("Checking account access",()=>p.protocol.features());if(Cw(Gw),eX(fw,p.origin),fw.locked||!fw.canList||!fw.paired)throw Error("The database is locked or access was revoked. Unlock the existing KeeWebX tab.");let W0=[...p.target.user?["user"]:[],...p.target.password?["password"]:[]],ow=await n.run("Reading account details",()=>p.protocol.getEntryFields(a.handle,W0));Cw(Gw),p.rpc.assertCurrent(),m0(p.target);let sw=await n.run("Checking access before filling",()=>p.protocol.features());if(Cw(Gw),eX(sw,p.origin),Nw!==p||sw.locked||!sw.canList||!sw.paired)throw Error("The database or authorization changed. Filling stopped.");p.rpc.assertCurrent(),m0(p.target),await n.run("Checking access before filling",()=>p.rpc.assertSelected()),Cw(Gw),n.assert(),qJ(p.target,ow,()=>{if(Cw(Gw),p.rpc.assertCurrent(),Nw!==p)throw Error("The account selection is no longer valid.")}),J.hide(),J.state("Connected","Filled the account details. The form was not submitted.")}catch(fw){if(Gw===k)Uw(),J.state("Error",`${n.stage}: ${q0(fw)}`)}finally{if(n.cancel(),u===n)u=void 0;if(Gw===k)Yw=!1,J.busy(!1)}}let tw=async(a)=>{if(!a.isTrusted||J.isDisabled("lookup")||Yw)return;Uw(),J.busy(!0),J.state("Connecting","Finding accounts in your authorized KeeWebX tab...");let Ow=k,p=dw("Connecting to KeeWebX",Ow),Gw;try{let n=Q0(m)?m:Q0(h)?h:void 0;if(!n)throw Error("This login form changed. Focus its username or password field and try again.");let fw=W$(n),W0=location.origin,ow=PX($,!0);if(Gw=new A$($,()=>c,($0)=>{if(Ow===k)J.state("Connecting",$0+"…")}),Lw=Gw,!ow&&!await G0($)){Cw(Ow),uw();return}let sw=mG($)||await bw(()=>x0());Cw(Ow);let iw=!1;if(await p.run("Connecting to KeeWebX",()=>Gw.connect(p.deadline,($0)=>{return iw=!0,p.resetBudget($0)},{waitForWebsite:G$()})),Cw(Ow),iw)p.resetBudget(kJ);let ew=new F0({request:($0)=>Gw.call("wire",$0,U0())},_J);if(await p.run("Connecting to KeeWebX",()=>ew.ping()),await p.run("Connecting to KeeWebX",()=>ew.changePublicKeys()),!await p.run("Checking account access",()=>ew.pair(sw)))throw Error("Authorize Connect once in your KeeWebX tab.");Cw(Ow);let w0=await p.run("Checking account access",()=>ew.features());if(Cw(Ow),eX(w0,W0),w0.locked)throw Error("The database is locked. Unlock the existing KeeWebX tab.");if(!w0.canList||!w0.paired)throw Error("Connect access was revoked. Authorize it again in KeeWebX.");let Z0=await p.run("Finding matching accounts",()=>ew.getEntries(void 0,void 0));if(Cw(Ow),Gw.assertCurrent(),m0(fw),Z0.locked)throw Error("The database is locked.");let R0=Z0.suggested.slice(0,10);if(Nw={rpc:Gw,protocol:ew,target:fw,origin:W0},Lw=void 0,J.clear(),H&&Z0.suggested.length===1){await H0(R0[0],p);return}if(!R0.length)J.empty("No matching accounts for this website.");R0.forEach(($0,l$)=>J.entry(l$,$0.title,$0.user,()=>{H0($0)})),J.state("Connected",R0.length?`Found ${R0.length} matching account(s). Select one to fill.`:"Connected. No matching accounts found."),J.show("accounts")}catch(n){if(Gw?.dispose(),Ow===k)Uw(),J.state("Error",`${p.stage}: ${q0(n)}`)}finally{if(p.cancel(),u===p)u=void 0;if(Ow===k)J.busy(!1)}};J.on("lookup",tw),J.onOpen=(a)=>{if(!a.isTrusted)return;if(Q0(m)||G$()&&Q0(h))tw(a);else if(Q0(h)&&!J.isDisabled("probe"))f0()};let f0=async(a=!1)=>{Uw();let Ow=k;J.busy(!0);let p="Starting the connection test",Gw,n=Date.now(),fw=n+35000,W0=!1,ow=()=>{if(Ow!==k){clearInterval(sw);return}let iw=Math.max(0,Math.floor((Date.now()-n)/1000));if(Date.now()>=fw)clearInterval(sw),Uw(),J.state("Error",`${p} timed out. You can retry.`);else J.state("Connecting",`${p}… (${iw}s)`)},sw=setInterval(ow,250);addEventListener("pageshow",ow),addEventListener("focus",ow),ow();try{let iw=PX($,!0,a);if(a&&!iw){if(!s)throw Error("Connection settings are not ready. Reopen the panel and retry.");c=lG($,s,c)}Gw=new A$($,()=>c,(Z0)=>{Cw(Ow),p=Z0,ow()},a?5000:2000),Lw=Gw;let ew=performance.now();if(await Gw.connect(fw,(Z0)=>{return Cw(Ow),W0=!0,fw=Date.now()+Z0}),Cw(Ow),W0)fw=Date.now()+5000;p="Checking the KeeWebX reply",ow(),Cw(Ow);let w0=await Gw.call("probe",void 0,5000);Cw(Ow),J.state("Connected",`Connected to the authorized KeeWebX tab (${Math.round(performance.now()-ew)} ms; ${w0.visibility}).`)}catch(iw){if(Ow===k)J.state("Error",q0(iw))}finally{if(clearInterval(sw),removeEventListener("pageshow",ow),removeEventListener("focus",ow),Gw?.dispose(),Lw===Gw)Lw=void 0;if(Ow===k)J.busy(!1)}};J.on("probe",(a)=>{if(!a.isTrusted)return;f0()}),document.addEventListener("focusin",(a)=>{if(!a.isTrusted)return;let Ow=a.composedPath()[0];if(Q0(Ow))m=Ow,J.anchor(Ow)},!0);let C0=(a)=>{if(h=a,!Q0(m))m=void 0;J.anchor(a)},z0=nX(C0),s0=()=>{if(Nw?.rpc.href!==void 0&&Nw.rpc.href!==location.href||Lw&&Lw.href!==location.href)Uw()};addEventListener("popstate",s0),addEventListener("hashchange",s0),addEventListener("pagehide",(a)=>{if(z=!1,++F,U=void 0,Uw(),z0(),!a.persisted)Y(),M()}),addEventListener("visibilitychange",()=>{if(document.hidden&&(!Lw||Yw))Uw(),J.state("ReadyToConnect","Find accounts again when you return.");if(!document.hidden)C()}),addEventListener("pageshow",(a)=>{if(a.persisted)z=!0,Uw(),z0=nX(C0),C()})}SQ().catch((w)=>console.warn("KeeWebX Connect initialization failed.",w instanceof Error?w.name:"InitializationError"));})();
+` + (lines2.length ? lines2.join(`
+`) : "No observer records available.")) : Promise.resolve(base);
+      setOutput(base);
+      setCopied(false);
+      try {
+        const copying = mode === "app" && typeof ClipboardItem !== "undefined" && navigator.clipboard?.write ? navigator.clipboard.write([new ClipboardItem({ "text/plain": text.then((value2) => new Blob([value2], { type: "text/plain" })) })]) : navigator.clipboard.writeText(mode === "app" ? await text : base);
+        const copied2 = copying.then(() => true, () => false);
+        const value = await text;
+        if (active.current)
+          setOutput(value);
+        if (!await copied2)
+          throw new Error("Clipboard unavailable");
+        if (active.current)
+          setCopied(true);
+      } catch {
+        const value = await text;
+        if (active.current) {
+          setOutput(value);
+          requestAnimationFrame(() => textarea.current?.select());
+        }
+      }
+    };
+    return /* @__PURE__ */ u2("details", {
+      class: "kwx-connect__local-log",
+      children: [
+        /* @__PURE__ */ u2("summary", {
+          children: "Connection log"
+        }),
+        /* @__PURE__ */ u2("label", {
+          class: "kwx-connect__check-label",
+          children: [
+            /* @__PURE__ */ u2("input", {
+              class: "kwx-connect__checkbox",
+              type: "checkbox",
+              checked: enabled,
+              onChange: (event) => {
+                if (!event.isTrusted)
+                  return;
+                toggled.current = true;
+                active.current = event.currentTarget.checked;
+                lines.current = [];
+                setOutput("");
+                setCopied(false);
+                setEnabled(active.current);
+                localLogPreference.save(active.current);
+              }
+            }),
+            "Record local connection events"
+          ]
+        }),
+        /* @__PURE__ */ u2("p", {
+          class: "kwx-connect__note",
+          children: "Your recording preference is saved for future tabs and reloads. This tab keeps the latest 300 events in memory until you turn logging off or reload. You can copy the log manually."
+        }),
+        enabled && /* @__PURE__ */ u2("button", {
+          type: "button",
+          class: "kwx-connect__button",
+          onClick: copy,
+          children: "Copy connection log"
+        }),
+        enabled && output && /* @__PURE__ */ u2(S, {
+          children: [
+            /* @__PURE__ */ u2("p", {
+              class: "kwx-connect__note",
+              "aria-live": "polite",
+              children: copied ? "Copied." : "You can also select and copy the text below."
+            }),
+            /* @__PURE__ */ u2("textarea", {
+              class: "kwx-connect__log-text",
+              "aria-label": "Local connection log",
+              readOnly: true,
+              rows: 5,
+              ref: textarea,
+              value: output
+            })
+          ]
+        })
+      ]
+    });
+  }
+
+  // modules/client-extension/userscript/src/connect-ui.ts
+  function actionStates(mode) {
+    return {
+      save: { label: "Save address", hidden: mode !== "website" },
+      open: { label: mode === "relay" ? "Open new KeeWebX" : "Reconnect to existing tab", hidden: mode === "app" },
+      authorize: { label: "Authorize Connect", hidden: mode !== "app", variant: "primary" },
+      return: { label: "Back to site", hidden: mode !== "relay", disabled: true, variant: "primary" },
+      revoke: { label: mode === "relay" ? "Find app tabs again" : "Disconnect", hidden: mode === "website" },
+      lookup: { label: "Find accounts", variant: "primary" },
+      probe: { label: "Test connection", hidden: mode !== "website" },
+      pair: { label: "Connect this tab", variant: "primary" },
+      decline: { label: "Decline" }
+    };
+  }
+
+  class ConnectUI {
+    mode;
+    host = document.createElement("div");
+    shadow;
+    view;
+    settings;
+    panel;
+    panelStyle;
+    appDrag;
+    field;
+    connectionPending = false;
+    actions = new Map;
+    selections = new Map;
+    onClose = () => {};
+    onSettingsOpen = () => {};
+    onConfig = () => {};
+    onOpen = (_event) => {};
+    onAutoFillSingleChange = (_enabled) => {};
+    connectionSnapshot = () => ({});
+    constructor(mode, endpoint2) {
+      this.mode = mode;
+      this.host.id = "keewebx-userscript-connect";
+      this.host.style.cssText = mode === "relay" ? "position:fixed;inset:0;display:grid;place-items:center;padding:16px;z-index:2147483647;" : "position:fixed;right:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));z-index:2147483647;";
+      this.view = {
+        mode,
+        open: mode === "relay",
+        launcherVisible: mode === "app",
+        tab: mode === "website" ? "accounts" : "config",
+        busy: false,
+        status: "Initializing",
+        message: "Not connected",
+        address: endpoint2,
+        addressReadOnly: mode !== "website",
+        actions: actionStates(mode),
+        accounts: [],
+        version: `Connect ${CONNECT_VERSION}`,
+        autoFillSingle: false,
+        preferencePending: mode === "website",
+        note: mode === "app" ? "Authorize this app once for all websites." : mode === "relay" ? "Confirm in the existing KeeWebX tab you want to use. No database is opened on this connection page." : "Keep your authorized KeeWebX tab open. If a temporary connection page opens, it closes automatically after connection."
+      };
+      if (mode === "app") {
+        const inline = supportsInlineSettings();
+        this.settings = document.createElement("div");
+        mountAppSettings(this.settings, () => this.onSettingsOpen(), () => {
+          if (inline)
+            this.onClose();
+        });
+        if (inline) {
+          this.paint();
+          return;
+        }
+        this.appDrag = new ConnectLauncherDrag(this.host, () => this.place());
+      }
+      this.shadow = this.host.attachShadow({ mode: "closed" });
+      if (mode === "relay")
+        this.panelStyle = { position: "relative", inset: "auto", width: "min(420px,calc(100vw - 32px))", maxHeight: "calc(100dvh - 32px)", transform: "none" };
+      document.body.append(this.host);
+      this.paint();
+      this.appDrag?.reposition();
+      if (mode === "app" && this.panel)
+        new ResizeObserver(() => this.place()).observe(this.panel);
+      if (mode === "website") {
+        const reposition = () => {
+          if (this.field?.isConnected)
+            this.place();
+        };
+        addEventListener("scroll", reposition, true);
+        addEventListener("resize", reposition);
+        visualViewport?.addEventListener("resize", reposition);
+        visualViewport?.addEventListener("scroll", reposition);
+        if (this.panel)
+          new ResizeObserver(reposition).observe(this.panel);
+      }
+    }
+    get address() {
+      return this.view.address;
+    }
+    set address(address) {
+      this.update({ address });
+    }
+    on(action, handler) {
+      this.actions.set(action, handler);
+    }
+    action(action, patch) {
+      this.update({ actions: { ...this.view.actions, [action]: { ...this.view.actions[action], ...patch } } });
+    }
+    isDisabled(action) {
+      return !!this.view.actions[action].disabled || this.connectionPending && ["lookup", "probe", "open"].includes(action) || this.view.preferencePending && (action === "lookup" || action === "probe");
+    }
+    preparingConnection(pending) {
+      if (pending === this.connectionPending)
+        return;
+      this.connectionPending = pending;
+      this.paint();
+    }
+    preference(enabled, pending = false, error) {
+      this.update({ autoFillSingle: enabled, preferencePending: pending, preferenceError: error });
+    }
+    show(tab = this.mode === "website" ? "accounts" : "config", open = true) {
+      this.update({ tab, open });
+      this.place();
+    }
+    hide() {
+      this.update({ open: false });
+      this.onClose();
+    }
+    pairing(origin) {
+      this.update({ pairingOrigin: origin });
+      if (origin !== undefined)
+        this.show("config");
+    }
+    state(status, message2) {
+      if (status !== this.view.status)
+        transportEvent({ state: status });
+      this.update({ status, message: message2 });
+    }
+    busy(busy) {
+      this.update({ busy, actions: {
+        ...this.view.actions,
+        lookup: { ...this.view.actions.lookup, disabled: busy },
+        probe: { ...this.view.actions.probe, disabled: busy }
+      } });
+    }
+    clear() {
+      this.selections.clear();
+      this.update({ accounts: [], emptyMessage: undefined });
+    }
+    empty(message2) {
+      this.selections.clear();
+      this.update({ accounts: [], emptyMessage: message2 });
+    }
+    entry(index, title, username, select) {
+      const id = String(index);
+      this.selections.set(id, select);
+      this.update({ accounts: [...this.view.accounts, { id, title, username }] });
+    }
+    anchor(field3) {
+      if (this.mode !== "website")
+        return;
+      this.field = field3;
+      this.update({ launcherVisible: !!field3 });
+      if (!field3) {
+        if (this.view.open) {
+          transportEvent({ action: "anchor-lost" });
+          this.hide();
+        }
+        return;
+      }
+      this.place();
+    }
+    update(patch) {
+      this.view = { ...this.view, ...patch };
+      this.paint();
+    }
+    dispatch = (action, event) => {
+      if (!event.isTrusted || this.isDisabled(action))
+        return;
+      if (action !== "return" && action !== "pair" && action !== "decline")
+        transportEvent({ action });
+      this.actions.get(action)?.(event);
+    };
+    paint() {
+      if (this.settings) {
+        R(k(AppSettings, { state: this.view, onAction: this.dispatch }, !this.shadow && k(LocalConnectLog, { mode: "app", snapshot: this.readLogSnapshot })), this.settings);
+      }
+      if (!this.shadow)
+        return;
+      const state = this.connectionPending ? { ...this.view, busy: true, actions: {
+        ...this.view.actions,
+        lookup: { ...this.view.actions.lookup, disabled: true },
+        probe: { ...this.view.actions.probe, disabled: true },
+        open: { ...this.view.actions.open, disabled: true }
+      } } : this.view;
+      R(k(S, null, k("style", null, connectStyles), k(ConnectPanel, {
+        state,
+        panelStyle: this.panelStyle,
+        panelRef: this.panelRef,
+        launcherRef: this.appDrag?.ref,
+        connectionExtra: this.mode === "relay" ? undefined : k(LocalConnectLog, {
+          mode: this.mode,
+          snapshot: this.readLogSnapshot
+        }),
+        onAction: this.dispatch,
+        onSelectAccount: (id, event) => {
+          if (event.isTrusted && !this.view.busy && !this.connectionPending) {
+            transportEvent({ action: "select-account" });
+            this.selections.get(id)?.(event);
+          }
+        },
+        onToggle: (event) => {
+          if (!event.isTrusted)
+            return;
+          transportEvent({ action: this.view.open ? "panel-close" : "panel-open" });
+          if (this.view.open)
+            this.hide();
+          else {
+            this.show();
+            this.onOpen(event);
+          }
+        },
+        onClose: (event) => {
+          if (event.isTrusted) {
+            transportEvent({ action: "panel-close" });
+            this.hide();
+          }
+        },
+        onTab: (tab, event) => {
+          if (event.isTrusted) {
+            transportEvent({ action: tab });
+            if (tab === "config")
+              this.onConfig();
+            this.show(tab);
+          }
+        },
+        onAddressInput: (address, event) => {
+          if (event.isTrusted)
+            this.update({ address });
+        },
+        onAutoFillSingleChange: (enabled, event) => {
+          if (event.isTrusted && !this.view.preferencePending) {
+            transportEvent({ action: "preference" });
+            this.onAutoFillSingleChange(enabled);
+          }
+        },
+        onPanelKeyDown: (event) => {
+          if (event.isTrusted && event.key === "Escape") {
+            event.stopPropagation();
+            transportEvent({ action: "escape" });
+            this.hide();
+          }
+        }
+      })), this.shadow);
+    }
+    readLogSnapshot = () => ({ ...this.connectionSnapshot(), state: this.view.status });
+    panelRef = (element) => {
+      this.panel = element ?? undefined;
+    };
+    place() {
+      if (this.mode === "app") {
+        if (!this.view.open)
+          return;
+        const rect2 = this.host.getBoundingClientRect();
+        const vx2 = visualViewport?.offsetLeft || 0, vy2 = visualViewport?.offsetTop || 0;
+        const vw2 = visualViewport?.width || innerWidth, vh2 = visualViewport?.height || innerHeight;
+        const clamp2 = (n2, lo, hi) => Math.min(Math.max(n2, lo), Math.max(lo, hi));
+        const width2 = Math.min(348, vw2 - 24);
+        const desiredHeight = Math.max(this.panel?.offsetHeight || 0, (this.panel?.scrollHeight || 0) + 2, 310);
+        const above = Math.max(0, rect2.top - vy2 - 24), below = Math.max(0, vy2 + vh2 - rect2.bottom - 24);
+        const useAbove = above >= desiredHeight || above >= below;
+        const maxHeight = useAbove ? above : below, height2 = Math.min(desiredHeight, maxHeight);
+        const py2 = useAbove ? rect2.top - height2 - 12 : rect2.bottom + 12;
+        const style2 = {
+          position: "fixed",
+          left: `${clamp2(rect2.right - width2, vx2 + 12, vx2 + vw2 - width2 - 12)}px`,
+          top: `${clamp2(py2, vy2 + 12, vy2 + vh2 - height2 - 12)}px`,
+          right: "auto",
+          bottom: "auto",
+          width: `${width2}px`,
+          maxHeight: `${maxHeight}px`
+        };
+        if (JSON.stringify(style2) !== JSON.stringify(this.panelStyle)) {
+          this.panelStyle = style2;
+          this.paint();
+        }
+        return;
+      }
+      const field3 = this.field;
+      if (this.mode !== "website" || !field3?.isConnected)
+        return;
+      const rect = field3.getBoundingClientRect();
+      const vx = visualViewport?.offsetLeft || 0, vy = visualViewport?.offsetTop || 0;
+      const vw = visualViewport?.width || innerWidth, vh = visualViewport?.height || innerHeight;
+      const clamp = (n2, lo, hi) => Math.min(Math.max(n2, lo), Math.max(lo, hi));
+      const x2 = clamp(rect.right + 50 <= vx + vw - 8 ? rect.right + 6 : rect.right - 46, vx + 8, vx + vw - 52);
+      const y3 = clamp(rect.top + (rect.height - 44) / 2, vy + 8, vy + vh - 52);
+      this.host.style.left = `${x2}px`;
+      this.host.style.top = `${y3}px`;
+      this.host.style.right = "auto";
+      this.host.style.bottom = "auto";
+      const width = Math.min(348, vw - 24), height = Math.min(this.panel?.offsetHeight || 310, vh - 24);
+      const py = rect.bottom + 8 + height <= vy + vh - 8 ? rect.bottom + 8 : rect.top - height - 8;
+      const style = {
+        position: "fixed",
+        left: `${clamp(rect.left, vx + 12, vx + vw - width - 12)}px`,
+        top: `${clamp(py, vy + 12, vy + vh - height - 12)}px`,
+        right: "auto",
+        bottom: "auto",
+        width: `${width}px`,
+        maxHeight: `${Math.max(100, vh - 24)}px`
+      };
+      if (JSON.stringify(style) !== JSON.stringify(this.panelStyle)) {
+        this.panelStyle = style;
+        this.paint();
+      }
+    }
+  }
+
+  // modules/client-extension/src/content/form-fill.ts
+  function isVisible(el) {
+    return el.getClientRects().length > 0 && getComputedStyle(el).visibility !== "hidden";
+  }
+  function findLoginInput() {
+    const pass = [...document.querySelectorAll("input[type=password]")].find(isVisible);
+    if (!pass) {
+      return;
+    }
+    const inputs = [
+      ...pass.form ? pass.form.querySelectorAll("input") : document.querySelectorAll("input")
+    ];
+    for (let ix = inputs.indexOf(pass) - 1;ix >= 0; ix--) {
+      const candidate = inputs[ix];
+      if (["text", "email", "tel", ""].includes(candidate.type) && isVisible(candidate)) {
+        return candidate;
+      }
+    }
+    return pass;
+  }
+  function setInputText(input, text) {
+    const nativeValueSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+    if (nativeValueSetter) {
+      nativeValueSetter.call(input, text);
+    } else {
+      input.value = text;
+    }
+    input.dispatchEvent(new InputEvent("input", { inputType: "insertFromPaste", data: text, bubbles: true }));
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+  function getNextFormPasswordInput(input) {
+    if (!input.form) {
+      const inputs = [...document.querySelectorAll("input")];
+      if (!inputs.includes(input)) {
+        return;
+      }
+      for (let ix = inputs.indexOf(input) + 1;ix < inputs.length; ix++) {
+        const nextInput = inputs[ix];
+        if (nextInput.form) {
+          return;
+        }
+        switch (nextInput.type) {
+          case "password":
+            return nextInput;
+          case "checkbox":
+          case "hidden":
+            continue;
+          default:
+            return;
+        }
+      }
+      return;
+    }
+    let found = false;
+    for (const element of input.form.elements) {
+      if (found) {
+        if (element.tagName === "INPUT") {
+          const inputEl = element;
+          if (inputEl.type === "password") {
+            return inputEl;
+          }
+        }
+      }
+      if (element === input) {
+        found = true;
+      }
+    }
+    return;
+  }
+
+  // modules/client-extension/userscript/src/form-targets.ts
+  function eligible(input) {
+    return input instanceof HTMLInputElement && input.ownerDocument === document && input.isConnected && !input.matches(":disabled") && !input.readOnly && !input.closest('[inert],[aria-hidden="true"]') && isVisible(input) && ["password", "text", "email", "tel"].includes(input.type) && !/(?:^|\s)(?:new-password|one-time-code)(?:\s|$)/i.test(input.autocomplete);
+  }
+  function targets(anchor) {
+    const input = eligible(anchor) ? anchor : findLoginInput();
+    if (!eligible(input))
+      throw new Error("Click a username or password field on this website first.");
+    let user;
+    let password;
+    if (input.type === "password") {
+      password = input;
+      const fields = [...input.form ? input.form.querySelectorAll("input") : document.querySelectorAll("input")];
+      user = fields.slice(0, fields.indexOf(input)).reverse().find((field3) => eligible(field3) && field3.type !== "password");
+    } else {
+      user = input;
+      const next = getNextFormPasswordInput(input);
+      if (next && !eligible(next))
+        throw new Error("The password field in this form cannot be filled.");
+      password = next;
+      if (!password && input.type !== "email" && !/(?:^|\s)username(?:\s|$)/i.test(input.autocomplete)) {
+        throw new Error("No login password field was found. Click the correct login field first.");
+      }
+    }
+    return { href: location.href, user, password, userForm: user?.form, passwordForm: password?.form, userType: user?.type, passwordType: password?.type };
+  }
+  function assertTargets(target) {
+    if (location.href !== target.href || target.user && (!eligible(target.user) || target.user.form !== target.userForm || target.user.type !== target.userType) || target.password && (!eligible(target.password) || target.password.form !== target.passwordForm || target.password.type !== target.passwordType)) {
+      throw new Error("The login page or form changed. Select an account again.");
+    }
+  }
+  function fill(target, values, assertLive = () => {}) {
+    if (target.user && typeof values.user !== "string")
+      throw new Error("KeeWebX did not return a username.");
+    if (target.password && typeof values.password !== "string")
+      throw new Error("KeeWebX did not return a password.");
+    assertLive();
+    assertTargets(target);
+    if (target.user && typeof values.user === "string")
+      setInputText(target.user, values.user);
+    assertLive();
+    assertTargets(target);
+    if (target.password) {
+      setInputText(target.password, values.password);
+    }
+  }
+
+  // modules/client-extension/userscript/src/login-fields.ts
+  var username = /(?:^|\s)username(?:\s|$)/i;
+  var loginContext = /(?:^|[^a-z])(?:log[\s_-]?in|sign[\s_-]?in|authenticate|authentication)(?:$|[^a-z])/i;
+  var otherContext = /(?:^|[^a-z])(?:search|query|newsletter|subscribe|contact|otp|one[\s_-]?time[\s_-]?(?:code|password)|verification[\s_-]?code|sign[\s_-]?up|register|registration|create[\s_-]+(?:an?[\s_-]+)?account|(?:reset|forgot|new)[\s_-]?password)(?:$|[^a-z])/i;
+  function visible(input) {
+    if (input.closest("[hidden]"))
+      return false;
+    const rect = input.getBoundingClientRect();
+    const viewport = window.visualViewport;
+    let left = Math.max(rect.left, viewport?.offsetLeft ?? 0);
+    let top = Math.max(rect.top, viewport?.offsetTop ?? 0);
+    let right = Math.min(rect.right, (viewport?.offsetLeft ?? 0) + (viewport?.width ?? innerWidth));
+    let bottom = Math.min(rect.bottom, (viewport?.offsetTop ?? 0) + (viewport?.height ?? innerHeight));
+    for (let element = input;element; element = element.parentElement) {
+      const style = getComputedStyle(element);
+      if (style.opacity === "0" || style.visibility === "collapse" || style.getPropertyValue("content-visibility") === "hidden")
+        return false;
+      if (element !== input && element !== document.body && element !== document.documentElement) {
+        const clip = element.getBoundingClientRect();
+        if (/^(?:auto|scroll|hidden|clip)$/.test(style.overflowX)) {
+          left = Math.max(left, clip.left);
+          right = Math.min(right, clip.right);
+        }
+        if (/^(?:auto|scroll|hidden|clip)$/.test(style.overflowY)) {
+          top = Math.max(top, clip.top);
+          bottom = Math.min(bottom, clip.bottom);
+        }
+      }
+    }
+    return right > left && bottom > top;
+  }
+  function context(element) {
+    const attributes = ["id", "class", "name", "action", "aria-label"].map((name) => element.getAttribute(name) ?? "");
+    for (const id of (element.getAttribute("aria-labelledby") ?? "").split(/\s+/)) {
+      if (id)
+        attributes.push(document.getElementById(id)?.textContent ?? "");
+    }
+    return attributes.join(" ").replace(/([a-z])([A-Z])/g, "$1 $2");
+  }
+  function emailLogin(input) {
+    const scope = input.form ?? input.closest('section,dialog,[role="form"],[role="dialog"]') ?? input.parentElement;
+    if (!scope || scope === document.body || scope === document.documentElement)
+      return false;
+    const hints = [context(input), context(scope), ...Array.from(input.labels ?? [], (label) => label.textContent ?? "")];
+    for (const element of scope.querySelectorAll("h1,h2,h3,h4,h5,h6,legend,button")) {
+      hints.push(element.textContent ?? "", context(element));
+    }
+    const text = hints.join(" ");
+    return loginContext.test(text) && !otherContext.test(text);
+  }
+  function isLoginField(value) {
+    if (!eligible(value) || !visible(value))
+      return false;
+    if (value.type === "password")
+      return true;
+    const scope = value.form ?? value.closest('section,dialog,[role="form"],[role="dialog"]') ?? value.parentElement;
+    const hints = [context(value), ...Array.from(value.labels ?? [], (label) => label.textContent ?? "")].join(" ");
+    if (otherContext.test(hints) || scope && scope !== document.body && scope !== document.documentElement && otherContext.test(context(scope)))
+      return false;
+    try {
+      const target = targets(value);
+      if (target.user !== value)
+        return false;
+      if (target.password) {
+        return eligible(target.password) && visible(target.password) && targets(target.password).user === value;
+      }
+      return username.test(value.autocomplete) || value.type === "email" && emailLogin(value);
+    } catch {
+      return false;
+    }
+  }
+  function watchLoginFields(onChange) {
+    let selected;
+    let geometry = "";
+    let initialized = false;
+    let stopped = false;
+    let frame;
+    const refresh = () => {
+      frame = undefined;
+      if (stopped)
+        return;
+      const focused = document.activeElement;
+      const next = isLoginField(focused) ? focused : isLoginField(selected) ? selected : Array.from(document.querySelectorAll("input")).find(isLoginField);
+      const rect = next?.getBoundingClientRect();
+      const viewport2 = window.visualViewport;
+      const position = rect ? [
+        rect.left,
+        rect.top,
+        rect.width,
+        rect.height,
+        innerWidth,
+        innerHeight,
+        viewport2?.offsetLeft,
+        viewport2?.offsetTop,
+        viewport2?.width,
+        viewport2?.height
+      ].join(",") : "";
+      if (!initialized || next !== selected || position !== geometry) {
+        initialized = true;
+        selected = next;
+        geometry = position;
+        onChange(next);
+      }
+    };
+    const schedule = () => {
+      if (!stopped && frame === undefined)
+        frame = requestAnimationFrame(refresh);
+    };
+    const observer = new MutationObserver(schedule);
+    observer.observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
+    const documentEvents = ["focusin", "focusout", "transitionend", "animationend", "load"];
+    const windowEvents = ["resize", "scroll", "pageshow", "popstate", "hashchange"];
+    for (const event of documentEvents)
+      document.addEventListener(event, schedule, true);
+    for (const event of windowEvents)
+      window.addEventListener(event, schedule, true);
+    const viewport = window.visualViewport;
+    viewport?.addEventListener("resize", schedule);
+    viewport?.addEventListener("scroll", schedule);
+    const stop = () => {
+      if (stopped)
+        return;
+      stopped = true;
+      observer.disconnect();
+      if (frame !== undefined)
+        cancelAnimationFrame(frame);
+      frame = undefined;
+      for (const event of documentEvents)
+        document.removeEventListener(event, schedule, true);
+      for (const event of windowEvents)
+        window.removeEventListener(event, schedule, true);
+      viewport?.removeEventListener("resize", schedule);
+      viewport?.removeEventListener("scroll", schedule);
+      selected = undefined;
+    };
+    try {
+      refresh();
+    } catch (error) {
+      stop();
+      throw error;
+    }
+    return stop;
+  }
+
+  // modules/client-extension/src/common/connect-preferences.ts
+  var defaultConnectPreferences = { autoFillSingle: false };
+  function parseConnectPreferences(value) {
+    const stored = value;
+    return { autoFillSingle: stored?.autoFillSingle === true };
+  }
+
+  // modules/client-extension/userscript/src/preferences.ts
+  var KEY4 = "keewebx-userscript-connect-preferences-v1";
+  var userscriptPreferences = {
+    async load() {
+      const stored = await managerCall(() => GM.getValue(KEY4), "Connect preferences");
+      return parseConnectPreferences(stored ?? defaultConnectPreferences);
+    },
+    async save(preferences) {
+      await managerCall(() => GM.setValue(KEY4, parseConnectPreferences(preferences)), "Saving Connect preferences");
+    }
+  };
+
+  // modules/client-extension/userscript/src/runtime-owner.ts
+  var RUNTIME = Symbol.for("keewebx.connect.document-runtime.v1");
+  function claimRuntime(scope, document2) {
+    const current = scope[RUNTIME];
+    if (current?.document === document2) {
+      current.duplicate();
+      return;
+    }
+    let handler = () => {};
+    const owner = { document: document2, duplicate: () => handler() };
+    Object.defineProperty(scope, RUNTIME, { value: owner, configurable: true });
+    return { onDuplicate: (next) => {
+      handler = next;
+    } };
+  }
+
+  // modules/client-extension/userscript/src/simple-connect.ts
+  var VERSION = CONNECT_VERSION;
+  var LOOKUP_BUDGET_MS = 30000;
+  var runtime = { getVersion: () => VERSION, getMessage: (key2) => key2 === "errorAppReturnedError" ? "KeeWebX returned an error" : key2, allowDebug: false };
+  var message2 = (error) => error instanceof Error ? error.message : String(error);
+  var assertWebsiteScope = (features, origin) => {
+    if (!features.features.includes("website-matching-v1") || features.websiteOrigin !== origin) {
+      throw new Error("Save database changes and reload your existing KeeWebX tab to enable app-side account matching.");
+    }
+  };
+  async function start() {
+    if (window.top !== window || location.protocol !== "https:" || /\/connect-port(?:-poc)?\//.test(location.pathname))
+      return;
+    const owner = claimRuntime(globalThis, document);
+    if (!owner)
+      return;
+    let endpoint2;
+    try {
+      endpoint2 = await managerCall(loadEndpoint);
+    } catch {
+      endpoint2 = new URL(DEFAULT_ENDPOINT);
+    }
+    if (location.origin === endpoint2.origin && location.pathname === new URL("connect.html", endpoint2).pathname && new URL(location.href).searchParams.get("kwx-native") === "1") {
+      startConnector(endpoint2);
+      return;
+    }
+    const app = resolveAppEndpoint(new URL(location.href), endpoint2);
+    const ui = new ConnectUI(app ? "app" : "website", (app ?? endpoint2).href);
+    if (app) {
+      startAppAuthorization(ui, app, app.href === endpoint2.href, runtime);
+      return;
+    }
+    let autoFillSingle = false;
+    let connectionRevision = 0, pageAlive = true;
+    let refreshing;
+    let stopRouteWatching = () => {};
+    const changeServer = (next) => {
+      clean();
+      forgetDirect(endpoint2);
+      connector = undefined;
+      endpoint2 = next;
+      ui.address = next.href;
+      watchRoute();
+      register();
+      ui.state("ReadyToConnect" /* ReadyToConnect */, "App server changed. Find accounts to continue.");
+    };
+    const refreshConnection = (force = false) => {
+      if (refreshing && !force)
+        return refreshing;
+      const revision = ++connectionRevision;
+      ui.preparingConnection(true);
+      const work = (async () => {
+        const saved = await managerCall(loadEndpoint);
+        if (revision !== connectionRevision || !pageAlive)
+          return;
+        if (saved.href !== endpoint2.href)
+          changeServer(saved);
+        await prepareDirect(endpoint2);
+      })().finally(() => {
+        if (revision === connectionRevision && pageAlive) {
+          refreshing = undefined;
+          ui.preparingConnection(false);
+        }
+      });
+      refreshing = work;
+      return work;
+    };
+    const refreshForeground = () => {
+      if (!pageAlive || document.hidden)
+        return;
+      refreshConnection(true).catch((error) => ui.state("Error" /* Error */, message2(error)));
+    };
+    const watchRoute = () => {
+      stopRouteWatching();
+      stopRouteWatching = watchApprovedRoute(endpoint2, () => {
+        ++connectionRevision;
+        refreshing = undefined;
+        ui.preparingConnection(true);
+        if (pageAlive && !document.hidden)
+          refreshConnection(true).catch((error) => ui.state("Error" /* Error */, message2(error)));
+      });
+    };
+    watchRoute();
+    const stopServerWatching = watchEndpoint(refreshForeground);
+    const preferencesReady = userscriptPreferences.load().then((preferences) => {
+      autoFillSingle = preferences.autoFillSingle;
+      ui.preference(autoFillSingle);
+    }, () => ui.preference(false, false, "Preferences could not be loaded. Single-account fill is off."));
+    ui.busy(true);
+    ui.action("open", { disabled: true });
+    ui.state("Connecting" /* Connecting */, "Loading saved Connect settings…");
+    Promise.all([refreshConnection(), preferencesReady]).then(() => {
+      ui.state("ReadyToConnect" /* ReadyToConnect */, "Ready. Find matching accounts or test the connection.");
+    }, (error) => ui.state("Error" /* Error */, message2(error))).finally(() => {
+      ui.busy(false);
+      ui.action("open", { disabled: false });
+    });
+    addEventListener("focus", refreshForeground);
+    let selected;
+    let detected;
+    let connector;
+    let clientId;
+    const register = () => {
+      if (clientId)
+        registerConnector(endpoint2, clientId, (peer) => {
+          if (!connector || connector.closed) {
+            connector = peer;
+            ui.state("ReadyToConnect" /* ReadyToConnect */, "Connection page linked to this browser tab. Find accounts to continue.");
+          }
+        });
+    };
+    connectorTabId().then((id) => {
+      clientId = id;
+      register();
+    }).catch((error) => ui.state("Error" /* Error */, message2(error)));
+    let generation = 0, selecting = false;
+    let operation;
+    let pending;
+    let current;
+    const clean = () => {
+      operation?.cancel();
+      operation = undefined;
+      generation++;
+      pending?.dispose();
+      pending = undefined;
+      current?.rpc.dispose();
+      current = undefined;
+      selecting = false;
+      ui.clear();
+      ui.busy(false);
+      ui.state("ReadyToConnect" /* ReadyToConnect */, "Connection test or lookup stopped. You can retry.");
+    };
+    const guard = (epoch) => {
+      if (epoch !== generation)
+        throw new Error("The operation was canceled. Find accounts again.");
+    };
+    const beginOperation = (stage, epoch) => {
+      const active = new Operation(stage, LOOKUP_BUDGET_MS, (stage2) => {
+        if (epoch === generation)
+          ui.state("Connecting" /* Connecting */, stage2 + "…");
+      }, (stage2) => {
+        if (epoch !== generation)
+          return;
+        clean();
+        ui.state("Error" /* Error */, `${stage2} timed out. Try Find accounts again.`);
+      });
+      operation = active;
+      return active;
+    };
+    const wireTimeout = () => Math.min(15000, operation?.remainingMs ?? 15000);
+    ui.onClose = clean;
+    ui.onConfig = () => {
+      if (pending)
+        return;
+      clean();
+      ui.state("ReadyToConnect" /* ReadyToConnect */, "Your authorized KeeWebX tab is used on every website. Test the connection here.");
+    };
+    ui.on("save", async (event) => {
+      if (!event.isTrusted)
+        return;
+      clean();
+      const epoch = generation;
+      try {
+        const saved = await managerCall(() => saveEndpoint(ui.address));
+        guard(epoch);
+        if (saved.href !== endpoint2.href)
+          changeServer(saved);
+        const active = generation;
+        await refreshConnection(true);
+        guard(active);
+        ui.state("ReadyToConnect" /* ReadyToConnect */, "Address saved. Authorize that KeeWebX tab once.");
+      } catch (error) {
+        if (epoch === generation)
+          ui.state("Error" /* Error */, message2(error));
+      }
+    });
+    ui.onAutoFillSingleChange = (enabled) => {
+      clean();
+      ui.preference(enabled, true);
+      userscriptPreferences.save({ autoFillSingle: enabled }).then(() => {
+        autoFillSingle = enabled;
+        ui.preference(enabled);
+      }, () => ui.preference(autoFillSingle, false, "Could not save this preference. Try again."));
+    };
+    ui.on("open", (event) => {
+      if (event.isTrusted)
+        testConnection(true);
+    });
+    const setup = () => {
+      ui.show("config");
+      ui.state("ReadyToConnect" /* ReadyToConnect */, "Authorize Connect once in your existing KeeWebX tab, then return here and find accounts.");
+    };
+    async function choose(entry, existingTask) {
+      const active = current;
+      if (!active || selecting)
+        return;
+      const epoch = generation;
+      selecting = true;
+      ui.busy(true);
+      const task = existingTask ?? beginOperation("Checking account access", epoch);
+      try {
+        active.rpc.assertCurrent();
+        assertTargets(active.target);
+        await task.run("Checking account access", () => active.rpc.assertSelected());
+        guard(epoch);
+        if (location.origin !== active.origin)
+          throw new Error("The website changed. Filling stopped.");
+        const before = await task.run("Checking account access", () => active.protocol.features());
+        guard(epoch);
+        assertWebsiteScope(before, active.origin);
+        if (before.locked || !before.canList || !before.paired)
+          throw new Error("The database is locked or access was revoked. Unlock the existing KeeWebX tab.");
+        const fields = [...active.target.user ? ["user"] : [], ...active.target.password ? ["password"] : []];
+        const values = await task.run("Reading account details", () => active.protocol.getEntryFields(entry.handle, fields));
+        guard(epoch);
+        active.rpc.assertCurrent();
+        assertTargets(active.target);
+        const features = await task.run("Checking access before filling", () => active.protocol.features());
+        guard(epoch);
+        assertWebsiteScope(features, active.origin);
+        if (current !== active || features.locked || !features.canList || !features.paired)
+          throw new Error("The database or authorization changed. Filling stopped.");
+        active.rpc.assertCurrent();
+        assertTargets(active.target);
+        await task.run("Checking access before filling", () => active.rpc.assertSelected());
+        guard(epoch);
+        task.assert();
+        fill(active.target, values, () => {
+          guard(epoch);
+          active.rpc.assertCurrent();
+          if (current !== active)
+            throw new Error("The account selection is no longer valid.");
+        });
+        ui.hide();
+        ui.state("Connected" /* Connected */, "Filled the account details. The form was not submitted.");
+      } catch (error) {
+        if (epoch === generation) {
+          clean();
+          ui.state("Error" /* Error */, `${task.stage}: ${message2(error)}`);
+        }
+      } finally {
+        task.cancel();
+        if (operation === task)
+          operation = undefined;
+        if (epoch === generation) {
+          selecting = false;
+          ui.busy(false);
+        }
+      }
+    }
+    const lookup = async (event) => {
+      if (!event.isTrusted || ui.isDisabled("lookup") || selecting)
+        return;
+      clean();
+      ui.busy(true);
+      ui.state("Connecting" /* Connecting */, "Finding accounts in your authorized KeeWebX tab...");
+      const epoch = generation;
+      const task = beginOperation("Connecting to KeeWebX", epoch);
+      let rpc;
+      try {
+        const anchor = isLoginField(selected) ? selected : isLoginField(detected) ? detected : undefined;
+        if (!anchor)
+          throw new Error("This login form changed. Focus its username or password field and try again.");
+        const target = targets(anchor), origin = location.origin;
+        const direct = openDirect(endpoint2, true);
+        rpc = new NativeRpc(endpoint2, () => connector, (stage) => {
+          if (epoch === generation)
+            ui.state("Connecting" /* Connecting */, stage + "…");
+        });
+        pending = rpc;
+        if (!direct && !await approvedRoute(endpoint2)) {
+          guard(epoch);
+          setup();
+          return;
+        }
+        const keys = directCredentials(endpoint2) || await managerCall(() => identity());
+        guard(epoch);
+        let waitingForApp = false;
+        await task.run("Connecting to KeeWebX", () => rpc.connect(task.deadline, (budgetMs) => {
+          waitingForApp = true;
+          return task.resetBudget(budgetMs);
+        }, { waitForWebsite: isIOSUserscripts() }));
+        guard(epoch);
+        if (waitingForApp)
+          task.resetBudget(LOOKUP_BUDGET_MS);
+        const protocol = new ConnectProtocol({ request: (request) => rpc.call("wire", request, wireTimeout()) }, runtime);
+        await task.run("Connecting to KeeWebX", () => protocol.ping());
+        await task.run("Connecting to KeeWebX", () => protocol.changePublicKeys());
+        if (!await task.run("Checking account access", () => protocol.pair(keys)))
+          throw new Error("Authorize Connect once in your KeeWebX tab.");
+        guard(epoch);
+        const features = await task.run("Checking account access", () => protocol.features());
+        guard(epoch);
+        assertWebsiteScope(features, origin);
+        if (features.locked)
+          throw new Error("The database is locked. Unlock the existing KeeWebX tab.");
+        if (!features.canList || !features.paired)
+          throw new Error("Connect access was revoked. Authorize it again in KeeWebX.");
+        const list = await task.run("Finding matching accounts", () => protocol.getEntries(undefined, undefined));
+        guard(epoch);
+        rpc.assertCurrent();
+        assertTargets(target);
+        if (list.locked)
+          throw new Error("The database is locked.");
+        const entries = list.suggested.slice(0, 10);
+        current = { rpc, protocol, target, origin };
+        pending = undefined;
+        ui.clear();
+        if (autoFillSingle && list.suggested.length === 1) {
+          await choose(entries[0], task);
+          return;
+        }
+        if (!entries.length)
+          ui.empty("No matching accounts for this website.");
+        entries.forEach((entry, index) => ui.entry(index, entry.title, entry.user, () => {
+          choose(entry);
+        }));
+        ui.state("Connected" /* Connected */, entries.length ? `Found ${entries.length} matching account(s). Select one to fill.` : "Connected. No matching accounts found.");
+        ui.show("accounts");
+      } catch (error) {
+        rpc?.dispose();
+        if (epoch === generation) {
+          clean();
+          ui.state("Error" /* Error */, `${task.stage}: ${message2(error)}`);
+        }
+      } finally {
+        task.cancel();
+        if (operation === task)
+          operation = undefined;
+        if (epoch === generation)
+          ui.busy(false);
+      }
+    };
+    ui.on("lookup", lookup);
+    ui.onOpen = (event) => {
+      if (!event.isTrusted)
+        return;
+      if (isLoginField(selected) || isIOSUserscripts() && isLoginField(detected)) {
+        lookup(event);
+      } else if (isLoginField(detected) && !ui.isDisabled("probe")) {
+        testConnection();
+      }
+    };
+    const testConnection = async (recovery = false) => {
+      clean();
+      const epoch = generation;
+      ui.busy(true);
+      let stage = "Starting the connection test";
+      let rpc;
+      const startedAt = Date.now();
+      let deadline = startedAt + 35000, waitingForApp = false;
+      const progress = () => {
+        if (epoch !== generation) {
+          clearInterval(timer);
+          return;
+        }
+        const elapsed = Math.max(0, Math.floor((Date.now() - startedAt) / 1000));
+        if (Date.now() >= deadline) {
+          clearInterval(timer);
+          clean();
+          ui.state("Error" /* Error */, `${stage} timed out. You can retry.`);
+        } else
+          ui.state("Connecting" /* Connecting */, `${stage}… (${elapsed}s)`);
+      };
+      const timer = setInterval(progress, 250);
+      addEventListener("pageshow", progress);
+      addEventListener("focus", progress);
+      progress();
+      try {
+        const direct = openDirect(endpoint2, true, recovery);
+        if (recovery && !direct) {
+          if (!clientId)
+            throw new Error("Connection settings are not ready. Reopen the panel and retry.");
+          connector = openConnector(endpoint2, clientId, connector);
+        }
+        rpc = new NativeRpc(endpoint2, () => connector, (value) => {
+          guard(epoch);
+          stage = value;
+          progress();
+        }, recovery ? 5000 : 2000);
+        pending = rpc;
+        const started = performance.now();
+        await rpc.connect(deadline, (budgetMs) => {
+          guard(epoch);
+          waitingForApp = true;
+          return deadline = Date.now() + budgetMs;
+        });
+        guard(epoch);
+        if (waitingForApp)
+          deadline = Date.now() + 5000;
+        stage = "Checking the KeeWebX reply";
+        progress();
+        guard(epoch);
+        const result = await rpc.call("probe", undefined, 5000);
+        guard(epoch);
+        ui.state("Connected" /* Connected */, `Connected to the authorized KeeWebX tab (${Math.round(performance.now() - started)} ms; ${result.visibility}).`);
+      } catch (error) {
+        if (epoch === generation)
+          ui.state("Error" /* Error */, message2(error));
+      } finally {
+        clearInterval(timer);
+        removeEventListener("pageshow", progress);
+        removeEventListener("focus", progress);
+        rpc?.dispose();
+        if (pending === rpc)
+          pending = undefined;
+        if (epoch === generation)
+          ui.busy(false);
+      }
+    };
+    ui.on("probe", (event) => {
+      if (!event.isTrusted)
+        return;
+      testConnection();
+    });
+    document.addEventListener("focusin", (event) => {
+      if (!event.isTrusted)
+        return;
+      const field3 = event.composedPath()[0];
+      if (isLoginField(field3)) {
+        selected = field3;
+        ui.anchor(field3);
+      }
+    }, true);
+    const observeFields = (field3) => {
+      detected = field3;
+      if (!isLoginField(selected))
+        selected = undefined;
+      ui.anchor(field3);
+    };
+    let stopWatching = watchLoginFields(observeFields);
+    const invalidated = () => {
+      if (current?.rpc.href !== undefined && current.rpc.href !== location.href || pending && pending.href !== location.href)
+        clean();
+    };
+    addEventListener("popstate", invalidated);
+    addEventListener("hashchange", invalidated);
+    addEventListener("pagehide", (event) => {
+      pageAlive = false;
+      ++connectionRevision;
+      refreshing = undefined;
+      clean();
+      stopWatching();
+      if (!event.persisted) {
+        stopRouteWatching();
+        stopServerWatching();
+      }
+    });
+    addEventListener("visibilitychange", () => {
+      if (document.hidden && (!pending || selecting)) {
+        clean();
+        ui.state("ReadyToConnect" /* ReadyToConnect */, "Find accounts again when you return.");
+      }
+      if (!document.hidden)
+        refreshForeground();
+    });
+    addEventListener("pageshow", (event) => {
+      if (event.persisted) {
+        pageAlive = true;
+        clean();
+        stopWatching = watchLoginFields(observeFields);
+        refreshForeground();
+      }
+    });
+  }
+  start().catch((error) => console.warn("KeeWebX Connect initialization failed.", error instanceof Error ? error.name : "InitializationError"));
+})();

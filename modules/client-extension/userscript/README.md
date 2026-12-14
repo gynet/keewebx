@@ -16,12 +16,12 @@ Forms are never submitted automatically.
 
 ## Install or upgrade
 
-- [Install beta 0.6.37](https://beta.keewebx.app/connect-port/keewebx-connect.user.js?v=0.6.37)
+- [Install beta 0.6.38](https://beta.keewebx.app/connect-port/keewebx-connect.user.js?v=0.6.38)
 - [Install production 0.6.32](https://keewebx.app/connect-port/keewebx-connect.user.js?v=0.6.32)
   · [Pinned 0.6.32 source](https://raw.githubusercontent.com/gynet/keewebx/userscript-v0.6.32/modules/extension/userscript/keewebx-connect.user.js)
   · [0.6.32 release notes](docs/release-0.6.32.md)
 
-Connect 0.6.37 automatically recognizes both official App addresses,
+Connect 0.6.38 automatically recognizes both official App addresses,
 `https://beta.keewebx.app/app` and `https://keewebx.app/app`. Opening either
 address leaves your selected server unchanged. To switch, authorize Connect
 in the tab you want all login websites to use.
@@ -34,7 +34,7 @@ in the tab you want all login websites to use.
    Save any vault edits, then reload the App and login tabs.
 3. Unlock your vault in the KeeWebX tab you want to use. Open
    **Extensions → KeeWebX Connect** and turn on **Allow browser extension connections**.
-   Choose **Authorize Connect** here or in the floating key panel.
+   Choose **Authorize Connect** in the same settings view.
    Allow account listing when prompted.
 4. Keep the authorized tab open. On a login website, tap the key beside a
    login field and select an account. Allow the temporary popup if Safari asks.
@@ -45,11 +45,9 @@ If you disconnect, authorize again. If a lookup fails, retry or choose
 
 ## Everyday use
 
-In the App, drag the Connect key to keep it clear of the toolbar. Its position is
-remembered on that App origin and kept inside the viewport after resizing. A tap
-still opens the panel. With the key focused, arrow keys move it (Shift moves
-farther). Website field icons stay anchored
-to their login fields.
+In KeeWebX, open **Extensions → KeeWebX Connect** to authorize or disconnect
+this tab and view the optional local connection log. Older App builds without
+the settings integration still show a movable key in the App.
 
 The key appears beside a recognized visible login field. Search boxes, newsletter
 fields, verification codes and new-password forms do not display it. Dynamic login
@@ -181,6 +179,19 @@ field contents and website addresses are excluded. In the updated New App, the
 export also includes up to 100 passive page-receiver events. Their timestamps
 can be compared with userscript callback entry to locate delayed discovery.
 This observer never consumes, starts, closes or replies on connection ports.
+
+## Reading and building the script
+
+The [installer](keewebx-connect.user.js) keeps function names and file headings.
+For the original TypeScript, start with [website actions](src/simple-connect.ts),
+[App authorization](src/app-authorization.ts), [settings](src/app-settings.tsx)
+and [form filling](src/form-targets.ts). Both builds bundle their dependencies
+locally and request the same permissions.
+
+The default build updates the readable installer. For a smaller file, run
+`bun modules/client-extension/userscript/build-connect.ts --compact` from the
+repository root. The result is `modules/client-extension/userscript/dist/compact/keewebx-connect.user.js`.
+Install just one version.
 
 ## Verification
 

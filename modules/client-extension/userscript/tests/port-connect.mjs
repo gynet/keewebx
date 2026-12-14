@@ -64,6 +64,10 @@ const LEGACY_WORKER = process.env.KWX_LEGACY_WORKER ? readFileSync(process.env.K
 const OPERATION_BUDGET = 30000;
 const SELECTION_STATUSES = ['Checking account access', 'Reading account details', 'Checking access before filling'];
 const APP = 'https://keewebx.app/app';
+const APP_SETTINGS_ID = 'keewebx-connect-userscript-settings';
+const FLOATING_ID = 'keewebx-userscript-connect';
+let inlineApp = false, legacyAppOverride = false;
+const hostId = page => page === app && inlineApp ? APP_SETTINGS_ID : FLOATING_ID;
 const MARK = 'keewebx-native-connect-v1';
 const PORT_MARK = 'keewebx-connect-port-v1';
 const ROUTE_KEY = `${MARK}:selected:${APP}`;
@@ -158,17 +162,17 @@ async function realVisibility(page) {
     const session = page._connection.toImpl(page).delegate._mainFrameSession._client;
     await session.send('Emulation.setFocusEmulationEnabled', { enabled: false });
 }
-function hostIn(node) {
-    if (node.attributes?.some((value, index, attributes) => index % 2 === 0 && value === 'id' && attributes[index + 1] === 'keewebx-userscript-connect')) return node;
+function hostIn(node, id) {
+    if (node.attributes?.some((value, index, attributes) => index % 2 === 0 && value === 'id' && attributes[index + 1] === id)) return node;
     for (const child of [...(node.children || []), ...(node.shadowRoots || []), ...(node.contentDocument ? [node.contentDocument] : [])]) {
-        const found = hostIn(child);
+        const found = hostIn(child, id);
         if (found) return found;
     }
 }
 async function shadowNode(page, selector, index = 0) {
     const { session } = await cdp(page);
     const { root } = await session.send('DOM.getDocument', { depth: -1, pierce: true });
-    const host = hostIn(root);
+    const host = hostIn(root, hostId(page));
     if (!host?.shadowRoots?.[0]) throw new Error('Closed-shadow Connect widget missing');
     expect(host.shadowRoots[0].shadowRootType).toBe('closed');
     const { nodeIds } = await session.send('DOM.querySelectorAll', { nodeId: host.shadowRoots[0].nodeId, selector });
@@ -197,7 +201,7 @@ async function shadowClick(page, selector) {
     await page.mouse.click((q[0] + q[2] + q[4] + q[6]) / 4, (q[1] + q[3] + q[5] + q[7]) / 4);
 }
 const action = (page, name) => shadowClick(page, `[data-action="${name}"]`);
-const status = page => shadowValue(page, '[role="status"]');
+const status = page => shadowValue(page, page === app && inlineApp ? 'p[role="status"], p[role="alert"]' : '[role="status"]');
 const entries = page => shadowValue(page, '[data-role="entries"]');
 // Count logical App requests, not handler executions; retries remain in windowRequests.
 const fieldReads = () => app.evaluate(() => globalThis.__kwxNativeTest.logicalRequests['kwx-get-entry-fields'] || 0);
@@ -213,8 +217,17 @@ async function untilStatus(page, expression, timeout = 15000) {
 }
 async function ready(page, { loginFields = true } = {}) {
     await realVisibility(page);
-    await expect(page.locator('#keewebx-userscript-connect')).toBeAttached({ timeout: 15000 });
-    expect(await shadowValue(page, '[data-role="version"]')).toBe('Connect ' + (page.url() === APP ? expectedAppVersion : expectedSiteVersion));
+    if (page === app) inlineApp = !legacyAppOverride &&
+        await page.locator('meta[name="keewebx-connect-settings"][content="inline-v1"]').count() > 0;
+    if (page === app && inlineApp) {
+        // The receiver starts before unlock, while the settings slot is absent.
+        await expect.poll(() => snapshot(page).catch(() => null), { timeout: 15000 }).toMatchObject({ appReceivers: 1 });
+        await expect(page.locator('#' + FLOATING_ID)).toHaveCount(0);
+        await expect(page.locator('#' + APP_SETTINGS_ID)).toHaveCount(0);
+    } else {
+        await expect(page.locator('#' + FLOATING_ID)).toBeAttached({ timeout: 15000 });
+        expect(await shadowValue(page, '[data-role="version"]')).toBe('Connect ' + (page === app ? expectedAppVersion : expectedSiteVersion));
+    }
     expect(await page.evaluate(() => typeof globalThis.__kwxPortAdapter)).toBe('undefined');
     await snapshot(page);
     if (new URL(page.url()).origin !== new URL(APP).origin) {
@@ -222,6 +235,51 @@ async function ready(page, { loginFields = true } = {}) {
         await expect.poll(() => shadowValue(page, '[data-action="probe"]', 'disabled'), { timeout: 15000 }).toBe(false);
         await expect.poll(() => shadowValue(page, '[data-action="toggle"]', 'hidden')).toBe(!loginFields);
     }
+}
+async function openAppSettings() {
+    await app.bringToFront();
+    if (!inlineApp) {
+        if (await shadowValue(app, 'section', 'hidden')) await action(app, 'toggle');
+        await action(app, 'config-tab');
+        return;
+    }
+    await app.getByRole('button', { name: 'Extensions', exact: true }).filter({ visible: true }).click();
+    await app.getByRole('button', { name: 'KeeWebX Connect', exact: true }).click();
+    await expect(app.locator('#' + APP_SETTINGS_ID)).toBeAttached();
+    await expect.poll(() => shadowValue(app, '[data-action="authorize"]', 'tagName').catch(() => null),
+        { timeout: 15000 }).toBe('BUTTON');
+    await expect(app.locator('#' + FLOATING_ID)).toHaveCount(0);
+    expect(await shadowValue(app, 'small')).toBe('App server · Connect ' + expectedAppVersion);
+    expect(await shadowValue(app, '[data-action="toggle"], [data-action="config-tab"], [data-action="close"]')).toBeNull();
+    expect((await appConnectionState()).direct).toBe(true);
+}
+async function leaveAppSettings() {
+    if (!inlineApp) return;
+    await app.bringToFront();
+    await app.getByRole('button', { name: 'Back to vault', exact: true }).click();
+    await expect(app.locator('#' + APP_SETTINGS_ID)).toHaveCount(0);
+    await expect(app.locator('#' + FLOATING_ID)).toHaveCount(0);
+    await expect(app.locator('.entry-row').first()).toBeVisible();
+}
+async function checkRestoredApp() {
+    if (inlineApp) await openAppSettings();
+    await untilStatus(app, /Authorized/);
+    await leaveAppSettings();
+}
+async function checkAppLock(locked) {
+    if (!inlineApp) return untilStatus(app, locked ? /locked.*unlock/i : /Authorized/);
+    // Opening settings would itself trigger a refresh and mask a missed unlock.
+    await expect(app.locator('#' + APP_SETTINGS_ID)).toHaveCount(0);
+    await expect.poll(appConnectionState, { timeout: 15000 }).toMatchObject({
+        locked, authorized: !locked, state: locked ? 'ReadyToConnect' : 'Connected'
+    });
+}
+async function revokeApp() {
+    await openAppSettings();
+    await action(app, 'revoke');
+    await untilStatus(app, /Disconnected/);
+    expect((await snapshot(app)).actions.at(-1)).toEqual({ action: 'revoke', trusted: true });
+    await leaveAppSettings();
 }
 async function emptyFields(page) {
     await expect(page.locator('#username')).toHaveValue('');
@@ -253,7 +311,12 @@ async function sameApp({ unlocked = true, authorized = true } = {}) {
     expect(await documentState(app)).toEqual(originalApp);
     expect(appNavigationRequests).toBe(expectedAppNavigationRequests);
     expect(context.pages().filter(page => page !== upgradePage && page.url().startsWith(new URL(APP).origin) && !helperURL(page.url()))).toEqual([app]);
-    if (unlocked) await expect(app.locator('.vault')).toBeVisible();
+    if (unlocked) {
+        // The Extensions screen has its own .vault while the unlocked workspace stays mounted.
+        await expect(app.locator('.vault:not(.vault--settings)')).toBeAttached();
+        await expect(app.locator('.vault').filter({ visible: true })).toBeVisible();
+    }
+    if (inlineApp) await expect(app.locator('#' + FLOATING_ID)).toHaveCount(0);
     await expect(consent()).toHaveCount(0);
     expect(await app.evaluate(() => globalThis.__kwxNativeTest.consentCount)).toBe(expectedConsentCount);
     if (authorized) expect((await settings()).get(ROUTE_KEY)).toEqual(approvedRoute);
@@ -662,7 +725,11 @@ async function recoverOperation(page, account, kind, wireAction) {
     return { ...recovery, logicalFieldRequests: 1, logicalAccountListRequests: 1, freshOperationPort: true, lookupAndFillSharePort: true };
 }
 async function sameDocumentReinjection() {
-    const pages = [app, first], hosts = await Promise.all(pages.map(page => page.locator('#keewebx-userscript-connect').elementHandle()));
+    if (inlineApp) {
+        await openAppSettings();
+        await first.bringToFront();
+    }
+    const pages = [app, first], hosts = await Promise.all(pages.map(page => page.locator('#' + hostId(page)).elementHandle()));
     const before = await Promise.all(pages.map(snapshot)), siteDocument = await documentState(first);
     let port = await physicalPort(first);
     const count = helpers.size, reads = await fieldReads(), lists = await entryReads();
@@ -683,9 +750,13 @@ async function sameDocumentReinjection() {
                 differentPort(current, port); port = current;
             }
             for (const [index, page] of pages.entries()) {
-                await expect(page.locator('#keewebx-userscript-connect')).toHaveCount(1);
-                expect(await hosts[index].evaluate(host => host.isConnected
-                    && host === document.querySelector('#keewebx-userscript-connect'))).toBe(true);
+                await expect(page.locator('#' + hostId(page))).toHaveCount(1);
+                expect(await hosts[index].evaluate((host, id) => host.isConnected
+                    && host === document.getElementById(id), hostId(page))).toBe(true);
+                if (page === app && inlineApp) {
+                    expect(await shadowValue(app, '[data-action="authorize"]', 'tagName')).toBe('BUTTON');
+                    expect(await shadowValue(app, '[data-action="authorize"]', 'tagName', 1)).toBeNull();
+                }
                 const after = await snapshot(page);
                 expect(after.boot).toBe(before[index].boot);
                 expect(after.installerRuns).toBe(reinjection + 1);
@@ -702,7 +773,10 @@ async function sameDocumentReinjection() {
             connectWidgetsPerDocument: 1, appReceivers: 1, originalWorkerListenersRetained: true,
             sameIsolatedWorld: true, sameAppAndWebsiteDocuments: true, freshOperationPorts: 6,
             additionalHelpers: 6, additionalAppNavigations: 0, additionalConsentDialogs: 0 };
-    } finally { await Promise.all(hosts.map(host => host.dispose())); }
+    } finally {
+        await Promise.all(hosts.map(host => host.dispose()));
+        if (inlineApp) { await leaveAppSettings(); await first.bringToFront(); }
+    }
 }
 
 async function routeReadiness(page, trigger) {
@@ -732,8 +806,12 @@ async function restoreSavedApp(previousRoute) {
     if (await fallback.isVisible()) await fallback.click();
     await app.locator('#password').fill(DB_PASSWORD); await app.locator('#unlock').click();
     await expect(app.locator('.entry-row').first()).toBeVisible();
-    await untilStatus(app, /Authorized/);
-    await expect.poll(async () => (await settings()).get(ROUTE_KEY)?.host).not.toBe(previousRoute.host);
+    // A real reload must restore the route without opening the settings view.
+    await expect.poll(async () => {
+        const host = (await settings()).get(ROUTE_KEY)?.host;
+        return !!host && host !== previousRoute.host;
+    }, { timeout: 15000 }).toBe(true);
+    await checkRestoredApp();
     approvedRoute = structuredClone((await settings()).get(ROUTE_KEY));
     expect(approvedRoute.publicKey).toBe(previousRoute.publicKey);
     expect(approvedRoute).toMatchObject({ endpoint: APP, messagePort: 1, readyProof: 1, wireReceipt: 1 });
@@ -1593,7 +1671,7 @@ async function iosRoutingAcceptance() {
         await emptyFields(first);
         expect(await fieldReads()).toBe(reads); expect(await entryReads()).toBe(lists);
         await app.bringToFront(); await app.locator('#password').fill(DB_PASSWORD); await app.locator('#unlock').click();
-        await expect(app.locator('.entry-row').first()).toBeVisible(); await untilStatus(app, /Authorized/);
+        await expect(app.locator('.entry-row').first()).toBeVisible(); await checkAppLock(false);
         await directFill(first, account);
         return { lockedVaultDenied: true, unlockedVaultFilled: true };
     });
@@ -1620,9 +1698,7 @@ async function iosRoutingAcceptance() {
     });
     await step('revocation prevents account reads from a fresh iPhone website document', async () => {
         const count = helpers.size, reads = await fieldReads(), lists = await entryReads();
-        if (await shadowValue(app, 'section', 'hidden')) await action(app, 'toggle');
-        await action(app, 'config-tab'); await action(app, 'revoke');
-        await untilStatus(app, /Disconnected/);
+        await revokeApp();
         await expect.poll(async () => (await settings()).has(ROUTE_KEY)).toBe(false);
         await first.reload(); await ready(first);
         await startLookup(first); await untilStatus(first, /Authorize Connect once/);
@@ -1756,8 +1832,7 @@ async function recoveredMailboxAcceptance() {
         await adapter(app, '__kwxPortAdapter.dropAllDiscovery = true');
         await runMailbox('probe', { recovering: true });
         const reads = await fieldReads(), lists = await entryReads();
-        if (await shadowValue(app, 'section', 'hidden')) await action(app, 'toggle');
-        await action(app, 'config-tab'); await action(app, 'revoke'); await untilStatus(app, /Disconnected/);
+        await revokeApp();
         await expect.poll(async () => (await settings()).has(ROUTE_KEY)).toBe(false);
         await first.bringToFront();
         await expect.poll(() => shadowValue(first, '[data-action="lookup"]', 'disabled')).toBe(false);
@@ -2038,9 +2113,7 @@ async function openerSelfClose() {
 async function revocationAcceptance(account) {
     await clearFields(first); await lookup(first, account);
     const reads = await fieldReads(), count = helpers.size;
-    await app.bringToFront();
-    if (await shadowValue(app, 'section', 'hidden')) await action(app, 'toggle');
-    await action(app, 'revoke'); await untilStatus(app, /Disconnected/);
+    await revokeApp();
     await first.bringToFront(); await startLookup(first);
     await untilStatus(first, /revoked|authorize|disabled|Enable Connect|disconnected|selected app changed|session changed|no longer connected/i, 15000);
     await emptyFields(first); expect(await fieldReads()).toBe(reads);
@@ -2180,11 +2253,16 @@ function installAdapter({ appURL, prefix, portMarker, blockHelperClose, allowMai
         if (isApp) state.connectionSnapshot = () => {
             // This test-only isolated-world observer reads the callback already
             // passed to LocalConnectLog. It neither exposes nor mutates the host.
-            const pending = [root.__k];
+            // Inline settings render into a movable element inside the closed root.
+            const pending = [root.__k, root.firstElementChild?.__k];
             while (pending.length) {
                 const node = pending.pop();
                 if (!node) continue;
-                if (node.props?.mode === 'app' && typeof node.props.snapshot === 'function') return node.props.snapshot();
+                if (node.props?.mode === 'app' && typeof node.props.snapshot === 'function') {
+                    // The live reader continues working after Back removes the settings slot.
+                    state.connectionSnapshot = node.props.snapshot;
+                    return state.connectionSnapshot();
+                }
                 pending.push(...(node.__k || []));
             }
             throw new Error('Production App diagnostics callback not rendered');
@@ -2194,8 +2272,9 @@ function installAdapter({ appURL, prefix, portMarker, blockHelperClose, allowMai
             if (control) state.actions.push({ action: control.dataset.action, trusted: event.isTrusted });
         }, true);
         new MutationObserver(() => {
-            if (this.id !== 'keewebx-userscript-connect') return;
-            const text = root.querySelector('[role="status"]')?.textContent;
+            const inline = this.id === 'keewebx-connect-userscript-settings';
+            if (!inline && this.id !== 'keewebx-userscript-connect') return;
+            const text = root.querySelector(inline ? 'p[role="status"], p[role="alert"]' : '[role="status"]')?.textContent;
             if (text && state.statuses.at(-1) !== text) state.statuses.push(text);
         }).observe(root, { childList: true, characterData: true, subtree: true });
         return root;
@@ -2698,6 +2777,7 @@ async function launchProfile() {
 acceptance: try {
     const bundle = readFileSync(SOURCE, 'utf8');
     const appBundle = APP_SOURCE === SOURCE ? bundle : readFileSync(APP_SOURCE, 'utf8');
+    legacyAppOverride = appBundle !== bundle && !appBundle.includes('inline-v1');
     expectedSiteVersion = bundle.match(/^\/\/ @version\s+([^\s]+)\s*$/m)?.[1];
     expectedAppVersion = appBundle.match(/^\/\/ @version\s+([^\s]+)\s*$/m)?.[1];
     report.bundle = { bytes: Buffer.byteLength(bundle), sha256: createHash('sha256').update(bundle).digest('hex') };
@@ -2748,12 +2828,15 @@ acceptance: try {
         if (await fallback.isVisible()) await fallback.click();
         await app.locator('#password').fill(DB_PASSWORD); await app.locator('#unlock').click();
         await expect(app.locator('.entry-row').first()).toBeVisible();
-        await action(app, 'toggle'); await action(app, 'config-tab'); await action(app, 'authorize');
+        await openAppSettings();
+        await action(app, 'authorize');
         await expect(consent()).toBeVisible();
+        expect((await snapshot(app)).actions.at(-1)).toEqual({ action: 'authorize', trusted: true });
         const listing = consent().getByRole('checkbox', { name: 'Allow listing and searching entries', exact: true });
         if (await listing.count()) await listing.check();
         await consent().getByRole('button', { name: 'Allow', exact: true }).click();
         await untilStatus(app, /Authorized/);
+        await leaveAppSettings();
         approvedRoute = structuredClone((await settings()).get(ROUTE_KEY));
         expect(approvedRoute?.messagePort).toBe(1);
         expect(approvedRoute.readyProof).toBe(1);
@@ -2825,13 +2908,19 @@ acceptance: try {
         expect(report.errors).toEqual([]); report.passed = true; report.focus = 'released-port-recovery'; break acceptance;
     }
     if (!BLOCK_APP_GM) await step('closing repeated App authorization restores the saved grant without another consent prompt', async () => {
-        await app.bringToFront();
+        await openAppSettings();
         await app.evaluate(() => { __kwxNativeTest.holdAction = 'kwx-features'; });
         try {
             await action(app, 'authorize');
             await expect.poll(() => app.evaluate(() => __kwxNativeTest.heldResponses.length)).toBeGreaterThan(0);
-            await action(app, 'close');
-            expect(await shadowValue(app, 'section', 'hidden')).toBe(true);
+            if (inlineApp) {
+                expect(await shadowValue(app, '[data-action="authorize"]', 'disabled')).toBe(true);
+                await leaveAppSettings();
+                await expect.poll(appConnectionState).toMatchObject({ stage: 'restore' });
+            } else {
+                await action(app, 'close');
+                expect(await shadowValue(app, 'section', 'hidden')).toBe(true);
+            }
             expect(await app.evaluate(() => __kwxNativeTest.releaseResponses())).toBeGreaterThan(0);
             await expect.poll(async () => (await settings()).get(ROUTE_KEY)?.authorizationRevision,
                 { timeout: 10000, message: 'A canceled repeat attempt must restore the saved grant' })
@@ -2840,7 +2929,7 @@ acceptance: try {
             expect(recovered.host).toBe(approvedRoute.host);
             expect(recovered.publicKey).toBe(approvedRoute.publicKey);
             approvedRoute = recovered;
-            await untilStatus(app, /Authorized/);
+            await checkRestoredApp();
             await sameApp();
         } finally { await app.evaluate(() => __kwxNativeTest.releaseResponses()); }
     });
@@ -2931,7 +3020,7 @@ acceptance: try {
             const checkbox = '.kwx-connect__local-log input[type=checkbox]';
             const copy = '.kwx-connect__local-log button';
             const output = '.kwx-connect__log-text';
-            if (await shadowValue(app, 'section', 'hidden')) await action(app, 'toggle');
+            await openAppSettings();
             await config(first);
             for (const page of [app, first]) {
                 await shadowClick(page, disclosure);
@@ -3000,8 +3089,13 @@ acceptance: try {
             // invalidates that proof, so its retry needs one new helper.
             expect(helpers.size).toBe(before + 2);
 
-            await app.bringToFront(); await app.getByRole('button', { name: 'Lock', exact: true }).filter({ visible: true }).click();
-            await untilStatus(app, /locked.*unlock/i);
+            // Read the inline log while its real settings controls are still mounted.
+            if (inlineApp) await checkLog(app, 'mailbox-signal-read');
+            await app.bringToFront();
+            await leaveAppSettings();
+            await app.getByRole('button', { name: 'Lock', exact: true }).filter({ visible: true }).click();
+            await expect(app.locator('#password')).toBeVisible();
+            await checkAppLock(true);
             const reads = await fieldReads();
             await clearFields(first); await startLookup(first);
             await untilStatus(first, /locked.*unlock/i, OPERATION_BUDGET); await emptyFields(first);
@@ -3019,9 +3113,11 @@ acceptance: try {
             for (const secret of [DB_PASSWORD, ...ACCOUNTS.flatMap(item => [item.user, item.password])]) {
                 expect(JSON.stringify(stored)).not.toContain(secret);
             }
-            for (const [page, event] of [[first, 'mailbox-start'], [app, 'mailbox-signal-read']]) {
+            await checkLog(first, 'mailbox-start');
+            if (!inlineApp) await checkLog(app, 'mailbox-signal-read');
+            async function checkLog(page, event) {
                 if (page === first) await config(first);
-                if (await shadowValue(page, 'section', 'hidden')) await action(page, 'toggle');
+                if ((page !== app || !inlineApp) && await shadowValue(page, 'section', 'hidden')) await action(page, 'toggle');
                 await shadowClick(page, copy);
                 await expect.poll(() => shadowValue(page, output, 'value')).toContain(event);
                 if (page === app) await expect.poll(() => shadowValue(page, output, 'value')).toContain('"event":"main-discovery"');
@@ -3305,7 +3401,7 @@ acceptance: try {
         const lockedPort = await physicalPort(first);
         differentPort(lockedPort, port);
         await app.bringToFront(); await app.locator('#password').fill(DB_PASSWORD); await app.locator('#unlock').click();
-        await expect(app.locator('.entry-row').first()).toBeVisible(); await untilStatus(app, /Authorized/);
+        await expect(app.locator('.entry-row').first()).toBeVisible(); await checkAppLock(false);
         await lookup(first, ACCOUNTS[0]); await fill(first, ACCOUNTS[0]);
         differentPort(await physicalPort(first), lockedPort); expect(helpers.size).toBe(count + 2); await sameApp(); await noHelpers();
     });
@@ -3332,14 +3428,14 @@ acceptance: try {
         const port = await physicalPort(first), count = helpers.size;
         await app.getByRole('button', { name: 'Lock', exact: true }).filter({ visible: true }).click();
         await expect(app.getByRole('button', { name: 'Unlock with passkey', exact: true })).toBeVisible();
-        await untilStatus(app, /locked.*unlock/i);
+        await checkAppLock(true);
         // Deliberately lose only the DOM-based unlock signal. The App's access
         // notification must resume the existing grant and clear the locked scope.
         await adapter(app, '__kwxPortAdapter.suppressRestoration = true');
         try {
             await app.getByRole('button', { name: 'Unlock with passkey', exact: true }).click();
             await expect(app.locator('.entry-row').first()).toBeVisible();
-            await untilStatus(app, /Authorized/);
+            await checkAppLock(false);
             await clearFields(first); await lookup(first, ACCOUNTS[0]); await fill(first, ACCOUNTS[0]);
             differentPort(await physicalPort(first), port);
             expect(helpers.size).toBe(count + 1);

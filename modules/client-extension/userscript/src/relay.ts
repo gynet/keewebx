@@ -1,5 +1,5 @@
 import { AppBridge, type ConnectBridge } from './app-bridge';
-import { object, uuid, isId } from './native-rpc';
+import { object, uuid, isId } from './message-utils';
 
 const MARK = 'keewebx-connect-relay-v1';
 const DISCOVERY_TTL = 120000;

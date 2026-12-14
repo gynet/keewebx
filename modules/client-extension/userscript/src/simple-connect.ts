@@ -1,6 +1,6 @@
 import { CONNECT_VERSION } from './version';
 import { Operation } from './operation';
-import { ProtocolImpl, type KeeWebXEntry } from '../../src/background/protocol/protocol-impl';
+import { ConnectProtocol as ProtocolImpl, type KeeWebXEntry } from '../../src/background/protocol/connect-protocol';
 import { BackendConnectionState as State } from '../../src/common/backend-connection-state';
 import { startAppAuthorization } from './app-authorization';
 import { ConnectUI } from './connect-ui';

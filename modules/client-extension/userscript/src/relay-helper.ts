@@ -1,4 +1,4 @@
-import { AppBroker } from './app-bridge';
+import { AppBroker } from './app-broker';
 import { RelayClientBridge } from './relay';
 import { ConnectUI } from './connect-ui';
 import { BackendConnectionState as State } from '../../src/common/backend-connection-state';

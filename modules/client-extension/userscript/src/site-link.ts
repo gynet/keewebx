@@ -1,4 +1,4 @@
-import { fromThisWindow } from './native-rpc';
+import { fromThisWindow } from './message-utils';
 
 export const SETUP_MARK = 'keewebx-connect-relay-setup-v1';
 const TIMEOUT = 8000;

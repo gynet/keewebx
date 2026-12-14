@@ -1,4 +1,4 @@
-import { ProtocolImpl, type ProtocolRuntimeAdapter } from '../../src/background/protocol/protocol-impl';
+import { ConnectProtocol as ProtocolImpl, type ProtocolRuntimeAdapter } from '../../src/background/protocol/connect-protocol';
 import { BackendConnectionState as State } from '../../src/common/backend-connection-state';
 import { AppBridge, appReceiptsSupported, watchAppLockState } from './app-bridge';
 import type { ConnectUI } from './connect-ui';
@@ -179,6 +179,7 @@ export function startAppAuthorization(ui: ConnectUI, endpoint: URL, selected: bo
     };
     const unwatch = watchEndpoint(refreshServer);
     ui.onOpen = refreshServer;
+    ui.onSettingsOpen = refreshServer;
     addEventListener('focus', refreshServer);
     addEventListener('visibilitychange', refreshServer);
     if (new URL(location.href).searchParams.has('kwx-connect')) ui.show('config');

@@ -21,6 +21,39 @@ const report = { passed: false, engines: {}, errors: [] };
 const installer = await readFile(path.join(repo, 'modules/client-extension/userscript/keewebx-connect.user.js'), 'utf8');
 report.installer = {version: installer.match(/@version\s+(\S+)/)?.[1], sha256:createHash('sha256').update(installer).digest('hex')};
 const launcher = '[data-action=toggle]';
+const settingsId = 'keewebx-connect-userscript-settings';
+const authorize = '[data-action=authorize]';
+const revoke = '[data-action=revoke]';
+const log = '.kwx-connect__local-log';
+// Model the unlocked App's navigation only. Connect owns everything inside the slot.
+const inlineApp = `
+    <main class="vault">
+        <button id="outside">Extensions</button>
+        <button id="connect" hidden>KeeWebX Connect</button>
+        <button id="back" hidden>Back to extensions</button>
+    </main>
+    <script>
+        const extensions = document.getElementById('outside');
+        const connect = document.getElementById('connect');
+        const back = document.getElementById('back');
+        extensions.onclick = () => { extensions.hidden = true; connect.hidden = false; };
+        connect.onclick = () => {
+            connect.hidden = true; back.hidden = false;
+            const slot = document.createElement('div');
+            slot.id = '${settingsId}';
+            back.after(slot);
+        };
+        back.onclick = () => {
+            document.getElementById('${settingsId}').remove();
+            back.hidden = true; connect.hidden = false;
+        };
+        // Leave the installer's explicit authorization ping unanswered until Back.
+        window.addEventListener('message', ({data}) => {
+            if (data?.kwConnect === 'get-state') window.appReady = true;
+            if (data?.kwConnect === 'request' && data.action === 'ping') window.ping = data.kwConnection;
+            if (data?.kwConnect === 'disconnected' && window.ping && data.kwConnection === window.ping) window.canceledPing = true;
+        });
+    </script>`;
 const fixture = `
     import { ConnectUI } from ${JSON.stringify(path.join(repo, 'modules/client-extension/userscript/src/connect-ui.ts'))};
     const attachShadow = Element.prototype.attachShadow;
@@ -40,6 +73,7 @@ const fixture = `
     window.opens = 0; window.actions = [];
     ui.onOpen = () => window.opens++;
     ui.on('authorize', event => window.actions.push(['authorize', event.isTrusted]));
+    ui.on('revoke', event => window.actions.push(['revoke', event.isTrusted]));
     if (ui.mode === 'website') ui.anchor(document.getElementById('field'));
     window.initialFocusPreserved = document.activeElement.id === 'outside';
     window.ready = true;
@@ -66,10 +100,12 @@ async function bounds(page, selector) {
         return { x: rect.x, y: rect.y, width: rect.width, height: rect.height, right: rect.right, bottom: rect.bottom };
     }, selector);
 }
-async function click(page, selector) {
+async function click(page, selector, touch = false) {
     await page.evaluate(selector => window.testRoot.querySelector(selector).scrollIntoView({block:'nearest'}), selector);
     const rect = await bounds(page, selector);
-    await page.mouse.click(rect.x + rect.width / 2, rect.y + rect.height / 2);
+    const x = rect.x + rect.width / 2, y = rect.y + rect.height / 2;
+    if (touch) await page.touchscreen.tap(x, y);
+    else await page.mouse.click(x, y);
     await settle(page);
 }
 async function drag(page, x, y) {
@@ -90,6 +126,38 @@ async function onScreen(page, selector) {
         `${selector} outside ${JSON.stringify(viewport)}: ${JSON.stringify(rect)}`);
 }
 
+async function noFloatingApp(page) {
+    assert.equal(await page.locator('#keewebx-userscript-connect').count(), 0);
+}
+async function openSettings(page) {
+    await noFloatingApp(page);
+    assert.equal(await page.locator('#' + settingsId).count(), 0);
+    const extensions = page.getByRole('button', {name:'Extensions', exact:true});
+    if (await extensions.isVisible()) await extensions.click();
+    await page.getByRole('button', {name:'KeeWebX Connect', exact:true}).click();
+    await checkSettingsRoot(page);
+}
+async function checkSettingsRoot(page) {
+    await page.waitForFunction(id => window.testRoot?.host === document.getElementById(id) &&
+        window.testRoot.querySelector('[data-action=authorize]'), settingsId);
+    await settle(page);
+    await noFloatingApp(page);
+    assert(await page.evaluate(() => {
+        const root = window.testRoot;
+        return root.mode === 'closed' && root.host.shadowRoot === null &&
+            !root.querySelector('[data-action=toggle], [data-action=config-tab], [data-action=close], [role=dialog]') &&
+            root.querySelectorAll('[data-action=authorize]').length === 1 &&
+            root.querySelectorAll('[data-action=revoke]').length === 1 &&
+            root.querySelectorAll('.kwx-connect__local-log').length === 1;
+    }));
+}
+async function backToExtensions(page) {
+    await page.getByRole('button', {name:'Back to extensions', exact:true}).click();
+    await settle(page);
+    assert.equal(await page.evaluate(() => window.testRoot.host.isConnected), false);
+    await noFloatingApp(page);
+}
+
 try {
     assert(engines.every(engine => ['chromium', 'webkit'].includes(engine)));
     for (const engine of engines) {
@@ -104,15 +172,19 @@ try {
         const pageErrors = [];
         let installerFixture = false;
         page.on('pageerror', error => pageErrors.push(error.message));
-        await context.route('**/*', route => route.fulfill(route.request().url().endsWith('/fixture.js')
-            ? {contentType:'application/javascript',body:installerFixture ? installer : bundle}
-            : {contentType:'text/html',body:`<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
+        await context.route('**/*', route => {
+            const url = new URL(route.request().url());
+            if (url.pathname === '/fixture.js') return route.fulfill({contentType:'application/javascript',body:installerFixture ? installer : bundle});
+            const inline = url.searchParams.has('inline');
+            return route.fulfill({contentType:'text/html',body:`<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
+                ${inline ? '<meta name="keewebx-connect-settings" content="inline-v1">' : ''}
                 <style>body{margin:0}#field{position:absolute;left:80px;top:160px;width:180px}</style>
-                <button id="outside">App menu</button><input id="field">${installerFixture ? `<script>
+                ${inline ? inlineApp : '<button id="outside">App menu</button><input id="field">'}${installerFixture ? `<script>
                     const attachShadow = Element.prototype.attachShadow;
                     Element.prototype.attachShadow = function(options) {const root = attachShadow.call(this,options);window.testRoot=root;return root;};
                     window.GM = {getValue:async()=>undefined,setValue:async()=>{},deleteValue:async()=>{},listValues:async()=>[],getTab:async()=>({}),saveTab:async()=>{}};
-                </script>` : ''}<script src="/fixture.js"></script>`}));
+                </script>` : ''}<script src="/fixture.js"></script>`});
+        });
         async function visit(query = '') {
             await page.goto('https://connect-drag.example.test/' + query);
             await page.waitForFunction(() => window.ready);
@@ -215,6 +287,56 @@ try {
                 near((await bounds(page, launcher)).x,120);
                 await click(page, launcher); assert.equal(await isOpen(page),true);
             });
+            await check('inline App has no launcher and only dispatches trusted settings actions', async () => {
+                await visit('?inline=1');
+                assert(await page.evaluate(() => window.initialFocusPreserved));
+                await openSettings(page);
+                assert.equal(await page.evaluate(() => window.testRoot.querySelector('p[role=status]').textContent), 'Not connected');
+                await page.evaluate(() => {
+                    window.testRoot.querySelector('[data-action=authorize]').click();
+                    window.testRoot.querySelector('[data-action=revoke]').click();
+                });
+                assert.deepEqual(await page.evaluate(() => window.actions), []);
+                await click(page, revoke);
+                await click(page, authorize);
+                assert.deepEqual(await page.evaluate(() => window.actions), [['revoke',true], ['authorize',true]]);
+                await noFloatingApp(page);
+            });
+            await check('inline log and action state survive rerender, Back and mobile remount', async () => {
+                await click(page, log + ' summary');
+                await click(page, log + ' input[type=checkbox]');
+                await page.waitForFunction(() => document.documentElement.dataset.kwxConnectLocalLog === 'true');
+                await page.evaluate(() => {
+                    window.ui.action('authorize', {disabled:true});
+                    window.ui.state('Error', 'Check connection permissions');
+                });
+                assert.equal(await page.evaluate(() => window.testRoot.querySelector('p[role=alert]').textContent), 'Check connection permissions');
+                await click(page, authorize);
+                assert.equal(await page.evaluate(() => window.actions.length), 2);
+                await backToExtensions(page);
+                await page.evaluate(() => {
+                    window.ui.action('authorize', {disabled:false});
+                    window.ui.state('ReadyToConnect', 'Ready to authorize');
+                });
+                await page.setViewportSize({width:320,height:568});
+                await openSettings(page);
+                assert.equal(await page.evaluate(() => window.testRoot.querySelector('p[role=status]').textContent), 'Ready to authorize');
+                assert(await page.evaluate(() => window.testRoot.querySelector('.kwx-connect__local-log input').checked));
+                assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+                for (const selector of [authorize, revoke, log + ' summary', log + ' button']) {
+                    await onScreen(page, selector);
+                    const rect = await bounds(page, selector);
+                    assert(rect.width > 0 && rect.height > 0, selector + ' must be visible');
+                }
+                await click(page, authorize, true);
+                await click(page, revoke, true);
+                assert.deepEqual(await page.evaluate(() => window.actions),
+                    [['revoke',true], ['authorize',true], ['authorize',true], ['revoke',true]]);
+                await click(page, log + ' input[type=checkbox]', true);
+                await page.waitForFunction(() => !document.documentElement.hasAttribute('data-kwx-connect-local-log'));
+                await backToExtensions(page);
+                await page.setViewportSize({width:800,height:700});
+            });
             await check('website field launcher stays anchored and has no drag behavior', async () => {
                 await visit('?mode=website');
                 const before = await bounds(page, launcher);
@@ -267,6 +389,28 @@ try {
                 await page.setViewportSize({width:320,height:230}); await settle(page);
                 await onScreen(page,launcher); await onScreen(page,'[role=dialog]');
                 await click(page,'[data-action=close]'); assert.equal(await isOpen(page),false);
+            });
+            await check(`built installer ${report.installer.version}: Back cancels pending inline authorization`, async () => {
+                await page.setViewportSize({width:800,height:700});
+                await page.goto('https://keewebx.app/app?inline=1');
+                await page.waitForFunction(() => window.appReady);
+                await openSettings(page);
+                await click(page, revoke);
+                await page.waitForFunction(() => window.testRoot.querySelector('p[role=status]')?.textContent.startsWith('Disconnected.'));
+                await click(page, authorize);
+                await page.waitForFunction(() => window.ping && window.testRoot.querySelector('[data-action=authorize]').disabled);
+                // A synchronous slot replacement during a render is not a navigation away.
+                await page.evaluate(() => {
+                    const slot = window.testRoot.host;
+                    slot.replaceWith(slot.cloneNode(false));
+                });
+                await checkSettingsRoot(page);
+                assert(await page.evaluate(() => !window.canceledPing && window.testRoot.querySelector('[data-action=authorize]').disabled));
+                await backToExtensions(page);
+                await page.waitForFunction(() => window.canceledPing, undefined, {timeout:3000});
+                await openSettings(page);
+                assert.equal(await page.evaluate(() => window.testRoot.querySelector('p[role=status]').textContent), 'Connection setup canceled.');
+                assert.equal(await page.evaluate(() => window.testRoot.querySelector('[data-action=authorize]').disabled), false);
             });
             assert.deepEqual(pageErrors, []);
         } finally { await context.close(); await browser.close(); }

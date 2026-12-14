@@ -1,6 +1,6 @@
 import { CONNECT_VERSION } from './version';
 import { verifyPortReady, type PortIdentity } from './port-auth';
-import { isId, object, uuid } from './native-rpc';
+import { isId, object, uuid } from './message-utils';
 import { transportEvent } from './transport-events';
 import type { DiagnosticData } from '../../../diagnostics/src';
 import { sanitizeData } from '../../../diagnostics/src/schema';

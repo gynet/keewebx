@@ -20,6 +20,7 @@ if (!themeDirectoryKeys || Array.isArray(themeDirectoryKeys) || typeof themeDire
         typeof key !== 'string' || key.length > 250 || !/^[a-zA-Z0-9_-]+$/.test(key))) {
     throw new Error('KEEWEBX_THEME_DIRECTORY_KEYS must contain public P-256 keys in base64url SPKI form');
 }
+const browserConnections = process.env.KEEWEBX_NEW_EXTENSION !== '0';
 const offlineEnabled = !process.env.KEEWEBX_STORAGE_NAMESPACE;
 const vaultDir = path.join(rootDir, '../vault');
 const pkg = require('./package.json');
@@ -123,7 +124,7 @@ module.exports = (env, argv) => {
         plugins: [
             new webpack.DefinePlugin({
                 __KW_STORAGE_NAMESPACE__: JSON.stringify(process.env.KEEWEBX_STORAGE_NAMESPACE || ''),
-                __KW_NEW_EXTENSION__: process.env.KEEWEBX_NEW_EXTENSION !== '0',
+                __KW_NEW_EXTENSION__: browserConnections,
                 __KW_BACKUP_HISTORY_PREVIEW__: process.env.KEEWEBX_BACKUP_HISTORY_PREVIEW === '1' || !!historyPreview,
                 __KW_BACKUP_HISTORY_PREVIEW_UNTIL__: JSON.stringify(historyPreviewUntil),
                 __KW_THEME_PACK_IMPORT__: process.env.KEEWEBX_THEME_PACK_IMPORT === '1',
@@ -139,7 +140,7 @@ module.exports = (env, argv) => {
             ...['index.html', 'next.html', 'classic.html', 'classic/index.html'].map(filename => new HtmlWebpackPlugin({
                 template: path.join(rootDir, 'src/next.html'),
                 templateParameters: {
-                    offlineEnabled,
+                    offlineEnabled, browserConnections,
                     localHtmlPolicy: fs.readFileSync(path.join(vaultDir, 'resources/local-html-policy.js'), 'utf8'),
                     manifest: filename === 'next.html' ? 'manifest-new.json' : 'manifest.json',
                     nested: filename === 'classic/index.html'

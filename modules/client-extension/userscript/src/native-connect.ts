@@ -7,7 +7,7 @@ import { sign } from 'tweetnacl';
 import { fromBase64, toBase64, utf8Bytes } from '../../src/background/utils';
 import { AppBridge, appReceiptsSupported } from './app-bridge';
 import { identity } from './identity';
-import { fromThisWindow, isId, object, SESSION_TTL, uuid } from './native-rpc';
+import { fromThisWindow, isId, object, SESSION_TTL, uuid } from './message-utils';
 import { SiteLink, SETUP_MARK } from './site-link';
 import { ConnectMailbox, mailboxRequest, mailboxRelease } from './connect-mailbox';
 import { MailboxRecovery, sameRecoveryRoute, type RecoveryAttempt } from './mailbox-recovery';

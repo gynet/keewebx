@@ -1,4 +1,4 @@
-import { fromThisWindow } from './native-rpc';
+import { fromThisWindow } from './message-utils';
 
 const MARK = 'keewebx-connect-observer-v1';
 const ATTRIBUTE = 'data-kwx-connect-local-log';

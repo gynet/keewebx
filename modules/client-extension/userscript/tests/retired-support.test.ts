@@ -17,3 +17,14 @@ test('the App connector and handoff worker have no support event hooks', () => {
         expect(source).not.toContain('recordConnectDiagnostic');
     }
 });
+
+test('the reviewable installer excludes unused extension commands and the legacy window broker', () => {
+    const installer = readFileSync(new URL('../keewebx-connect.user.js', import.meta.url), 'utf8');
+    expect(installer).toContain('src/app-authorization.ts');
+    expect(installer).toContain('class ConnectProtocol');
+    expect(installer).toContain('function startAppAuthorization(');
+    for (const name of ['class AppBroker', 'async getDatabaseHash(', 'async generatePassword(',
+        'async getLogins(', 'async lockDatabase(', 'async getTotp(', 'async getAnyField(']) {
+        expect(installer).not.toContain(name);
+    }
+});

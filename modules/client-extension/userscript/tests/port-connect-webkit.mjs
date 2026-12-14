@@ -48,6 +48,8 @@ const ACCOUNTS = [
     { title: 'Unrelated fixture account', url: 'https://wrong.example.com/', user: 'unrelated-fixture-user', password: 'Disposable-unrelated-password!' }
 ];
 const PORT_MARK = 'keewebx-connect-port-v1';
+const FLOATING_HOST = 'keewebx-userscript-connect';
+const SETTINGS_HOST = 'keewebx-connect-userscript-settings';
 // Extra entries belong only to the late preference cases, never the stress origins.
 const CHOICE_ACCOUNTS = [
     { title: 'Choice fixture one', url: CHOICE_ORIGIN + '/', user: 'choice-one-user', password: 'Disposable-choice-one-password!' },
@@ -83,6 +85,7 @@ const report = { browser: 'webkit', headless: true, nativeIOSVerified: false, re
 const values = new Map(), helpers = new Map(), sockets = new Set(), requests = new Map();
 const websiteOperations = [], currentOperations = new WeakMap();
 let browser, context, server, app, first, second, appOrigin, appURL, routeKey, approved, originalApp;
+let inlineApp = false;
 let appNavigations = 0;
 let expectedAppNavigations = 1, expectedConsentCount = 1;
 let preferenceHelperCount = 0;
@@ -93,9 +96,12 @@ async function utility(page, expression) {
     return world.evaluateExpression(expression, { isFunction: false });
 }
 const snapshot = page => utility(page, '__kwxWebKit.snapshot()');
+const hostId = page => page === app && inlineApp ? SETTINGS_HOST : FLOATING_HOST;
+// Settings are unmounted on Back. Look up the current closed root on every read and click.
+const root = page => `__kwxWebKit.roots.get(document.getElementById('${hostId(page)}'))`;
 const shadow = (page, selector, property = 'textContent') => utility(page,
-    `__kwxWebKit.roots.get(document.getElementById('keewebx-userscript-connect'))?.querySelector(${JSON.stringify(selector)})?.[${JSON.stringify(property)}] ?? null`);
-const status = page => shadow(page, '[role="status"]');
+    `${root(page)}?.querySelector(${JSON.stringify(selector)})?.[${JSON.stringify(property)}] ?? null`);
+const status = page => shadow(page, page === app && inlineApp ? 'p[role="status"], p[role="alert"]' : '[role="status"]');
 // Count logical App requests, not handler executions; retries remain in windowRequests.
 const fieldReads = () => app.evaluate(() => globalThis.__kwxFixture.logicalRequests['kwx-get-entry-fields'] || 0);
 const entryReads = () => app.evaluate(() => globalThis.__kwxFixture.logicalRequests['kwx-get-entries'] || 0);
@@ -119,32 +125,81 @@ async function action(page, name) {
                 .map(item => ({ port: item.port, connection: item.data.connectionId })), checked: false };
         currentOperations.set(page, operation); websiteOperations.push(operation);
     }
+    await clickShadow(page, `[data-action="${name}"]`);
+}
+async function clickShadow(page, selector) {
     const point = await utility(page, `(() => {
-        const button = __kwxWebKit.roots.get(document.getElementById('keewebx-userscript-connect'))?.querySelector('[data-action="${name}"]');
-        if (!button || button.disabled) throw new Error('Control missing or disabled: ${name}');
-        button.scrollIntoView({block:'nearest'});
-        const box = button.getBoundingClientRect();
-        if (!box.width || !box.height) throw new Error('Control hidden: ${name}');
+        const selector = ${JSON.stringify(selector)};
+        const target = ${root(page)}?.querySelector(selector);
+        if (!target || target.disabled) throw new Error('Control missing or disabled: ' + selector);
+        target.scrollIntoView({block:'${page === app && inlineApp ? 'center' : 'nearest'}'});
+        const box = target.getBoundingClientRect();
+        if (!box.width || !box.height) throw new Error('Control hidden: ' + selector);
         return {x:box.x+box.width/2,y:box.y+box.height/2};
     })()`);
     await page.mouse.click(point.x, point.y);
 }
+async function checkClosedRoot(page) {
+    const id = hostId(page);
+    await expect(page.locator('#' + id)).toBeAttached({ timeout: 15000 });
+    await expect.poll(() => utility(page, `${root(page)}?.mode`), { timeout: 15000 }).toBe('closed');
+    expect(await page.evaluate(id => [typeof globalThis.__kwxWebKit, document.getElementById(id).shadowRoot], id)).toEqual(['undefined', null]);
+}
 async function ready(page, { loginFields = true } = {}) {
-    await expect(page.locator('#keewebx-userscript-connect')).toBeAttached({ timeout: 15000 });
+    if (page === app) {
+        inlineApp = await page.locator('meta[name="keewebx-connect-settings"][content="inline-v1"]').count() > 0;
+        report.appSettings = inlineApp ? 'inline-v1' : 'floating';
+        if (inlineApp) {
+            await expect.poll(() => utility(page, '!!globalThis.__kwxWebKit'), { timeout: 15000 }).toBe(true);
+            await expect(page.locator('#' + FLOATING_HOST)).toHaveCount(0);
+            return;
+        }
+    }
+    await checkClosedRoot(page);
     expect(await shadow(page, '[data-role="version"]')).toBe('Connect ' + VERSION);
-    expect(await utility(page, "__kwxWebKit.roots.get(document.getElementById('keewebx-userscript-connect')).mode")).toBe('closed');
-    expect(await page.evaluate(() => [typeof globalThis.__kwxWebKit, document.getElementById('keewebx-userscript-connect').shadowRoot])).toEqual(['undefined', null]);
     if (page !== app) {
         await expect.poll(() => shadow(page, '[data-action="lookup"]', 'disabled')).toBe(false);
         await expect.poll(() => shadow(page, '[data-action="probe"]', 'disabled')).toBe(false);
         await expect.poll(() => shadow(page, '[data-action="toggle"]', 'hidden')).toBe(!loginFields);
     }
 }
+async function openAppSettings() {
+    await app.bringToFront();
+    if (!inlineApp) {
+        if (await shadow(app, 'section', 'hidden')) await action(app, 'toggle');
+        return;
+    }
+    await app.getByRole('button', { name: 'Extensions', exact: true }).click();
+    await app.getByRole('button', { name: 'KeeWebX Connect', exact: true }).click();
+    await checkClosedRoot(app);
+    await expect(app.locator('#' + FLOATING_HOST)).toHaveCount(0);
+    expect(await shadow(app, 'small')).toContain('Connect ' + VERSION);
+    expect(await shadow(app, '[data-action="authorize"]', 'tagName')).toBe('BUTTON');
+    expect(await shadow(app, '[data-action="revoke"]', 'tagName')).toBe('BUTTON');
+    expect(await shadow(app, '[data-action="toggle"], [data-action="config-tab"], [data-action="close"]', 'tagName')).toBeNull();
+    expect(await shadow(app, '.kwx-connect__local-log', 'tagName')).toBe('DETAILS');
+}
+async function closeAppSettings() {
+    if (!inlineApp) {
+        await action(app, 'close');
+        expect(await shadow(app, 'section', 'hidden')).toBe(true);
+        return;
+    }
+    await app.getByRole('button', { name: 'Back to vault', exact: true }).click();
+    await expect(app.locator('#' + SETTINGS_HOST)).toHaveCount(0);
+    await expect(app.locator('.entry-row').first()).toBeVisible();
+}
+async function checkRestoredAuthorization() {
+    if (inlineApp) await openAppSettings();
+    await expect.poll(() => status(app), { timeout: 15000 }).toContain('Authorized');
+    if (inlineApp) await closeAppSettings();
+}
 async function sameApp() {
     expect(await app.evaluate(() => ({ href: location.href, timeOrigin: performance.timeOrigin }))).toEqual(originalApp);
     expect(appNavigations).toBe(expectedAppNavigations);
     expect(context.pages().filter(page => page !== upgradePage && page.url().startsWith(appOrigin) && !isHelper(page.url()))).toEqual([app]);
     await expect(app.locator('.vault')).toBeVisible();
+    if (inlineApp) await expect(app.locator('#' + FLOATING_HOST)).toHaveCount(0);
     await expect(consent()).toHaveCount(0);
     expect(await app.evaluate(() => __kwxFixture.consentCount)).toBe(expectedConsentCount);
     expect(values.get(routeKey)).toEqual(approved);
@@ -162,8 +217,9 @@ async function restoreSavedApp(previousRoute) {
     if (await fallback.isVisible()) await fallback.click();
     await app.locator('#password').fill(PASSWORD); await app.locator('#unlock').click();
     await expect(app.locator('.entry-row').first()).toBeVisible();
-    await expect.poll(() => status(app), { timeout: 15000 }).toContain('Authorized');
-    await expect.poll(() => values.get(routeKey)?.host).not.toBe(previousRoute.host);
+    // Opening settings triggers a refresh, so verify automatic restoration first.
+    await expect.poll(() => values.get(routeKey)?.host ?? previousRoute.host, { timeout: 15000 }).not.toBe(previousRoute.host);
+    await checkRestoredAuthorization();
     approved = structuredClone(values.get(routeKey));
     expect(approved.publicKey).toBe(previousRoute.publicKey);
     expect(approved).toMatchObject({ endpoint: appURL, messagePort: 1, readyProof: 1, wireReceipt: 1 });
@@ -823,32 +879,21 @@ async function operationClosed(page, port) {
     if (operation?.connection === port.connection) operation.closed = true;
 }
 async function appConnectionState() {
-    await app.bringToFront();
-    if (await shadow(app, 'section', 'hidden')) await action(app, 'toggle');
-    const click = async selector => {
-        const point = await utility(app, `(() => {
-            const target = __kwxWebKit.roots.get(document.getElementById('keewebx-userscript-connect')).querySelector(${JSON.stringify(selector)});
-            if (!target) throw new Error('Local log control is missing');
-            target.scrollIntoView({block:'nearest'});
-            const box = target.getBoundingClientRect();
-            if (!box.width || !box.height) throw new Error('Local log control is hidden');
-            return {x:box.x+box.width/2,y:box.y+box.height/2};
-        })()`);
-        await app.mouse.click(point.x, point.y);
-    };
-    if (!await shadow(app, '.kwx-connect__local-log', 'open')) await click('.kwx-connect__local-log summary');
+    await openAppSettings();
+    if (!await shadow(app, '.kwx-connect__local-log', 'open')) await clickShadow(app, '.kwx-connect__local-log summary');
     if (!await shadow(app, '.kwx-connect__local-log input', 'checked')) {
-        await click('.kwx-connect__local-log input');
+        await clickShadow(app, '.kwx-connect__local-log input');
         await expect.poll(() => shadow(app, '.kwx-connect__local-log input', 'checked')).toBe(true);
     }
     const previous = await shadow(app, '.kwx-connect__log-text', 'value');
     await expect(async () => {
-        await click('.kwx-connect__local-log button');
+        await clickShadow(app, '.kwx-connect__local-log button');
         const current = await shadow(app, '.kwx-connect__log-text', 'value') ?? '';
         expect(current).toContain('Current state ');
         expect(current).not.toBe(previous);
     }).toPass({ timeout: 10000, intervals: [150, 300, 600] });
     const text = await shadow(app, '.kwx-connect__log-text', 'value');
+    if (inlineApp) await closeAppSettings();
     return JSON.parse(text.split('\n').find(line => line.startsWith('Current state ')).slice('Current state '.length));
 }
 async function completedOperationCleanup() {
@@ -1183,8 +1228,9 @@ function adapter(marker, appOrigin, blockHelperClose, allowMailbox) {
             if (control) state.actions.push({ action: control.dataset.action, trusted: event.isTrusted });
         }, true);
         new MutationObserver(() => {
-            if (this.id !== 'keewebx-userscript-connect') return;
-            const text = root.querySelector('[role="status"]')?.textContent;
+            const inline = this.id === 'keewebx-connect-userscript-settings';
+            if (!inline && this.id !== 'keewebx-userscript-connect') return;
+            const text = root.querySelector(inline ? 'p[role="status"], p[role="alert"]' : '[role="status"]')?.textContent;
             if (text && state.statuses.at(-1) !== text) state.statuses.push(text);
         }).observe(root, { childList: true, characterData: true, subtree: true });
         return root;
@@ -1429,10 +1475,13 @@ try {
         if (await fallback.isVisible()) await fallback.click();
         await app.locator('#password').fill(PASSWORD); await app.locator('#unlock').click();
         await expect(app.locator('.entry-row').first()).toBeVisible();
-        await action(app, 'toggle'); await action(app, 'authorize'); await expect(consent()).toBeVisible();
+        await openAppSettings();
+        await action(app, 'authorize'); await expect(consent()).toBeVisible();
+        expect((await snapshot(app)).actions).toContainEqual({ action: 'authorize', trusted: true });
         await consent().getByRole('checkbox', { name: 'Allow listing and searching entries', exact: true }).check();
         await consent().getByRole('button', { name: 'Allow', exact: true }).click();
         await expect.poll(() => status(app), { timeout: 15000 }).toContain('Authorized');
+        if (inlineApp) await closeAppSettings();
         approved = structuredClone(values.get(routeKey)); expect(approved.messagePort).toBe(1); expect(approved.endpoint).toBe(appURL);
         expect(approved.readyProof).toBe(1);
         expect(approved.wireReceipt).toBe(1);
@@ -1462,21 +1511,23 @@ try {
         expect(report.errors).toEqual([]); report.passed = true; report.focus = 'operation-lifecycle'; break acceptance;
     }
     await step('closing repeated App authorization restores the saved grant without another consent prompt', async () => {
-        await app.bringToFront();
+        await openAppSettings();
+        const before = (await windowTraffic()).logicalRequests['kwx-features'];
         await app.evaluate(() => { __kwxFixture.holdAction = 'kwx-features'; });
         try {
             await action(app, 'authorize');
             await expect.poll(() => app.evaluate(() => __kwxFixture.heldResponses.length)).toBeGreaterThan(0);
-            await action(app, 'close');
-            expect(await shadow(app, 'section', 'hidden')).toBe(true);
+            await closeAppSettings();
             expect(await app.evaluate(() => __kwxFixture.releaseResponses())).toBeGreaterThan(0);
             await expect.poll(() => values.get(routeKey)?.authorizationRevision,
                 { timeout: 10000 }).toBeGreaterThan(approved.authorizationRevision);
             const recovered = structuredClone(values.get(routeKey));
             expect(recovered.host).toBe(approved.host);
             expect(recovered.publicKey).toBe(approved.publicKey);
+            // The canceled request and silent restoration must be distinct, even if the late reply arrives.
+            expect((await windowTraffic()).logicalRequests['kwx-features']).toBeGreaterThanOrEqual(before + 2);
             approved = recovered;
-            await expect.poll(() => status(app)).toContain('Authorized');
+            await checkRestoredAuthorization();
             await sameApp();
         } finally { await app.evaluate(() => __kwxFixture.releaseResponses()); }
     });

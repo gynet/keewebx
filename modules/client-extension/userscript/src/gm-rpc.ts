@@ -3,7 +3,7 @@ import { fromBase64, toBase64, utf8Bytes } from '../../src/background/utils';
 import { AppBridge } from './app-bridge';
 import { identity } from './identity';
 import { watchManagerStorage } from './manager-events';
-import { isId, object, SESSION_TTL, uuid } from './native-rpc';
+import { isId, object, SESSION_TTL, uuid } from './message-utils';
 
 declare const GM: {
     getValue(key: string): Promise<any>;
