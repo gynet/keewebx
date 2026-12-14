@@ -100,6 +100,25 @@ for (const viewport of [{ width: 320, height: 568 }, { width: 390, height: 844 }
     });
 }
 
+test('320px toolbar fits two-line search options and template labels', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.goto('/next.html'); await unlock(page);
+    const controls = page.locator('.entry-list-controls');
+    const targets = [
+        controls.locator('.search-options > summary'),
+        controls.getByRole('button', { name: 'Entry templates…', exact: true })
+    ];
+    // Force the same word breaks as a wide fallback font without depending on installed fonts.
+    for (const target of targets) {
+        await target.evaluate(element => { element.style.wordSpacing = '5em'; });
+    }
+    expect((await controls.boundingBox())!.height).toBeLessThanOrEqual(116);
+    for (const target of targets) {
+        expect((await target.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+        expect(await target.evaluate(el => el.scrollHeight <= el.clientHeight && el.scrollWidth <= el.clientWidth)).toBe(true);
+    }
+});
+
 test('multiple vaults expose scope and retain visible rows on the shortest phone', async ({ page }, info) => {
     await page.setViewportSize({ width: 320, height: 568 });
     await page.goto('/next.html'); await unlock(page);

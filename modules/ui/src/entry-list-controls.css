@@ -40,6 +40,9 @@
     .entry-list-controls .search input { font-size: max(16px, 1em); }
     .entry-list-controls .search input::placeholder { color: var(--kx-muted); opacity: 1; }
     .entry-list-controls .search svg { width: 18px; height: 18px; }
+    /* Allow two lines in wider system fonts while keeping the 44px minimum targets. */
+    .entry-list-controls .search-options > summary,
+    .entry-list-controls__secondary > .entry-list__create { padding-block: 4px; }
     .entry-list-controls__secondary > .entry-list__create { font-size: 13px; }
     .entry-list-controls .search-options summary {
         display: flex;
