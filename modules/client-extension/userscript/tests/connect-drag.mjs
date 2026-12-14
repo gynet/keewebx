@@ -151,7 +151,10 @@ try {
                 near(rect.x, 90); near(rect.y, 100);
                 assert.equal(await isOpen(page), false);
                 assert.equal(await page.evaluate(() => window.opens), opens);
-                assert.deepEqual(await page.evaluate(key => JSON.parse(localStorage.getItem(key)), positionKey), {x:90,y:100});
+                // WebKit can start a drag on a fractional pixel. Check the exact
+                // position rendered above, including that no other data is saved.
+                const saved = await page.evaluate(key => JSON.parse(localStorage.getItem(key)), positionKey);
+                assert.deepEqual(saved, { x: rect.x, y: rect.y });
                 await page.reload();
                 await page.waitForFunction(() => window.ready);
                 await settle(page);
