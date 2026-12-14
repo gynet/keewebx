@@ -250,7 +250,8 @@ test.describe('Sync and draft data safety', () => {
             await page.clock.fastForward(61_000);
             // This marker confirms the changed encrypted revision reached the live model.
             await expect(page.locator('.entry-row[data-entry="Remote revision received"]')).toHaveCount(1, { timeout });
-            await synced(page);
+            // Sync finished, but the local draft has never been committed.
+            await expect(page.locator('#sync-state')).toHaveText('Unsaved draft', { timeout });
             const beforeRejectedSave = Buffer.from(dav.remote());
             await expect(editor).toBeVisible();
             const save = editor.getByRole('button', { name: isSettings ? 'Save database settings' : 'Save', exact: true });

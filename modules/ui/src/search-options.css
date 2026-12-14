@@ -6,6 +6,10 @@
 .search-options__body .input { width: 100%; min-width: 0; }
 .vault-commands { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 14px 6px; }
 .command-status { position: fixed; bottom: 72px; left: 12px; max-width: calc(100vw - 24px); padding: 10px; border: 1px solid var(--kx-line); border-radius: 8px; background: var(--kx-bg); z-index: 40; }
+/* Keep save feedback and its dismiss button clear of desktop vault menus. */
+@media (min-width: 761px) {
+    .command-status { left: auto; right: 12px; }
+}
 @media (max-width: 760px) {
     .search-options__body { max-height: min(430px, max(80px, calc(100dvh - 500px))); }
 }

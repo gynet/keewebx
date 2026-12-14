@@ -278,7 +278,7 @@ test.describe('New entry history', () => {
         await history(page).getByRole('button', { name: 'Confirm delete', exact: true }).click();
         await expect(editor(page).getByLabel('Title', { exact: true })).toHaveValue('Keep this draft until confirmed restore');
         await expect(editor(page).getByLabel('Password', { exact: true })).toHaveValue('current history secret');
-        await expect(page.locator('#sync-state')).toHaveText('Up to date', { timeout });
+        await expect(page.locator('#sync-state')).toHaveText('Unsaved draft', { timeout });
         await showHistory(page);
         await version(page, 0);
         await page.screenshot({ path: test.info().outputPath('history-version.png'), fullPage: true });

@@ -35,7 +35,7 @@ test('shared advanced settings persist on creation and editing, while cancel lea
     await page.getByLabel('Enable trash', { exact: true }).uncheck();
     // A periodic/focus save may run while the settings draft is being edited.
     // This case tests applying an idle draft; concurrent-save denial is covered separately.
-    await expect(page.locator('#sync-state')).toHaveText('Up to date', { timeout: 30_000 });
+    await expect(page.locator('#sync-state')).toHaveText('Unsaved draft', { timeout: 30_000 });
     await page.getByRole('button', { name: 'Save database settings', exact: true }).click();
     const status = page.getByRole('status');
     const saved = 'Saved in browser storage. Download KDBX to update your external copy.';
@@ -47,10 +47,11 @@ test('shared advanced settings persist on creation and editing, while cancel lea
         await expect(page.getByLabel('Vault name', { exact: true })).toHaveValue('Renamed vault');
         await expect(page.getByLabel('Default user', { exact: true })).toHaveValue('  saved-user  ');
         await expect(page.getByLabel('Enable trash', { exact: true })).not.toBeChecked();
-        await expect(page.locator('#sync-state')).toHaveText('Up to date', { timeout: 30000 });
+        await expect(page.locator('#sync-state')).toHaveText('Unsaved draft', { timeout: 30000 });
         await page.getByRole('button', { name: 'Save database settings', exact: true }).click();
     }
     await expect(status).toHaveText(saved);
+    await expect(page.locator('#sync-state')).toHaveText('Up to date', { timeout: 30_000 });
     await page.click('#settings-back');
     await page.click('#lock');
     await expect(page.locator('#password')).toBeVisible();
