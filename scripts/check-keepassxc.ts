@@ -23,10 +23,12 @@ try {
     CryptoEngine.setArgon2Impl(argon2);
     for (const { name, password, key } of cases) {
         const keyFile = key && join(fixtures, key);
-        const credentials = new Credentials(ProtectedValue.fromString(password),
-            keyFile ? await Bun.file(keyFile).arrayBuffer() : undefined);
+        const credentials = async () => new Credentials(
+            ProtectedValue.fromString(password),
+            keyFile ? await Bun.file(keyFile).arrayBuffer() : undefined
+        );
         const bytes = await Bun.file(join(fixtures, name + '.kdbx')).arrayBuffer();
-        const db = await Kdbx.load(bytes, credentials);
+        const db = await Kdbx.load(bytes, await credentials());
         const root = db.getDefaultGroup();
         const entry = root.allEntries().next().value ?? db.createEntry(root);
         entry.pushHistory();
@@ -60,11 +62,25 @@ try {
         const target = join(dir, 'edited.kdbx');
         await Bun.write(target, await db.save());
         if (legacyArgon2) assert.equal(db.header.kdfParameters!.get('V'), 0x13);
-        const listing = execFileSync(cli, ['ls', '-q', '-R', ...(keyFile ? ['-k', keyFile] : []), target], {
-            input: password + '\n', encoding: 'utf8', timeout: 30_000
-        });
-        assert(listing.includes('Edited by KeeWebX'), name);
-        assert(listing.includes('New nested entry'), name);
+        const readListing = () => execFileSync(cli, [
+            'ls', '-q', '-R', ...(keyFile ? ['-k', keyFile] : []), target
+        ], { input: password + '\n', encoding: 'utf8', timeout: 30_000 });
+        const first = readListing();
+        assert(first.includes('Edited by KeeWebX'), name);
+        assert(first.includes('New nested entry'), name);
+
+        // Reopen from disk with fresh credentials and overwrite the same path.
+        // A stale but otherwise valid file must not count as a successful write.
+        const reopened = await Kdbx.load(await Bun.file(target).arrayBuffer(), await credentials());
+        const edited = reopened.getGroup(group.uuid)!.entries[0];
+        edited.pushHistory();
+        edited.fields.set('Title', 'Second revision');
+        edited.times.update();
+        await Bun.write(target, await reopened.save());
+        const second = readListing();
+        assert(second.includes('Edited by KeeWebX'), name);
+        assert(second.includes('Second revision'), name);
+        assert(!second.includes('New nested entry'), name);
         console.log('KeePassXC verified', name);
     }
 } finally {

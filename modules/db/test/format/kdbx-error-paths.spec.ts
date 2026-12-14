@@ -56,9 +56,7 @@ describe('KDBX error paths', () => {
                 throw new Error('Should have thrown');
             } catch (e) {
                 expect(e).toBeInstanceOf(kdbxweb.KdbxError);
-                expect((e as kdbxweb.KdbxError).code).toBe(
-                    kdbxweb.Consts.ErrorCodes.InvalidKey
-                );
+                expect((e as kdbxweb.KdbxError).code).toBe(kdbxweb.Consts.ErrorCodes.InvalidKey);
             }
         });
 
@@ -74,24 +72,18 @@ describe('KDBX error paths', () => {
                 throw new Error('Should have thrown');
             } catch (e) {
                 expect(e).toBeInstanceOf(kdbxweb.KdbxError);
-                expect((e as kdbxweb.KdbxError).code).toBe(
-                    kdbxweb.Consts.ErrorCodes.InvalidKey
-                );
+                expect((e as kdbxweb.KdbxError).code).toBe(kdbxweb.Consts.ErrorCodes.InvalidKey);
             }
         });
 
         test('rejects with InvalidKey for password-only when keyfile is needed', async () => {
-            const cred = new kdbxweb.Credentials(
-                kdbxweb.ProtectedValue.fromString('demo')
-            );
+            const cred = new kdbxweb.Credentials(kdbxweb.ProtectedValue.fromString('demo'));
             try {
                 await kdbxweb.Kdbx.load(validFile(), cred);
                 throw new Error('Should have thrown');
             } catch (e) {
                 expect(e).toBeInstanceOf(kdbxweb.KdbxError);
-                expect((e as kdbxweb.KdbxError).code).toBe(
-                    kdbxweb.Consts.ErrorCodes.InvalidKey
-                );
+                expect((e as kdbxweb.KdbxError).code).toBe(kdbxweb.Consts.ErrorCodes.InvalidKey);
             }
         });
     });
@@ -101,47 +93,39 @@ describe('KDBX error paths', () => {
     // ---------------------------------------------------------------
 
     describe('corrupted file', () => {
-        test('rejects file with flipped bit in header', async () => {
-            const data = new Uint8Array(validFile());
-            const corrupted = new Uint8Array(data.length);
-            corrupted.set(data);
-            // Flip a bit in the header hash area (after the header fields)
-            corrupted[254] ^= 0xff;
+        const stream = new kdbxweb.BinaryStream(validFile());
+        const ctx = new kdbxweb.KdbxContext({ kdbx: new kdbxweb.Kdbx() });
+        kdbxweb.KdbxHeader.read(stream, ctx);
+        // KDBX 4 stores SHA-256 and HMAC-SHA-256 immediately after the header.
+        // Each block then starts with a 32-byte MAC and a uint32 payload length.
+        const checksum = stream.pos;
+        const headerMac = checksum + 32;
+        const firstBlock = headerMac + 32;
+        const blockPrefix = 32 + 4;
+        const { FileCorrupt, InvalidKey } = kdbxweb.Consts.ErrorCodes;
 
-            try {
-                await kdbxweb.Kdbx.load(corrupted.buffer, validCred());
-                throw new Error('Should have thrown');
-            } catch (e) {
-                expect(e).toBeInstanceOf(kdbxweb.KdbxError);
-                // Could be FileCorrupt (header hash mismatch) or InvalidKey (HMAC mismatch)
-                const code = (e as kdbxweb.KdbxError).code;
-                expect(
-                    code === kdbxweb.Consts.ErrorCodes.FileCorrupt ||
-                        code === kdbxweb.Consts.ErrorCodes.InvalidKey
-                ).toBe(true);
-            }
-        });
+        for (const [field, offset, code] of [
+            ['header checksum', checksum, FileCorrupt],
+            ['header HMAC', headerMac, InvalidKey],
+            ['first block HMAC', firstBlock, FileCorrupt],
+            ['encrypted payload', firstBlock + blockPrefix, FileCorrupt],
+            ['end marker HMAC', -blockPrefix, FileCorrupt]
+        ] as const) {
+            test('rejects a flipped bit in the ' + field, async () => {
+                const data = validFile();
+                const fieldBytes = new Uint8Array(data).subarray(offset);
+                fieldBytes[0] ^= 1;
+                await expect(kdbxweb.Kdbx.load(data, validCred())).rejects.toMatchObject({
+                    code
+                });
+            });
+        }
 
-        test('rejects file with flipped byte in encrypted payload', async () => {
-            const data = new Uint8Array(validFile());
-            const corrupted = new Uint8Array(data.length);
-            corrupted.set(data);
-            // Corrupt the encrypted payload area (well past the header)
-            const corruptOffset = Math.min(data.length - 1, 500);
-            corrupted[corruptOffset] ^= 0xff;
-
-            try {
-                await kdbxweb.Kdbx.load(corrupted.buffer, validCred());
-                throw new Error('Should have thrown');
-            } catch (e) {
-                expect(e).toBeInstanceOf(kdbxweb.KdbxError);
-                // Payload corruption typically triggers InvalidKey or FileCorrupt
-                const code = (e as kdbxweb.KdbxError).code;
-                expect(
-                    code === kdbxweb.Consts.ErrorCodes.FileCorrupt ||
-                        code === kdbxweb.Consts.ErrorCodes.InvalidKey
-                ).toBe(true);
-            }
+        test('rejects a missing authenticated end marker', async () => {
+            const data = validFile().slice(0, -blockPrefix);
+            await expect(kdbxweb.Kdbx.load(data, validCred())).rejects.toMatchObject({
+                code: FileCorrupt
+            });
         });
 
         test('rejects file with overwritten signature', async () => {
@@ -157,9 +141,7 @@ describe('KDBX error paths', () => {
                 throw new Error('Should have thrown');
             } catch (e) {
                 expect(e).toBeInstanceOf(kdbxweb.KdbxError);
-                expect((e as kdbxweb.KdbxError).code).toBe(
-                    kdbxweb.Consts.ErrorCodes.BadSignature
-                );
+                expect((e as kdbxweb.KdbxError).code).toBe(kdbxweb.Consts.ErrorCodes.BadSignature);
             }
         });
     });
@@ -237,9 +219,7 @@ describe('KDBX error paths', () => {
             } catch (e) {
                 expect(e).toBeInstanceOf(kdbxweb.KdbxError);
                 // Empty file triggers FileCorrupt (not enough data for signatures)
-                expect((e as kdbxweb.KdbxError).code).toBe(
-                    kdbxweb.Consts.ErrorCodes.FileCorrupt
-                );
+                expect((e as kdbxweb.KdbxError).code).toBe(kdbxweb.Consts.ErrorCodes.FileCorrupt);
             }
         });
 
@@ -249,9 +229,7 @@ describe('KDBX error paths', () => {
                 throw new Error('Should have thrown');
             } catch (e) {
                 expect(e).toBeInstanceOf(kdbxweb.KdbxError);
-                expect((e as kdbxweb.KdbxError).code).toBe(
-                    kdbxweb.Consts.ErrorCodes.FileCorrupt
-                );
+                expect((e as kdbxweb.KdbxError).code).toBe(kdbxweb.Consts.ErrorCodes.FileCorrupt);
             }
         });
 
@@ -261,9 +239,7 @@ describe('KDBX error paths', () => {
                 throw new Error('Should have thrown');
             } catch (e) {
                 expect(e).toBeInstanceOf(kdbxweb.KdbxError);
-                expect((e as kdbxweb.KdbxError).code).toBe(
-                    kdbxweb.Consts.ErrorCodes.FileCorrupt
-                );
+                expect((e as kdbxweb.KdbxError).code).toBe(kdbxweb.Consts.ErrorCodes.FileCorrupt);
             }
         });
     });
@@ -274,50 +250,35 @@ describe('KDBX error paths', () => {
 
     describe('malformed XML', () => {
         test('rejects completely malformed XML', async () => {
-            const cred = new kdbxweb.Credentials(
-                kdbxweb.ProtectedValue.fromString('')
-            );
+            const cred = new kdbxweb.Credentials(kdbxweb.ProtectedValue.fromString(''));
             try {
                 await kdbxweb.Kdbx.loadXml('this is not xml at all', cred);
                 throw new Error('Should have thrown');
             } catch (e) {
                 expect(e).toBeInstanceOf(kdbxweb.KdbxError);
-                expect((e as kdbxweb.KdbxError).code).toBe(
-                    kdbxweb.Consts.ErrorCodes.FileCorrupt
-                );
+                expect((e as kdbxweb.KdbxError).code).toBe(kdbxweb.Consts.ErrorCodes.FileCorrupt);
             }
         });
 
         test('rejects XML with missing KeePassFile root', async () => {
-            const cred = new kdbxweb.Credentials(
-                kdbxweb.ProtectedValue.fromString('')
-            );
+            const cred = new kdbxweb.Credentials(kdbxweb.ProtectedValue.fromString(''));
             try {
-                await kdbxweb.Kdbx.loadXml(
-                    '<?xml version="1.0"?><NotKeePass></NotKeePass>',
-                    cred
-                );
+                await kdbxweb.Kdbx.loadXml('<?xml version="1.0"?><NotKeePass></NotKeePass>', cred);
                 throw new Error('Should have thrown');
             } catch (e) {
                 expect(e).toBeInstanceOf(kdbxweb.KdbxError);
-                expect((e as kdbxweb.KdbxError).code).toBe(
-                    kdbxweb.Consts.ErrorCodes.FileCorrupt
-                );
+                expect((e as kdbxweb.KdbxError).code).toBe(kdbxweb.Consts.ErrorCodes.FileCorrupt);
             }
         });
 
         test('rejects empty string as XML', async () => {
-            const cred = new kdbxweb.Credentials(
-                kdbxweb.ProtectedValue.fromString('')
-            );
+            const cred = new kdbxweb.Credentials(kdbxweb.ProtectedValue.fromString(''));
             try {
                 await kdbxweb.Kdbx.loadXml('', cred);
                 throw new Error('Should have thrown');
             } catch (e) {
                 expect(e).toBeInstanceOf(kdbxweb.KdbxError);
-                expect((e as kdbxweb.KdbxError).code).toBe(
-                    kdbxweb.Consts.ErrorCodes.FileCorrupt
-                );
+                expect((e as kdbxweb.KdbxError).code).toBe(kdbxweb.Consts.ErrorCodes.FileCorrupt);
             }
         });
     });
@@ -338,9 +299,7 @@ describe('KDBX error paths', () => {
                 throw new Error('Should have thrown');
             } catch (e) {
                 expect(e).toBeInstanceOf(kdbxweb.KdbxError);
-                expect((e as kdbxweb.KdbxError).code).toBe(
-                    kdbxweb.Consts.ErrorCodes.BadSignature
-                );
+                expect((e as kdbxweb.KdbxError).code).toBe(kdbxweb.Consts.ErrorCodes.BadSignature);
             }
         });
 
@@ -352,9 +311,7 @@ describe('KDBX error paths', () => {
                 throw new Error('Should have thrown');
             } catch (e) {
                 expect(e).toBeInstanceOf(kdbxweb.KdbxError);
-                expect((e as kdbxweb.KdbxError).code).toBe(
-                    kdbxweb.Consts.ErrorCodes.BadSignature
-                );
+                expect((e as kdbxweb.KdbxError).code).toBe(kdbxweb.Consts.ErrorCodes.BadSignature);
             }
         });
 
@@ -370,9 +327,7 @@ describe('KDBX error paths', () => {
                 throw new Error('Should have thrown');
             } catch (e) {
                 expect(e).toBeInstanceOf(kdbxweb.KdbxError);
-                expect((e as kdbxweb.KdbxError).code).toBe(
-                    kdbxweb.Consts.ErrorCodes.BadSignature
-                );
+                expect((e as kdbxweb.KdbxError).code).toBe(kdbxweb.Consts.ErrorCodes.BadSignature);
             }
         });
     });
@@ -409,9 +364,7 @@ describe('KDBX error paths', () => {
                 throw new Error('Should have thrown');
             } catch (e) {
                 expect(e).toBeInstanceOf(kdbxweb.KdbxError);
-                expect((e as kdbxweb.KdbxError).code).toBe(
-                    kdbxweb.Consts.ErrorCodes.InvalidArg
-                );
+                expect((e as kdbxweb.KdbxError).code).toBe(kdbxweb.Consts.ErrorCodes.InvalidArg);
             }
         });
 
@@ -422,9 +375,7 @@ describe('KDBX error paths', () => {
                 throw new Error('Should have thrown');
             } catch (e) {
                 expect(e).toBeInstanceOf(kdbxweb.KdbxError);
-                expect((e as kdbxweb.KdbxError).code).toBe(
-                    kdbxweb.Consts.ErrorCodes.InvalidArg
-                );
+                expect((e as kdbxweb.KdbxError).code).toBe(kdbxweb.Consts.ErrorCodes.InvalidArg);
             }
         });
 
@@ -435,9 +386,7 @@ describe('KDBX error paths', () => {
                 throw new Error('Should have thrown');
             } catch (e) {
                 expect(e).toBeInstanceOf(kdbxweb.KdbxError);
-                expect((e as kdbxweb.KdbxError).code).toBe(
-                    kdbxweb.Consts.ErrorCodes.InvalidArg
-                );
+                expect((e as kdbxweb.KdbxError).code).toBe(kdbxweb.Consts.ErrorCodes.InvalidArg);
             }
         });
     });
