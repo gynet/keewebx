@@ -38,7 +38,7 @@ async function startDav() {
     let revision = Date.UTC(2026, 10, 12);
     let rejectWrites = false;
     let unreachable = false;
-    let corsAllowed = true;
+    let corsAllowed: boolean | string = true;
     let exposeEtag = true;
     let rejectConditionalMove = false;
     let ignoreNextMove = false;
@@ -70,7 +70,7 @@ async function startDav() {
             req.socket.destroy();
             return;
         }
-        if (corsAllowed) res.setHeader('Access-Control-Allow-Origin', req.headers.origin || '*');
+        if (corsAllowed) res.setHeader('Access-Control-Allow-Origin', corsAllowed === true ? req.headers.origin || '*' : corsAllowed);
         res.setHeader('Access-Control-Allow-Methods', 'OPTIONS, GET, HEAD, PUT, MOVE, DELETE');
         res.setHeader('Access-Control-Allow-Headers', 'Authorization, Cache-Control, Content-Type, Destination, Overwrite, If-Match, If-None-Match, If');
         res.setHeader('Access-Control-Expose-Headers', exposeEtag ? 'Last-Modified, ETag' : 'Last-Modified');
@@ -171,7 +171,7 @@ async function startDav() {
         remote: () => files.get(VAULT_PATH)!,
         rejectWrites: (reject: boolean) => { rejectWrites = reject; },
         setUnreachable: (value: boolean) => { unreachable = value; },
-        allowCors: (value: boolean) => { corsAllowed = value; },
+        allowCors: (value: boolean | string) => { corsAllowed = value; },
         hideEtag: () => { exposeEtag = false; },
         rejectConditionalMoves: () => { rejectConditionalMove = true; },
         acknowledgeWithoutMoving: () => { ignoreNextMove = true; },
@@ -246,16 +246,19 @@ test('blocked WebDAV preflight provides server guidance and a read-only retry', 
             value: async (text: string) => { document.documentElement.dataset.copiedConfig = text; }
         });
     });
-    dav.allowCors(false);
+    // A server that only allows another installation must never receive our Basic credentials.
+    dav.allowCors('https://vault.example.test');
     await submitWebDavUnlock(page, dav);
     await expect(page.locator('#unlock-error')).toContainText('CORS settings');
-    expect(dav.requests.map(request => [request.method, request.status])).toEqual([['OPTIONS', 204]]);
+    const origin = new URL(page.url()).origin;
+    expect(dav.requests).toHaveLength(1);
+    expect(dav.requests[0]).toMatchObject({ method: 'OPTIONS', status: 204, origin, requestedMethod: 'GET' });
+    expect(dav.requests[0].authorization).toBeUndefined();
     const help = page.getByRole('button', { name: 'WebDAV connection help', exact: true });
     await help.click();
     const dialog = page.getByRole('dialog', { name: 'WebDAV connection help', exact: true });
     await expect(dialog.getByRole('heading')).toBeFocused();
     const copy = dialog.getByRole('button', { name: 'Copy configuration', exact: true });
-    const origin = new URL(page.url()).origin;
     await expect(dialog.locator('pre')).toContainText('"/remote.php/dav/"');
     await expect(dialog.locator('pre')).toContainText('Access-Control-Allow-Origin "' + origin + '"');
     await dialog.screenshot({ path: info.outputPath('webdav-connection-help.png') });
@@ -276,13 +279,14 @@ test('blocked WebDAV preflight provides server guidance and a read-only retry', 
     await expect(dialog.getByRole('tabpanel')).toContainText('5006');
     expect(await dialog.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
     const retry = dialog.getByRole('button', { name: 'Test again', exact: true });
+    dav.allowCors(false);
     await retry.click();
     await expect(dialog.getByRole('status')).toContainText('CORS settings');
-    dav.allowCors(true);
+    dav.allowCors(origin);
     await retry.click();
     await expect(dialog.getByRole('status')).toContainText('The WebDAV file is reachable.');
     expect(dav.requests.filter(request => request.method !== 'OPTIONS').map(request => request.method)).toEqual(['GET']);
-    expect(dav.requests.find(request => request.method === 'GET')?.authorization).toBe(AUTHORIZATION);
+    expect(dav.requests.find(request => request.method === 'GET')).toMatchObject({ origin, authorization: AUTHORIZATION });
     await expect(page.locator('.entry-row')).toHaveCount(0);
     await dialog.getByRole('button', { name: 'Close connection help', exact: true }).click();
     await expect(help).toBeFocused();
@@ -628,6 +632,7 @@ test.describe('Protected WebDAV', () => {
         await page.fill('#webdav-pass', 'dav-password');
         const choice = page.getByRole('checkbox', { name: 'Also sign in through your browser' });
         await expect(choice).not.toBeChecked();
+        await expect(choice).toHaveAccessibleDescription('Leave this off unless your server requires a separate sign-in page.');
         await expect(page.getByLabel('Sign-in URL')).toBeHidden();
         await choice.check();
         await expect(page.getByLabel('Sign-in URL')).toHaveValue(gateway.origin + '/');
@@ -719,14 +724,35 @@ test.describe('Protected WebDAV', () => {
         } finally { gate.close(); }
     });
 
+    test('a Basic-only WebDAV server works after explicitly turning off browser sign-in', async ({ page, dav, baseURL }) => {
+        const gate = await accessGateway(baseURL!, dav.url, 'same-site');
+        try {
+            gate.state.requireSession = false;
+            gate.state.allowCredentials = false;
+            await setup(page, gate);
+            await page.click('#webdav-next');
+            await expect(page.getByRole('alert')).toContainText('turn off “Also sign in through your browser”');
+            expect(gate.calls.map(call => call.method)).toEqual(['OPTIONS']);
+            await page.getByRole('checkbox', { name: 'Also sign in through your browser' }).uncheck();
+            await expect(page.getByRole('alert')).toHaveCount(0);
+            await page.click('#webdav-next');
+            await reopen(page);
+            expect(gate.calls.filter(call => call.method === 'GET')).toEqual([
+                expect.objectContaining({ origin: gate.appOrigin, basic: true, cookie: false, status: 200 })
+            ]);
+            expect(dav.requests[0].authorization).toBe(AUTHORIZATION);
+        } finally { gate.close(); }
+    });
+
     test('browser sign-in help retries the credentialed GET after fixing CORS', async ({ page, dav, baseURL }, info) => {
         const gate = await accessGateway(baseURL!, dav.url, 'same-site');
         try {
             await setup(page, gate);
             await signIn(page);
-            gate.state.allowCredentials = false;
+            gate.state.allowOrigin = 'https://vault.example.test';
             await page.click('#webdav-next');
             await expect(page.getByRole('alert')).toContainText('CORS');
+            expect(gate.calls.map(call => [call.method, call.origin])).toEqual([['OPTIONS', gate.appOrigin]]);
             const help = page.getByRole('button', { name: 'WebDAV connection help' });
             await help.click();
             const dialog = page.getByRole('dialog', { name: 'WebDAV connection help' });
@@ -739,6 +765,8 @@ test.describe('Protected WebDAV', () => {
             expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
             await dialog.screenshot({ path: info.outputPath('browser-sign-in-help.png') });
             const retry = dialog.getByRole('button', { name: 'Test again' });
+            gate.state.allowOrigin = gate.appOrigin;
+            gate.state.allowCredentials = false;
             await retry.click();
             await expect(dialog.getByRole('status')).toContainText('CORS');
             expect(dav.requests).toHaveLength(0);

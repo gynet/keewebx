@@ -34,7 +34,7 @@ export async function accessGateway(app: string, vault: string, site: 'same-orig
     const assets = new URL(app);
     if (![upstream, assets].every(url => ['localhost', '127.0.0.1'].includes(url.hostname))) throw new Error('Local fixtures only');
     const calls: Array<{ method: string; origin?: string; cookie: boolean; basic: boolean; path: string; status: number }> = [];
-    const state = { session: '', allowCredentials: true, challenge: 403, strict: false };
+    const state = { session: '', allowOrigin: '', allowCredentials: true, requireSession: true, challenge: 403, strict: false };
     const forward = (req: IncomingMessage, res: ServerResponse, dav: boolean) => {
         const target = dav ? upstream : assets;
         const headers = { ...req.headers, host: target.host };
@@ -67,14 +67,14 @@ export async function accessGateway(app: string, vault: string, site: 'same-orig
         calls.push(call);
         res.on('finish', () => { call.status = res.statusCode; });
         if (req.headers.origin === appOrigin) {
-            res.setHeader('Access-Control-Allow-Origin', appOrigin);
+            res.setHeader('Access-Control-Allow-Origin', state.allowOrigin || appOrigin);
             if (state.allowCredentials) res.setHeader('Access-Control-Allow-Credentials', 'true');
             res.setHeader('Access-Control-Allow-Methods', 'OPTIONS, GET, HEAD, PUT, MOVE, DELETE');
             res.setHeader('Access-Control-Allow-Headers', 'Authorization, Cache-Control, Content-Type, Destination, Overwrite, If-Match, If-None-Match, If');
             res.setHeader('Access-Control-Expose-Headers', 'ETag, Last-Modified');
         }
         if (req.method === 'OPTIONS') return res.writeHead(204).end();
-        if (!cookie) {
+        if (state.requireSession && !cookie) {
             if (state.challenge === 302) res.setHeader('Location', '/sign-in');
             return res.writeHead(state.challenge, { 'Content-Type': 'text/html' }).end('<p>Sign in</p>');
         }

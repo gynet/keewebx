@@ -1,4 +1,4 @@
-import { useState } from 'preact/hooks';
+import { useId, useState } from 'preact/hooks';
 import { Icon } from 'ui-kit/mark';
 import { authInvalid, browserAuth, browserSession, type BrowserAuth } from 'vault/extensions/core/authentication';
 import { webDavAddress } from 'comp/app/webdav-address';
@@ -26,6 +26,7 @@ export function SignInLinks({ auth, retry = false }: { auth: BrowserAuth; retry?
 
 /** One set of fields for opening a remote vault and choosing a new save destination. */
 export function useWebDavFields(initialUrl = '', initialAuth?: BrowserAuth, destination = false) {
+    const hint = useId();
     const [url, setUrl] = useState(initialUrl);
     const [user, setUser] = useState('');
     const [password, setPassword] = useState('');
@@ -67,19 +68,21 @@ export function useWebDavFields(initialUrl = '', initialAuth?: BrowserAuth, dest
         </label>
         <div class="dav-session">
             <label class="dav-session__choice">
-                <input type="checkbox" checked={enabled} onInput={event => setEnabled(event.currentTarget.checked)} />
+                <input type="checkbox" autoComplete="off" aria-describedby={hint} checked={enabled} onInput={event => setEnabled(event.currentTarget.checked)} />
                 {t('Also sign in through your browser')}
             </label>
-            {enabled && <div class="dav-session__body">
-                <p>{t('Use this if your server requires a separate sign-in page. Your WebDAV credentials still apply.')}</p>
-                <label class="field-label">{t('Sign-in URL')}
-                    <input class="input" type="url" value={override ?? defaultUrl} placeholder={defaultUrl || 'https://cloud.example.com/'}
-                        onInput={event => setOverride(event.currentTarget.value)} autoComplete="off" />
-                </label>
-                {loginError && <p role="alert">{loginError}</p>}
-                {auth ? <SignInLinks key={auth.loginUrl} auth={auth} /> :
-                    <a class="link" href={guide} target="_blank" rel="noopener noreferrer">{t('Setup guide')} <Icon name="external" size={14} /></a>}
-            </div>}
+            <div class="dav-session__body">
+                <p id={hint}>{t('Leave this off unless your server requires a separate sign-in page.')}</p>
+                {enabled && <>
+                    <label class="field-label">{t('Sign-in URL')}
+                        <input class="input" type="url" value={override ?? defaultUrl} placeholder={defaultUrl || 'https://cloud.example.com/'}
+                            onInput={event => setOverride(event.currentTarget.value)} autoComplete="off" />
+                    </label>
+                    {loginError && <p role="alert">{loginError}</p>}
+                    {auth ? <SignInLinks key={auth.loginUrl} auth={auth} /> :
+                        <a class="link" href={guide} target="_blank" rel="noopener noreferrer">{t('Setup guide')} <Icon name="external" size={14} /></a>}
+                </>}
+            </div>
         </div>
         {url && addressError && <p role="alert">{t(addressError)}</p>}
     </>;
