@@ -7,6 +7,7 @@ export function DatabaseSettingsFields({ value, onChange }: {
     const set = <K extends keyof DatabaseSettings>(key: K, next: DatabaseSettings[K]) => onChange({ ...value, [key]: next });
     const number = (key: 'historyItems' | 'historyBytes' | 'iterations' | 'memoryKiB' | 'parallelism' | 'keyChangeDays', label: string, min: number, factor = 1) =>
         <label class="vault-form__field">{t(label)}<input class="input" type="number" required min={min} step="any"
+            max={key === 'historyBytes' || key === 'historyItems' || key === 'keyChangeDays' ? 2147483647 / factor : undefined}
             value={value[key] === -1 ? -1 : value[key] / factor} onInput={(event) => {
                 const raw = event.currentTarget.value;
                 set(key, raw === '' ? key === 'keyChangeDays' ? -1 : NaN : Number(raw) === -1 ? -1 : Number(raw) * factor);

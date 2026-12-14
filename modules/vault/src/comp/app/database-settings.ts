@@ -36,7 +36,7 @@ export function readDatabaseSettings(file: FileModel): DatabaseSettings { return
 export function validateDatabaseSettings(value: DatabaseSettings): void {
     if (!value.name.trim()) throw new Error('A vault name is required.');
     for (const number of [value.historyItems, value.historyBytes, value.keyChangeDays]) {
-        if (!Number.isSafeInteger(number) || number < -1) throw new Error('Invalid history or key change limit.');
+        if (!Number.isInteger(number) || number < -1 || number > 2147483647) throw new Error('Invalid history or key change limit.');
     }
     if (!['Argon2d', 'Argon2id', 'Aes'].includes(value.kdf)) throw new Error('Unsupported key derivation function.');
     if (value.kdf !== 'Aes') {

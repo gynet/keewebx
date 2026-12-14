@@ -1,4 +1,4 @@
-import { ByteUtils, Credentials, Kdbx, ProtectedValue } from 'kdbxweb';
+import { ByteUtils, Credentials, Kdbx, ProtectedValue, XmlNames } from 'kdbxweb';
 
 export class SaveVerificationError extends Error {
     readonly code = 'SaveVerificationFailed';
@@ -38,16 +38,40 @@ export function releaseSaveCredentials(credentials: Credentials): void {
     }
 }
 
+const { Elem } = XmlNames;
+const integerFields = new Set<string>([
+    Elem.DbMntncHistoryDays, Elem.DbKeyChangeRec, Elem.DbKeyChangeForce,
+    Elem.HistoryMaxItems, Elem.HistoryMaxSize, Elem.Icon, Elem.UsageCount, Elem.AutoTypeObfuscation
+]);
+
+// Inspect the serialized fields before relying on the model's permissive defaults.
+// KeePassXC reads these elements as signed 32-bit decimal integers, including in history.
+function verifyIntegers(xml: Document): void {
+    const elements = xml.getElementsByTagName('*');
+    for (let i = 0; i < elements.length; i++) {
+        const node = elements[i];
+        if (!integerFields.has(node.tagName)) continue;
+        const text = node.textContent ?? '';
+        if (!/^-?\d+$/.test(text) || Number(text) < -2147483648 || Number(text) > 2147483647) {
+            throw new SaveVerificationError();
+        }
+    }
+}
+
 /** Reopen the exact serialized bytes with their detached factors before any durable write. */
 export async function verifySavedData(data: ArrayBuffer, credentials: Credentials): Promise<void> {
     let timeout: ReturnType<typeof setTimeout> | undefined;
     try {
         const reopened = await Promise.race([
-            Kdbx.load(data, credentials),
+            Kdbx.load(data, credentials, { preserveXml: true }),
             new Promise<never>((_resolve, reject) => {
                 timeout = setTimeout(() => reject(new SaveVerificationError()), 30_000);
             })
         ]);
+        const xml = reopened.xml;
+        reopened.xml = undefined;
+        if (!xml) throw new SaveVerificationError();
+        verifyIntegers(xml);
         // Loading is permissive so older files can be repaired. Our own output
         // must have explicit true, false or null flags on every group.
         for (const root of reopened.groups) {

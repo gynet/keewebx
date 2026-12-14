@@ -93,7 +93,7 @@ export class KdbxGroup {
         XmlUtils.setUuid(XmlUtils.addChildNode(node, XmlNames.Elem.Uuid), this.uuid);
         XmlUtils.setText(XmlUtils.addChildNode(node, XmlNames.Elem.Name), this.name);
         XmlUtils.setText(XmlUtils.addChildNode(node, XmlNames.Elem.Notes), this.notes);
-        XmlUtils.setNumber(XmlUtils.addChildNode(node, XmlNames.Elem.Icon), this.icon);
+        XmlUtils.writeInt(node, XmlNames.Elem.Icon, this.icon, Icons.Folder);
         if (this.tags.length && ctx.kdbx.versionIsAtLeast(4, 1)) {
             XmlUtils.setTags(XmlUtils.addChildNode(node, XmlNames.Elem.Tags), this.tags);
         }

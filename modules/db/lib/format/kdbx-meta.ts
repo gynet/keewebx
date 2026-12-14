@@ -493,20 +493,16 @@ export class KdbxMeta {
             XmlUtils.addChildNode(node, XmlNames.Elem.DbDefaultUserChanged),
             this.defaultUserChanged
         );
-        XmlUtils.setNumber(
-            XmlUtils.addChildNode(node, XmlNames.Elem.DbMntncHistoryDays),
-            this.mntncHistoryDays
+        XmlUtils.writeInt(
+            node,
+            XmlNames.Elem.DbMntncHistoryDays,
+            this.mntncHistoryDays,
+            Defaults.MntncHistoryDays
         );
         XmlUtils.setText(XmlUtils.addChildNode(node, XmlNames.Elem.DbColor), this.color);
         ctx.setXmlDate(XmlUtils.addChildNode(node, XmlNames.Elem.DbKeyChanged), this.keyChanged);
-        XmlUtils.setNumber(
-            XmlUtils.addChildNode(node, XmlNames.Elem.DbKeyChangeRec),
-            this.keyChangeRec
-        );
-        XmlUtils.setNumber(
-            XmlUtils.addChildNode(node, XmlNames.Elem.DbKeyChangeForce),
-            this.keyChangeForce
-        );
+        XmlUtils.writeInt(node, XmlNames.Elem.DbKeyChangeRec, this.keyChangeRec, -1);
+        XmlUtils.writeInt(node, XmlNames.Elem.DbKeyChangeForce, this.keyChangeForce, -1);
         XmlUtils.setBoolean(
             XmlUtils.addChildNode(node, XmlNames.Elem.RecycleBinEnabled),
             this.recycleBinEnabled
@@ -527,13 +523,17 @@ export class KdbxMeta {
             XmlUtils.addChildNode(node, XmlNames.Elem.EntryTemplatesGroupChanged),
             this.entryTemplatesGroupChanged
         );
-        XmlUtils.setNumber(
-            XmlUtils.addChildNode(node, XmlNames.Elem.HistoryMaxItems),
-            this.historyMaxItems
+        XmlUtils.writeInt(
+            node,
+            XmlNames.Elem.HistoryMaxItems,
+            this.historyMaxItems,
+            Defaults.HistoryMaxItems
         );
-        XmlUtils.setNumber(
-            XmlUtils.addChildNode(node, XmlNames.Elem.HistoryMaxSize),
-            this.historyMaxSize
+        XmlUtils.writeInt(
+            node,
+            XmlNames.Elem.HistoryMaxSize,
+            this.historyMaxSize,
+            Defaults.HistoryMaxSize
         );
         XmlUtils.setUuid(
             XmlUtils.addChildNode(node, XmlNames.Elem.LastSelectedGroup),

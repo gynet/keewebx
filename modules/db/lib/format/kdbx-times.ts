@@ -65,7 +65,7 @@ export class KdbxTimes {
         );
         ctx.setXmlDate(XmlUtils.addChildNode(node, XmlNames.Elem.ExpiryTime), this.expiryTime);
         XmlUtils.setBoolean(XmlUtils.addChildNode(node, XmlNames.Elem.Expires), this.expires);
-        XmlUtils.setNumber(XmlUtils.addChildNode(node, XmlNames.Elem.UsageCount), this.usageCount);
+        XmlUtils.writeInt(node, XmlNames.Elem.UsageCount, this.usageCount, 0);
         ctx.setXmlDate(
             XmlUtils.addChildNode(node, XmlNames.Elem.LocationChanged),
             this.locationChanged

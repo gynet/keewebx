@@ -216,9 +216,11 @@ export class KdbxEntry {
             XmlUtils.addChildNode(node, XmlNames.Elem.AutoTypeEnabled),
             this.autoType.enabled
         );
-        XmlUtils.setNumber(
-            XmlUtils.addChildNode(node, XmlNames.Elem.AutoTypeObfuscation),
-            this.autoType.obfuscation || AutoTypeObfuscationOptions.None
+        XmlUtils.writeInt(
+            node,
+            XmlNames.Elem.AutoTypeObfuscation,
+            this.autoType.obfuscation,
+            AutoTypeObfuscationOptions.None
         );
         if (this.autoType.defaultSequence) {
             XmlUtils.setText(
@@ -279,7 +281,7 @@ export class KdbxEntry {
     write(parentNode: Element, ctx: KdbxContext): void {
         const node = XmlUtils.addChildNode(parentNode, XmlNames.Elem.Entry);
         XmlUtils.setUuid(XmlUtils.addChildNode(node, XmlNames.Elem.Uuid), this.uuid);
-        XmlUtils.setNumber(XmlUtils.addChildNode(node, XmlNames.Elem.Icon), this.icon || Icons.Key);
+        XmlUtils.writeInt(node, XmlNames.Elem.Icon, this.icon, Icons.Key);
         if (this.customIcon) {
             XmlUtils.setUuid(
                 XmlUtils.addChildNode(node, XmlNames.Elem.CustomIconID),

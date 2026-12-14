@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Credentials, CryptoEngine, Kdbx, ProtectedValue } from '../modules/db';
+import { Credentials, CryptoEngine, Kdbx, ProtectedValue, VarDictionary } from '../modules/db';
 import { argon2 } from '../modules/db/test/test-support/argon2';
 
 const cli = process.env.KEEPASSXC_CLI || 'keepassxc-cli';
@@ -37,10 +37,29 @@ try {
         const group = db.createGroup(root, 'Inherited settings');
         group.enableSearching = undefined;
         group.enableAutoType = undefined;
-        db.createEntry(group).fields.set('Title', 'New nested entry');
+        // A sparse database may lack numeric fields on the vault, group, entries and history.
+        group.icon = undefined;
+        group.times.usageCount = undefined;
+        const nested = db.createEntry(group);
+        nested.fields.set('Title', 'New nested entry');
+        nested.times.usageCount = undefined;
+        nested.pushHistory();
+        nested.times.update();
+        if (name === 'KDBX4.1') {
+            db.meta.mntncHistoryDays = undefined;
+            db.meta.keyChangeRec = undefined;
+            db.meta.keyChangeForce = undefined;
+            db.meta.historyMaxItems = undefined;
+            db.meta.historyMaxSize = undefined;
+        }
 
+        const legacyArgon2 = name === 'Argon2' || name === 'Argon2id';
+        if (legacyArgon2) {
+            db.header.kdfParameters!.set('V', VarDictionary.ValueType.UInt32, 0x10);
+        }
         const target = join(dir, 'edited.kdbx');
         await Bun.write(target, await db.save());
+        if (legacyArgon2) assert.equal(db.header.kdfParameters!.get('V'), 0x13);
         const listing = execFileSync(cli, ['ls', '-q', '-R', ...(keyFile ? ['-k', keyFile] : []), target], {
             input: password + '\n', encoding: 'utf8', timeout: 30_000
         });

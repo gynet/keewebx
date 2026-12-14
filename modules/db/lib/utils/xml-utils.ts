@@ -235,8 +235,19 @@ export function setDate(node: Node, date: Date | undefined, binary = false): voi
 }
 
 export function getNumber(node: Node): number | undefined {
-    const text = getText(node);
-    return text ? +text : undefined;
+    const text = getText(node)?.trim();
+    return text && /^[+-]?\d+$/.test(text) ? Number(text) : undefined;
+}
+
+// KeePassXC accepts omitted integer elements but rejects empty ones. Writers
+// must choose a field-specific default, including -1 for disabled limits.
+export function writeInt(
+    parent: Node,
+    name: string,
+    value: number | undefined,
+    fallback: number
+): void {
+    setNumber(addChildNode(parent, name), Number.isInteger(value) ? value : fallback);
 }
 
 export function setNumber(node: Node, number: number | undefined): void {

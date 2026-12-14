@@ -87,15 +87,20 @@ function holdVerification(fail = false) {
     return { started, release, spy };
 }
 
-for (const tag of ['EnableSearching', 'EnableAutoType']) {
-    test(`verification rejects an encrypted vault with an empty ${tag} before publishing it`, async () => {
+for (const [tag, value] of [
+    ['EnableSearching', ''], ['EnableAutoType', ''], ['UsageCount', ''], ['IconID', '  '],
+    ['MasterKeyChangeRec', '1.5'], ['MasterKeyChangeForce', 'NaN'], ['MaintenanceHistoryDays', '1e2'],
+    ['HistoryMaxItems', '2147483648'], ['HistoryMaxSize', '-2147483649'], ['DataTransferObfuscation', '']
+]) {
+    test(`verification rejects an encrypted vault with an invalid ${tag} before publishing it`, async () => {
         const h = await setup('webdav');
-        h.db.createGroup(h.db.getDefaultGroup(), 'Nested');
+        const group = h.db.createGroup(h.db.getDefaultGroup(), 'Nested');
+        h.db.createEntry(group).pushHistory();
         const buildXml = h.db.buildXml.bind(h.db);
         h.db.buildXml = ctx => {
             buildXml(ctx);
-            const flags = h.db.xml!.getElementsByTagName(tag);
-            flags[flags.length - 1].textContent = '';
+            const fields = h.db.xml!.getElementsByTagName(tag);
+            fields[fields.length - 1].textContent = value;
         };
         const error = await new Promise(resolve => h.app.syncFile(h.file, undefined, resolve));
         expect(error).toMatchObject({ code: 'SaveVerificationFailed' });

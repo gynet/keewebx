@@ -40,6 +40,60 @@ describe('KdbxGroup API', () => {
         );
     }
 
+    test('repairs sparse numbers in metadata, groups, entries and history on save', async () => {
+        const source = createDb();
+        const child = source.createGroup(source.getDefaultGroup(), 'Child');
+        const item = source.createEntry(child);
+        item.fields.set('Title', 'Original');
+        item.pushHistory();
+        const xml = await source.saveXml();
+        const numbers =
+            /<(MaintenanceHistoryDays|MasterKeyChangeRec|MasterKeyChangeForce|HistoryMaxItems|HistoryMaxSize|IconID|UsageCount|DataTransferObfuscation)>[^<]*<\/\1>/g;
+        for (const value of [undefined, '', '  ', 'NaN', '1.5']) {
+            const input = xml.replace(numbers, value === undefined ? '' : `<$1>${value}</$1>`);
+            const db = await kdbxweb.Kdbx.loadXml(input, createCred());
+            const group = db.getDefaultGroup().groups.find((g) => g.name === 'Child')!;
+            group.entries[0].fields.set('Title', 'Edited');
+            const output = await kdbxweb.Kdbx.load(await db.save(), createCred());
+            const { Defaults, Icons } = kdbxweb.Consts;
+            expect(output.meta.mntncHistoryDays).toBe(Defaults.MntncHistoryDays);
+            expect(output.meta.keyChangeRec).toBe(-1);
+            expect(output.meta.keyChangeForce).toBe(-1);
+            expect(output.meta.historyMaxItems).toBe(Defaults.HistoryMaxItems);
+            expect(output.meta.historyMaxSize).toBe(Defaults.HistoryMaxSize);
+            const saved = output.getDefaultGroup().groups.find((g) => g.name === 'Child')!;
+            expect(saved.icon).toBe(Icons.Folder);
+            expect(saved.times.usageCount).toBe(0);
+            const entry = saved.entries[0];
+            expect(entry.fields.get('Title')).toBe('Edited');
+            expect(entry.history[0].fields.get('Title')).toBe('Original');
+            for (const version of [entry, entry.history[0]]) {
+                expect(version.icon).toBe(Icons.Key);
+                expect(version.times.usageCount).toBe(0);
+                expect(version.autoType.obfuscation).toBe(0);
+            }
+        }
+    });
+
+    test('preserves explicit zero, unlimited and non-default numbers', async () => {
+        const db = createDb();
+        db.meta.historyMaxItems = 0;
+        db.meta.historyMaxSize = -1;
+        db.meta.mntncHistoryDays = 0;
+        db.meta.keyChangeRec = 7;
+        db.meta.keyChangeForce = 30;
+        db.getDefaultGroup().icon = 0;
+        db.getDefaultGroup().times.usageCount = 2147483647;
+        const copy = await kdbxweb.Kdbx.load(await db.save(), createCred());
+        expect(copy.meta.historyMaxItems).toBe(0);
+        expect(copy.meta.historyMaxSize).toBe(-1);
+        expect(copy.meta.mntncHistoryDays).toBe(0);
+        expect(copy.meta.keyChangeRec).toBe(7);
+        expect(copy.meta.keyChangeForce).toBe(30);
+        expect(copy.getDefaultGroup().icon).toBe(0);
+        expect(copy.getDefaultGroup().times.usageCount).toBe(2147483647);
+    });
+
     // ---------------------------------------------------------------
     // Group creation
     // ---------------------------------------------------------------

@@ -3,6 +3,7 @@ import type { AppModel } from 'models/app-model';
 import type { FileModel } from 'models/file-model';
 import { applyDatabaseSettings, validateDatabaseSettings, type DatabaseSettings } from './database-settings';
 import { createExportSnapshot } from '../../util/kdbxweb/export-snapshot';
+import { captureSaveCredentials, releaseSaveCredentials, verifySavedData } from '../../util/kdbxweb/save-verification';
 import { credentialChangeVersion, waitForCredentialChanges } from '../../util/kdbxweb/credential-changes';
 
 /** Wait for the existing writer before starting another explicit save. */
@@ -71,9 +72,20 @@ export async function exportVault(file: FileModel): Promise<ArrayBuffer> {
         if (!file.active) throw new Error('Cannot export a closed vault.');
         // A remote refresh may replace the database while credentials are awaited.
         if (db !== file.db || credentials !== db.credentials || version !== credentialChangeVersion(credentials)) continue;
-        const snapshot = createExportSnapshot(db);
-        const data = await snapshot.save();
-        if (!file.active || file.db !== db) throw new Error('The vault changed or closed during export. Retry exporting.');
-        return data;
+        const factors = captureSaveCredentials(credentials);
+        const { passwordHash, keyFileHash } = credentials;
+        try {
+            const snapshot = createExportSnapshot(db);
+            const data = await snapshot.save();
+            await verifySavedData(data, factors);
+            if (!file.active || file.db !== db || credentials !== db.credentials ||
+                version !== credentialChangeVersion(credentials) ||
+                credentials.passwordHash !== passwordHash || credentials.keyFileHash !== keyFileHash) {
+                throw new Error('The vault changed or closed during export. Retry exporting.');
+            }
+            return data;
+        } finally {
+            releaseSaveCredentials(factors);
+        }
     }
 }

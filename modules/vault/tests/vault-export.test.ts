@@ -1,9 +1,9 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { argon2d, argon2id } from 'hash-wasm';
 import { ByteUtils, Consts, Credentials, CryptoEngine, Int64, Kdbx, KdbxUuid, ProtectedValue, VarDictionary } from 'kdbxweb';
 import type { FileModel } from '../src/models/file-model';
 import { exportVault } from '../src/comp/app/vault-files';
-import { applyDatabaseSettings, readDatabaseSettings } from '../src/comp/app/database-settings';
+import { applyDatabaseSettings, readDatabaseSettings, validateDatabaseSettings } from '../src/comp/app/database-settings';
 import { changeCredential } from '../src/util/kdbxweb/credential-changes';
 
 type Argon2 = Parameters<typeof CryptoEngine.setArgon2Impl>[0];
@@ -62,6 +62,48 @@ beforeEach(() => CryptoEngine.setArgon2Impl(hash));
 afterEach(() => CryptoEngine.setArgon2Impl(hash));
 
 describe('encrypted vault export', () => {
+    test('rejects a bad header HMAC before handing bytes to the download', async () => {
+        const db = await database();
+        const file = fileModel(db);
+        const save = Kdbx.prototype.save;
+        const broken = spyOn(Kdbx.prototype, 'save').mockImplementation(async function (this: Kdbx) {
+            const data = await save.call(this);
+            // KDBX 4 follows the header with its 32-byte SHA-256 and then its HMAC.
+            new Uint8Array(data)[this.header.endPos! + 32] ^= 1;
+            return data;
+        });
+        try {
+            await expect(exportVault(file)).rejects.toMatchObject({ code: 'SaveVerificationFailed' });
+        } finally {
+            broken.mockRestore();
+        }
+        await Kdbx.load(await exportVault(file), new Credentials(password()));
+    });
+
+    test('never returns a download with stale credentials after a password change', async () => {
+        const db = await database();
+        const started = deferred(), resume = deferred();
+        CryptoEngine.setArgon2Impl(async (...args) => {
+            started.resolve();
+            await resume.promise;
+            return hash(...args);
+        });
+        const file = fileModel(db);
+        const exporting = exportVault(file);
+        await started.promise;
+        await changeCredential(db.credentials, 'password', staged => staged.setPassword(password('updated')));
+        resume.resolve();
+        await expect(exporting).rejects.toThrow('changed or closed');
+        await Kdbx.load(await exportVault(file), new Credentials(password('updated')));
+    });
+
+    test('rejects new limits outside the KeePassXC integer range before applying settings', async () => {
+        const settings = readDatabaseSettings(fileModel(await database()));
+        for (const key of ['historyItems', 'historyBytes', 'keyChangeDays']) {
+            expect(() => validateDatabaseSettings({ ...settings, [key]: 2147483648 })).toThrow('Invalid history');
+        }
+    });
+
     test('round-trips current data, history, attachments and metadata without touching live state or saved flags', async () => {
         const db = await database();
         const entry = db.getDefaultGroup().entries[0];
