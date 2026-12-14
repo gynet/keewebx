@@ -417,7 +417,8 @@ async function shareWithEmptyDevice(contexts: BrowserContext[], server: ReturnTy
         return p;
     }));
     await b.emulateMedia({ colorScheme: 'dark' });
-    await b.setViewportSize({ width: 390, height: 844 });
+    // Preserve mobile WebKit's viewport, which excludes the browser controls.
+    if (b.viewportSize()?.width !== 390) await b.setViewportSize({ width: 390, height: 844 });
     const share = a.getByRole('checkbox', { name: 'Share Travel with Phone' });
     const openShared = button(b, 'Open shared vault');
     await pair(a, b);
@@ -481,6 +482,8 @@ test('first sync includes owner changes made while the shared copy waits for unl
         await expect(row(a, 'Phone maps')).toBeVisible({ timeout: 30000 });
         await expect(row(a, 'Laptop tickets')).toBeVisible();
         await confirmed();
+        await button(b, 'Browse vault').click();
+        await expect(b.locator('.vault-p2p summary')).toBeVisible();
     } finally {
         await Promise.all(contexts.map(context => context.close()));
         await phone?.close();

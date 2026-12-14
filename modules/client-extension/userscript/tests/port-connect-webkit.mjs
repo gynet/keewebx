@@ -878,26 +878,30 @@ async function operationClosed(page, port) {
     const operation = currentOperations.get(page);
     if (operation?.connection === port.connection) operation.closed = true;
 }
-async function activateLogControl(selector) {
-    // WebKit can hit the summary again when scrolling the checkbox into view.
-    // Focus inside the closed root and let WebKit deliver a trusted key press.
-    const target = `${root(app)}.querySelector(${JSON.stringify(selector)})`;
-    await utility(app, `${target}.focus()`);
-    expect(await utility(app, `${root(app)}.activeElement === ${target}`), selector).toBe(true);
-    await app.keyboard.press('Space');
+async function enableLogControl(selector, property, control = selector) {
+    // Returning from a helper can move focus between focus() and keydown.
+    // Re-read the live control before every attempt so we never toggle it off.
+    const target = `${root(app)}.querySelector(${JSON.stringify(control)})`;
+    await expect.poll(async () => {
+        if (await shadow(app, selector, property)) return true;
+        await utility(app, `${target}.focus()`);
+        if (!await utility(app, `${root(app)}.activeElement === ${target}`)) return false;
+        await app.keyboard.press(property === 'open' ? 'Enter' : 'Space');
+        return shadow(app, selector, property);
+    }, { message: `Activate ${control} and verify ${property}`, timeout: 5000 }).toBe(true);
 }
 async function appConnectionState({ enableLog }) {
     await openAppSettings();
     const log = '.kwx-connect__local-log';
-    if (!await shadow(app, log, 'open')) await activateLogControl(`${log} summary`);
-    await expect.poll(() => shadow(app, log, 'open')).toBe(true);
+    await enableLogControl(log, 'open', `${log} summary`);
     // The App reattaches the same controls. Enable logging once and verify it stays enabled.
     const checkbox = `${log} input[type="checkbox"]`;
     if (enableLog) {
         expect(await shadow(app, checkbox, 'checked')).toBe(false);
-        await activateLogControl(checkbox);
+        await enableLogControl(checkbox, 'checked');
+    } else {
+        await expect.poll(() => shadow(app, checkbox, 'checked')).toBe(true);
     }
-    await expect.poll(() => shadow(app, checkbox, 'checked')).toBe(true);
     const previous = await shadow(app, '.kwx-connect__log-text', 'value');
     await expect(async () => {
         await clickShadow(app, `${log} button`);
