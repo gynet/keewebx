@@ -54,7 +54,9 @@ export class KdbxCredentials {
         }
         if (keyFile) {
             if (keyFile.byteLength === 32) {
-                this.keyFileHash = ProtectedValue.fromBinary(arrayToBuffer(keyFile));
+                // fromBinary masks its input in place and retains it. The caller may
+                // retry with the original key or erase its buffer after unlocking.
+                this.keyFileHash = ProtectedValue.fromBinary(arrayToBuffer(keyFile).slice(0));
                 return Promise.resolve();
             }
             let keyFileVersion;

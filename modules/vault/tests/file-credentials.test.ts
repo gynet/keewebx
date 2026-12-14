@@ -83,6 +83,33 @@ beforeEach(() => CryptoEngine.setArgon2Impl(hash));
 afterEach(() => { CryptoEngine.sha256 = realSha256; CryptoEngine.setArgon2Impl(hash); });
 
 describe('shared FileModel credential publication', () => {
+    for (const password of ['original', null]) {
+        test(`linked save retains a raw key file ${password ? 'with' : 'without'} a password`, async () => {
+            class LinkedFile extends FileModel {
+                override readModel() { this.groups = [] as unknown as typeof this.groups; }
+            }
+            const raw = new Uint8Array(32).fill(7);
+            const credentials = () => new Credentials(password ? pw(password) : null, raw.slice());
+            const { db } = await model();
+            db.credentials = credentials();
+            const original = await db.save();
+            const upload = raw.slice().buffer;
+            const file = new LinkedFile({ storage: 'local-file', keyFileName: 'raw.key' });
+            // A blank input tries an empty password first, then retries with only the key file.
+            await new Promise<void>((resolve, reject) => file.open(pw(password ?? ''), original, upload,
+                (error) => error ? reject(error) : resolve()));
+            expect(new Uint8Array(upload)).toEqual(new Uint8Array(32));
+            file.db.getDefaultGroup().entries[0].fields.set('Title', 'Edited');
+            file.setModified();
+            file.setSyncProgress();
+            const saved = await new Promise<ArrayBuffer>((resolve, reject) => file.getDataForSync(
+                (data, error) => data ? resolve(data) : reject(error), true));
+            const reopened = await Kdbx.load(saved, credentials());
+            expect(reopened.getDefaultGroup().entries[0].fields.get('Title')).toBe('Edited');
+            expect(file.getKeyFileHash()).toBe(ByteUtils.bytesToBase64(raw));
+        });
+    }
+
     for (const order of ['AB', 'BA']) {
         test(`password setters completing ${order} retain the last request in export and Classic save`, async () => {
             const file = await model();

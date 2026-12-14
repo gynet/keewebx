@@ -87,6 +87,17 @@ describe('KdbxCredentials', () => {
         );
     });
 
+    test('keeps the raw key independent of the caller’s upload buffer', async () => {
+        const original = new Uint8Array(32).fill(1);
+        for (const input of [original.slice(), original.slice().buffer]) {
+            const cred = new KdbxCredentials(null, input);
+            await cred.ready;
+            expect(new Uint8Array(input)).toEqual(original);
+            ByteUtils.zeroBuffer(input);
+            expect(cred.keyFileHash?.getBinary()).toEqual(original);
+        }
+    });
+
     test('calculates hash for a hex key file', async () => {
         const keyFile = new TextEncoder().encode(
             'DEADbeef0a0f0212812374283418418237418734873829748917389472314243'
