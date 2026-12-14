@@ -80,6 +80,11 @@ jobs:
       - run: bun install
       - run: bun run test
       - run: bun run build
+      - name: Open edited KDBX files in KeePassXC
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends keepassxc
+          bun run check:keepassxc
 
   typecheck:
     runs-on: ubuntu-24.04

@@ -42,12 +42,21 @@ export function releaseSaveCredentials(credentials: Credentials): void {
 export async function verifySavedData(data: ArrayBuffer, credentials: Credentials): Promise<void> {
     let timeout: ReturnType<typeof setTimeout> | undefined;
     try {
-        await Promise.race([
+        const reopened = await Promise.race([
             Kdbx.load(data, credentials),
             new Promise<never>((_resolve, reject) => {
                 timeout = setTimeout(() => reject(new SaveVerificationError()), 30_000);
             })
         ]);
+        // Loading is permissive so older files can be repaired. Our own output
+        // must have explicit true, false or null flags on every group.
+        for (const root of reopened.groups) {
+            for (const group of root.allGroups()) {
+                if (group.enableSearching === undefined || group.enableAutoType === undefined) {
+                    throw new SaveVerificationError();
+                }
+            }
+        }
     }
     catch { throw new SaveVerificationError(); }
     finally { clearTimeout(timeout); }

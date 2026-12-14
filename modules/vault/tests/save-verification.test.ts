@@ -87,6 +87,24 @@ function holdVerification(fail = false) {
     return { started, release, spy };
 }
 
+for (const tag of ['EnableSearching', 'EnableAutoType']) {
+    test(`verification rejects an encrypted vault with an empty ${tag} before publishing it`, async () => {
+        const h = await setup('webdav');
+        h.db.createGroup(h.db.getDefaultGroup(), 'Nested');
+        const buildXml = h.db.buildXml.bind(h.db);
+        h.db.buildXml = ctx => {
+            buildXml(ctx);
+            const flags = h.db.xml!.getElementsByTagName(tag);
+            flags[flags.length - 1].textContent = '';
+        };
+        const error = await new Promise(resolve => h.app.syncFile(h.file, undefined, resolve));
+        expect(error).toMatchObject({ code: 'SaveVerificationFailed' });
+        expect(cache.save).not.toHaveBeenCalled();
+        expect(remote.save).not.toHaveBeenCalled();
+        expect(h.file.dirty).toBe(true);
+    });
+}
+
 for (const mode of ['local', 'remote-cache', 'remote-no-cache', 'stat-error'] as const) {
     for (const timing of ['immediate', 'delayed'] as const) test(`${mode}: ${timing} verification failure cannot publish bytes or report success`, async () => {
         const h = await setup(mode === 'local' ? null : 'webdav', mode === 'remote-no-cache');

@@ -150,6 +150,38 @@ describe('KdbxGroup API', () => {
             expect(group.enableSearching).toBe(false);
         });
 
+        test('repairs empty and omitted inherited group flags for KeePassXC', async () => {
+            const db = createDb();
+            const root = db.getDefaultGroup();
+            root.enableSearching = false;
+            root.enableAutoType = true;
+            const child = db.createGroup(root, 'Inherited');
+            const nested = db.createGroup(child, 'Explicit');
+            nested.enableSearching = true;
+            nested.enableAutoType = false;
+
+            const xml = (await db.saveXml())
+                .replace('<EnableSearching>null</EnableSearching>', '<EnableSearching/>')
+                .replace('<EnableAutoType>null</EnableAutoType>', '');
+            const imported = await kdbxweb.Kdbx.loadXml(xml, createCred());
+            const inherited = imported.getDefaultGroup().groups.find(g => g.name === 'Inherited')!;
+            expect(inherited.enableSearching).toBeUndefined();
+            expect(inherited.enableAutoType).toBeUndefined();
+
+            const repaired = await imported.saveXml();
+            expect(repaired).toContain('<EnableSearching>null</EnableSearching>');
+            expect(repaired).toContain('<EnableAutoType>null</EnableAutoType>');
+            const saved = await kdbxweb.Kdbx.load(await imported.save(), createCred());
+            const parent = saved.getDefaultGroup();
+            const group = parent.groups.find(g => g.name === 'Inherited')!;
+            expect(parent.enableSearching).toBe(false);
+            expect(parent.enableAutoType).toBe(true);
+            expect(group.enableSearching).toBeNull();
+            expect(group.enableAutoType).toBeNull();
+            expect(group.groups[0].enableSearching).toBe(true);
+            expect(group.groups[0].enableAutoType).toBe(false);
+        });
+
         test('sets expanded state', () => {
             const db = createDb();
             const group = db.createGroup(db.getDefaultGroup(), 'Collapsed');

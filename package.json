@@ -10,6 +10,7 @@
   "scripts": {
     "dev": "bun run --filter @keewebx/db build && bun run --filter @keewebx/ui dev",
     "build": "bun run check:boundaries && bun run --filter @keewebx/db build && bun run --filter @keewebx/ui build",
+    "check:keepassxc": "bun scripts/check-keepassxc.ts",
     "check:boundaries": "bun scripts/check-boundaries.ts",
     "test": "bun run --filter @keewebx/db build && bun run --filter '*' test",
     "lint": "bun run --filter '*' lint",

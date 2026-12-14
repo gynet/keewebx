@@ -118,13 +118,14 @@ export class KdbxGroup {
             XmlUtils.addChildNode(node, XmlNames.Elem.GroupDefaultAutoTypeSeq),
             this.defaultAutoTypeSeq
         );
+        // KeePassXC requires "null" for inherited group flags and rejects empty elements.
         XmlUtils.setBoolean(
             XmlUtils.addChildNode(node, XmlNames.Elem.EnableAutoType),
-            this.enableAutoType
+            this.enableAutoType ?? null
         );
         XmlUtils.setBoolean(
             XmlUtils.addChildNode(node, XmlNames.Elem.EnableSearching),
-            this.enableSearching
+            this.enableSearching ?? null
         );
         XmlUtils.setUuid(
             XmlUtils.addChildNode(node, XmlNames.Elem.LastTopVisibleEntry),
