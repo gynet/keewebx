@@ -340,7 +340,7 @@ export function Vault(props: {
     const sync = files.length === 1 ? fileSyncState(files[0]) : model.syncScheduler.summary().state;
     const browserCopy = (file: FileModel) => syncEnabled && !file.storage && !file.demo;
     const browserSaved = sync === 'saved' && files.every(browserCopy);
-    const unsavedDraft = browserSaved && files.some(file => hasPendingDrafts(file.id));
+    const unsavedDraft = sync === 'saved' && files.some(file => hasPendingDrafts(file.id));
     const grouped = files.map(file => ({ file, groups: Array.from(file.groups).flatMap(root =>
         ((root as unknown as GroupLike).items ?? []).filter(group => group.visible !== false))
     })).filter(({ groups }) => groups.length);

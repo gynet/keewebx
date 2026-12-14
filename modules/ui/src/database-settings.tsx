@@ -1,3 +1,5 @@
+import { Storage } from 'storage';
+import { linkedFileStorage } from 'storage/linked-local-file';
 import { vaultDisplayName } from './vault-location';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { AppModel } from 'models/app-model';
@@ -72,9 +74,11 @@ export function DatabaseSettingsEditor({ model, file, onCancel, onClose }: { mod
             const access = getSessionAccess(model);
             const epoch = access.epoch;
             access.assertOpen(epoch);
+            const db = file.db;
             const data = await exportVault(file);
             access.assertOpen(epoch);
             if (!model.settings.canSaveTo) throw new Error('Export is disabled by the host.');
+            if (!file.storage && db === file.db) Storage[linkedFileStorage].rememberRevision(db, data, 'downloaded');
             const url = URL.createObjectURL(new Blob([data], { type: 'application/octet-stream' }));
             const link = document.createElement('a');
             link.href = url;

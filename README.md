@@ -54,7 +54,7 @@ The original interface is available in the [Classic v0.4.12 archive](https://git
 ## Features
 
 - Open local KDBX files, use password and key-file combinations, configure supported passkeys, and work with multiple vaults.
-- Open, drop, or create a vault in browser storage. In supported browsers such as Chrome and Edge, **Link to local file** lets you choose a new KDBX on the unlock screen or beside the open vault’s save status.
+- Open, drop, or create a vault in browser storage. In Chrome or Edge, check **Link to local file** and select the KDBX you opened. For a new vault, choose **Settings → Database → Download KDBX** first, then link that download. Future saves update the selected file.
 - Edit entries, protected and multiline fields, groups, tags, expiry dates, icons and templates. Restore entry history, manage attachments, and choose from themes including the original color palettes.
 - Search selected fields, protected values and history with explicit options; use keyboard shortcuts, sorting, color filters and mobile navigation.
 - Generate passwords, manage OTP credentials, review password warnings, and import or export supported formats.

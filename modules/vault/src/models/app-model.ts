@@ -1274,6 +1274,9 @@ class AppModel {
     }
 
     fileOpened(file: FileModel, data?: ArrayBuffer, params?: OpenFileParams): void {
+        if (data && !file.storage && !file.demo) {
+            Storage[linkedFileStorage]?.rememberRevision(file.db, data, 'opened');
+        }
         const fileStorage = getStorageProvider('file');
         if (file.storage === 'file' && fileStorage?.watch) {
             fileStorage.watch(

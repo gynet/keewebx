@@ -2,7 +2,7 @@ import { test, expect, type Page } from '@playwright/test';
 import * as kdbx from '../../modules/db/lib';
 import { argon2 } from '../../modules/db/test/test-support/argon2';
 import { activateVaultUtility } from './vault-utilities';
-import { mockSavePicker } from './local-file-picker';
+import { mockLinkPicker } from './local-file-picker';
 
 const name = 'Linked.kdbx';
 const password = 'Disposable linked vault password';
@@ -61,7 +61,7 @@ async function openCopy(page: Page, initial: string) {
 }
 
 async function openLinked(page: Page, initial: string) {
-    await mockSavePicker(page, name);
+    await mockLinkPicker(page, name);
     await openCopy(page, initial);
     await expect(localFileLink(page)).not.toBeChecked();
     await localFileLink(page).click();
@@ -79,7 +79,7 @@ async function editTitle(page: Page, title: string) {
 
 test('selecting a local file at unlock waits for valid credentials before writing', async ({ page, browserName }) => {
     test.skip(browserName !== 'chromium', 'Uses a writable Chromium file handle.');
-    await mockSavePicker(page, name);
+    await mockLinkPicker(page, name);
     await selectCopy(page, await createVault());
     const link = page.locator('.unlock-card').getByRole('checkbox', { name: 'Link to local file' });
     await expect(link).not.toBeChecked();
@@ -101,9 +101,76 @@ test('selecting a local file at unlock waits for valid credentials before writin
     await expect(link).toHaveCount(0);
 });
 
+test('linking the original leaves it intact until unlock and offers its existing link on re-import', async ({ page, browserName }) => {
+    test.skip(browserName !== 'chromium', 'Requires writable file handles.');
+    await mockLinkPicker(page, name);
+    const initial = await createVault();
+    await selectCopy(page, initial);
+    await writeDisk(page, initial);
+    await localFileLink(page).click();
+    await expect(localFileLink(page)).toBeChecked();
+    await page.locator('#password').fill('incorrect');
+    await page.locator('#unlock').click();
+    await expect(page.locator('#unlock-error')).toHaveText('Wrong password');
+    expect(await readDisk(page)).toBe(initial);
+    await unlock(page);
+    await expect(page.locator('.side__vault-location')).toHaveText('Linked local file');
+    await expect(localFileLink(page)).toHaveAccessibleDescription(name);
+    await editTitle(page, 'Updated on disk');
+    await expect(page.locator('#sync-state')).toHaveText('Up to date');
+    const saved = await readDisk(page);
+    expect((await decodeVault(saved)).getDefaultGroup().entries[0].fields.get('Title')).toBe('Updated on disk');
+
+    await activateVaultUtility(page, 'Lock');
+    await expect(page.locator('#password')).toBeVisible();
+    await selectCopy(page, saved);
+    await page.getByRole('button', { name: 'Open linked vault' }).click();
+    await expect(page.locator('.unlock-card .card__sub')).toHaveText('Linked local file');
+    await expect(page.locator('.vault-row')).toHaveCount(1);
+    await unlock(page);
+    await expect(page.locator('.entry-row').filter({ hasText: 'Updated on disk' })).toBeVisible();
+});
+
+test('a disk edit between selection and unlock is never overwritten', async ({ page, browserName }) => {
+    test.skip(browserName !== 'chromium', 'Requires writable file handles.');
+    const initial = await createVault();
+    await mockLinkPicker(page, name);
+    await selectCopy(page, initial);
+    await writeDisk(page, initial);
+    await localFileLink(page).click();
+    await expect(localFileLink(page)).toBeChecked();
+    const external = await decodeVault(initial);
+    external.getDefaultGroup().entries[0].fields.set('Title', 'Changed externally');
+    const edited = Buffer.from(await external.save()).toString('base64');
+    await writeDisk(page, edited);
+    await unlock(page);
+    await expect(page.getByRole('alert')).toContainText('The linked file changed outside KeeWebX.');
+    await expect(page.locator('.side__vault-location')).toHaveText('Browser storage');
+    expect(await readDisk(page)).toBe(edited);
+});
+
+test('a new KDBX download can be linked and updated in place', async ({ page, browserName }) => {
+    test.skip(browserName !== 'chromium', 'Requires writable file handles.');
+    await mockLinkPicker(page, name);
+    await openCopy(page, await createVault());
+    await activateVaultUtility(page, 'Settings');
+    await page.getByRole('tab', { name: 'Database', exact: true }).click();
+    const pending = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Download KDBX', exact: true }).click();
+    const bytes: Buffer[] = [];
+    for await (const chunk of await (await pending).createReadStream()) bytes.push(Buffer.from(chunk));
+    await writeDisk(page, Buffer.concat(bytes).toString('base64'));
+    await page.getByRole('button', { name: 'Back to vault', exact: true }).click();
+    await localFileLink(page).click();
+    await expect(localFileLink(page)).toBeChecked();
+    await editTitle(page, 'Saved to download');
+    await expect(page.locator('#sync-state')).toHaveText('Up to date');
+    expect((await decodeVault(await readDisk(page))).getDefaultGroup().entries[0].fields.get('Title')).toBe('Saved to download');
+});
+
 test('a canceled unlock drops its destination and a write failure keeps the browser vault open', async ({ page, browserName }) => {
     test.skip(browserName !== 'chromium', 'Uses a writable Chromium file handle.');
-    await mockSavePicker(page, name);
+    await mockLinkPicker(page, name);
     await openCopy(page, await createVault());
     await activateVaultUtility(page, 'Lock');
     const link = page.locator('.unlock-card').getByRole('checkbox', { name: 'Link to local file' });
@@ -206,6 +273,43 @@ test('concurrent external edits leave the original intact until the user merges 
     expect(await readDisk(page)).toBe(unrelated);
 });
 
+for (const fault of ['unchanged', 'truncated'] as const) {
+    test(`save verification rejects a file left ${fault} after close`, async ({ page, browserName }) => {
+        test.skip(browserName !== 'chromium', 'Requires writable file handles.');
+        await openLinked(page, await createVault());
+        const before = await readDisk(page);
+        await page.evaluate(fault => {
+            const prototype = FileSystemWritableFileStream.prototype;
+            const close = prototype.close;
+            prototype.close = async function () {
+                prototype.close = close;
+                if (fault === 'unchanged') return this.abort();
+                await this.truncate(3);
+                await close.call(this);
+            };
+        }, fault);
+        await editTitle(page, 'Pending changes');
+        const failure = page.getByRole('alert', { name: 'Linked file sync failed' });
+        await expect(failure).toContainText('The linked file changed during saving.');
+        await expect(failure).toContainText('The current vault is saved in this browser as an encrypted copy.');
+        await expect(page.locator('#sync-state')).not.toHaveText('Up to date');
+        const disk = await readDisk(page);
+        await expect(failure).toContainText('You can download an encrypted backup in Database settings.');
+        if (fault === 'unchanged') {
+            expect(disk).toBe(before);
+            await failure.getByRole('button', { name: 'Retry sync' }).click();
+            await expect(page.locator('#sync-state')).toHaveText('Up to date');
+            expect((await decodeVault(await readDisk(page))).getDefaultGroup().entries[0].fields.get('Title')).toBe('Pending changes');
+        } else {
+            expect(Buffer.from(disk, 'base64')).toHaveLength(3);
+        }
+
+        await page.reload();
+        await unlock(page);
+        await expect(page.locator('.entry-row').filter({ hasText: 'Pending changes' })).toBeVisible();
+    });
+}
+
 test('a permission loss leaves an encrypted copy that can reopen and finish syncing', async ({ page, browserName }) => {
     test.skip(browserName !== 'chromium', 'Exercises Chromium writable handles with an in-origin file in place of the native picker.');
     const initial = await createVault();
@@ -252,14 +356,14 @@ test('unlinking keeps one browser vault and separates future changes from the di
     await expect(page.locator('.entry-row').filter({ hasText: 'Edited only in the browser' })).toBeVisible();
 });
 
-test('the checkbox keeps the browser vault when the chosen file already contains data', async ({ page, browserName }) => {
+test('a different encrypted vault cannot become the destination even when the name matches', async ({ page, browserName }) => {
     test.skip(browserName !== 'chromium', 'Uses a writable Chromium file handle.');
-    await mockSavePicker(page, name);
+    await mockLinkPicker(page, name);
     await openCopy(page, await createVault());
     const unrelated = await createVault('Existing disk entry');
     await writeDisk(page, unrelated);
     await localFileLink(page).click();
-    await expect(page.getByRole('alert')).toContainText('Choose a new KDBX file. The selected file already contains data.');
+    await expect(page.getByRole('alert')).toContainText('This file does not match the vault you opened.');
     await expect(localFileLink(page)).not.toBeChecked();
     await expect(page.locator('.side__vault-location')).toHaveText('Browser storage');
     expect(await readDisk(page)).toBe(unrelated);
@@ -267,7 +371,7 @@ test('the checkbox keeps the browser vault when the chosen file already contains
 
 test('canceling the picker leaves the checkbox unchecked and ready to use again', async ({ page, browserName }) => {
     test.skip(browserName !== 'chromium', 'Uses a writable Chromium file handle.');
-    await mockSavePicker(page, name);
+    await mockLinkPicker(page, name);
     await openCopy(page, await createVault());
     await page.evaluate(() => sessionStorage.setItem('cancel-file-picker', 'true'));
     await localFileLink(page).click();
@@ -281,7 +385,7 @@ test('canceling the picker leaves the checkbox unchecked and ready to use again'
 
 test('a newly created browser vault uses the same checkbox', async ({ page, browserName }) => {
     test.skip(browserName !== 'chromium', 'Uses a writable Chromium file handle.');
-    await mockSavePicker(page, name);
+    await mockLinkPicker(page, name);
     await page.goto('/next.html');
     await page.locator('#create-vault').click();
     await page.getByLabel('Vault name', { exact: true }).fill('Created in the browser');

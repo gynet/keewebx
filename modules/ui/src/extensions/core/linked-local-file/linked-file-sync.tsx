@@ -42,7 +42,9 @@ function LinkedFileError({ model, file }: { model: AppModel; file: FileModel }) 
     const [busy, setBusy] = useState(false);
     const [message, setMessage] = useState('');
     const error = knownErrors.find(reason => file.syncError?.includes(reason));
-    const merge = error === linkedFileConflict || error === linkedFileChangedDuringSave;
+    // A failed readback can mean an unchanged or truncated file. Never offer a
+    // merge until a normal retry has detected an external revision.
+    const merge = error === linkedFileConflict;
     const authorize = error === linkedFilePermission;
     const info = model.getFileInfo(file);
     const hasDrafts = hasPendingDrafts(file.id);

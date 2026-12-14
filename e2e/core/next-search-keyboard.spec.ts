@@ -298,7 +298,7 @@ test('failed local save retains applied edits and succeeds after storage becomes
     await key(page, 's'); await expect(page.locator('.command-status')).toContainText('Could not save', { timeout });
     await expect(page.locator('#entry-title')).toHaveText('Retained after save error');
     await page.evaluate(() => window.dispatchEvent(new Event('restore-test-storage')));
-    await key(page, 's'); await expect(page.locator('.command-status')).toContainText('Saved.', { timeout });
+    await key(page, 's'); await expect(page.locator('.command-status')).toContainText('Saved in browser', { timeout });
     await key(page, 'l'); await expect(page.locator('.vault')).toHaveCount(0, { timeout });
     await page.reload();
     await page.locator('.vault-row[data-vault="Search fixture"]').click();

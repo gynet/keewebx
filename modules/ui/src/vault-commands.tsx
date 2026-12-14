@@ -50,7 +50,9 @@ export function useVaultCommands(model: AppModel, surface: { current: HTMLElemen
                 }
             }
             access.assertOpen(epoch);
-            setMessage(t('Saved. Check each vault’s sync status for remote changes.'));
+            const browserOnly = model.files.every(file => !file.storage);
+            setMessage(browserOnly ? t('Saved in browser')
+                : t('Saved. Check each vault’s sync status for remote changes.'));
         } catch {
             if (access.state === 'open' && access.isCurrent(epoch)) {
                 setMessage(savingFile && webDavSyncFailed(savingFile) ? ''

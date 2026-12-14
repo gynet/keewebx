@@ -13,6 +13,7 @@ import { beginPendingOperation } from '../../../pending-operations';
 import { savePendingDrafts } from '../../../pending-drafts';
 import { confirmDatabasePassword } from '../../../confirm-database-password';
 import { t } from '../../../i18n';
+import { useLinkedFileName } from '../../../database-details';
 import { checkLocalFileChange, PauseVaultSync, useDeviceSelection } from '../device-sync/vault-sync-method';
 
 const storage = Storage[linkedFileStorage];
@@ -26,31 +27,64 @@ export function canLinkLocalFile(model: AppModel): boolean {
     return canSaveBrowserCopy(model) && storage.canCreateLink && canOpenProvider(linkedFileStorage);
 }
 
-export function selectLocalFile(model: AppModel, name: string, current: () => boolean): Promise<LocalFileDestination> {
+export function selectLocalFile(model: AppModel, current: () => boolean): Promise<LocalFileDestination> {
     const paths = model.fileInfos.flatMap(info => info.storage === linkedFileStorage && info.path ? [info.path] : []);
-    return storage.chooseDestination(name, paths, current);
+    return storage.chooseDestination(paths, current);
 }
 
 export function localFileChangeGuard(model: AppModel, file: FileModel, current: () => boolean): () => boolean {
     const access = getSessionAccess(model), epoch = access.epoch;
-    const previousStorage = file.storage;
+    const previousStorage = file.storage, previousPath = file.path;
     const db = file.db, credentials = db.credentials, version = credentialChangeVersion(credentials);
-    return () => current() && access.state === 'open' && access.isCurrent(epoch) && file.active &&
-        model.files.get(file.id) === file && file.storage === previousStorage && file.db === db &&
+    // Only the lock immediately following admission may drain this operation.
+    // Timeout, recovery and reopening all advance the session again.
+    return () => current() && ((access.state === 'open' && access.isCurrent(epoch)) ||
+        (access.state === 'securing' && access.isCurrent(epoch + 1))) &&
+        file.active && model.files.get(file.id) === file && file.storage === previousStorage &&
+        file.path === previousPath && file.db === db &&
         db.credentials === credentials && credentialChangeVersion(credentials) === version;
 }
 
-export async function changeLocalFileLink(model: AppModel, file: FileModel, destination: LocalFileDestination | undefined,
-    current: () => boolean): Promise<void> {
+const changingLinks = new WeakSet<FileModel>();
+// Reopening creates a new FileModel. Keep only the id for a retry notice, never the handle or error.
+const interruptedLinks = new Set<string>();
+
+export async function changeLocalFileLink(model: AppModel, file: FileModel,
+    target: LocalFileDestination | (() => Promise<LocalFileDestination>) | undefined, current: () => boolean): Promise<void> {
+    const access = getSessionAccess(model), lockEpoch = access.epoch + 1;
+    access.assertOpen();
+    const check = () => {
+        if (!current()) throw new Error('The linked file operation was canceled.');
+    };
+    if (changingLinks.has(file)) throw new Error('Sync in progress');
+    check();
+    // The vault owns the operation from the picker through handle persistence.
+    // Locking hides the UI immediately and waits on this same registration.
     const finish = beginPendingOperation(model, file.id);
+    changingLinks.add(file);
+    let destination: LocalFileDestination | undefined;
     try {
+        Events.emit('file-changed', file);
+        destination = typeof target === 'function' ? await target() : target;
+        check();
+        if (destination) await storage.checkDestination(file.db, destination);
+        check();
         await checkLocalFileChange(model, file, !!destination, current);
-        if (!current()) return;
+        check();
         await saveVault(model, file, {
             localFileChange: destination ? { kind: 'link', id: destination.id, rev: destination.rev } : { kind: 'unlink' },
-            canContinue: current
+            sessionEpoch: lockEpoch, canContinue: current
         });
-    } finally { finish(); }
+    } catch (error) {
+        if (typeof target === 'function' && !destination && error instanceof DOMException && error.name === 'AbortError') return;
+        if (target && access.state === 'securing' && access.isCurrent(lockEpoch)) interruptedLinks.add(file.id);
+        throw error;
+    } finally {
+        if (typeof target === 'function' && destination) storage.abandon(destination.id);
+        changingLinks.delete(file);
+        finish();
+        Events.emit('file-changed', file);
+    }
 }
 
 export function reportLocalFileLinkFailure(file: FileModel, error: unknown): void {
@@ -95,10 +129,18 @@ export function LocalFileCheckbox({ checked, busy, disabled, description, error,
 export function LocalFileLink({ model, file, showDeviceStatus }: {
     model: AppModel; file: FileModel; showDeviceStatus?: boolean;
 }) {
-    const [busy, setBusy] = useState(false), [error, setError] = useState('');
-    const running = useRef(false), mounted = useRef(true);
-    useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+    const busy = changingLinks.has(file);
+    const [error, setError] = useState('');
+    const mounted = useRef(true);
+    useEffect(() => {
+        mounted.current = true;
+        if (interruptedLinks.delete(file.id) && !file.storage) {
+            reportLocalFileLinkFailure(file, 'Check the file and any pending edits before retrying.');
+        }
+        return () => { mounted.current = false; };
+    }, [file]);
     const linked = file.storage === linkedFileStorage;
+    const linkedName = useLinkedFileName(file);
     const allowed = () => !(file as FileModel & { readOnly?: boolean }).readOnly &&
         (linked ? canSaveBrowserCopy(model) : canLinkLocalFile(model));
     const available = !file.demo && (linked || (!file.storage && allowed()));
@@ -111,34 +153,27 @@ export function LocalFileLink({ model, file, showDeviceStatus }: {
     </span>;
 
     const change = async (link: boolean) => {
-        if (running.current || link === linked || !allowed()) return;
+        if (changingLinks.has(file) || link === linked || !allowed()) return;
         const access = getSessionAccess(model), epoch = access.epoch;
         const active = () => mounted.current && access.state === 'open' && access.isCurrent(epoch) &&
             model.files.get(file.id) === file && file.active && allowed();
         if (!active()) return;
-        running.current = true;
-        setBusy(true);
         setError('');
         dismissLinkError(file);
-        let destination: LocalFileDestination | undefined;
         try {
             savePendingDrafts(file.id);
             if (link && !confirmDatabasePassword(model, file, active)) return;
-            const current = localFileChangeGuard(model, file, active);
-            if (link) destination = await selectLocalFile(model, file.name, current);
-            if (!current()) return;
-            await changeLocalFileLink(model, file, destination, current);
+            const current = localFileChangeGuard(model, file, allowed);
+            await changeLocalFileLink(model, file, link ? () => selectLocalFile(model, current) : undefined, current);
         } catch (err) {
-            if (active() && !(err instanceof DOMException && err.name === 'AbortError')) {
-                setError(t(err instanceof Error ? err.message : String(err)));
+            if (access.state === 'open' && access.isCurrent(epoch) && file.active && model.files.get(file.id) === file) {
+                if (mounted.current) setError(t(err instanceof Error ? err.message : String(err)));
+                else if (link) reportLocalFileLinkFailure(file, err);
             }
-        } finally {
-            if (destination) storage.abandon(destination.id);
-            running.current = false;
-            if (mounted.current) setBusy(false);
         }
     };
 
     return <LocalFileCheckbox checked={linked} busy={busy} disabled={file.syncing || !allowed()}
+        description={linked ? linkedName : t('Choose the original file or a fresh KDBX download.')}
         error={error} onChange={checked => void change(checked)} />;
 }

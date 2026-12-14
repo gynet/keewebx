@@ -52,7 +52,7 @@ type Pane =
     | { kind: 'create' }
     | { kind: 'import'; file?: File }
     | { kind: 'recent'; file: RecentFile }
-    | { kind: 'file'; name: string; data: string; received?: ReceivedVault['source']; key?: { name: string; data: string } }
+    | { kind: 'file'; name: string; data: string; match?: RecentFile; received?: ReceivedVault['source']; key?: { name: string; data: string } }
     | { kind: 'webdav'; url?: string; auth?: BrowserAuth }
     | { kind: 'webdav-unlock'; url: string; user: string; pass: string; auth?: BrowserAuth }
     | { kind: 'provider'; provider: string }
@@ -204,8 +204,14 @@ export function Unlock({ model, showForm = true, extensionRequest = false, onCan
                     ? Locale.openKdbFileBody : Locale.openWrongFileBody) });
                 return;
             }
+            // A file input supplies bytes, not a handle. Offer a matching recent
+            // vault, but never silently bind a copy to a different file on disk.
+            const links = model.fileInfos.filter(info => info.storage === linkedFileStorage && !!info.rev);
+            const id = await Storage[linkedFileStorage].matchingLink(data, links);
+            if (version !== readVersion.current || !localAllowed() || !getSessionAccess(model).isCurrent(epoch)) return;
+            const match = recent.find(item => item.id === id && item.storage === linkedFileStorage);
             ++setupIntent.current;
-            setPane({ kind: 'file', name: file.name, data: toBase64(data), key: key && keyData ? { name: key.name, data: toBase64(keyData) } : undefined });
+            setPane({ kind: 'file', name: file.name, data: toBase64(data), match, key: key && keyData ? { name: key.name, data: toBase64(keyData) } : undefined });
         } catch {
             if (version === readVersion.current) {
                 setFileError({ message: t(key ? 'Unable to read the database or key file. Retry or choose the files again.' : Locale.openFailedRead), retry: { file, key } });
@@ -421,6 +427,7 @@ export function Unlock({ model, showForm = true, extensionRequest = false, onCan
                     </div>
                 ) : (
                     <UnlockCard key={JSON.stringify(pane)} model={model} pane={pane} canOpen={canOpen} onBusyChange={setUnlocking} onOpened={onOpened} onUnlock={cancelFileRead}
+                        onOpenLinked={file => selectPane({ kind: 'recent', file })}
                         onEditConnection={(url, auth) => selectPane({ kind: 'webdav', url, auth })}
                         onCancel={() => { cancelFileRead(); setUnlocking(false); setPane({ kind: 'none' }); }} capturePasskeySetup={() => {
                         const intent = setupIntent.current;
@@ -432,11 +439,12 @@ export function Unlock({ model, showForm = true, extensionRequest = false, onCan
     );
 }
 
-function UnlockCard({ model, pane, onUnlock, onCancel, capturePasskeySetup, canOpen, onOpened, onBusyChange, onEditConnection }: {
+function UnlockCard({ model, pane, onUnlock, onCancel, capturePasskeySetup, canOpen, onOpened, onBusyChange, onOpenLinked, onEditConnection }: {
     model: AppModel;
     pane: Exclude<Pane, { kind: 'webdav' } | { kind: 'none' } | { kind: 'create' } | { kind: 'import'; file?: File } | { kind: 'provider' }>;
     onBusyChange: (busy: boolean) => void;
     onCancel(): void;
+    onOpenLinked(file: RecentFile): void;
     onEditConnection(url: string, auth?: BrowserAuth): void;
     onUnlock(): void; capturePasskeySetup(): (id: string) => void;
     canOpen?(): boolean; onOpened?(): void;
@@ -521,7 +529,7 @@ function UnlockCard({ model, pane, onUnlock, onCancel, capturePasskeySetup, canO
         const current = () => admission() && access.state === 'open' && access.isCurrent(epoch) && canLinkLocalFile(model);
         setChoosingLocalFile(true);
         try {
-            const selected = await selectLocalFile(model, name, current);
+            const selected = await selectLocalFile(model, current);
             if (!current()) {
                 Storage[linkedFileStorage].abandon(selected.id);
                 return;
@@ -541,6 +549,11 @@ function UnlockCard({ model, pane, onUnlock, onCancel, capturePasskeySetup, canO
         const access = getSessionAccess(model), epoch = access.epoch;
         opening.current = true;
         try {
+            if (linkedPath && !linkedRecovery && !await Storage[linkedFileStorage].requestAccess(linkedPath)) {
+                throw new Error(linkedFilePermission);
+            }
+            access.assertOpen(epoch);
+            if (!admission()) throw new Error('Open canceled');
             const id = await open();
             const file = typeof id === 'string' ? model.files.get(id) : undefined;
             // The open pipeline checked admission before publishing this file. A normal
@@ -559,7 +572,7 @@ function UnlockCard({ model, pane, onUnlock, onCancel, capturePasskeySetup, canO
             } else if (destination.current) {
                 const target = destination.current;
                 try {
-                    const canLink = localFileChangeGuard(model, file, () => current() && canLinkLocalFile(model));
+                    const canLink = localFileChangeGuard(model, file, () => !canceled.current && canOpen?.() !== false && canLinkLocalFile(model));
                     if (confirmDatabasePassword(model, file, canLink)) await changeLocalFileLink(model, file, target, canLink);
                 } catch (error) {
                     if (current()) reportLocalFileLinkFailure(file, error);
@@ -583,13 +596,7 @@ function UnlockCard({ model, pane, onUnlock, onCancel, capturePasskeySetup, canO
         setBusy(true);
         setMessage('');
         try {
-            const access = getSessionAccess(model), epoch = access.epoch;
             await finishUnlock(async () => {
-                if (linkedPath && !linkedRecovery && !await Storage[linkedFileStorage].requestAccess(linkedPath)) {
-                    throw new Error(linkedFilePermission);
-                }
-                access.assertOpen(epoch);
-                if (!admission()) throw new Error('Open canceled');
                 const credentials = { password, canOpen: admission,
                     ...(keyFile && { keyFileData: keyFile.data, keyFileName: keyFile.name }) };
                 let result: unknown;
@@ -652,6 +659,11 @@ function UnlockCard({ model, pane, onUnlock, onCancel, capturePasskeySetup, canO
             <Mark size={76} />
             <h1 class="card__title">{kdbxName(name)}</h1>
             <p class="card__sub">{sub}</p>
+            {pane.kind === 'file' && pane.match && !destinationName && <p class="unlock-card__help">
+                {t('This copy matches a linked vault. Changes here stay in browser storage.')} {' '}
+                <button type="button" class="link" disabled={busy || choosingLocalFile}
+                    onClick={() => onOpenLinked(pane.match!)}>{t('Open linked vault')}</button>
+            </p>}
             {linkedPath && <p class="unlock-card__help">{t(linkedRecovery
                 ? 'Unlock to recover changes waiting to be saved to the linked file.'
                 : 'Changes are saved to the selected file.')}</p>}
@@ -701,7 +713,7 @@ function UnlockCard({ model, pane, onUnlock, onCancel, capturePasskeySetup, canO
             {syncHistory && <p class="unlock-card__help">{t('Manage this vault’s sync method after unlocking.')}</p>}
             {localLinkAvailable && <LocalFileCheckbox checked={!!destinationName} busy={choosingLocalFile} disabled={busy || readingKey}
                 onChange={checked => void chooseDestination(checked)} error={destinationError}
-                description={destinationName ? t('After unlocking, save changes to {}.', destinationName) : t('Save changes to a new KDBX file on this device.')} />}
+                description={destinationName ? t('After unlocking, save changes to {}.', destinationName) : t('Select the same KDBX file to save changes directly to it.')} />}
             {passwordVisible && <button class="pill pill--primary pill--block unlock-card__action" id="unlock" disabled={busy || readingKey || choosingLocalFile}>
                 {busy ? t('Unlocking…') : t('Unlock with password')}
             </button>}

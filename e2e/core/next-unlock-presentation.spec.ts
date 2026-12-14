@@ -91,11 +91,14 @@ test('a recent browser vault can link a file when unlocked by passkey', async ({
     await authenticator(context, page);
     const source = await fixture();
     await page.addInitScript(() => {
-        Object.defineProperty(window, 'showSaveFilePicker', { configurable: true,
-            value: async () => (await navigator.storage.getDirectory()).getFileHandle('Passkey linked.kdbx', { create: true }) });
+        Object.defineProperty(window, 'showOpenFilePicker', { configurable: true,
+            value: async () => [await (await navigator.storage.getDirectory()).getFileHandle('Passkey linked.kdbx', { create: true })] });
         Object.defineProperties(FileSystemFileHandle.prototype, {
-            queryPermission: { configurable: true, value: async () => 'granted' },
-            requestPermission: { configurable: true, value: async () => 'granted' }
+            queryPermission: { configurable: true, value: async () => sessionStorage.getItem('filePermission') || 'granted' },
+            requestPermission: { configurable: true, value: async () => {
+                sessionStorage.setItem('filePermission', 'granted');
+                return 'granted';
+            } }
         });
     });
     await page.reload();
@@ -106,6 +109,11 @@ test('a recent browser vault can link a file when unlocked by passkey', async ({
     await expect(page.locator('.side__vault-location')).toHaveText('Linked local file');
     await expect(page.locator('.entry-row').filter({ hasText: title })).toBeVisible();
     expect((await record(page))?.passkeyWrappedKey).toBeTruthy();
+    await lock(page);
+    await page.evaluate(() => sessionStorage.setItem('filePermission', 'prompt'));
+    await page.getByRole('button', { name: 'Unlock with passkey', exact: true }).click();
+    await expect(page.locator('.entry-row').filter({ hasText: title })).toBeVisible();
+    expect(await page.evaluate(() => sessionStorage.getItem('filePermission'))).toBe('granted');
 });
 
 

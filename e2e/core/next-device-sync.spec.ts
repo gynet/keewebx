@@ -4,7 +4,7 @@ import * as kdbx from '../../modules/db/lib';
 import { argon2 } from '../../modules/db/test/test-support/argon2';
 import { activateVaultUtility } from './vault-utilities';
 import { startLoopbackStun } from './loopback-stun';
-import { mockSavePicker } from './local-file-picker';
+import { mockLinkPicker } from './local-file-picker';
 
 // Only discovery is simulated. Both isolated browser profiles use real WebRTC,
 // Web Crypto, IndexedDB, the normal KDBX editor and the production transport.
@@ -319,7 +319,7 @@ test('P2P and a linked file are exclusive per vault without losing the pairing',
         const [a, b] = await Promise.all(contexts.map(async (context, i) => {
             await server.install(context);
             const p = await context.newPage();
-            await mockSavePicker(p, travel.name);
+            await mockLinkPicker(p, travel.name);
             await p.goto('/next.html');
             await open(p, travel);
             await configure(p, i ? 'Laptop' : 'Phone');
