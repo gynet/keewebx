@@ -746,7 +746,8 @@ test.describe('Protected WebDAV', () => {
             gate.state.allowCredentials = true;
             await retry.click();
             await expect(dialog.getByRole('status')).toContainText('Sign-in verified');
-            expect(gate.calls.at(-1)).toMatchObject({ method: 'GET', cookie: true, basic: true });
+            expect(gate.calls.at(-1)).toMatchObject({ method: 'GET', origin: gate.appOrigin, cookie: true, basic: true });
+            expect(gate.calls.every(c => c.origin === gate.appOrigin)).toBe(true);
             expect(dav.requests.map(r => r.method)).toEqual(['GET']);
             await dialog.getByRole('button', { name: 'Close connection help' }).click();
             await expect(help).toBeFocused();
@@ -776,6 +777,7 @@ test.describe('Protected WebDAV', () => {
             await page.click('#webdav-next');
             await expect(page.getByRole('alert')).toContainText('CORS');
             expect(gate.calls.some(c => c.method === 'GET' && !c.cookie && c.basic)).toBe(true);
+            expect(gate.calls.every(c => c.origin === gate.appOrigin)).toBe(true);
             expect(gate.calls.some(c => c.method === 'OPTIONS' && !c.cookie && !c.basic)).toBe(true);
             expect(dav.requests).toHaveLength(0);
             await page.getByRole('checkbox', { name: 'Also sign in through your browser' }).uncheck();

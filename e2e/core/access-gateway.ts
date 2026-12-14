@@ -33,7 +33,7 @@ export async function accessGateway(app: string, vault: string, site: 'same-orig
     const upstream = new URL(vault);
     const assets = new URL(app);
     if (![upstream, assets].every(url => ['localhost', '127.0.0.1'].includes(url.hostname))) throw new Error('Local fixtures only');
-    const calls: Array<{ method: string; cookie: boolean; basic: boolean; path: string; status: number }> = [];
+    const calls: Array<{ method: string; origin?: string; cookie: boolean; basic: boolean; path: string; status: number }> = [];
     const state = { session: '', allowCredentials: true, challenge: 403, strict: false };
     const forward = (req: IncomingMessage, res: ServerResponse, dav: boolean) => {
         const target = dav ? upstream : assets;
@@ -63,7 +63,7 @@ export async function accessGateway(app: string, vault: string, site: 'same-orig
         }
         if (!path.includes('.kdbx')) return forward(req, res, false);
         const cookie = !!state.session && req.headers.cookie?.split(/;\s*/).includes(state.session) === true;
-        const call = { method: req.method!, path, cookie, basic: !!req.headers.authorization, status: 0 };
+        const call = { method: req.method!, origin: req.headers.origin, path, cookie, basic: !!req.headers.authorization, status: 0 };
         calls.push(call);
         res.on('finish', () => { call.status = res.statusCode; });
         if (req.headers.origin === appOrigin) {
