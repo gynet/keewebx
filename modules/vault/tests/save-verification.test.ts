@@ -4,7 +4,7 @@ import { ByteUtils, Credentials, CryptoEngine, Int64, Kdbx, ProtectedValue, VarD
 import { argon2d, argon2id } from 'hash-wasm';
 import { saveAndLock } from '../src/comp/app/vault-lifecycle';
 import { getSessionAccess } from '../src/comp/app/session-access';
-import { fileSyncState } from '../src/comp/app/sync-scheduler';
+import { fileSyncState, SyncScheduler } from '../src/comp/app/sync-scheduler';
 import { captureSaveCredentials, releaseSaveCredentials } from '../src/util/kdbxweb/save-verification';
 
 // Real AppModel, FileModel, serialization and verification. Only platform I/O and
@@ -114,6 +114,24 @@ for (const mode of ['local', 'remote-cache', 'remote-no-cache', 'stat-error'] as
         expect(recovered.getDefaultGroup().entries[0].fields.get('Title')).toBe('Recoverable change');
     });
 }
+
+test('a clean cached WebDAV vault reports a failed remote check until the server confirms it', async () => {
+    const { file } = await setup('webdav');
+    const scheduler = new SyncScheduler(() => {}, () => false, () => {});
+    scheduler.watch(file);
+    file.set({ modified: false, dirty: false });
+    for (const reason of ['HTTP status 403', 'Network error']) {
+        file.set({ syncRemoteError: true, syncError: reason });
+        expect(fileSyncState(file)).toBe('error');
+        expect(scheduler.summary()).toMatchObject({ state: 'error', files: [{ state: 'error', error: reason }] });
+    }
+    file.set({ syncing: true });
+    expect(fileSyncState(file)).toBe('syncing');
+    file.set({ syncing: false, syncRemoteError: false, syncError: null });
+    expect(scheduler.summary()).toMatchObject({ state: 'saved', files: [{ state: 'saved', error: null }] });
+    file.set({ modified: true, syncRemoteError: true, syncError: 'Network error' });
+    expect(fileSyncState(file)).toBe('offline');
+});
 
 test('successful verification runs once before cache and remote callbacks; downloaded bytes reopen', async () => {
     const h = await setup('webdav'), gate = holdVerification();

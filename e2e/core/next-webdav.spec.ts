@@ -744,6 +744,44 @@ test.describe('Protected WebDAV', () => {
         } finally { gate.close(); }
     });
 
+    test('Basic credentials cannot replace a required session, even when the vault opens from cache', async ({ page, dav, baseURL }) => {
+        const gate = await accessGateway(baseURL!, dav.url, 'same-site');
+        try {
+            await setup(page, gate);
+            await page.getByRole('checkbox', { name: 'Also sign in through your browser' }).uncheck();
+            await page.click('#webdav-next');
+            await page.fill('#password', PASSWORD);
+            await page.click('#unlock');
+            await expect(page.locator('#unlock-error')).toContainText('denied access');
+            await expect(page.locator('.entry-row')).toHaveCount(0);
+            expect(gate.calls.at(-1)).toMatchObject({ method: 'GET', basic: true, cookie: false, status: 403 });
+            expect(dav.requests).toHaveLength(0);
+
+            // Cache a copy while the fixture permits Basic, then require a session on the same file.
+            gate.state.requireSession = false;
+            await reopen(page);
+            await lockAndReload(page);
+            expect(dav.requests.some(request => request.method === 'GET' && request.status === 200)).toBe(true);
+            const before = dav.requests.length;
+            gate.state.requireSession = true;
+            gate.calls.length = 0;
+            await reopen(page);
+            await expect.poll(() => gate.calls.some(call => call.method === 'HEAD' && call.status === 403)).toBe(true);
+            expect(dav.requests).toHaveLength(before);
+            await expect(page.locator('.webdav-sync-alert')).toContainText('encrypted copy');
+            await expect(page.locator('.webdav-sync-alert')).toContainText('denied access');
+            await expect(page.locator('#sync-state')).toHaveText('Sync failed');
+            // A successful remote revision check can confirm the local copy again.
+            gate.state.requireSession = false;
+            await lockAndReload(page);
+            gate.calls.length = 0;
+            await reopen(page);
+            await expect.poll(() => gate.calls.some(call => call.method === 'HEAD' && call.status === 200)).toBe(true);
+            await expect(page.locator('.webdav-sync-alert')).toHaveCount(0);
+            await synced(page);
+        } finally { gate.close(); }
+    });
+
     test('browser sign-in help retries the credentialed GET after fixing CORS', async ({ page, dav, baseURL }, info) => {
         const gate = await accessGateway(baseURL!, dav.url, 'same-site');
         try {

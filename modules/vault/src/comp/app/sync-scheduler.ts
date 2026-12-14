@@ -45,7 +45,8 @@ export function fileSyncState(file: FileModel): SyncState {
     if (file.syncing) {
         return 'syncing';
     }
-    if (file.storage === 'webdav' && file.opts?.auth && file.syncRemoteError) return 'error';
+    // A clean cached vault can unlock even when the server rejects its revision check.
+    if (file.storage === 'webdav' && file.syncRemoteError && (file.opts?.auth || !file.modified)) return 'error';
     if (file.storage === linkedFileStorage && file.syncError) return 'error';
     if (!file.modified && !file.dirty) {
         return 'saved';
@@ -122,7 +123,7 @@ class SyncScheduler {
             name: file.name,
             state: fileSyncState(file),
             error: file.modified || file.dirty || file.storage === linkedFileStorage ||
-                (file.storage === 'webdav' && file.opts?.auth && file.syncRemoteError) ? file.syncError : null
+                (file.storage === 'webdav' && file.syncRemoteError) ? file.syncError : null
         }));
         const state = files.reduce<SyncState>(
             (worst, f) => (PRIORITY.indexOf(f.state) > PRIORITY.indexOf(worst) ? f.state : worst),

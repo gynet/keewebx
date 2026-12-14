@@ -47,7 +47,7 @@ export function webDavSyncNotices(model: AppModel, includeTimedOut = false): Web
         return { id: file.id, name: file.name, address: publicAddress(file.path),
             copy: pending ? 'memory' : cached ? 'cached' : 'unknown', timedOut: !webDavSyncFailed(file),
             auth: savedAuth(file.path, file.opts?.auth),
-            reason: authFailure(file.syncError) || /HTTP status 40[14]/.test(file.syncError ?? '') ? file.syncError ?? undefined : undefined,
+            reason: authFailure(file.syncError) || /HTTP status 40[134]\b/.test(file.syncError ?? '') ? file.syncError ?? undefined : undefined,
             moveRejected: file.syncError?.includes(webDavMoveRejected),
             needsEtag: file.syncError?.includes(webDavWriteNeedsEtag),
             unverified: file.syncError?.includes(webDavWriteUnverified) };
@@ -107,8 +107,8 @@ export function WebDavSyncAlert({ notices, model }: { notices: readonly WebDavSy
             {notices.map(notice => <li key={notice.id}>
                 <span class="webdav-sync-alert__vault">{notice.name}</span>
                 {notice.address && <code dir="ltr">{notice.address}</code>}
+                {notice.reason && <p>{webDavError(notice.reason, !!notice.auth)}</p>}
                 {notice.auth && notice.reason && <>
-                    <p>{webDavError(notice.reason, true)}</p>
                     <SignInLinks auth={notice.auth} retry />
                     {model && <RecoverSession model={model} id={notice.id} />}
                 </>}
