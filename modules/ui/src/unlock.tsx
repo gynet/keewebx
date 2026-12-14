@@ -615,7 +615,7 @@ function UnlockCard({ model, pane, onUnlock, onCancel, capturePasskeySetup, canO
             else {
                 const remote = pane.kind === 'webdav-unlock' || (pane.kind === 'recent' && pane.file.storage === 'webdav');
                 setMessage(remote ? webDavError(msg, !!auth) : `${t(Locale.openErrorDescription)}. ${t('Try again or choose another file.')}`);
-                setConnectionHelpAvailable(remote && !auth && err instanceof WebDavTransportError && err.possibleCors);
+                setConnectionHelpAvailable(remote && err instanceof WebDavTransportError && err.possibleCors);
                 setDiagnostic(msg);
             }
             setBusy(false);
@@ -722,10 +722,10 @@ function UnlockCard({ model, pane, onUnlock, onCancel, capturePasskeySetup, canO
                 onCancel();
             }}>{t('Cancel unlock')}</button>
         </form>
-        {connectionHelpOpen && <WebDavConnectionHelp close={() => setConnectionHelpOpen(false)}
+        {connectionHelpOpen && <WebDavConnectionHelp browserSession={!!auth} close={() => setConnectionHelpOpen(false)}
             focus={() => connectionHelpButton.current} test={pane.kind === 'webdav-unlock' ? async signal => {
                 if (!admission() || getSessionAccess(model).state !== 'open') throw new Error('WebDAV request canceled');
-                await Storage.webdav.testConnection(webDavAddress(pane.url), { user: pane.user, password: pane.pass }, signal);
+                await Storage.webdav.testConnection(webDavAddress(pane.url), { user: pane.user, password: pane.pass, auth }, signal);
             } : undefined} />}
     </>);
 }
@@ -737,6 +737,12 @@ function WebDavForm({ onNext, initialUrl, initialAuth, canCheck }: {
     const { fields, url, user, password, auth, valid } = useWebDavFields(initialUrl, initialAuth);
     const [checking, setChecking] = useState(false);
     const [error, setError] = useState('');
+    const [helpOpen, setHelpOpen] = useState(false);
+    const help = useRef<HTMLButtonElement>(null);
+    const probe = (signal: AbortSignal) => {
+        if (!auth || !valid || !canCheck()) throw new Error('WebDAV request canceled');
+        return Storage.webdav.testConnection(webDavAddress(url), { user, password, auth }, signal);
+    };
     const pending = useRef<AbortController>();
     useLayoutEffect(() => () => pending.current?.abort(), []);
     const next = async () => {
@@ -747,7 +753,7 @@ function WebDavForm({ onNext, initialUrl, initialAuth, canCheck }: {
         setChecking(true);
         setError('');
         try {
-            await Storage.webdav.testConnection(webDavAddress(url), { user, password, auth }, request.signal);
+            await probe(request.signal);
             if (!request.signal.aborted && canCheck()) onNext(url, user, password, auth);
         } catch (failure) {
             if (!request.signal.aborted) setError(webDavError(String(failure), true));
@@ -756,7 +762,7 @@ function WebDavForm({ onNext, initialUrl, initialAuth, canCheck }: {
             if (!request.signal.aborted) setChecking(false);
         }
     };
-    return <form class="card" onSubmit={event => { event.preventDefault(); void next(); }}
+    return <><form class="card" onSubmit={event => { event.preventDefault(); void next(); }}
         onInput={() => setError('')}>
         <h1 class="card__title">{t('Connect to WebDAV')}</h1>
         <p class="card__sub">{t('The address of a .kdbx file on your server')}</p>
@@ -764,8 +770,14 @@ function WebDavForm({ onNext, initialUrl, initialAuth, canCheck }: {
             {fields}
         </fieldset>
         {error && <p role="alert" class="error">{error}</p>}
+        {error && auth && <button type="button" class="pill" ref={help} onClick={() => setHelpOpen(true)}>
+            {t('WebDAV connection help')}
+        </button>}
         <button class="pill pill--primary pill--block" id="webdav-next" disabled={!valid || checking}>
             {t(checking ? 'Testing connection…' : auth ? 'Check and continue' : 'Continue')}
         </button>
-    </form>;
+    </form>
+    {helpOpen && auth && <WebDavConnectionHelp browserSession close={() => setHelpOpen(false)}
+        focus={() => help.current} test={probe} />}
+    </>;
 }

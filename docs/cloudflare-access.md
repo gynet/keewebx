@@ -31,7 +31,9 @@ Cloudflare terminates HTTPS at its edge. It can see request paths, WebDAV authen
 
 ## Configure credentialed CORS
 
-For the example above, the allowed origin is `https://keewebx.app`, without `/app` or a trailing slash. Replace it with the exact app origin if you self-host. The browser sends **OPTIONS without credentials**. In the Access application's CORS settings, use **Bypass OPTIONS requests to origin** and let the proxy answer preflight directly. Keep Access enabled for every method that reads or changes data. Check that your proxy supports `MOVE` and its headers before relying on a preset.
+For the example above, the allowed origin is `https://keewebx.app`, without `/app` or a trailing slash. If you opened [Beta](https://beta.keewebx.app/app), use `https://beta.keewebx.app` instead. A rule for the main site does not cover subdomains. For a self-hosted app, use its own origin. If you allow multiple trusted origins, match the request against your allowlist and return only the matching origin with `Vary: Origin`. Never reflect arbitrary origins.
+
+The browser sends **OPTIONS without credentials**. In the Access application's CORS settings, use **Bypass OPTIONS requests to origin** and let the proxy answer preflight directly. Keep Access enabled for every method that reads or changes data. Check that your proxy supports `MOVE` and its headers before relying on a preset.
 
 An example for an existing Nginx DAV location follows. Put these directives in the scoped location that already proxies `/vaults/` to your DAV server. Have one layer own the CORS headers. Remove duplicate upstream CORS headers and preserve any existing security headers when adding Nginx `add_header` directives.
 

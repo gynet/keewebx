@@ -5,29 +5,30 @@ import { apacheCorsConfig, nginxCorsConfig, webDavAppOrigin } from './webdav-cor
 import { webDavError } from './webdav-error';
 import './webdav-connection-help.css';
 
-function serverGuides(origin: string) {
+function serverGuides(origin: string, browserSession: boolean) {
     return [
-        { name: 'Nextcloud', config: apacheCorsConfig(origin, '/remote.php/dav/'),
+        { name: 'Nextcloud', config: apacheCorsConfig(origin, '/remote.php/dav/', browserSession),
             guide: t('Use the full DAV file URL and a Nextcloud app password. Add this to the Apache virtual host serving Nextcloud. For an Nginx reverse proxy, use the Nginx rules in its existing DAV location.'),
             docs: 'https://docs.nextcloud.com/server/latest/user_manual/en/files/access_webdav.html' },
-        { name: 'Apache', config: apacheCorsConfig(origin, '/dav/'),
+        { name: 'Apache', config: apacheCorsConfig(origin, '/dav/', browserSession),
             guide: t('Enable mod_headers and mod_rewrite. Add this to the WebDAV virtual host and replace the DAV path in both rules with your own.'),
             docs: 'https://httpd.apache.org/docs/2.4/mod/mod_headers.html' },
-        { name: 'Nginx', config: nginxCorsConfig(origin),
+        { name: 'Nginx', config: nginxCorsConfig(origin, browserSession),
             guide: t('Add this inside the existing WebDAV location. If you proxy WebDAV, send each CORS header from a single layer.'),
             docs: 'https://nginx.org/en/docs/http/ngx_http_headers_module.html' },
-        { name: 'Synology DSM', config: nginxCorsConfig(origin),
+        { name: 'Synology DSM', config: nginxCorsConfig(origin, browserSession),
             guide: t('Enable HTTPS in WebDAV Server. The default HTTPS port is 5006. Add these rules to the DAV location of the Nginx reverse proxy that serves it.'),
             docs: 'https://kb.synology.com/en-us/DSM/help/WebDAVServer/webdav_server?version=7' }
     ];
 }
 
-export function WebDavConnectionHelp({ close, test, focus }: {
+export function WebDavConnectionHelp({ close, test, focus, browserSession = false }: {
+    browserSession?: boolean;
     close(): void; test?(signal: AbortSignal): Promise<void>; focus?(): HTMLElement | null;
 }) {
     const id = useId();
     const origin = webDavAppOrigin();
-    const guides = origin ? serverGuides(origin) : [];
+    const guides = origin ? serverGuides(origin, browserSession) : [];
     const [selected, setSelected] = useState(0);
     const [copyStatus, setCopyStatus] = useState<{ index: number; message: string }>();
     const [testing, setTesting] = useState(false);
@@ -63,9 +64,11 @@ export function WebDavConnectionHelp({ close, test, focus }: {
         setResult('');
         try {
             await test(controller.signal);
-            if (!controller.signal.aborted) setResult(t('The WebDAV file is reachable. Close this dialog and try unlocking again.'));
+            if (!controller.signal.aborted) setResult(browserSession
+                ? t('Sign-in verified. Close this dialog and continue.')
+                : t('The WebDAV file is reachable. Close this dialog and try unlocking again.'));
         } catch (error) {
-            if (!controller.signal.aborted) setResult(webDavError(String(error)));
+            if (!controller.signal.aborted) setResult(webDavError(String(error), browserSession));
         } finally {
             pending.current = undefined;
             if (!controller.signal.aborted) setTesting(false);
@@ -83,6 +86,7 @@ export function WebDavConnectionHelp({ close, test, focus }: {
             </div>}
             {guide && origin ? <>
                 <p>{t('Allow requests from this app origin on the WebDAV server.')}</p>
+                {browserSession && <p>{t('Allow OPTIONS without sign-in. Keep file requests protected. Return Access-Control-Allow-Credentials: true on both the preflight and the file response.')}</p>}
                 <p class="webdav-connection-help__origin"><code>{origin}</code></p>
                 <div class="webdav-connection-help__tabs" ref={tablist} role="tablist" aria-label={t('WebDAV server')}>
                     {guides.map(({ name }, index) => <button class="pill" key={name} type="button" role="tab"

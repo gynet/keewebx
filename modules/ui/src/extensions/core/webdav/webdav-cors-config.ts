@@ -7,7 +7,7 @@ export function webDavAppOrigin(): string | undefined {
     return window.origin === location.origin ? location.origin : undefined;
 }
 
-export function apacheCorsConfig(origin: string, path: '/dav/' | '/remote.php/dav/'): string {
+export function apacheCorsConfig(origin: string, path: '/dav/' | '/remote.php/dav/', browserSession = false): string {
     const pattern = path === '/dav/' ? 'dav/' : 'remote[.]php/dav/';
     return [
         'RewriteEngine On',
@@ -17,6 +17,10 @@ export function apacheCorsConfig(origin: string, path: '/dav/' | '/remote.php/da
         '<Location "' + path + '">',
         '    Header onsuccess unset Access-Control-Allow-Origin',
         '    Header always set Access-Control-Allow-Origin "' + origin + '"',
+        ...(browserSession ? [
+            '    Header onsuccess unset Access-Control-Allow-Credentials',
+            '    Header always set Access-Control-Allow-Credentials "true"'
+        ] : []),
         '    Header always set Access-Control-Allow-Methods "' + methods + '"',
         '    Header always set Access-Control-Allow-Headers "' + headers + '"',
         '    Header always set Access-Control-Expose-Headers "' + exposed + '"',
@@ -24,9 +28,10 @@ export function apacheCorsConfig(origin: string, path: '/dav/' | '/remote.php/da
     ].join('\n');
 }
 
-export function nginxCorsConfig(origin: string): string {
+export function nginxCorsConfig(origin: string, browserSession = false): string {
     return [
         'add_header Access-Control-Allow-Origin "' + origin + '" always;',
+        ...(browserSession ? ['add_header Access-Control-Allow-Credentials "true" always;'] : []),
         'add_header Access-Control-Allow-Methods "' + methods + '" always;',
         'add_header Access-Control-Allow-Headers "' + headers + '" always;',
         'add_header Access-Control-Expose-Headers "' + exposed + '" always;',

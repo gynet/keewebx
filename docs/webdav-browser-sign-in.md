@@ -29,6 +29,8 @@ The gateway must accept a browser-managed session cookie and pass WebDAV credent
 
 For a different origin, allow the app’s exact origin, send `Access-Control-Allow-Credentials: true`, and answer preflight requests without cookies or authentication. Require authentication for the actual file operations. Expose a strong `ETag` and preserve the conditions on writes. Keep browser privacy protections enabled.
 
+If **Check and continue** fails, open **WebDAV connection help**. Compare the displayed origin with the one your server allows. A rule for `https://keewebx.app` does not cover `https://beta.keewebx.app`. Check the response headers on both `OPTIONS` and `GET`. **Test again** uses your current browser session and WebDAV credentials to read the file signature. It does not save changes.
+
 The browser manages the session. KeeWebX does not read or store the gateway cookie. The gateway can see WebDAV credentials when it terminates HTTPS. Use a dedicated, limited WebDAV account and a scoped app password where available.
 
 For a worked example, see [Cloudflare Access and Tunnel with WebDAV](cloudflare-access.md). Gateway policies and browser cookie behavior vary. Test the connection, saving and session recovery with a disposable vault before relying on it.

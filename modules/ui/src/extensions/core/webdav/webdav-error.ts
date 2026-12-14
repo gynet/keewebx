@@ -11,6 +11,6 @@ export function webDavError(message: string, protectedServer = false): string {
     if (/HTTP status 404\b|Not found/i.test(message)) return t('The WebDAV file was not found. Check its address and edit the connection to retry.');
     if (/HTTP status 5\d\d\b/i.test(message)) return t('The WebDAV server is unavailable. Retry later; your cached copies are retained.');
     if (/FileCorrupt|InvalidSig|InvalidVersion|Unsupported|RangeError/i.test(message)) return t('This WebDAV file is not a supported or readable KDBX database. Check the file address or choose another file.');
-    if (protectedServer) return t('Check your browser sign-in, cross-site cookies, redirects, CORS and network connection. Try hosting KeeWebX on the same site as WebDAV.');
+    if (protectedServer) return t('The browser could not read the WebDAV response. Sign in again, then check CORS and whether this browser allows cross-site cookies.');
     return t('Could not reach or read the WebDAV file. Check the network, HTTPS certificate and server CORS settings, then retry or edit the connection. Your cached copies are retained.');
 }
