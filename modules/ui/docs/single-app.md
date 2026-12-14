@@ -40,9 +40,12 @@ requiring the background App to answer a probe.
 - Connect authorization and database permissions retain their existing checks.
   App ownership grants no account access or unlocked database state to a new page.
 
-The current interface's lock is scoped by origin, deployment base path and
-configured storage namespace. All supported App entry aliases share the same
-lock. It adds no localStorage, sessionStorage or GM ownership cache.
+Pages that share the same browser storage partition, origin and storage
+namespace share one lock. This includes copies hosted in different directories
+because they read and write the same list of vaults and file links. To run two
+independent copies at once, use separate origins or build them with different
+`KEEWEBX_STORAGE_NAMESPACE` values. The optional switch action can only focus
+a tab from the same deployment directory.
 
 ## Platform and upgrade boundaries
 

@@ -1,8 +1,10 @@
 export const APP_INSTANCE_MARK = 'keewebx-app-instance-v1';
 export type AppInstanceState = 'checking' | 'primary' | 'secondary' | 'error';
 
-export function appInstanceLock(base: string, namespace: string): string {
-    return `${APP_INSTANCE_MARK}:${new URL('.', base).pathname}:${namespace}`;
+export function appInstanceLock(namespace: string): string {
+    // localStorage and IndexedDB share one file list across paths. Keep the
+    // existing root lock name so an open root deployment still owns its data.
+    return `${APP_INSTANCE_MARK}:/:${namespace}`;
 }
 
 /** Browser-owned lifetime exclusivity. Silence and elapsed time never transfer ownership. */

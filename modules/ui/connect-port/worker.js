@@ -127,7 +127,9 @@ function instancePage(client) {
 /** Focus the actual lock holder; no stored owner, heartbeat or new window. */
 async function focusInstance(event) {
     const data = event.data, port = event.ports[0];
-    const prefix = `${INSTANCE_MARK}:${new URL('../', self.location.href).pathname}:`;
+    // Storage ownership spans paths. instancePage still confines both ends
+    // of a focus request to this worker's deployment.
+    const prefix = `${INSTANCE_MARK}:/:`;
     if (port && event.ports.length === 1 && instancePage(event.source) && data.kind === 'identify' &&
         Object.keys(data).length === 2 && /^[a-zA-Z0-9{}-]{1,128}$/.test(event.source.id)) {
         port.postMessage({ marker: INSTANCE_MARK, kind: 'identified', clientId: event.source.id }); port.close(); return;

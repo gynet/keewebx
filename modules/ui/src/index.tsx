@@ -417,7 +417,7 @@ const closeDuplicate = () => {
 // startup policy. Only top-level browser Apps share this origin's lock.
 const locks = 'locks' in navigator ? navigator.locks : undefined;
 if (window.top === window && /^https?:$/.test(location.protocol) && locks) {
-    instance = new AppInstance(appInstanceLock(document.baseURI, getStorageNamespace()), locks, state => {
+    instance = new AppInstance(appInstanceLock(getStorageNamespace()), locks, state => {
         root.dataset.appInstance = state;
         document.documentElement.dataset.appInstance = state;
         if (state === 'primary') {

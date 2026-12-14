@@ -249,8 +249,8 @@ test('a stopped attempt cannot reacquire on a late suspension rejection', async 
     p.instance.stop(); await settle();
 });
 
-test('canonical aliases share a lock while self-hosted bases and storage namespaces remain distinct', () => {
-    expect(appInstanceLock('https://example.test/app', '')).toBe(appInstanceLock('https://example.test/next.html', ''));
-    expect(appInstanceLock('https://example.test/one/index.html', '')).not.toBe(appInstanceLock('https://example.test/two/index.html', ''));
-    expect(appInstanceLock('https://example.test/app', 'one')).not.toBe(appInstanceLock('https://example.test/app', 'two'));
+test('storage ownership retains existing root locks and isolates independent namespaces', () => {
+    expect(appInstanceLock('')).toBe('keewebx-app-instance-v1:/:');
+    expect(appInstanceLock('one')).toBe('keewebx-app-instance-v1:/:one');
+    expect(appInstanceLock('one')).not.toBe(appInstanceLock('two'));
 });

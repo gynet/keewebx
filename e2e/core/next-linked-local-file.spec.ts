@@ -131,6 +131,35 @@ test('linking the original leaves it intact until unlock and offers its existing
     await expect(page.locator('.entry-row').filter({ hasText: 'Updated on disk' })).toBeVisible();
 });
 
+test('a second deployment sharing browser storage waits and reopens the latest file link', async ({ page, context, browserName }) => {
+    test.skip(browserName !== 'chromium', 'Requires writable file handles.');
+    await mockLinkPicker(page, name);
+    await openCopy(page, await createVault());
+
+    // Serve the same build under a second path, with the same storage namespace.
+    const other = await context.newPage();
+    await mockLinkPicker(other, name);
+    await other.route('**/nested/**', async route => {
+        const url = new URL(route.request().url());
+        url.pathname = url.pathname.slice('/nested'.length);
+        await route.fulfill({ response: await route.fetch({ url: url.href }) });
+    });
+    await other.goto('/nested/next.html');
+    await expect(other.locator('html')).toHaveAttribute('data-app-instance', 'secondary');
+    await expect(other.locator('#open-file-input')).toHaveCount(0);
+    await localFileLink(page).click();
+    await expect(page.locator('.side__vault-location')).toHaveText('Linked local file');
+    await page.close();
+
+    await other.bringToFront();
+    await expect(other.locator('.unlock-card .card__sub')).toHaveText('Linked local file');
+    await unlock(other);
+    await editTitle(other, 'Edited after handoff');
+    await expect(other.locator('#sync-state')).toHaveText('Up to date');
+    const db = await decodeVault(await readDisk(other));
+    expect(db.getDefaultGroup().entries[0].fields.get('Title')).toBe('Edited after handoff');
+});
+
 test('a disk edit between selection and unlock is never overwritten', async ({ page, browserName }) => {
     test.skip(browserName !== 'chromium', 'Requires writable file handles.');
     const initial = await createVault();

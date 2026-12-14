@@ -17,7 +17,7 @@ const expect = baseExpect.configure({ timeout: 12_000 });
 const baseline = process.argv.includes('--baseline');
 const origin = process.env.KW_E2E_APP_ORIGIN || 'http://127.0.0.1:39232';
 const appUrl = new URL(process.env.KW_SINGLE_APP_PATH || '/next.html', origin).href;
-const lockName = `keewebx-app-instance-v1:${new URL('.', appUrl).pathname}:${process.env.KW_SINGLE_APP_NAMESPACE || ''}`;
+const lockName = `keewebx-app-instance-v1:/:${process.env.KW_SINGLE_APP_NAMESPACE || ''}`;
 const output = resolve(process.env.KW_SINGLE_APP_OUTPUT || `.cache/single-app/${baseline ? 'before' : 'after'}`);
 const selected = (process.argv.find(value => value.startsWith('--browser='))?.split('=')[1] || 'chromium,firefox,webkit').split(',');
 const caseFilter = process.argv.find(value => value.startsWith('--case='))?.slice('--case='.length);
