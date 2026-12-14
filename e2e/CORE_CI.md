@@ -32,6 +32,8 @@ copy awaits unlock, then checks edits in both directions.
 bunx playwright test --config e2e/sync-webkit.playwright.config.ts
 ```
 
-Discovery stays in memory. A temporary Firefox profile allows local ICE candidates
-to reach WebKit on the same runner. Both engines use real WebRTC and encrypted
-KDBX files. Mobile WebKit emulation does not cover physical iPhone behavior.
+Discovery stays in memory. The test starts a local STUN responder on an ephemeral
+UDP port at `127.0.0.1` so the browsers can connect even when mDNS is unavailable.
+The temporary Firefox profile allows loopback ICE candidates. Both browsers keep
+host address masking enabled and exchange encrypted KDBX files over real WebRTC.
+Mobile WebKit emulation does not cover physical iPhone behavior.

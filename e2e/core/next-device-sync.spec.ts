@@ -3,6 +3,7 @@ import { test, expect, type BrowserContext, type Page, type WebSocketRoute } fro
 import * as kdbx from '../../modules/db/lib';
 import { argon2 } from '../../modules/db/test/test-support/argon2';
 import { activateVaultUtility } from './vault-utilities';
+import { startLoopbackStun } from './loopback-stun';
 import { mockSavePicker } from './local-file-picker';
 
 // Only discovery is simulated. Both isolated browser profiles use real WebRTC,
@@ -67,13 +68,13 @@ async function edit(p: Page, before: string, after: string, mobile = false) {
     await expect(p.locator('#sync-state')).toHaveText(/Saved in browser|Up to date/);
 }
 
-async function configure(p: Page, name: string, fresh = false) {
+async function configure(p: Page, name: string, fresh = false, stun = '') {
     if (fresh) await button(p, 'Pair a device').click();
     else await settings(p);
     await p.getByText('How devices connect', { exact: true }).click();
     const inputs = p.locator('.device-sync textarea');
     await inputs.first().fill('wss://relay.example.test');
-    await inputs.last().fill('');
+    await inputs.last().fill(stun);
     await button(p, 'Save connection settings').click();
     await p.getByLabel('Enable P2P sync').check();
     await p.getByLabel('Other device name').fill(name);
@@ -407,13 +408,13 @@ test('P2P and a linked file are exclusive per vault without losing the pairing',
     } finally { await Promise.all(contexts.map(context => context.close())); }
 });
 
-async function shareWithEmptyDevice(contexts: BrowserContext[], server: ReturnType<typeof relay>) {
+async function shareWithEmptyDevice(contexts: BrowserContext[], server: ReturnType<typeof relay>, stun = '') {
     const [a, b] = await Promise.all(contexts.map(async (context, i) => {
         await server.install(context);
         const p = await context.newPage();
         await p.goto('/next.html');
         if (!i) await open(p, await vault('Travel'));
-        await configure(p, i ? 'Laptop' : 'Phone', !!i);
+        await configure(p, i ? 'Laptop' : 'Phone', !!i, stun);
         return p;
     }));
     await b.emulateMedia({ colorScheme: 'dark' });
@@ -462,13 +463,15 @@ test('first sync includes owner changes made while the shared copy waits for unl
     const server = relay();
     const phone = test.info().project.metadata.webkitReceiver ? await playwright.webkit.launch() : undefined;
     const contexts: BrowserContext[] = [];
+    let stun: Awaited<ReturnType<typeof startLoopbackStun>> | undefined;
     try {
+        if (phone) stun = await startLoopbackStun();
         contexts.push(await browser.newContext({ baseURL, serviceWorkers: 'block' }));
         contexts.push(await (phone ?? browser).newContext({
             ...(phone ? playwright.devices['iPhone 13'] : {}),
             baseURL, serviceWorkers: 'block'
         }));
-        const { a, b, openShared, confirmed } = await shareWithEmptyDevice(contexts, server);
+        const { a, b, openShared, confirmed } = await shareWithEmptyDevice(contexts, server, stun?.url);
         await openShared.click();
         await expect(b.locator('#password')).toBeVisible();
         // The recipient has the encrypted copy but has not opened it yet.
@@ -485,6 +488,7 @@ test('first sync includes owner changes made while the shared copy waits for unl
         await button(b, 'Browse vault').click();
         await expect(b.locator('.vault-p2p summary')).toBeVisible();
     } finally {
+        stun?.close();
         await Promise.all(contexts.map(context => context.close()));
         await phone?.close();
     }
