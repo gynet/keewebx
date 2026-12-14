@@ -878,16 +878,29 @@ async function operationClosed(page, port) {
     const operation = currentOperations.get(page);
     if (operation?.connection === port.connection) operation.closed = true;
 }
-async function appConnectionState() {
+async function activateLogControl(selector) {
+    // WebKit can hit the summary again when scrolling the checkbox into view.
+    // Focus inside the closed root and let WebKit deliver a trusted key press.
+    const target = `${root(app)}.querySelector(${JSON.stringify(selector)})`;
+    await utility(app, `${target}.focus()`);
+    expect(await utility(app, `${root(app)}.activeElement === ${target}`), selector).toBe(true);
+    await app.keyboard.press('Space');
+}
+async function appConnectionState({ enableLog }) {
     await openAppSettings();
-    if (!await shadow(app, '.kwx-connect__local-log', 'open')) await clickShadow(app, '.kwx-connect__local-log summary');
-    if (!await shadow(app, '.kwx-connect__local-log input', 'checked')) {
-        await clickShadow(app, '.kwx-connect__local-log input');
-        await expect.poll(() => shadow(app, '.kwx-connect__local-log input', 'checked')).toBe(true);
+    const log = '.kwx-connect__local-log';
+    if (!await shadow(app, log, 'open')) await activateLogControl(`${log} summary`);
+    await expect.poll(() => shadow(app, log, 'open')).toBe(true);
+    // The App reattaches the same controls. Enable logging once and verify it stays enabled.
+    const checkbox = `${log} input[type="checkbox"]`;
+    if (enableLog) {
+        expect(await shadow(app, checkbox, 'checked')).toBe(false);
+        await activateLogControl(checkbox);
     }
+    await expect.poll(() => shadow(app, checkbox, 'checked')).toBe(true);
     const previous = await shadow(app, '.kwx-connect__log-text', 'value');
     await expect(async () => {
-        await clickShadow(app, '.kwx-connect__local-log button');
+        await clickShadow(app, `${log} button`);
         const current = await shadow(app, '.kwx-connect__log-text', 'value') ?? '';
         expect(current).toContain('Current state ');
         expect(current).not.toBe(previous);
@@ -906,7 +919,7 @@ async function completedOperationCleanup() {
             if (operation === 'fill') await fill(first, ACCOUNTS[0]);
             else { await action(first, 'close'); await operationClosed(first, await physicalPort(first)); }
         }
-        const state = await appConnectionState();
+        const state = await appConnectionState({ enableLog: snapshots.length === 0 });
         expect(state, 'Finished operations must leave no App port or logical session while retaining authorization')
             .toMatchObject({ locked: false, authorized: true, selected: true, live: true, ports: 0, hasSession: false });
         snapshots.push({ operation, state });
