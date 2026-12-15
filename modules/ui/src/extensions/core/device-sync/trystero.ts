@@ -11,12 +11,14 @@ function binding(description: RTCSessionDescription | null) {
 
 // Keep all vendor types, peer IDs, ICE configuration and SDP inside this adapter.
 export const trystero: PairTransport = {
-    open(route, events) {
+    open(route, events, mode) {
         validateNetwork(route);
         check(isDigest(route.secret) && isDigest(route.room), 'route');
         const room = joinRoom({
             appId: 'keewebx-pair-v1',
             password: route.secret,
+            trickleIce: !mode,
+            passive: mode === 'passive',
             relayConfig: { urls: route.relays },
             rtcConfig: { iceServers: route.stun.map(urls => ({ urls })) }
         }, route.room);
@@ -35,6 +37,12 @@ export const trystero: PairTransport = {
                 if (!abort.signal.aborted) await task();
             }).catch(close);
         }
+        if (events.unreachable) room.onError(({ code }) => {
+            if (code !== 'relay-failed' && code !== 'peer-connect-failed') return;
+            enqueue(async () => {
+                if (!target) events.unreachable?.(code === 'relay-failed' ? 'relay' : 'peer');
+            });
+        }, { signal: abort.signal });
         action.onReceive(ctx => !abort.signal.aborted && ctx.byteLength <= maxBytes);
         room.onPeerJoin(({ peerId }) => enqueue(async () => {
             check(!target, 'already connected');

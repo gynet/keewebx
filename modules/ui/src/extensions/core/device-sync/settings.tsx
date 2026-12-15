@@ -2,7 +2,7 @@ import { vaultDisplayName } from '../../../vault-location';
 import { download } from './download';
 import { useContext, useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import qr from 'qrcode-generator';
-import { parseInvitation } from 'comp/device-sync/pairing';
+import { type PairFailure, parseInvitation } from 'comp/device-sync/pairing';
 import { invitationFileAccept } from '../../../database-file-accept';
 import { readCamera } from './camera';
 import { readInvitation } from './invitation';
@@ -33,12 +33,19 @@ function invitationImage(invite: string) {
     image.make();
     return image.createDataURL(7);
 }
+function pairingError(reason?: PairFailure) {
+    if (reason === 'expired') return t('This invitation is outside its 10-minute window. Check both device clocks and create a new code.');
+    if (reason === 'relay') return t('Could not reach any discovery relay. Check your connection and the relay addresses on both devices, then create a new invitation.');
+    if (reason === 'peer') return t('The devices found each other but could not connect directly. Try the same Wi-Fi network or check the STUN settings, then create a new invitation.');
+    if (reason === 'timeout') return t('Pairing timed out. Keep both pages visible, check that both devices use a common relay and try a new invitation.');
+    return t('Pairing failed. Check your connection settings and try a new invitation.');
+}
 function inviteError(error: unknown) {
     const reason = error instanceof Error ? error.message : '';
     if (reason === 'camera') return t('Camera unavailable. Take a QR photo or choose the invitation file.');
     if (reason === 'qr') return t('No QR code found. Center the code, move closer and keep all four corners in the photo.');
     if (reason === 'size') return t('Choose a photo smaller than 18 MB or use the invitation file.');
-    if (reason === 'expired') return t('This invitation is outside its 10-minute window. Check both device clocks and create a new code.');
+    if (reason === 'expired') return pairingError(reason);
     if (reason === 'invitation' || error instanceof SyntaxError) return t('Use the pairing code or invitation file from Device Sync.');
     return t('Could not open the photo. Try a JPEG, PNG or the invitation file.');
 }
@@ -50,6 +57,7 @@ function Pairing({ model, onPaired }: { model: AppModel; onPaired(device: Device
     const [code, setCode] = useState('');
     const [name, setName] = useState('');
     const [busy, setBusy] = useState(false);
+    const [retrying, setRetrying] = useState(false);
     const [accepted, setAccepted] = useState(false);
     const [error, setError] = useState('');
     const [reading, setReading] = useState(false);
@@ -73,7 +81,7 @@ function Pairing({ model, onPaired }: { model: AppModel; onPaired(device: Device
         setReading(false);
         job.current?.stop();
         job.current = undefined;
-        setInvite(''); setBusy(false); setCode(''); setAccepted(false);
+        setInvite(''); setBusy(false); setCode(''); setAccepted(false); setRetrying(false);
     }
     useEffect(() => {
         const visibility = () => {
@@ -95,8 +103,10 @@ function Pairing({ model, onPaired }: { model: AppModel; onPaired(device: Device
         setBusy(true); setError('');
         const attempt = generation.current;
         const current = () => attempt === generation.current;
-        const failed = () => {
-            if (current()) { cancel(); setError(t('Pairing failed. Check your connection settings and try a new invitation.')); }
+        const failed = (reason?: PairFailure) => {
+            if (!current()) return;
+            cancel();
+            setError(pairingError(reason));
         };
         let text: string | undefined;
         if (source) {
@@ -126,7 +136,11 @@ function Pairing({ model, onPaired }: { model: AppModel; onPaired(device: Device
         }
         try {
             const result = await sync.request(text, name, {
-                current, invite: setInvite, compare: setCode, failed, paired: device => {
+                current, failed,
+                invite(text) { if (current()) setInvite(text); },
+                retrying() { if (current()) setRetrying(true); },
+                compare(code) { if (current()) setCode(code); },
+                paired: device => {
                     if (current()) { cancel(); setName(''); onPaired(device); }
                 }
             });
@@ -170,10 +184,12 @@ function Pairing({ model, onPaired }: { model: AppModel; onPaired(device: Device
                         setAccepted(true); void job.current?.accept?.();
                     }}>{t('Codes match. Pair devices')}</button>)}
             </> : invite ? <>
+                {retrying && <p role="status">{t('Retrying the connection… Keep both pages visible.')}</p>}
                 <p>{t('Open Device Sync on your other device and scan this code or use the invitation file. It expires in 10 minutes.')}</p>
                 <img src={image} width="427" height="427" alt={t('Private pairing code')} />
                 <button type="button" class="pill" onClick={() => download('invite.kwx-pair', invite)}>{t('Download invitation')}</button>
-            </> : <p role="status">{t('Connecting to the other device…')}</p>}
+            </> : <p role="status">{retrying ? t('Retrying the connection… Keep both pages visible.') :
+                t('Connecting to the other device…')}</p>}
             <button type="button" class="pill" onClick={cancel}>{t('Cancel')}</button>
         </>}
         {error && <p role="alert">{error}</p>}

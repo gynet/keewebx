@@ -8,7 +8,7 @@ import { mockLinkPicker } from './local-file-picker';
 
 // Only discovery is simulated. Both isolated browser profiles use real WebRTC,
 // Web Crypto, IndexedDB, the normal KDBX editor and the production transport.
-function relay() {
+function relay(drop?: (content: string) => boolean) {
     const clients = new Map<WebSocketRoute, Map<string, { kinds: number[]; '#x': string[] }>>();
     const addresses = new Set<string>();
     const install = (context: BrowserContext) => context.routeWebSocket('**/*', socket => {
@@ -24,6 +24,7 @@ function relay() {
             } else if (type === 'CLOSE') filters.delete(id);
             else if (type === 'EVENT') {
                 socket.send(JSON.stringify(['OK', id.id, true, '']));
+                if (drop?.(id.content)) return;
                 for (const [subscriber, queries] of clients) for (const [sub, query] of queries) {
                     if (query.kinds.includes(id.kind) && query['#x'].includes(id.tags[0][1])) {
                         subscriber.send(JSON.stringify(['EVENT', sub, id]));
@@ -144,6 +145,47 @@ test('enabling uses the displayed services and changing them releases the old re
         await toggle.uncheck();
         await expect.poll(() => server.clients.size).toBe(0);
     } finally { await context.close(); }
+});
+
+test('a lost offer recovers with bundled ICE on the same invitation and still requires approval', async ({ browser, baseURL }) => {
+    test.setTimeout(75000);
+    let loseOffers = true, dropped = 0;
+    const server = relay(content => {
+        const { offer, candidate } = JSON.parse(content);
+        if (offer && loseOffers) { dropped++; return true; }
+        // Never deliver separate candidates, even on the second attempt.
+        return !!candidate;
+    });
+    const contexts = await Promise.all([0, 1].map(() => browser.newContext({ baseURL, serviceWorkers: 'block' })));
+    try {
+        const [a, b] = await Promise.all(contexts.map(async (context, i) => {
+            await server.install(context);
+            const page = await context.newPage();
+            if (i) await page.clock.install({ time: new Date(Date.now() + 1000) });
+            await page.goto('/next.html');
+            await configure(page, i ? 'Laptop' : 'Phone', true);
+            return page;
+        }));
+        await button(a, 'Pair a device').click();
+        const image = a.locator('.device-sync img');
+        const photo = await image.screenshot();
+        const original = await image.getAttribute('src');
+        await b.locator('.device-sync input[type=file]').last()
+            .setInputFiles({ name: 'invite.png', mimeType: 'image/png', buffer: photo });
+        await expect.poll(() => dropped, { timeout: 12000 }).toBeGreaterThan(0);
+        await b.clock.fastForward(26000);
+        await expect(b.locator('.device-sync__pair [role=status]')).toContainText('Retrying');
+        expect(await image.getAttribute('src')).toBe(original);
+        loseOffers = false;
+        const code = (page: Page) => page.locator('.device-sync__code');
+        await Promise.all([a, b].map(page => expect(code(page)).toBeVisible({ timeout: 30000 })));
+        expect(await code(a).textContent()).toEqual(await code(b).textContent());
+        await expect(button(b, 'Codes match. Pair devices')).toHaveCount(0);
+        await expect(button(b, 'Remove device')).toHaveCount(0);
+        await button(a, 'Codes match. Pair devices').click();
+        await expect(button(b, 'Remove device')).toBeVisible({ timeout: 10000 });
+        expect([...server.addresses]).toEqual(['wss://relay.example.test/']);
+    } finally { await Promise.all(contexts.map(context => context.close())); }
 });
 
 test('one pairing, explicit vault consent, interruption, conflict review and locking', async ({ browser, baseURL }) => {

@@ -8,7 +8,7 @@ import { Permissions } from 'comp/device-sync/permissions';
 import { Network, PairTransport, validateNetwork } from 'comp/device-sync/transport';
 import { offerId, ownerTag, type ShareSource } from 'comp/device-sync/catalog';
 import { exchange } from 'comp/device-sync/exchange';
-import { pair, route } from 'comp/device-sync/pairing';
+import { pair, type PairFailure, route } from 'comp/device-sync/pairing';
 import { connect, Session } from 'comp/device-sync/session';
 import { allowed, canManageDevices, canPairDevice, clean, eligible, ownsVault, vaultHost, reviewPlan } from './host';
 import { addDevice, Device, devices, removeDevice, deviceIdentity, Peer, grantSecret, state, stopGrant, update } from './store';
@@ -225,7 +225,11 @@ class Runtime {
     }
     async request(invitation: string | undefined, name: string, events: {
         invite(text: string): void;
-        current(): boolean; failed(): void; compare(code: string): void; paired(device: Device): void;
+        current(): boolean;
+        retrying(): void;
+        failed(reason?: PairFailure): void;
+        compare(code: string): void;
+        paired(device: Device): void;
     }) {
         const generation = this.generation;
         const valid = () => generation === this.generation && !this.stopped && this.config.enabled && !document.hidden &&

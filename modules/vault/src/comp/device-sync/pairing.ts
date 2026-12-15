@@ -1,6 +1,6 @@
 import { check, encode, hash, Identity, isDigest, nonce } from './identity';
 import { connect, Session } from './session';
-import type { Network, PairTransport } from './transport';
+import type { DiscoveryMode, Network, PairTransport } from './transport';
 
 export interface Pair {
     key: string;
@@ -12,6 +12,10 @@ const issuerTag = (secret: string, expiry: number, key: string) =>
     hash(encode('kwx2', secret, expiry, key).buffer);
 
 const invitationLifetimeMs = 10 * 60 * 1000;
+const discoveryMs = 25000;
+// With bundled candidates either end can spend up to 15 seconds gathering ICE.
+const retryMs = 45000;
+export type PairFailure = 'relay' | 'peer' | 'timeout' | 'expired';
 
 function checkExpiry(expiry: number) {
     const remaining = expiry - Date.now();
@@ -35,7 +39,7 @@ export function parseInvitation(text: string) {
     return { version, expiry, secret, issuer };
 }
 
-export async function route(secret: string, network: Network, purpose: 'pair' | 'sync' | 'catalog' | 'notice') {
+export async function route(secret: string, network: Network, purpose: 'pair' | 'pair-retry' | 'sync' | 'catalog' | 'notice') {
     check(isDigest(secret), 'secret');
     const derive = (label: string) => hash(encode(purpose, label, secret).buffer);
     return { ...network, room: await derive('room'), secret: await derive('password') };
@@ -48,7 +52,8 @@ export async function pair(transport: PairTransport, me: Identity, scope: string
         compare(code: string): void;
         paired(pair: Pair): Promise<void>;
         complete(): void;
-        failed(): void;
+        retrying?(): void;
+        failed(reason?: PairFailure): void;
     }) {
     const issuing = invitation === undefined;
     const text = invitation ?? await newInvitation(me);
@@ -58,22 +63,64 @@ export async function pair(transport: PairTransport, me: Identity, scope: string
         checkExpiry(expiry);
     }
     current();
-    const address = await route(secret, network, 'pair');
+    // Use a separate room so an unanswered offer cannot swallow the new negotiation.
+    const [address, fallback] = await Promise.all([
+        route(secret, network, 'pair'), route(secret, network, 'pair-retry')
+    ]);
     current();
-    let session: Session;
+    let session: Session, listener: Session | undefined;
+    let retried = false, connected = false, listenerFailed = false;
+    let watchdog: ReturnType<typeof setTimeout> | undefined;
     let key = '', remote = '', local = '', finished = false;
     let saved = false, received = false, committing = false;
-    const timeout = setTimeout(fail, expiry - Date.now());
+    const timeout = setTimeout(() => fail('expired'), expiry - Date.now());
     function stop() {
-        clearTimeout(timeout);
+        if (finished) return;
         finished = true;
+        clearTimeout(timeout);
+        clearTimeout(watchdog);
         void session?.close();
+        void listener?.close();
     }
-    function fail() {
+    function fail(reason?: PairFailure) {
         if (finished) return;
         stop();
         if (saved) events.complete();
-        else events.failed();
+        else events.failed(Date.now() >= expiry ? 'expired' : reason);
+    }
+    function watch(ms: number, action: () => void) {
+        clearTimeout(watchdog);
+        const timer = watchdog = setTimeout(() => {
+            if (!finished && watchdog === timer) action();
+        }, ms);
+    }
+    async function retry(reason: 'relay' | 'peer' | 'timeout') {
+        if (finished || connected) return;
+        if (retried) return fail(reason);
+        try {
+            current();
+            retried = true;
+            events.retrying?.();
+            // A relay failure alone does not mean the QR has been scanned.
+            if (!issuing || reason === 'peer') {
+                watch(retryMs + (issuing ? discoveryMs : 0), () => fail('timeout'));
+            }
+            const leaving = session.close();
+            if (listener && !listenerFailed && reason === 'peer') {
+                // The scanner may already be negotiating with our passive listener.
+                session = listener;
+                listener = undefined;
+                await leaving;
+            } else {
+                // Release both relay leases and the old room name before rejoining.
+                const standby = listener;
+                listener = undefined;
+                await Promise.all([leaving, standby?.close()]);
+                if (finished) return;
+                current();
+                session = open('bundled');
+            }
+        } catch { fail(reason); }
     }
     function complete() {
         if (!finished && saved && received) {
@@ -95,14 +142,35 @@ export async function pair(transport: PairTransport, me: Identity, scope: string
         await session.send(['saved']);
         complete();
     }
-    try {
-        const context = JSON.stringify([scope, version, expiry, issuer]);
-        session = connect(transport, address, me, context, undefined, {
+    const context = JSON.stringify([scope, version, expiry, issuer]);
+    function open(mode?: DiscoveryMode) {
+        const attempt = connect(transport, mode ? fallback : address, me, context, undefined, {
             check: current,
+            unreachable(reason) {
+                if (attempt === listener) {
+                    // A standby subscription failure says nothing about the primary room.
+                    if (reason === 'relay') listenerFailed = true;
+                    else fail(reason);
+                    return;
+                }
+                void retry(reason);
+            },
+            connected() {
+                // Commit to exactly one direct channel before sending the first hello.
+                connected = true;
+                if (attempt === listener) {
+                    void session.close();
+                    session = attempt;
+                } else void listener?.close();
+                listener = undefined;
+                watch(15000, () => fail('timeout'));
+            },
             async ready(peer, code) {
                 if (!issuing) check(await issuerTag(secret, expiry, peer) === issuer, 'issuer');
                 current();
                 check(!finished, 'closed');
+                clearTimeout(watchdog);
+                watchdog = undefined;
                 key = peer;
                 events.compare(code);
             },
@@ -121,9 +189,18 @@ export async function pair(transport: PairTransport, me: Identity, scope: string
                 }
                 await finish();
             },
-            closed: fail
-        });
-        if (issuing) events.invite(text);
+            closed: () => fail()
+        }, mode);
+        return attempt;
+    }
+    try {
+        session = open();
+        if (issuing) {
+            // A silent first attempt gives the issuer no signal to switch rooms.
+            // Listen without announcing until the scanner starts its one retry.
+            listener = open('passive');
+            events.invite(text);
+        } else watch(discoveryMs, () => void retry('timeout'));
     } catch (e) { stop(); throw e; }
     async function accept() {
         try {

@@ -1,25 +1,31 @@
-import { test, expect, spyOn } from 'bun:test';
+import { test, expect, spyOn, jest, afterEach } from 'bun:test';
 import { catalog, offerId, ownerTag, validName, type CatalogState, type Offer } from '../../vault/src/comp/device-sync/catalog';
 import { generateIdentity, identity, nonce } from '../../vault/src/comp/device-sync/identity';
-import { pair, route, type Pair } from '../../vault/src/comp/device-sync/pairing';
+import { pair, route, type Pair, type PairFailure } from '../../vault/src/comp/device-sync/pairing';
 import { Permissions } from '../../vault/src/comp/device-sync/permissions';
 import { connect } from '../../vault/src/comp/device-sync/session';
-import { maxBytes, validateNetwork, type PairTransport, type ChannelEvents } from '../../vault/src/comp/device-sync/transport';
+import { maxBytes, validateNetwork, type PairTransport, type ChannelEvents, type DiscoveryMode, type Route } from '../../vault/src/comp/device-sync/transport';
 
 const network = { relays: ['wss://example.org'], stun: [] };
 const me = () => generateIdentity().then(identity);
 
+afterEach(() => { jest.useRealTimers(); });
+async function settle() { for (let i = 0; i < 8; i++) await Promise.resolve(); }
+
 function link() {
-    const endpoints: ChannelEvents[] = [];
+    const endpoints: { events: ChannelEvents; address: Route; mode?: DiscoveryMode; leaving?: Promise<void>; closed: boolean }[] = [];
     const queue: { receiver: ChannelEvents; frame: string[]; bytes?: Uint8Array }[] = [];
     const transport: PairTransport = {
-        open(_, events) {
-            const index = endpoints.push(events) - 1;
+        open(address, events, mode) {
+            const entry: typeof endpoints[number] = { events, address, mode, closed: false };
+            endpoints.push(entry);
             return {
                 async send(frame, bytes) {
-                    queue.push({ receiver: endpoints[1 - index], frame: [...frame], bytes: bytes?.slice() });
+                    const other = endpoints.find(e => e !== entry && !e.closed && e.address.room === address.room);
+                    if (entry.closed || !other) throw Error('disconnected');
+                    queue.push({ receiver: other.events, frame: [...frame], bytes: bytes?.slice() });
                 },
-                async close() { events.closed(); }
+                async close() { entry.closed = true; events.closed(); return entry.leaving; }
             };
         }
     };
@@ -30,8 +36,11 @@ function link() {
     async function drain() { while (queue.length) await step(); }
     async function handshake() {
         const a = nonce(), b = nonce();
-        await endpoints[0].connected(a, b);
-        await endpoints[1].connected(b, a);
+        const scanner = endpoints.at(-1)!;
+        const issuer = endpoints.find(e => e !== scanner && !e.closed && e.address.room === scanner.address.room)!;
+        expect(issuer.address).toEqual(scanner.address);
+        await issuer.events.connected(a, b);
+        await scanner.events.connected(b, a);
         await drain();
     }
     return { transport, endpoints, queue, step, drain, handshake };
@@ -78,12 +87,12 @@ test('pairing, vault sync, catalog and notices have independent rooms and secret
     expect(await route(secret, network, 'catalog')).toEqual(c);
 });
 
-async function pairing() {
+async function pendingPairing() {
     const wire = link();
     const keys = await Promise.all([me(), me()]);
     let invite = '';
     const codes: string[] = [], saved: Pair[] = [], complete: number[] = [], failures: number[] = [];
-    const active = [true, true];
+    const active = [true, true], retries: number[] = [], reasons: (PairFailure | undefined)[] = [];
     const jobs = [];
     for (const [i, key] of keys.entries()) {
         jobs.push(await pair(wire.transport, key, 'device', network, i ? invite : undefined, {
@@ -92,11 +101,17 @@ async function pairing() {
             compare(code) { codes[i] = code; },
             async paired(peer) { saved[i] = peer; },
             complete() { complete.push(i); },
-            failed() { failures.push(i); }
+            retrying() { retries.push(i); },
+            failed(reason) { failures.push(i); reasons.push(reason); }
         }));
     }
-    await wire.handshake();
-    return { wire, keys, invite, jobs, codes, saved, complete, active, failures };
+    return { wire, keys, invite, jobs, codes, saved, complete, active, failures, retries, reasons };
+}
+
+async function pairing() {
+    const pending = await pendingPairing();
+    await pending.wire.handshake();
+    return pending;
 }
 
 test('only the issuer confirms matching codes, then both devices persist a fresh secret and exchange receipts', async () => {
@@ -119,6 +134,151 @@ test('only the issuer confirms matching codes, then both devices persist a fresh
         await wire.drain();
         expect(complete.sort()).toEqual([0, 1]);
     } finally { jobs.forEach(job => job.stop()); }
+});
+
+test('silent scanner retries once in the issuer’s passive room and still needs matching codes and approval', async () => {
+    jest.useFakeTimers();
+    const { wire, invite, jobs, codes, saved, retries, failures, complete } = await pendingPairing();
+    const [issuer, listener, scanner] = wire.endpoints;
+    expect(listener.mode).toBe('passive');
+    expect(listener.address).toEqual(await route(JSON.parse(invite)[2], network, 'pair-retry'));
+    expect(listener.address.room).not.toBe(issuer.address.room);
+    expect(listener.address.secret).not.toBe(issuer.address.secret);
+    jest.advanceTimersByTime(25000);
+    await settle();
+    expect(retries).toEqual([1]);
+    expect(scanner.closed).toBe(true);
+    expect(issuer.closed).toBe(false);
+    const retry = wire.endpoints[3];
+    expect(retry.mode).toBe('bundled');
+    scanner.events.unreachable!('relay');
+    scanner.events.closed();
+    await expect(scanner.events.connected(nonce(), nonce())).rejects.toThrow('closed');
+    await wire.handshake();
+    expect(issuer.closed).toBe(true);
+    expect(codes[0]).toMatch(/^[A-F0-9]{10}$/);
+    expect(codes[0]).toBe(codes[1]);
+    retry.events.unreachable!('peer');
+    listener.events.unreachable!('relay');
+    jest.advanceTimersByTime(90000);
+    expect(retries).toEqual([1]);
+    expect(failures).toEqual([]);
+    expect(saved).toEqual([]);
+    expect(jobs[1].accept).toBeUndefined();
+    await jobs[0].accept!();
+    await wire.drain();
+    expect(complete.sort()).toEqual([0, 1]);
+    expect(wire.endpoints.every(e => e.closed)).toBe(true);
+});
+
+test('peer failure on both sides promotes the existing listener and never starts a third attempt', async () => {
+    jest.useFakeTimers();
+    const { wire, retries, failures, reasons } = await pendingPairing();
+    const [issuer, listener, scanner] = wire.endpoints;
+    scanner.events.unreachable!('peer');
+    issuer.events.unreachable!('peer');
+    await settle();
+    expect(listener.closed).toBe(false);
+    expect(wire.endpoints[3].address).toEqual(listener.address);
+    expect(retries).toEqual([1, 0]);
+    issuer.events.unreachable!('relay');
+    wire.endpoints[3].events.unreachable!('relay');
+    listener.events.unreachable!('peer');
+    jest.advanceTimersByTime(600000);
+    expect(failures).toEqual([1, 0]);
+    expect(reasons).toEqual(['relay', 'peer']);
+    expect(wire.endpoints).toHaveLength(4);
+    expect(wire.endpoints.every(e => e.closed)).toBe(true);
+});
+
+test('relay failure renews discovery without shortening or extending the issuer’s ten-minute QR window', async () => {
+    jest.useFakeTimers();
+    const { wire, retries, failures, reasons, invite } = await pendingPairing();
+    const [issuer, listener, scanner] = wire.endpoints;
+    let release!: () => void;
+    listener.leaving = new Promise(resolve => { release = resolve; });
+    issuer.events.unreachable!('relay');
+    listener.events.unreachable!('relay');
+    expect(listener.closed).toBe(true);
+    await settle();
+    expect(wire.endpoints).toHaveLength(3);
+    release();
+    await settle();
+    expect(wire.endpoints[3].address).toEqual(listener.address);
+    scanner.events.unreachable!('relay');
+    await settle();
+    jest.advanceTimersByTime(45000);
+    expect(retries).toEqual([0, 1]);
+    expect(failures).toEqual([1]);
+    expect(reasons).toEqual(['timeout']);
+    jest.advanceTimersByTime(JSON.parse(invite)[1] - Date.now() - 1);
+    expect(failures).toEqual([1]);
+    jest.advanceTimersByTime(1);
+    expect(reasons).toEqual(['timeout', 'expired']);
+    expect(wire.endpoints.every(e => e.closed)).toBe(true);
+});
+
+test('a passive relay failure cannot interrupt working primary discovery or a later handshake', async () => {
+    const { wire, retries, codes, jobs, failures } = await pendingPairing();
+    try {
+        const [issuer, listener] = wire.endpoints;
+        listener.events.unreachable!('relay');
+        expect(issuer.closed).toBe(false);
+        await wire.handshake();
+        listener.events.unreachable!('peer');
+        issuer.events.unreachable!('relay');
+        expect(codes[0]).toBe(codes[1]);
+        expect(codes[0]).toHaveLength(10);
+        expect(retries).toEqual([]);
+        expect(failures).toEqual([]);
+    } finally { jobs.forEach(job => job.stop()); }
+});
+
+test('cancel during leave cannot resurrect the old invitation or reopen a room', async () => {
+    jest.useFakeTimers();
+    const { wire, jobs, failures } = await pendingPairing();
+    const [issuer, listener] = wire.endpoints;
+    let release!: () => void;
+    listener.leaving = new Promise(resolve => { release = resolve; });
+    issuer.events.unreachable!('relay');
+    jobs.forEach(job => job.stop());
+    release();
+    await settle();
+    jest.advanceTimersByTime(600000);
+    expect(wire.endpoints).toHaveLength(3);
+    expect(failures).toEqual([]);
+});
+
+test('cancellation, invalidation and expiry cannot restart discovery', async () => {
+    jest.useFakeTimers();
+    const { jobs, wire, retries, active } = await pendingPairing();
+    jobs[0].stop();
+    wire.endpoints[0].events.unreachable!('relay');
+    active[1] = false;
+    jest.advanceTimersByTime(600000);
+    expect(retries).toEqual([]);
+    expect(wire.endpoints.every(e => e.closed)).toBe(true);
+
+    const expiring = await pendingPairing();
+    const clock = spyOn(Date, 'now').mockReturnValue(JSON.parse(expiring.invite)[1]);
+    try {
+        expiring.wire.endpoints[2].events.unreachable!('peer');
+        expect(expiring.reasons).toEqual(['expired']);
+        expect(expiring.retries).toEqual([]);
+    } finally { clock.mockRestore(); expiring.jobs[0].stop(); }
+});
+
+test('once hello starts, discovery errors cannot replace the channel and a silent handshake fails closed', async () => {
+    jest.useFakeTimers();
+    const { wire, retries, reasons, jobs } = await pendingPairing();
+    const scanner = wire.endpoints[2].events;
+    await scanner.connected(nonce(), nonce());
+    scanner.unreachable!('peer');
+    scanner.unreachable!('relay');
+    jest.advanceTimersByTime(70000);
+    expect(retries).toEqual([]);
+    expect(reasons).toEqual(['timeout']);
+    jobs[0].stop();
 });
 
 test('an invitation expiring while the codes are displayed cannot be approved', async () => {

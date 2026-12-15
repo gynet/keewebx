@@ -3,8 +3,10 @@
  * Never substitute a routing ID or a value supplied in a message for a channel binding.
  */
 export interface PairTransport {
-    open(route: Route, events: ChannelEvents): Channel;
+    open(route: Route, events: ChannelEvents, mode?: DiscoveryMode): Channel;
 }
+// On retry send one complete offer/answer. A passive listener only responds to a retry.
+export type DiscoveryMode = 'bundled' | 'passive';
 export interface Network {
     relays: string[];
     stun: string[];
@@ -14,6 +16,7 @@ export interface Route extends Network {
     secret: string;
 }
 export interface ChannelEvents {
+    unreachable?(reason: 'relay' | 'peer'): void;
     connected(localBinding: string, remoteBinding: string): Promise<void>;
     message(frame: unknown, payload?: Uint8Array): Promise<void>;
     closed(error?: unknown): void;

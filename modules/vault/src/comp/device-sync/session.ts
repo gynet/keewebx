@@ -1,5 +1,5 @@
 import { check, encode, hash, Identity, isDigest, nonce, verify } from './identity';
-import { Channel, PairTransport, Route, maxBytes } from './transport';
+import { Channel, ChannelEvents, DiscoveryMode, PairTransport, Route, maxBytes } from './transport';
 
 export interface Session {
     send(fields: string[], bytes?: ArrayBuffer): Promise<void>;
@@ -12,21 +12,27 @@ export interface Session {
 export function connect(transport: PairTransport, route: Route, me: Identity, scope: string, peer: string | undefined,
     events: {
         check(): void;
+        unreachable?: ChannelEvents['unreachable'];
+        connected?(): void;
         ready(key: string, code: string): Promise<void>;
         message(fields: string[], bytes?: ArrayBuffer): Promise<void>;
         closed(error?: unknown): void;
-    }): Session {
+    }, mode?: DiscoveryMode): Session {
     const challenge = nonce();
     let channel: Channel;
     let local = '', remote = '', other = '', transcript = '';
     let sent = 0, received = 0, established = false, closed = false;
     const guard = () => { check(!closed, 'closed'); events.check(); };
     channel = transport.open(route, {
+        unreachable: events.unreachable && (reason => {
+            if (!closed && !local) events.unreachable?.(reason);
+        }),
         async connected(a, b) {
             guard();
             check(!local && isDigest(a) && isDigest(b) && a !== b, 'channel binding');
             local = a;
             remote = b;
+            events.connected?.();
             await channel.send(['hello', me.publicKey, challenge]);
         },
         async message(frame, payload) {
@@ -66,7 +72,7 @@ export function connect(transport: PairTransport, route: Route, me: Identity, sc
             closed = true;
             events.closed(error);
         }
-    });
+    }, mode);
     let queue = Promise.resolve();
     return {
         send(fields, bytes) {
