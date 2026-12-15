@@ -1274,7 +1274,7 @@ class AppModel {
     }
 
     fileOpened(file: FileModel, data?: ArrayBuffer, params?: OpenFileParams): void {
-        if (data && !file.storage && !file.demo) {
+        if (data && (!file.storage || file.storage === linkedFileStorage) && !file.demo) {
             Storage[linkedFileStorage]?.rememberRevision(file.db, data, 'opened');
         }
         const fileStorage = getStorageProvider('file');
@@ -1469,14 +1469,32 @@ class AppModel {
                     const unused = () => !this.fileInfos.some(info => info.storage === linkedFileStorage && info.path === id);
                     if (unused()) void Storage[linkedFileStorage].forget(id, unused).catch((err) => logger.error('Error releasing file access', err));
                 };
-                getVerifiedData((data, error) => {
+                // A clean unlink can keep the exact encrypted bytes already
+                // verified on disk. A fresh serialization would break relinking
+                // after a reload. Never reuse stale or missing cache data.
+                const cleanUnlink = () => !target && !file.dirty && !file.modified && !file.passwordChanged &&
+                    !file.keyFileChanged && !resolvedFileInfo.cacheInvalid && !resolvedFileInfo.modified &&
+                    file.editSeq === file.syncStartEditSeq;
+                const getLinkData = (done: Parameters<typeof getVerifiedData>[0]) => {
+                    if (!cleanUnlink()) return getVerifiedData(done);
+                    Storage.cache.load(resolvedFileInfo.id, null, (err, cached) => {
+                        if (!continueOrFail()) return;
+                        if (err || !(cached instanceof ArrayBuffer)) return getVerifiedData(done);
+                        void Storage[linkedFileStorage].matchesLinkedRevision(syncDb, cached).then(matches => {
+                            if (!continueOrFail()) return;
+                            if (matches && cleanUnlink()) done(cached);
+                            else getVerifiedData(done);
+                        }, complete);
+                    });
+                };
+                getLinkData((data, error) => {
                     if (!data || error) return complete(error || 'No file data');
                     const editState = file.getLocalEditState();
                     Storage.cache.save(resolvedFileInfo.id, null, data, (cacheError) => {
                         if (cacheError || !current()) return complete(cacheError || 'Save destination request expired');
                         void (async () => {
                             const rev = target ? await Storage[linkedFileStorage].saveDestination(target.id, data, target.rev,
-                                syncDb.getDefaultGroup().uuid.id, current) : null;
+                                syncDb, current) : null;
                             if (!current()) throw new Error('Save destination request expired');
                             const properties = {
                                 name: file.name, chalResp: typeof file.chalResp === 'function' ? null : file.chalResp,
@@ -1636,6 +1654,7 @@ class AppModel {
                             if (stat && stat.rev) {
                                 logger.info('Update rev in file info');
                                 resolvedFileInfo.rev = stat.rev;
+                                if (linked) Storage[linkedFileStorage].rememberLinkedRevision(file.db, stat.rev);
                             }
                             file.syncDate = new Date();
                             if (file.modified) {
@@ -1710,6 +1729,7 @@ class AppModel {
                             if (stat && stat.rev) {
                                 logger.info('Update rev in file info');
                                 resolvedFileInfo.rev = stat.rev;
+                                if (linked) Storage[linkedFileStorage].rememberLinkedRevision(dataDb, stat.rev);
                             }
                             if (stat && stat.path) {
                                 logger.info('Update path in file info', stat.path);

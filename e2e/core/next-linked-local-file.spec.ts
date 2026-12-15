@@ -397,6 +397,66 @@ test('unlinking keeps one browser vault and separates future changes from the di
     await expect(page.locator('.entry-row').filter({ hasText: 'Edited only in the browser' })).toBeVisible();
 });
 
+test('relinking the same file accepts the latest verified write and resumes saving', async ({ page, browserName }) => {
+    test.skip(browserName !== 'chromium', 'Uses a writable Chromium file handle.');
+    const initial = await createVault();
+    await mockLinkPicker(page, name);
+    await openCopy(page, initial);
+    await writeDisk(page, initial);
+    const link = localFileLink(page);
+    await link.click();
+    await expect(link).toBeChecked();
+    const firstWrite = await readDisk(page);
+    expect(firstWrite).not.toBe(initial);
+    await link.click();
+    await expect(link).not.toBeChecked();
+    expect(await readDisk(page)).toBe(firstWrite);
+    // Restoring the original is an external change, even for the same UUID.
+    await writeDisk(page, initial);
+    await link.click();
+    await expect(page.getByRole('alert')).toContainText('This file does not match');
+    expect(await readDisk(page)).toBe(initial);
+    await writeDisk(page, firstWrite);
+    await link.click();
+    await expect(link).toBeChecked();
+    await editTitle(page, 'Saved after relinking');
+    await expect(page.locator('#sync-state')).toHaveText('Up to date');
+    const latest = await readDisk(page);
+    expect((await decodeVault(latest)).getDefaultGroup().entries[0].fields.get('Title')).toBe('Saved after relinking');
+    await link.click();
+    await expect(link).not.toBeChecked();
+    await page.reload();
+    await unlock(page);
+    await expect(link).not.toBeChecked();
+    await link.click();
+    await expect(link).toBeChecked();
+    expect((await decodeVault(await readDisk(page))).getDefaultGroup().entries[0].fields.get('Title')).toBe('Saved after relinking');
+});
+
+test('relinking rejects an external edit of the same vault and allows retry with the verified file', async ({ page, browserName }) => {
+    test.skip(browserName !== 'chromium', 'Uses a writable Chromium file handle.');
+    await openLinked(page, await createVault());
+    const link = localFileLink(page);
+    const lastWrite = await readDisk(page);
+    await link.click();
+    await expect(link).not.toBeChecked();
+    await editTitle(page, 'Browser edit');
+    await expect(page.locator('#sync-state')).toHaveText('Up to date');
+    const external = await decodeVault(lastWrite);
+    external.getDefaultGroup().entries[0].fields.set('Title', 'External edit');
+    const changed = Buffer.from(await external.save()).toString('base64');
+    await writeDisk(page, changed);
+    await link.click();
+    await expect(page.getByRole('alert')).toContainText('This file does not match');
+    await expect(link).not.toBeChecked();
+    await expect(link).toBeEnabled();
+    expect(await readDisk(page)).toBe(changed);
+    await writeDisk(page, lastWrite);
+    await link.click();
+    await expect(link).toBeChecked();
+    expect((await decodeVault(await readDisk(page))).getDefaultGroup().entries[0].fields.get('Title')).toBe('Browser edit');
+});
+
 test('a different encrypted vault cannot become the destination even when the name matches', async ({ page, browserName }) => {
     test.skip(browserName !== 'chromium', 'Uses a writable Chromium file handle.');
     await mockLinkPicker(page, name);

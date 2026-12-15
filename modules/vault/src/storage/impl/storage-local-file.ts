@@ -51,7 +51,7 @@ export class StorageLocalFile extends StorageBase {
     system = true;
     supportsOpen = true;
     private io!: IoBrowserCache;
-    // Only encrypted revisions actually opened or exported in this session may
+    // Only encrypted revisions opened, exported or verified on disk in this session may
     // become a non-empty destination. Equal names and group UUIDs are insufficient.
     private readonly revisions = new WeakMap<Kdbx, {
         opened?: Promise<string | undefined>; downloaded?: Promise<string | undefined>;
@@ -103,6 +103,16 @@ export class StorageLocalFile extends StorageBase {
         this.revisions.set(database, known);
     }
 
+    // A KDBX save uses fresh randomness. Retire the old snapshots only after
+    // the new bytes have been read back or successfully opened from disk.
+    rememberLinkedRevision(database: Kdbx, rev: string): void {
+        this.revisions.set(database, { opened: Promise.resolve(rev) });
+    }
+
+    async matchesLinkedRevision(database: Kdbx, data: ArrayBuffer): Promise<boolean> {
+        return (await this.revisions.get(database)?.opened) === await revision(data);
+    }
+
     async checkDestination(database: Kdbx, target: LocalFileDestination): Promise<void> {
         const pending = this.pending.get(target.id);
         if (!pending || pending.rev !== target.rev) throw new Error(linkedFileIdentity);
@@ -139,11 +149,15 @@ export class StorageLocalFile extends StorageBase {
         return { id, rev, name: handle.name };
     }
 
-    async saveDestination(id: string, data: ArrayBuffer, rev: string, vaultId: string, canContinue: () => boolean): Promise<string> {
+    async saveDestination(id: string, data: ArrayBuffer, rev: string, database: Kdbx, canContinue: () => boolean): Promise<string> {
         try {
+            const vaultId = database.getDefaultGroup().uuid.id;
             const target = this.pending.get(id);
             if (!target || target.checkedVault !== vaultId || target.rev !== rev) throw new Error(linkedFileIdentity);
             const written = await this.write(id, data, rev, canContinue);
+            assertCurrent(canContinue);
+            // A handle persistence failure must still allow retrying this verified write.
+            this.rememberLinkedRevision(database, written);
             await this.confirmVault(id, vaultId, canContinue);
             return written;
         } catch (error) { throw storageError(error); }
