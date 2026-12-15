@@ -79,6 +79,16 @@ async function diskTitle(page: Page) {
     return db.getDefaultGroup().entries[0].fields.get('Title');
 }
 
+async function expectBusyLink(page: Page, description: string) {
+    const checkbox = link(page);
+    await expect(checkbox).toBeDisabled();
+    await expect(checkbox).not.toBeChecked();
+    await expect(checkbox).toHaveAttribute('aria-busy', 'true');
+    await expect(checkbox).toHaveAccessibleDescription(description);
+    await expect(checkbox.locator('..')).toHaveCSS('cursor', 'progress');
+    await expect(page.locator('.vault-file-link__spinner').filter({ visible: true })).toBeVisible();
+}
+
 async function verifyLink(page: Page) {
     await expect(page.locator('.vault-row')).toContainText('Linked local file');
     expect(await diskTitle(page)).toBe('Initial title');
@@ -94,16 +104,35 @@ async function verifyLink(page: Page) {
     expect(await diskTitle(page)).toBe('Later edit');
 }
 
+test('unlock shows file selection in progress until a destination is ready', async ({ page }) => {
+    await activateVaultUtility(page, 'Lock');
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const release = await startLink(page, 'selection');
+    try {
+        await expectBusyLink(page, 'Selecting file…');
+        await expect(page.locator('#unlock')).toBeDisabled();
+        await expect(page.locator('.vault-file-link__spinner')).toHaveCSS('animation-name', 'none');
+    } finally { release(); }
+    await expect(link(page)).toBeEnabled();
+    await expect(link(page)).toBeChecked();
+    await expect(link(page)).toHaveAccessibleDescription(`After unlocking, save changes to ${name}.`);
+    await expect(page.locator('.vault-file-link__spinner')).toHaveCount(0);
+    expect(await diskTitle(page)).toBe('');
+});
+
 test('returning from Extensions after the first commit preserves the file association', async ({ page }) => {
     await activateVaultUtility(page, 'Extensions');
     await page.getByRole('button', { name: 'Linked local file', exact: true }).click();
     const release = await startLink(page, 'committed');
     try {
+        await expectBusyLink(page, 'Linking file…');
         await page.getByRole('button', { name: 'Back to vault', exact: true }).click();
         await expect(page.locator('.entry-row')).toBeVisible();
-        await expect(link(page)).toBeDisabled();
+        await expectBusyLink(page, 'Linking file…');
     } finally { release(); }
     await expect(link(page)).toBeChecked();
+    await expect(link(page)).toBeEnabled();
+    await expect(link(page)).toHaveAccessibleDescription(name);
     await page.reload();
     await verifyLink(page);
 });
@@ -112,6 +141,7 @@ for (const stage of ['selection', 'write'] as const) {
     test(`locking during local file ${stage} hides the vault immediately and waits for the link`, async ({ page }) => {
         const release = await startLink(page, stage);
         try {
+            await expectBusyLink(page, 'Linking file…');
             await activateVaultUtility(page, 'Lock');
             await expect(page.locator('.app-workspace[hidden][inert] .entry-row')).toHaveCount(1);
             await expect(page.getByRole('heading', { name: 'Securing your vaults' })).toBeVisible();

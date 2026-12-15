@@ -342,8 +342,24 @@ button {
 .side__vault-location:empty { display: none; }
 .vault-file-link { display: block; margin-block-start: 4px; font-size: 12px; }
 .vault-file-link label { display: flex; align-items: center; gap: 6px; min-height: 30px; cursor: pointer; }
-.vault-file-link input { margin: 0; }
+.vault-file-link label:has(input:disabled) { color: var(--kx-muted); cursor: default; }
+.vault-file-link label:has(input[aria-busy="true"]) { cursor: progress; }
+.vault-file-link input { margin: 0; cursor: inherit; }
 .vault-file-link__description { display: block; margin-inline-start: 20px; color: var(--kx-muted); overflow-wrap: anywhere; }
+.vault-file-link__spinner {
+    display: inline-block;
+    width: 0.9em;
+    height: 0.9em;
+    margin-inline-end: 6px;
+    vertical-align: -0.1em;
+    border: 2px solid currentColor;
+    border-inline-end-color: transparent;
+    border-radius: 50%;
+}
+@media (prefers-reduced-motion: no-preference) {
+    .vault-file-link__spinner { animation: vault-file-link-spin 0.8s linear infinite; }
+}
+@keyframes vault-file-link-spin { to { transform: rotate(1turn); } }
 .vault-file-link [role="alert"] { display: block; overflow-wrap: anywhere; }
 @media (max-width: 760px) { .vault-file-link label { min-height: 44px; } }
 .sync {

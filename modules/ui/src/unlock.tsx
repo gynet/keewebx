@@ -711,7 +711,8 @@ function UnlockCard({ model, pane, onUnlock, onCancel, capturePasskeySetup, canO
                 {t('Unlock to save this vault and sync changes with its owner.')}
             </p>}
             {syncHistory && <p class="unlock-card__help">{t('Manage this vault’s sync method after unlocking.')}</p>}
-            {localLinkAvailable && <LocalFileCheckbox checked={!!destinationName} busy={choosingLocalFile} disabled={busy || readingKey}
+            {localLinkAvailable && <LocalFileCheckbox checked={!!destinationName} disabled={busy || readingKey}
+                progress={choosingLocalFile ? t('Selecting file…') : undefined}
                 onChange={checked => void chooseDestination(checked)} error={destinationError}
                 description={destinationName ? t('After unlocking, save changes to {}.', destinationName) : t('Select the same KDBX file to save changes directly to it.')} />}
             {passwordVisible && <button class="pill pill--primary pill--block unlock-card__action" id="unlock" disabled={busy || readingKey || choosingLocalFile}>

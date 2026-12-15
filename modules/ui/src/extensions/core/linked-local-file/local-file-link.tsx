@@ -45,7 +45,7 @@ export function localFileChangeGuard(model: AppModel, file: FileModel, current: 
         db.credentials === credentials && credentialChangeVersion(credentials) === version;
 }
 
-const changingLinks = new WeakSet<FileModel>();
+const changingLinks = new WeakMap<FileModel, 'link' | 'unlink'>();
 // Reopening creates a new FileModel. Keep only the id for a retry notice, never the handle or error.
 const interruptedLinks = new Set<string>();
 
@@ -61,7 +61,7 @@ export async function changeLocalFileLink(model: AppModel, file: FileModel,
     // The vault owns the operation from the picker through handle persistence.
     // Locking hides the UI immediately and waits on this same registration.
     const finish = beginPendingOperation(model, file.id);
-    changingLinks.add(file);
+    changingLinks.set(file, target ? 'link' : 'unlink');
     let destination: LocalFileDestination | undefined;
     try {
         Events.emit('file-changed', file);
@@ -107,21 +107,25 @@ export function LocalFileLinkNotice({ model }: { model: AppModel }) {
     })}</>;
 }
 
-export function LocalFileCheckbox({ checked, busy, disabled, description, error, onChange }: {
-    checked: boolean; busy: boolean; disabled?: boolean; description?: string; error?: string; onChange(checked: boolean): void;
+export function LocalFileCheckbox({ checked, progress, disabled, description, error, onChange }: {
+    checked: boolean; progress?: string; disabled?: boolean; description?: string; error?: string; onChange(checked: boolean): void;
 }) {
     const descriptionId = useId();
-    return <span class="vault-file-link" aria-busy={busy}>
+    const busy = !!progress;
+    return <span class="vault-file-link">
         <label>
-            <input type="checkbox" checked={checked} disabled={busy || disabled}
-                aria-describedby={description ? descriptionId : undefined} onChange={event => {
+            <input type="checkbox" checked={checked} disabled={busy || disabled} aria-busy={busy}
+                aria-describedby={descriptionId} onChange={event => {
                     const requested = event.currentTarget.checked;
                     event.currentTarget.checked = checked;
                     onChange(requested);
                 }} />
             {t('Link to local file')}
         </label>
-        {description && <span id={descriptionId} class="vault-file-link__description">{description}</span>}
+        <span id={descriptionId} class="vault-file-link__description" aria-live="polite">
+            {busy && <span class="vault-file-link__spinner" aria-hidden="true" />}
+            {progress ?? description}
+        </span>
         {error && <span class="error" role="alert">{error}</span>}
     </span>;
 }
@@ -129,7 +133,7 @@ export function LocalFileCheckbox({ checked, busy, disabled, description, error,
 export function LocalFileLink({ model, file, showDeviceStatus }: {
     model: AppModel; file: FileModel; showDeviceStatus?: boolean;
 }) {
-    const busy = changingLinks.has(file);
+    const operation = changingLinks.get(file);
     const [error, setError] = useState('');
     const mounted = useRef(true);
     useEffect(() => {
@@ -173,7 +177,8 @@ export function LocalFileLink({ model, file, showDeviceStatus }: {
         }
     };
 
-    return <LocalFileCheckbox checked={linked} busy={busy} disabled={file.syncing || !allowed()}
+    return <LocalFileCheckbox checked={linked} disabled={file.syncing || !allowed()}
+        progress={operation === 'link' ? t('Linking file…') : operation === 'unlink' ? t('Unlinking file…') : undefined}
         description={linked ? linkedName : t('Choose the original file or a fresh KDBX download.')}
         error={error} onChange={checked => void change(checked)} />;
 }

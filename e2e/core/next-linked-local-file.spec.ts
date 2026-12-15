@@ -371,8 +371,20 @@ test('unlinking keeps one browser vault and separates future changes from the di
     await page.getByRole('button', { name: 'Linked local file', exact: true }).click();
     await expect(page.getByRole('region', { name: 'Linked local file', exact: true })).toBeVisible();
     await expect(localFileLink(page)).toBeChecked();
+    // Unlinking can finish before the next Playwright round trip.
+    await localFileLink(page).evaluate(input => {
+        const observer = new MutationObserver(() => {
+            if (input.getAttribute('aria-busy') !== 'true') return;
+            const status = document.getElementById(input.getAttribute('aria-describedby')!);
+            if (input.matches(':disabled:checked')) document.body.dataset.unlinkStatus = status?.textContent;
+            observer.disconnect();
+        });
+        observer.observe(input, { attributes: true, attributeFilter: ['aria-busy'] });
+    });
     await localFileLink(page).click();
     await expect(localFileLink(page)).not.toBeChecked();
+    await expect(localFileLink(page)).toBeEnabled();
+    await expect(page.locator('body')).toHaveAttribute('data-unlink-status', 'Unlinking file…');
     await page.getByRole('button', { name: 'Back to vault', exact: true }).click();
     await expect(page.locator('.side__vault-location')).toHaveText('Browser storage');
     await editTitle(page, 'Edited only in the browser');
@@ -393,6 +405,8 @@ test('a different encrypted vault cannot become the destination even when the na
     await writeDisk(page, unrelated);
     await localFileLink(page).click();
     await expect(page.getByRole('alert')).toContainText('This file does not match the vault you opened.');
+    await expect(localFileLink(page)).toBeEnabled();
+    await expect(page.locator('.vault-file-link__spinner')).toHaveCount(0);
     await expect(localFileLink(page)).not.toBeChecked();
     await expect(page.locator('.side__vault-location')).toHaveText('Browser storage');
     expect(await readDisk(page)).toBe(unrelated);
@@ -405,6 +419,8 @@ test('canceling the picker leaves the checkbox unchecked and ready to use again'
     await page.evaluate(() => sessionStorage.setItem('cancel-file-picker', 'true'));
     await localFileLink(page).click();
     await expect(localFileLink(page)).toBeEnabled();
+    await expect(page.locator('.vault-file-link__spinner')).toHaveCount(0);
+    await expect(localFileLink(page).locator('..')).toHaveCSS('cursor', 'pointer');
     await expect(localFileLink(page)).not.toBeChecked();
     await expect(page.locator('.vault-file-link [role="alert"]')).toHaveCount(0);
     await page.evaluate(() => sessionStorage.removeItem('cancel-file-picker'));
