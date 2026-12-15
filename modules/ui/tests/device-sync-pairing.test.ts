@@ -34,9 +34,8 @@ function link() {
         await receiver.message(frame, bytes);
     }
     async function drain() { while (queue.length) await step(); }
-    async function handshake() {
+    async function handshake(scanner = endpoints.at(-1)!) {
         const a = nonce(), b = nonce();
-        const scanner = endpoints.at(-1)!;
         const issuer = endpoints.find(e => e !== scanner && !e.closed && e.address.room === scanner.address.room)!;
         expect(issuer.address).toEqual(scanner.address);
         await issuer.events.connected(a, b);
@@ -191,6 +190,55 @@ test('peer failure on both sides promotes the existing listener and never starts
     expect(wire.endpoints.every(e => e.closed)).toBe(true);
 });
 
+test('issuer recovery preserves the primary room for a scanner that never lost its connection', async () => {
+    const { wire, jobs, codes, complete, retries, failures } = await pendingPairing();
+    try {
+        const [issuer, , scanner] = wire.endpoints;
+        issuer.events.unreachable!('relay');
+        await settle();
+        await wire.handshake(scanner);
+        expect(codes[0]).toHaveLength(10);
+        expect(codes[0]).toEqual(codes[1]);
+        expect(retries).toEqual([]);
+        await jobs[0].accept!();
+        await wire.drain();
+        expect(complete.sort()).toEqual([0, 1]);
+        expect(failures).toEqual([]);
+    } finally { jobs.forEach(job => job.stop()); }
+});
+
+test('a second failed renewal stops both issuer subscriptions and reports the relay failure', async () => {
+    const { wire, jobs, retries, reasons } = await pendingPairing();
+    try {
+        wire.endpoints[0].events.unreachable!('relay');
+        await settle();
+        wire.endpoints[3].events.unreachable!('relay');
+        await settle();
+        expect(wire.endpoints).toHaveLength(5);
+        expect(wire.endpoints.filter(e => !e.closed)).toEqual([wire.endpoints[2]]);
+        expect(retries).toEqual([]);
+        expect(reasons).toEqual(['relay']);
+    } finally { jobs.forEach(job => job.stop()); }
+});
+
+test('late discovery allows time for ICE and a silent retry retains the direct connection diagnosis', async () => {
+    jest.useFakeTimers();
+    const { wire, jobs, retries, reasons } = await pendingPairing();
+    try {
+        const scanner = wire.endpoints[2].events;
+        jest.advanceTimersByTime(11000);
+        scanner.negotiating!();
+        jest.advanceTimersByTime(24999);
+        scanner.negotiating!();
+        expect(retries).toEqual([]);
+        jest.advanceTimersByTime(1);
+        await settle();
+        expect(retries).toEqual([1]);
+        jest.advanceTimersByTime(45000);
+        expect(reasons).toEqual(['peer']);
+    } finally { jobs.forEach(job => job.stop()); }
+});
+
 test('relay failure renews discovery without shortening or extending the issuerâ€™s ten-minute QR window', async () => {
     jest.useFakeTimers();
     const { wire, retries, failures, reasons, invite } = await pendingPairing();
@@ -204,11 +252,15 @@ test('relay failure renews discovery without shortening or extending the issuerâ
     expect(wire.endpoints).toHaveLength(3);
     release();
     await settle();
-    expect(wire.endpoints[3].address).toEqual(listener.address);
+    expect(wire.endpoints[3].address).toEqual(issuer.address);
+    expect(wire.endpoints[3].mode).toBeUndefined();
+    expect(wire.endpoints[4].address).toEqual(listener.address);
+    expect(wire.endpoints[4].mode).toBe('passive');
     scanner.events.unreachable!('relay');
     await settle();
+    expect(wire.endpoints[5].address).toEqual(listener.address);
     jest.advanceTimersByTime(45000);
-    expect(retries).toEqual([0, 1]);
+    expect(retries).toEqual([1]);
     expect(failures).toEqual([1]);
     expect(reasons).toEqual(['timeout']);
     jest.advanceTimersByTime(JSON.parse(invite)[1] - Date.now() - 1);

@@ -1,7 +1,10 @@
 import { type Network, validateNetwork } from 'comp/device-sync/transport';
 
 export function defaultNetwork(): Network {
-    return { relays: ['wss://relay.damus.io', 'wss://nos.lol'], stun: ['stun:stun.l.google.com:19302'] };
+    return {
+        relays: ['wss://relay.damus.io', 'wss://nos.lol', 'wss://relay.primal.net'],
+        stun: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478']
+    };
 }
 
 export function readPreferences(read: () => string | null) {

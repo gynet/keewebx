@@ -147,6 +147,44 @@ test('enabling uses the displayed services and changing them releases the old re
     } finally { await context.close(); }
 });
 
+test('a relay outage before the scan keeps the original QR reachable on the first attempt', async ({ browser, baseURL }) => {
+    const server = relay();
+    const contexts = await Promise.all([0, 1].map(() => browser.newContext({ baseURL, serviceWorkers: 'block' })));
+    try {
+        const [issuer, scanner] = await Promise.all(contexts.map(async (context, i) => {
+            await server.install(context);
+            const page = await context.newPage();
+            await page.goto('/next.html');
+            await configure(page, i ? 'Laptop' : 'Phone', true);
+            return page;
+        }));
+        // The first issuer socket fails before open. All subsequent connections
+        // use the normal relay fixture and real browser WebRTC.
+        await issuer.evaluate(() => {
+            const Original = window.WebSocket;
+            window.WebSocket = new Proxy(Original, {
+                construct(_, [url]) {
+                    window.WebSocket = Original;
+                    const socket = { url, readyState: Original.CLOSED, close() {}, onclose: null as null | (() => void) };
+                    setTimeout(() => socket.onclose?.(), 0);
+                    return socket;
+                }
+            });
+        });
+        await button(issuer, 'Pair a device').click();
+        const image = await issuer.locator('.device-sync img').screenshot();
+        await expect.poll(() => server.clients.size).toBe(1);
+        await scanner.locator('.device-sync input[type=file]').last()
+            .setInputFiles({ name: 'invite.png', mimeType: 'image/png', buffer: image });
+        const code = (page: Page) => page.locator('.device-sync__code');
+        await Promise.all([issuer, scanner].map(page => expect(code(page)).toBeVisible({ timeout: 12000 })));
+        expect(await code(issuer).textContent()).toEqual(await code(scanner).textContent());
+        await expect(button(scanner, 'Remove device')).toHaveCount(0);
+        await button(issuer, 'Codes match. Pair devices').click();
+        await expect(button(scanner, 'Remove device')).toBeVisible();
+    } finally { await Promise.all(contexts.map(context => context.close())); }
+});
+
 test('a lost offer recovers with bundled ICE on the same invitation and still requires approval', async ({ browser, baseURL }) => {
     test.setTimeout(75000);
     let loseOffers = true, dropped = 0;

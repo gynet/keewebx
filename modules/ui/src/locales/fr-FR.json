@@ -1509,6 +1509,7 @@
   "Private pairing code": "Code d’association privé",
   "Download invitation": "Télécharger l’invitation",
   "Connecting to the other device…": "Connexion à l’autre appareil…",
+  "Device found. Connecting directly…": "Appareil détecté. Connexion directe en cours…",
   "Retrying the connection… Keep both pages visible.": "Nouvelle tentative de connexion… Gardez les deux pages visibles.",
   "Could not reach any discovery relay. Check your connection and the relay addresses on both devices, then create a new invitation.": "Aucun relais de détection n’est accessible. Vérifiez la connexion et les adresses des relais sur les deux appareils, puis créez une nouvelle invitation.",
   "The devices found each other but could not connect directly. Try the same Wi-Fi network or check the STUN settings, then create a new invitation.": "Les appareils se sont détectés, mais la connexion directe a échoué. Essayez de les connecter au même réseau Wi-Fi ou vérifiez les paramètres STUN, puis créez une nouvelle invitation.",

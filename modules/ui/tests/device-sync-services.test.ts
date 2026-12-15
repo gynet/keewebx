@@ -13,6 +13,7 @@ test('first start, storage denial and corrupt settings cannot enable public serv
 test('client choices round trip without supplementing empty STUN or custom relay lists', () => {
     for (const network of [
         defaultNetwork(),
+        { relays: ['wss://relay.damus.io', 'wss://nos.lol'], stun: ['stun:stun.l.google.com:19302'] },
         { relays: ['wss://custom.test/subpath'], stun: [] },
         { relays: ['wss://one.test', 'wss://two.test'], stun: ['stun:lan.test:3478'] }
     ]) {

@@ -16,6 +16,7 @@ export interface Route extends Network {
     secret: string;
 }
 export interface ChannelEvents {
+    negotiating?(): void;
     unreachable?(reason: 'relay' | 'peer'): void;
     connected(localBinding: string, remoteBinding: string): Promise<void>;
     message(frame: unknown, payload?: Uint8Array): Promise<void>;

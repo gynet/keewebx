@@ -12,6 +12,7 @@ export interface Session {
 export function connect(transport: PairTransport, route: Route, me: Identity, scope: string, peer: string | undefined,
     events: {
         check(): void;
+        negotiating?: ChannelEvents['negotiating'];
         unreachable?: ChannelEvents['unreachable'];
         connected?(): void;
         ready(key: string, code: string): Promise<void>;
@@ -24,6 +25,9 @@ export function connect(transport: PairTransport, route: Route, me: Identity, sc
     let sent = 0, received = 0, established = false, closed = false;
     const guard = () => { check(!closed, 'closed'); events.check(); };
     channel = transport.open(route, {
+        negotiating: events.negotiating && (() => {
+            if (!closed && !local) events.negotiating?.();
+        }),
         unreachable: events.unreachable && (reason => {
             if (!closed && !local) events.unreachable?.(reason);
         }),

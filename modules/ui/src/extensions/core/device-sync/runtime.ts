@@ -226,6 +226,7 @@ class Runtime {
     async request(invitation: string | undefined, name: string, events: {
         invite(text: string): void;
         current(): boolean;
+        negotiating?(): void;
         retrying(): void;
         failed(reason?: PairFailure): void;
         compare(code: string): void;

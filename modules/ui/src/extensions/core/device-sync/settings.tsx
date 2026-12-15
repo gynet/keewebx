@@ -57,7 +57,9 @@ function Pairing({ model, onPaired }: { model: AppModel; onPaired(device: Device
     const [code, setCode] = useState('');
     const [name, setName] = useState('');
     const [busy, setBusy] = useState(false);
-    const [retrying, setRetrying] = useState(false);
+    const [phase, setPhase] = useState<'discovery' | 'retry' | 'direct'>('discovery');
+    const progress = phase === 'direct' ? t('Device found. Connecting directly…') :
+        phase === 'retry' ? t('Retrying the connection… Keep both pages visible.') : '';
     const [accepted, setAccepted] = useState(false);
     const [error, setError] = useState('');
     const [reading, setReading] = useState(false);
@@ -81,7 +83,7 @@ function Pairing({ model, onPaired }: { model: AppModel; onPaired(device: Device
         setReading(false);
         job.current?.stop();
         job.current = undefined;
-        setInvite(''); setBusy(false); setCode(''); setAccepted(false); setRetrying(false);
+        setInvite(''); setBusy(false); setCode(''); setAccepted(false); setPhase('discovery');
     }
     useEffect(() => {
         const visibility = () => {
@@ -138,7 +140,8 @@ function Pairing({ model, onPaired }: { model: AppModel; onPaired(device: Device
             const result = await sync.request(text, name, {
                 current, failed,
                 invite(text) { if (current()) setInvite(text); },
-                retrying() { if (current()) setRetrying(true); },
+                retrying() { if (current()) setPhase('retry'); },
+                negotiating() { if (current()) setPhase('direct'); },
                 compare(code) { if (current()) setCode(code); },
                 paired: device => {
                     if (current()) { cancel(); setName(''); onPaired(device); }
@@ -184,12 +187,11 @@ function Pairing({ model, onPaired }: { model: AppModel; onPaired(device: Device
                         setAccepted(true); void job.current?.accept?.();
                     }}>{t('Codes match. Pair devices')}</button>)}
             </> : invite ? <>
-                {retrying && <p role="status">{t('Retrying the connection… Keep both pages visible.')}</p>}
+                {progress && <p role="status">{progress}</p>}
                 <p>{t('Open Device Sync on your other device and scan this code or use the invitation file. It expires in 10 minutes.')}</p>
                 <img src={image} width="427" height="427" alt={t('Private pairing code')} />
                 <button type="button" class="pill" onClick={() => download('invite.kwx-pair', invite)}>{t('Download invitation')}</button>
-            </> : <p role="status">{retrying ? t('Retrying the connection… Keep both pages visible.') :
-                t('Connecting to the other device…')}</p>}
+            </> : <p role="status">{progress || t('Connecting to the other device…')}</p>}
             <button type="button" class="pill" onClick={cancel}>{t('Cancel')}</button>
         </>}
         {error && <p role="alert">{error}</p>}
@@ -335,7 +337,7 @@ export function DeviceSyncSettings({ model, onManageLocalFile }: { model: AppMod
             <p><strong>{t('Relays and STUN servers never receive your vault or master password.')}</strong></p>
             <small class="muted">{t('Relays exchange encrypted connection details. STUN helps devices connect directly. Both can see connection metadata.')}</small>
             <p>{t('Devices need at least one Nostr relay in common. Leave STUN blank for local networks. A direct connection may not work on every network.')}</p>
-            <label>{t('Device discovery relays (wss://)')}<textarea rows={2} value={fields.relays}
+            <label>{t('Device discovery relays (wss://)')}<textarea rows={3} value={fields.relays}
                 onInput={e => setDraft({ ...fields, relays: e.currentTarget.value })} /></label>
             <label>{t('STUN servers (stun:)')}<textarea rows={2} value={fields.stun}
                 onInput={e => setDraft({ ...fields, stun: e.currentTarget.value })} /></label>

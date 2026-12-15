@@ -12,7 +12,8 @@ const issuerTag = (secret: string, expiry: number, key: string) =>
     hash(encode('kwx2', secret, expiry, key).buffer);
 
 const invitationLifetimeMs = 10 * 60 * 1000;
-const discoveryMs = 25000;
+const discoveryMs = 12000;
+const directMs = 25000;
 // With bundled candidates either end can spend up to 15 seconds gathering ICE.
 const retryMs = 45000;
 export type PairFailure = 'relay' | 'peer' | 'timeout' | 'expired';
@@ -52,6 +53,7 @@ export async function pair(transport: PairTransport, me: Identity, scope: string
         compare(code: string): void;
         paired(pair: Pair): Promise<void>;
         complete(): void;
+        negotiating?(): void;
         retrying?(): void;
         failed(reason?: PairFailure): void;
     }) {
@@ -70,6 +72,7 @@ export async function pair(transport: PairTransport, me: Identity, scope: string
     current();
     let session: Session, listener: Session | undefined;
     let retried = false, connected = false, listenerFailed = false;
+    let renewed = false, found = false;
     let watchdog: ReturnType<typeof setTimeout> | undefined;
     let key = '', remote = '', local = '', finished = false;
     let saved = false, received = false, committing = false;
@@ -84,6 +87,7 @@ export async function pair(transport: PairTransport, me: Identity, scope: string
     }
     function fail(reason?: PairFailure) {
         if (finished) return;
+        if (reason === 'timeout' && found && !connected) reason = 'peer';
         stop();
         if (saved) events.complete();
         else events.failed(Date.now() >= expiry ? 'expired' : reason);
@@ -96,15 +100,26 @@ export async function pair(transport: PairTransport, me: Identity, scope: string
     }
     async function retry(reason: 'relay' | 'peer' | 'timeout') {
         if (finished || connected) return;
+        if (reason === 'peer') found = true;
         if (retried) return fail(reason);
         try {
             current();
+            // A relay can drop before anyone scans. A new scanner always starts
+            // in the original room, so restore both subscriptions under this QR.
+            if (issuing && reason === 'relay') {
+                if (renewed) return fail('relay');
+                renewed = true;
+                await Promise.all([session.close(), listener?.close()]);
+                if (finished) return;
+                current();
+                listenerFailed = false;
+                session = open();
+                listener = open('passive');
+                return;
+            }
             retried = true;
             events.retrying?.();
-            // A relay failure alone does not mean the QR has been scanned.
-            if (!issuing || reason === 'peer') {
-                watch(retryMs + (issuing ? discoveryMs : 0), () => fail('timeout'));
-            }
+            watch(retryMs + (issuing ? directMs : 0), () => fail('timeout'));
             const leaving = session.close();
             if (listener && !listenerFailed && reason === 'peer') {
                 // The scanner may already be negotiating with our passive listener.
@@ -144,8 +159,17 @@ export async function pair(transport: PairTransport, me: Identity, scope: string
     }
     const context = JSON.stringify([scope, version, expiry, issuer]);
     function open(mode?: DiscoveryMode) {
+        let negotiating = false;
         const attempt = connect(transport, mode ? fallback : address, me, context, undefined, {
             check: current,
+            negotiating() {
+                if (finished || connected || negotiating) return;
+                negotiating = found = true;
+                events.negotiating?.();
+                // Allow ICE a full attempt even when discovery was slow.
+                if (!mode && !retried) watch(directMs, () => void retry('peer'));
+                else if (issuing) watch(retryMs, () => fail('peer'));
+            },
             unreachable(reason) {
                 if (attempt === listener) {
                     // A standby subscription failure says nothing about the primary room.
