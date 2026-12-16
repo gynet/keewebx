@@ -1,7 +1,7 @@
 {
     "name": "KeeWebX",
     "short_name": "KeeWebX",
-    "description": "Modern KeePass web client. KDBX4-only, PWA-first.",
+    "description": "A KeePass-compatible password manager for your browser. Open and edit KDBX 4 files locally, even offline.",
     "id": "./",
     "start_url": "./index.html",
     "display": "standalone",

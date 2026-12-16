@@ -1,19 +1,17 @@
 # <img src="modules/ui/assets/keewebx-logo.svg" width="36" height="36" alt="" align="top"> KeeWebX
 
-**A modern KeePass web client.** Open and edit the KDBX 4 vault you already use in KeePass or KeePassXC. No account or backend required.
+**[KeeWebX](https://keewebx.app/) is a KeePass-compatible password manager for your browser.** Open, edit, and save KDBX 4 files from KeePass or KeePassXC. KeeWebX encrypts and decrypts your vault on your device and works offline. No account or backend server required.
 
 [![Try the demo](https://img.shields.io/badge/demo-keewebx.app%2Fdemo-f5b324?style=flat-square)](https://keewebx.app/demo)
 [![Latest release](https://img.shields.io/github/v/release/gynet/keewebx?style=flat-square)](https://github.com/gynet/keewebx/releases/latest)
 [![License: MIT](https://img.shields.io/github/license/gynet/keewebx?style=flat-square)](LICENSE)
 
-[Open your vault](https://keewebx.app/app) · [Download for offline use](https://github.com/gynet/keewebx/releases/latest) · [Try the demo](https://keewebx.app/demo)
-
-Want to run KeeWebX offline? Grab the release ZIP, unzip it, and double-click `index.html`. You're good to go. You can serve the same files from any static host. Save your vault as a standard `.kdbx` file you can back up, move between devices, and reopen in KeePass or KeePassXC. If you want to sync, pick your own WebDAV server.
+[Open your vault](https://keewebx.app/app) · [Try the demo with sample data](https://keewebx.app/app?demo=1) · [Download for offline use](https://github.com/gynet/keewebx/releases/latest) · [Self-host](docs/self-host.md)
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="screenshots/new-desktop-dark.png">
-    <img src="screenshots/colorful-tags.png" alt="KeeWebX with the demo vault open on desktop" width="72%">
+    <img src="screenshots/colorful-tags.png" alt="KeeWebX on desktop with a KeePass vault open and entries organized by tag" width="72%">
   </picture>
   &nbsp;
   <picture>
@@ -22,16 +20,25 @@ Want to run KeeWebX offline? Grab the release ZIP, unzip it, and double-click `i
   </picture>
 </p>
 
-- **Web-centric by design.** The app was rewritten in TypeScript and Preact. The same editor runs on desktop and mobile, from the official site, your static host, or a downloaded copy.
-- **Private by default.** KeeWebX decrypts and encrypts the vault in your browser. Opening a local file does not upload it. When you configure WebDAV, the browser sends encrypted vault bytes to the server you selected.
-- **Local-first.** Keep an encrypted copy on your device so you can unlock and edit it offline. Sync is optional.
-- **Your data, your control.** Keep an encrypted KDBX backup wherever you choose. You can verify it opens and restore it in any compatible KeePass client.
+## Private by default
 
-## Use it locally
+Use your existing `.kdbx` file in a modern desktop or mobile browser. Unlock it with your usual master password and a key file if you use one. Opening a local vault keeps it on your device. You can take the encrypted file back to KeePass or KeePassXC at any time.
+
+### Where your changes go
+
+| Storage | What happens when you save |
+| --- | --- |
+| Browser storage | KeeWebX saves an encrypted copy in this browser. Use **Download KDBX** to save a separate file. |
+| Linked local file | In supported desktop browsers such as Chrome and Edge, choose **Link to local file** and grant write access to update the selected file on disk. |
+| WebDAV | Sync the encrypted vault with your own server, including Nextcloud or Synology. |
+
+Keep an independent backup of your `.kdbx` file. Clearing site data can remove the browser copy.
+
+## Run KeeWebX offline or self-host it
 
 Download `keewebx-new-<version>.zip` or `.tar.gz` from [Releases](https://github.com/gynet/keewebx/releases/latest), verify its accompanying SHA-256 checksum, and extract the complete archive.
 
-Double-click `index.html` to open KeeWebX in your browser. Want to run it on localhost? With [Node.js](https://nodejs.org/en/download) installed, run this from the extracted folder.
+Double-click `index.html` and you're good to go. To run a local HTTP server instead, install [Node.js](https://nodejs.org/en/download) and run this command from the extracted folder.
 
 ```sh
 npx http-server . -a 127.0.0.1 -p 8080
@@ -41,7 +48,7 @@ Open `http://127.0.0.1:8080/` in your browser.
 
 Keep the HTML files and bundled assets together. HTTPS or localhost enables features that require a secure context. Passkeys also depend on browser and authenticator support. Direct `file://` use reads the bundled assets without a service worker and blocks communication with `keewebx.app` and its subdomains. Your configured WebDAV synchronization and other external services remain available. Website icons are downloaded directly instead of through an app server.
 
-KDBX encryption and decryption run in your browser. A browser-cache save does not update the external file you originally selected: download KDBX to save an external copy. Keep an independent encrypted backup. WebDAV synchronization and optional network features make requests only when configured or used, including in local HTML.
+WebDAV and other optional network features still make requests when you use them from a downloaded copy.
 
 Only the official app checks for and applies updates. To update a local or self-hosted copy, replace the extracted files with a newer release.
 

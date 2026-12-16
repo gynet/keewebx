@@ -2,7 +2,7 @@
   "name": "keewebx",
   "version": "0.4.19",
   "private": true,
-  "description": "Modern KeePass web client - TypeScript monorepo",
+  "description": "A KeePass-compatible password manager for your browser. Open and edit KDBX 4 files locally, even offline.",
   "license": "MIT",
   "workspaces": [
     "modules/*"
