@@ -26,9 +26,7 @@ describe('KdbxEntry API', () => {
     });
 
     function createDb(name = 'TestDB'): kdbxweb.Kdbx {
-        const cred = new kdbxweb.Credentials(
-            kdbxweb.ProtectedValue.fromString('test')
-        );
+        const cred = new kdbxweb.Credentials(kdbxweb.ProtectedValue.fromString('test'));
         const db = kdbxweb.Kdbx.create(cred, name);
         db.upgrade();
         db.setKdf(kdbxweb.Consts.KdfId.Argon2id);
@@ -36,9 +34,7 @@ describe('KdbxEntry API', () => {
     }
 
     function createCred(): kdbxweb.KdbxCredentials {
-        return new kdbxweb.Credentials(
-            kdbxweb.ProtectedValue.fromString('test')
-        );
+        return new kdbxweb.Credentials(kdbxweb.ProtectedValue.fromString('test'));
     }
 
     // ---------------------------------------------------------------
@@ -113,9 +109,9 @@ describe('KdbxEntry API', () => {
 
             expect(entry2.fields.get('Title')).toBe('Saved Entry');
             expect(entry2.fields.get('UserName')).toBe('user@test.com');
-            expect(
-                (entry2.fields.get('Password') as kdbxweb.ProtectedValue).getText()
-            ).toBe('mypass');
+            expect((entry2.fields.get('Password') as kdbxweb.ProtectedValue).getText()).toBe(
+                'mypass'
+            );
             expect(entry2.fields.get('URL')).toBe('https://test.com');
             expect(entry2.fields.get('Notes')).toBe('Test notes');
         }, 30000);
@@ -190,9 +186,7 @@ describe('KdbxEntry API', () => {
             expect(entry2.fields.get('PlainCustom')).toBe('plain-value');
             const protectedField = entry2.fields.get('ProtectedCustom');
             expect(protectedField).toBeInstanceOf(kdbxweb.ProtectedValue);
-            expect((protectedField as kdbxweb.ProtectedValue).getText()).toBe(
-                'protected-value'
-            );
+            expect((protectedField as kdbxweb.ProtectedValue).getText()).toBe('protected-value');
         }, 30000);
     });
 
@@ -204,9 +198,7 @@ describe('KdbxEntry API', () => {
         test('adds binary attachment to entry', async () => {
             const db = createDb();
             const entry = db.createEntry(db.getDefaultGroup());
-            const binary = await db.createBinary(
-                kdbxweb.ProtectedValue.fromString('file content')
-            );
+            const binary = await db.createBinary(kdbxweb.ProtectedValue.fromString('file content'));
             entry.binaries.set('test.txt', binary);
 
             expect(entry.binaries.size).toBe(1);
@@ -217,12 +209,8 @@ describe('KdbxEntry API', () => {
             const db = createDb();
             const entry = db.createEntry(db.getDefaultGroup());
 
-            const bin1 = await db.createBinary(
-                kdbxweb.ProtectedValue.fromString('content1')
-            );
-            const bin2 = await db.createBinary(
-                kdbxweb.ProtectedValue.fromString('content2')
-            );
+            const bin1 = await db.createBinary(kdbxweb.ProtectedValue.fromString('content1'));
+            const bin2 = await db.createBinary(kdbxweb.ProtectedValue.fromString('content2'));
 
             entry.binaries.set('file1.txt', bin1);
             entry.binaries.set('file2.txt', bin2);
@@ -233,9 +221,7 @@ describe('KdbxEntry API', () => {
         test('removes binary attachment', async () => {
             const db = createDb();
             const entry = db.createEntry(db.getDefaultGroup());
-            const binary = await db.createBinary(
-                kdbxweb.ProtectedValue.fromString('temporary')
-            );
+            const binary = await db.createBinary(kdbxweb.ProtectedValue.fromString('temporary'));
             entry.binaries.set('temp.txt', binary);
             expect(entry.binaries.size).toBe(1);
 
@@ -345,18 +331,14 @@ describe('KdbxEntry API', () => {
             const db = createDb();
             const entry = db.createEntry(db.getDefaultGroup());
             expect(entry.autoType.enabled).toBe(true);
-            expect(entry.autoType.obfuscation).toBe(
-                kdbxweb.Consts.AutoTypeObfuscationOptions.None
-            );
+            expect(entry.autoType.obfuscation).toBe(kdbxweb.Consts.AutoTypeObfuscationOptions.None);
         });
 
         test('sets auto-type default sequence', () => {
             const db = createDb();
             const entry = db.createEntry(db.getDefaultGroup());
             entry.autoType.defaultSequence = '{USERNAME}{TAB}{PASSWORD}{ENTER}';
-            expect(entry.autoType.defaultSequence).toBe(
-                '{USERNAME}{TAB}{PASSWORD}{ENTER}'
-            );
+            expect(entry.autoType.defaultSequence).toBe('{USERNAME}{TAB}{PASSWORD}{ENTER}');
         });
 
         test('adds auto-type items', () => {
@@ -388,9 +370,7 @@ describe('KdbxEntry API', () => {
             const entry2 = db2.getDefaultGroup().entries[0];
 
             expect(entry2.autoType.enabled).toBe(true);
-            expect(entry2.autoType.defaultSequence).toBe(
-                '{USERNAME}{TAB}{PASSWORD}{ENTER}'
-            );
+            expect(entry2.autoType.defaultSequence).toBe('{USERNAME}{TAB}{PASSWORD}{ENTER}');
             expect(entry2.autoType.items.length).toBe(1);
             expect(entry2.autoType.items[0].window).toBe('Browser*');
         }, 30000);
@@ -406,10 +386,7 @@ describe('KdbxEntry API', () => {
             const original = db.createEntry(db.getDefaultGroup());
             original.fields.set('Title', 'Original');
             original.fields.set('UserName', 'user');
-            original.fields.set(
-                'Password',
-                kdbxweb.ProtectedValue.fromString('pass')
-            );
+            original.fields.set('Password', kdbxweb.ProtectedValue.fromString('pass'));
             original.fields.set('CustomField', 'custom');
 
             const copy = new kdbxweb.KdbxEntry();
@@ -417,9 +394,7 @@ describe('KdbxEntry API', () => {
 
             expect(copy.fields.get('Title')).toBe('Original');
             expect(copy.fields.get('UserName')).toBe('user');
-            expect(
-                (copy.fields.get('Password') as kdbxweb.ProtectedValue).getText()
-            ).toBe('pass');
+            expect((copy.fields.get('Password') as kdbxweb.ProtectedValue).getText()).toBe('pass');
             expect(copy.fields.get('CustomField')).toBe('custom');
         });
 
@@ -593,9 +568,7 @@ describe('KdbxEntry API', () => {
             const db2 = await kdbxweb.Kdbx.load(saved, createCred());
             const entry2 = db2.getDefaultGroup().entries[0];
 
-            expect(entry2.fields.get('HTML_Field')).toBe(
-                '<div class="test">&amp;</div>'
-            );
+            expect(entry2.fields.get('HTML_Field')).toBe('<div class="test">&amp;</div>');
         }, 30000);
 
         test('handles empty string fields', async () => {

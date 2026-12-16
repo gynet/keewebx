@@ -18,9 +18,7 @@ describe('KDBX Edge Cases', () => {
     });
 
     function createCredentials(): kdbxweb.KdbxCredentials {
-        return new kdbxweb.Credentials(
-            kdbxweb.ProtectedValue.fromString('edge-case-test')
-        );
+        return new kdbxweb.Credentials(kdbxweb.ProtectedValue.fromString('edge-case-test'));
     }
 
     function createDb(name: string): kdbxweb.Kdbx {
@@ -115,9 +113,7 @@ describe('KDBX Edge Cases', () => {
                 '密码安全测试'
             );
             expect(entry2.fields.get('URL')).toBe('https://例え.jp/登录');
-            expect(entry2.fields.get('Notes')).toBe(
-                '这是一个包含中文字符的笔记。\n第二行内容。'
-            );
+            expect(entry2.fields.get('Notes')).toBe('这是一个包含中文字符的笔记。\n第二行内容。');
         }, 30000);
 
         test('preserves Japanese characters', async () => {
@@ -126,10 +122,7 @@ describe('KDBX Edge Cases', () => {
             const entry = db.createEntry(db.getDefaultGroup());
             entry.fields.set('Title', 'テスト項目 - データベース');
             entry.fields.set('UserName', 'ユーザー名');
-            entry.fields.set(
-                'Password',
-                kdbxweb.ProtectedValue.fromString('パスワード安全テスト')
-            );
+            entry.fields.set('Password', kdbxweb.ProtectedValue.fromString('パスワード安全テスト'));
             entry.fields.set('Notes', 'ひらがな・カタカナ・漢字のテスト');
 
             const savedBuffer = await db.save();
@@ -149,10 +142,7 @@ describe('KDBX Edge Cases', () => {
             const entry = db.createEntry(db.getDefaultGroup());
             entry.fields.set('Title', 'Secret Entry');
             entry.fields.set('UserName', 'user@example.com');
-            entry.fields.set(
-                'Password',
-                kdbxweb.ProtectedValue.fromString('p@$$w0rd')
-            );
+            entry.fields.set('Password', kdbxweb.ProtectedValue.fromString('p@$$w0rd'));
             entry.fields.set('Notes', 'Active\nRotate monthly\nHigh priority');
 
             const savedBuffer = await db.save();
@@ -164,9 +154,7 @@ describe('KDBX Edge Cases', () => {
             expect((entry2.fields.get('Password') as kdbxweb.ProtectedValue).getText()).toBe(
                 'p@$$w0rd'
             );
-            expect(entry2.fields.get('Notes')).toBe(
-                'Active\nRotate monthly\nHigh priority'
-            );
+            expect(entry2.fields.get('Notes')).toBe('Active\nRotate monthly\nHigh priority');
         }, 30000);
 
         test('preserves RTL (Arabic/Hebrew) text', async () => {
@@ -175,10 +163,7 @@ describe('KDBX Edge Cases', () => {
             const entry = db.createEntry(db.getDefaultGroup());
             entry.fields.set('Title', 'حساب البريد الإلكتروني');
             entry.fields.set('UserName', 'user@example.com');
-            entry.fields.set(
-                'Password',
-                kdbxweb.ProtectedValue.fromString('كلمة_المرور_123')
-            );
+            entry.fields.set('Password', kdbxweb.ProtectedValue.fromString('كلمة_المرور_123'));
             entry.fields.set('Notes', 'ملاحظات باللغة العربية');
 
             const savedBuffer = await db.save();
@@ -190,9 +175,7 @@ describe('KDBX Edge Cases', () => {
             expect((entry2.fields.get('Password') as kdbxweb.ProtectedValue).getText()).toBe(
                 'كلمة_المرور_123'
             );
-            expect(entry2.fields.get('Notes')).toBe(
-                'ملاحظات باللغة العربية'
-            );
+            expect(entry2.fields.get('Notes')).toBe('ملاحظات باللغة العربية');
         }, 30000);
 
         test('preserves mixed unicode with combining characters and supplementary planes', async () => {
@@ -201,10 +184,7 @@ describe('KDBX Edge Cases', () => {
             const mixedTitle = 'resume naive test';
             const entry = db.createEntry(db.getDefaultGroup());
             entry.fields.set('Title', mixedTitle);
-            entry.fields.set(
-                'Password',
-                kdbxweb.ProtectedValue.fromString('secure-password-test')
-            );
+            entry.fields.set('Password', kdbxweb.ProtectedValue.fromString('secure-password-test'));
 
             const savedBuffer = await db.save();
             const db2 = await kdbxweb.Kdbx.load(savedBuffer, createCredentials());
@@ -227,10 +207,7 @@ describe('KDBX Edge Cases', () => {
                 const entry = db.createEntry(group);
                 entry.fields.set('Title', `Entry #${i}`);
                 entry.fields.set('UserName', `user${i}@example.com`);
-                entry.fields.set(
-                    'Password',
-                    kdbxweb.ProtectedValue.fromString(`password-${i}`)
-                );
+                entry.fields.set('Password', kdbxweb.ProtectedValue.fromString(`password-${i}`));
             }
 
             const savedBuffer = await db.save();
@@ -244,9 +221,9 @@ describe('KDBX Edge Cases', () => {
                 const entry = group2.entries[idx];
                 expect(entry.fields.get('Title')).toBe(`Entry #${idx}`);
                 expect(entry.fields.get('UserName')).toBe(`user${idx}@example.com`);
-                expect(
-                    (entry.fields.get('Password') as kdbxweb.ProtectedValue).getText()
-                ).toBe(`password-${idx}`);
+                expect((entry.fields.get('Password') as kdbxweb.ProtectedValue).getText()).toBe(
+                    `password-${idx}`
+                );
             }
         }, 60000);
 
@@ -297,9 +274,7 @@ describe('KDBX Edge Cases', () => {
             for (let i = 0; i < largeData.length; i++) {
                 largeData[i] = i % 256;
             }
-            const largeBinary = await db.createBinary(
-                kdbxweb.ByteUtils.arrayToBuffer(largeData)
-            );
+            const largeBinary = await db.createBinary(kdbxweb.ByteUtils.arrayToBuffer(largeData));
             entry.binaries.set('large-file.bin', largeBinary);
 
             const savedBuffer = await db.save();
@@ -371,7 +346,7 @@ describe('KDBX Edge Cases', () => {
 
             const entry = db.createEntry(db.getDefaultGroup());
             entry.fields.set('Title', 'XML <Special> & "Chars"');
-            entry.fields.set('UserName', "user'name&<>\"");
+            entry.fields.set('UserName', 'user\'name&<>"');
             entry.fields.set(
                 'Password',
                 kdbxweb.ProtectedValue.fromString('<script>alert("xss")</script>')
@@ -385,7 +360,7 @@ describe('KDBX Edge Cases', () => {
 
             const entry2 = db2.getDefaultGroup().entries[0];
             expect(entry2.fields.get('Title')).toBe('XML <Special> & "Chars"');
-            expect(entry2.fields.get('UserName')).toBe("user'name&<>\"");
+            expect(entry2.fields.get('UserName')).toBe('user\'name&<>"');
             expect((entry2.fields.get('Password') as kdbxweb.ProtectedValue).getText()).toBe(
                 '<script>alert("xss")</script>'
             );

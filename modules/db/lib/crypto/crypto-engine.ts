@@ -104,9 +104,11 @@ class AesCbcSubtle extends AesCbc {
     }
 
     decrypt(data: ArrayBuffer, iv: ArrayBuffer): Promise<ArrayBuffer> {
-        return globalThis.crypto.subtle.decrypt({ name: 'AES-CBC', iv }, this.key, data).catch(() => {
-            throw new KdbxError(ErrorCodes.InvalidKey, 'invalid key');
-        }) as Promise<ArrayBuffer>;
+        return globalThis.crypto.subtle
+            .decrypt({ name: 'AES-CBC', iv }, this.key, data)
+            .catch(() => {
+                throw new KdbxError(ErrorCodes.InvalidKey, 'invalid key');
+            }) as Promise<ArrayBuffer>;
     }
 }
 

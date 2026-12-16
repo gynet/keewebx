@@ -25,9 +25,7 @@ describe('KdbxGroup API', () => {
     });
 
     function createDb(name = 'TestDB'): kdbxweb.Kdbx {
-        const cred = new kdbxweb.Credentials(
-            kdbxweb.ProtectedValue.fromString('test')
-        );
+        const cred = new kdbxweb.Credentials(kdbxweb.ProtectedValue.fromString('test'));
         const db = kdbxweb.Kdbx.create(cred, name);
         db.upgrade();
         db.setKdf(kdbxweb.Consts.KdfId.Argon2id);
@@ -35,9 +33,7 @@ describe('KdbxGroup API', () => {
     }
 
     function createCred(): kdbxweb.KdbxCredentials {
-        return new kdbxweb.Credentials(
-            kdbxweb.ProtectedValue.fromString('test')
-        );
+        return new kdbxweb.Credentials(kdbxweb.ProtectedValue.fromString('test'));
     }
 
     test('repairs sparse numbers in metadata, groups, entries and history on save', async () => {
@@ -134,20 +130,16 @@ describe('KdbxGroup API', () => {
             const db = createDb();
             const root = db.getDefaultGroup();
 
-            const g1 = db.createGroup(root, 'Group A');
-            const g2 = db.createGroup(root, 'Group B');
-            const g3 = db.createGroup(root, 'Group C');
+            db.createGroup(root, 'Group A');
+            db.createGroup(root, 'Group B');
+            db.createGroup(root, 'Group C');
 
             // Root has recycle bin + 3 new groups
             const nonRecycleBin = root.groups.filter(
                 (g) => g.name !== kdbxweb.Consts.Defaults.RecycleBinName
             );
             expect(nonRecycleBin.length).toBe(3);
-            expect(nonRecycleBin.map((g) => g.name)).toEqual([
-                'Group A',
-                'Group B',
-                'Group C'
-            ]);
+            expect(nonRecycleBin.map((g) => g.name)).toEqual(['Group A', 'Group B', 'Group C']);
         });
 
         test('new group has a UUID', () => {
@@ -218,7 +210,9 @@ describe('KdbxGroup API', () => {
                 .replace('<EnableSearching>null</EnableSearching>', '<EnableSearching/>')
                 .replace('<EnableAutoType>null</EnableAutoType>', '');
             const imported = await kdbxweb.Kdbx.loadXml(xml, createCred());
-            const inherited = imported.getDefaultGroup().groups.find(g => g.name === 'Inherited')!;
+            const inherited = imported
+                .getDefaultGroup()
+                .groups.find((g) => g.name === 'Inherited')!;
             expect(inherited.enableSearching).toBeUndefined();
             expect(inherited.enableAutoType).toBeUndefined();
 
@@ -227,7 +221,7 @@ describe('KdbxGroup API', () => {
             expect(repaired).toContain('<EnableAutoType>null</EnableAutoType>');
             const saved = await kdbxweb.Kdbx.load(await imported.save(), createCred());
             const parent = saved.getDefaultGroup();
-            const group = parent.groups.find(g => g.name === 'Inherited')!;
+            const group = parent.groups.find((g) => g.name === 'Inherited')!;
             expect(parent.enableSearching).toBe(false);
             expect(parent.enableAutoType).toBe(true);
             expect(group.enableSearching).toBeNull();
@@ -261,9 +255,7 @@ describe('KdbxGroup API', () => {
             const db2 = await kdbxweb.Kdbx.load(saved, createCred());
 
             // Find the group (skip recycle bin)
-            const reloadedGroup = db2
-                .getDefaultGroup()
-                .groups.find((g) => g.name === 'PropsGroup');
+            const reloadedGroup = db2.getDefaultGroup().groups.find((g) => g.name === 'PropsGroup');
             expect(reloadedGroup).toBeTruthy();
             expect(reloadedGroup!.notes).toBe('Group notes here');
             expect(reloadedGroup!.icon).toBe(kdbxweb.Consts.Icons.Star);
@@ -453,9 +445,7 @@ describe('KdbxGroup API', () => {
 
             expect(root.entries).not.toContain(entry);
             // Should have added a deleted object record
-            expect(
-                db.deletedObjects.some((d) => d.uuid.id === entryUuid)
-            ).toBe(true);
+            expect(db.deletedObjects.some((d) => d.uuid.id === entryUuid)).toBe(true);
         });
     });
 
@@ -566,9 +556,7 @@ describe('KdbxGroup API', () => {
             expect(allNames).toContain('B1a');
 
             // Verify entries
-            const allEntryTitles = [...root2.allEntries()].map((e) =>
-                e.fields.get('Title')
-            );
+            const allEntryTitles = [...root2.allEntries()].map((e) => e.fields.get('Title'));
             expect(allEntryTitles).toContain('Root Entry');
             expect(allEntryTitles).toContain('A Entry');
             expect(allEntryTitles).toContain('B1a Entry');

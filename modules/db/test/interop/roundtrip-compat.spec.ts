@@ -45,8 +45,12 @@ function collectGroups(db: kdbxweb.Kdbx): Map<string, kdbxweb.KdbxGroup> {
 
 /** Get field value as string regardless of plain or protected */
 function fieldAsString(field: kdbxweb.KdbxEntryField | undefined): string | undefined {
-    if (field === undefined || field === null) return undefined;
-    if (field instanceof kdbxweb.ProtectedValue) return field.getText();
+    if (field === undefined || field === null) {
+        return undefined;
+    }
+    if (field instanceof kdbxweb.ProtectedValue) {
+        return field.getText();
+    }
     return field;
 }
 
@@ -60,7 +64,9 @@ function verifyEntriesMatch(
     for (const [uuid, origEntry] of original) {
         const reloadedEntry = reloaded.get(uuid);
         expect(reloadedEntry).toBeTruthy();
-        if (!reloadedEntry) continue;
+        if (!reloadedEntry) {
+            continue;
+        }
 
         // Verify all fields
         for (const [key, value] of origEntry.fields) {
@@ -86,7 +92,9 @@ function verifyGroupsMatch(
     for (const [uuid, origGroup] of original) {
         const reloadedGroup = reloaded.get(uuid);
         expect(reloadedGroup).toBeTruthy();
-        if (!reloadedGroup) continue;
+        if (!reloadedGroup) {
+            continue;
+        }
 
         expect(reloadedGroup.name).toBe(origGroup.name);
         expect(reloadedGroup.entries.length).toBe(origGroup.entries.length);
@@ -108,13 +116,8 @@ describe('round-trip compatibility', () => {
     // ---------------------------------------------------------------
 
     test('Format400.kdbx round-trip preserves all data', async () => {
-        const cred = new kdbxweb.Credentials(
-            kdbxweb.ProtectedValue.fromString('t')
-        );
-        const db1 = await kdbxweb.Kdbx.load(
-            readFile('keepassxc', 'Format400.kdbx'),
-            cred
-        );
+        const cred = new kdbxweb.Credentials(kdbxweb.ProtectedValue.fromString('t'));
+        const db1 = await kdbxweb.Kdbx.load(readFile('keepassxc', 'Format400.kdbx'), cred);
 
         const entries1 = collectEntries(db1);
         const groups1 = collectGroups(db1);
@@ -133,13 +136,8 @@ describe('round-trip compatibility', () => {
     }, 30000);
 
     test('NewDatabaseBrowser.kdbx round-trip preserves all data', async () => {
-        const cred = new kdbxweb.Credentials(
-            kdbxweb.ProtectedValue.fromString('a')
-        );
-        const db1 = await kdbxweb.Kdbx.load(
-            readFile('keepassxc', 'NewDatabaseBrowser.kdbx'),
-            cred
-        );
+        const cred = new kdbxweb.Credentials(kdbxweb.ProtectedValue.fromString('a'));
+        const db1 = await kdbxweb.Kdbx.load(readFile('keepassxc', 'NewDatabaseBrowser.kdbx'), cred);
 
         const entries1 = collectEntries(db1);
         const groups1 = collectGroups(db1);
@@ -162,9 +160,7 @@ describe('round-trip compatibility', () => {
     // which is slow in the WASM test module. Need a longer timeout for
     // the round-trip (load + save + reload = 3 Argon2 invocations).
     test('test4_aes_uncompressed.kdbx round-trip', async () => {
-        const cred = new kdbxweb.Credentials(
-            kdbxweb.ProtectedValue.fromString('password')
-        );
+        const cred = new kdbxweb.Credentials(kdbxweb.ProtectedValue.fromString('password'));
         const db1 = await kdbxweb.Kdbx.load(
             readFile('pykeepass', 'test4_aes_uncompressed.kdbx'),
             cred
@@ -181,9 +177,7 @@ describe('round-trip compatibility', () => {
     }, 120000);
 
     test('test4_chacha20_uncompressed.kdbx round-trip', async () => {
-        const cred = new kdbxweb.Credentials(
-            kdbxweb.ProtectedValue.fromString('password')
-        );
+        const cred = new kdbxweb.Credentials(kdbxweb.ProtectedValue.fromString('password'));
         const db1 = await kdbxweb.Kdbx.load(
             readFile('pykeepass', 'test4_chacha20_uncompressed.kdbx'),
             cred
@@ -200,13 +194,8 @@ describe('round-trip compatibility', () => {
     }, 120000);
 
     test('test4_argon2id.kdbx round-trip', async () => {
-        const cred = new kdbxweb.Credentials(
-            kdbxweb.ProtectedValue.fromString('password')
-        );
-        const db1 = await kdbxweb.Kdbx.load(
-            readFile('pykeepass', 'test4_argon2id.kdbx'),
-            cred
-        );
+        const cred = new kdbxweb.Credentials(kdbxweb.ProtectedValue.fromString('password'));
+        const db1 = await kdbxweb.Kdbx.load(readFile('pykeepass', 'test4_argon2id.kdbx'), cred);
 
         const entries1 = collectEntries(db1);
         const groups1 = collectGroups(db1);
@@ -224,10 +213,7 @@ describe('round-trip compatibility', () => {
             kdbxweb.ProtectedValue.fromString('password'),
             keyFileData
         );
-        const db1 = await kdbxweb.Kdbx.load(
-            readFile('pykeepass', 'test4.kdbx'),
-            cred
-        );
+        const db1 = await kdbxweb.Kdbx.load(readFile('pykeepass', 'test4.kdbx'), cred);
 
         const entries1 = collectEntries(db1);
         const groups1 = collectGroups(db1);
@@ -244,12 +230,8 @@ describe('round-trip compatibility', () => {
     // ---------------------------------------------------------------
 
     test('Argon2.kdbx round-trip (internal)', async () => {
-        const demoKey = readFile('..', '..', 'resources', 'demo.key');
-        // Actually use the correct path for internal resources
         const argon2File = path.join(__dirname, '../../resources/Argon2.kdbx');
-        const data = kdbxweb.ByteUtils.arrayToBuffer(
-            new Uint8Array(fs.readFileSync(argon2File))
-        );
+        const data = kdbxweb.ByteUtils.arrayToBuffer(new Uint8Array(fs.readFileSync(argon2File)));
         const cred = new kdbxweb.Credentials(
             kdbxweb.ProtectedValue.fromString('demo'),
             kdbxweb.ByteUtils.arrayToBuffer(

@@ -11,18 +11,22 @@ const toBuffer = (hex: string): ArrayBuffer =>
 describe('Argon2 golden vectors', () => {
     for (const v of vectors) {
         const name = `type=${v.type} v=0x${v.version.toString(16)} m=${v.memory} t=${v.iterations} p=${v.parallelism} len=${v.length} pw=${v.password.length / 2}`;
-        it(name, async () => {
-            const hash = await argon2(
-                toBuffer(v.password),
-                toBuffer(v.salt),
-                v.memory,
-                v.iterations,
-                v.length,
-                v.parallelism,
-                v.type as Argon2Type,
-                v.version as Argon2Version
-            );
-            expect(Buffer.from(hash).toString('hex')).toBe(v.hash);
-        }, 120000);
+        it(
+            name,
+            async () => {
+                const hash = await argon2(
+                    toBuffer(v.password),
+                    toBuffer(v.salt),
+                    v.memory,
+                    v.iterations,
+                    v.length,
+                    v.parallelism,
+                    v.type as Argon2Type,
+                    v.version as Argon2Version
+                );
+                expect(Buffer.from(hash).toString('hex')).toBe(v.hash);
+            },
+            120000
+        );
     }
 });

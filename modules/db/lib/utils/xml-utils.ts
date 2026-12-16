@@ -85,8 +85,11 @@ export function serialize(doc: Document, prettyPrint = false): string {
     // field values across both plaintext XML and encrypted KDBX round-trips.
     // Keep comments/instructions intact; split CDATA around CR references.
     xml = xml.replace(/<!\[CDATA\[[\s\S]*?\]\]>|<!--[\s\S]*?-->|<\?[\s\S]*?\?>|\r/g, (part) =>
-        part === '\r' ? '&#13;' : part.startsWith('<![CDATA[')
-            ? part.replace(/\r/g, ']]>&#13;<![CDATA[') : part
+        part === '\r'
+            ? '&#13;'
+            : part.startsWith('<![CDATA[')
+              ? part.replace(/\r/g, ']]>&#13;<![CDATA[')
+              : part
     );
     if (prettyPrint && xml.startsWith('<?')) {
         xml = xml.replace(/^(<\?.*?\?>)</, '$1\n<');

@@ -2,8 +2,6 @@ import { describe, test, expect } from 'bun:test';
 import {
     ByteUtils,
     ChaCha20,
-    Consts,
-    KdbxError,
     KdbxUuid,
     ProtectedValue,
     ProtectSaltGenerator,
@@ -85,13 +83,17 @@ describe('XmlUtils', () => {
             const value = 'before\t雪\r\nafter\rtail & < >';
             for (const cdata of [false, true]) {
                 const doc = XmlUtils.parse('<root/>');
-                doc.documentElement.appendChild(cdata ? doc.createCDATASection(value) : doc.createTextNode(value));
+                doc.documentElement.appendChild(
+                    cdata ? doc.createCDATASection(value) : doc.createTextNode(value)
+                );
                 const serialized = XmlUtils.serialize(doc);
                 expect(serialized).toContain('&#13;');
                 expect(doc.documentElement.textContent).toBe(value);
                 expect(XmlUtils.parse(serialized).documentElement.textContent).toBe(value);
             }
-            expect(XmlUtils.parse('<root>one\ttwo</root>').documentElement.textContent).toBe('one\ttwo');
+            expect(XmlUtils.parse('<root>one\ttwo</root>').documentElement.textContent).toBe(
+                'one\ttwo'
+            );
         });
 
         test('serializes XML document', () => {
@@ -273,9 +275,7 @@ describe('XmlUtils', () => {
         test('sets node tags', () => {
             const xml = XmlUtils.parse('<item>text</item>');
             XmlUtils.setTags(xml.documentElement, ['Tag1', 'Tag2', 'Another tag', 'more tags']);
-            expect(XmlUtils.serialize(xml)).toBe(
-                '<item>Tag1, Tag2, Another tag, more tags</item>'
-            );
+            expect(XmlUtils.serialize(xml)).toBe('<item>Tag1, Tag2, Another tag, more tags</item>');
         });
 
         test('sets node empty tags', () => {
@@ -725,12 +725,8 @@ describe('XmlUtils', () => {
             }
 
             XmlUtils.updateProtectedValuesSalt(xml.documentElement, new TestPSG());
-            expect(new Uint8Array(inner!.protectedValue.salt)).toEqual(
-                new Uint8Array([1, 1, 1])
-            );
-            expect(new Uint8Array(item2!.protectedValue.salt)).toEqual(
-                new Uint8Array([2, 2, 2])
-            );
+            expect(new Uint8Array(inner!.protectedValue.salt)).toEqual(new Uint8Array([1, 1, 1]));
+            expect(new Uint8Array(item2!.protectedValue.salt)).toEqual(new Uint8Array([2, 2, 2]));
         });
     });
 

@@ -27,21 +27,21 @@ function readResource(name: string): ArrayBuffer {
 
 /** Get field value as string regardless of plain or protected */
 function fieldText(field: kdbxweb.KdbxEntryField | undefined): string {
-    if (field === undefined || field === null) return '';
-    if (field instanceof kdbxweb.ProtectedValue) return field.getText();
+    if (field === undefined || field === null) {
+        return '';
+    }
+    if (field instanceof kdbxweb.ProtectedValue) {
+        return field.getText();
+    }
     return field;
 }
 
 /** Deep compare two entries field by field */
-function compareEntries(
-    original: kdbxweb.KdbxEntry,
-    reloaded: kdbxweb.KdbxEntry,
-    label: string
-) {
+function compareEntries(original: kdbxweb.KdbxEntry, reloaded: kdbxweb.KdbxEntry, label: string) {
     // Compare all fields
     for (const [key, value] of original.fields) {
         const reloadedValue = reloaded.fields.get(key);
-        expect(fieldText(reloadedValue)).toBe(fieldText(value));
+        expect(fieldText(reloadedValue), `${label}/${key}`).toBe(fieldText(value));
     }
 
     // Verify no extra fields added
@@ -71,11 +71,7 @@ function compareEntries(
 }
 
 /** Deep compare two groups */
-function compareGroups(
-    original: kdbxweb.KdbxGroup,
-    reloaded: kdbxweb.KdbxGroup,
-    label: string
-) {
+function compareGroups(original: kdbxweb.KdbxGroup, reloaded: kdbxweb.KdbxGroup, label: string) {
     expect(reloaded.name).toBe(original.name);
     expect(reloaded.icon).toBe(original.icon);
     expect(reloaded.entries.length).toBe(original.entries.length);
@@ -110,12 +106,8 @@ function verifyGoldenFile(original: kdbxweb.Kdbx, reloaded: kdbxweb.Kdbx) {
 
     // Memory protection
     expect(reloaded.meta.memoryProtection.title).toBe(original.meta.memoryProtection.title);
-    expect(reloaded.meta.memoryProtection.userName).toBe(
-        original.meta.memoryProtection.userName
-    );
-    expect(reloaded.meta.memoryProtection.password).toBe(
-        original.meta.memoryProtection.password
-    );
+    expect(reloaded.meta.memoryProtection.userName).toBe(original.meta.memoryProtection.userName);
+    expect(reloaded.meta.memoryProtection.password).toBe(original.meta.memoryProtection.password);
     expect(reloaded.meta.memoryProtection.url).toBe(original.meta.memoryProtection.url);
     expect(reloaded.meta.memoryProtection.notes).toBe(original.meta.memoryProtection.notes);
 
@@ -179,10 +171,7 @@ describe('golden file regression', () => {
     // ---------------------------------------------------------------
     test('Argon2ChaCha.kdbx golden file', async () => {
         const cred = demoCredentials();
-        const db1 = await kdbxweb.Kdbx.load(
-            readResource('Argon2ChaCha.kdbx'),
-            cred
-        );
+        const db1 = await kdbxweb.Kdbx.load(readResource('Argon2ChaCha.kdbx'), cred);
 
         const saved = await db1.save();
         const db2 = await kdbxweb.Kdbx.load(saved, cred);
@@ -194,9 +183,7 @@ describe('golden file regression', () => {
     // KDBX4.1.kdbx — KDBX 4.1 features (tags, previousParentGroup, etc.)
     // ---------------------------------------------------------------
     test('KDBX4.1.kdbx golden file', async () => {
-        const cred = new kdbxweb.Credentials(
-            kdbxweb.ProtectedValue.fromString('test')
-        );
+        const cred = new kdbxweb.Credentials(kdbxweb.ProtectedValue.fromString('test'));
         const db1 = await kdbxweb.Kdbx.load(readResource('KDBX4.1.kdbx'), cred);
 
         const saved = await db1.save();
@@ -214,9 +201,7 @@ describe('golden file regression', () => {
     // Newly created database golden test
     // ---------------------------------------------------------------
     test('newly created database golden file', async () => {
-        const cred = new kdbxweb.Credentials(
-            kdbxweb.ProtectedValue.fromString('golden-test')
-        );
+        const cred = new kdbxweb.Credentials(kdbxweb.ProtectedValue.fromString('golden-test'));
         const db1 = kdbxweb.Kdbx.create(cred, 'GoldenDB');
         db1.upgrade();
         db1.setKdf(kdbxweb.Consts.KdfId.Argon2id);
@@ -248,9 +233,7 @@ describe('golden file regression', () => {
         entry1.fields.set('Title', 'Test Entry 1 (updated)');
 
         // Add binary
-        const bin = await db1.createBinary(
-            kdbxweb.ProtectedValue.fromString('file content here')
-        );
+        const bin = await db1.createBinary(kdbxweb.ProtectedValue.fromString('file content here'));
         entry1.binaries.set('test.txt', bin);
 
         // Save and reload
@@ -262,9 +245,9 @@ describe('golden file regression', () => {
         // Verify specific values survived
         const root2 = db2.getDefaultGroup();
         expect(root2.entries[0].fields.get('Title')).toBe('Test Entry 1 (updated)');
-        expect(
-            (root2.entries[0].fields.get('Password') as kdbxweb.ProtectedValue).getText()
-        ).toBe('pass1');
+        expect((root2.entries[0].fields.get('Password') as kdbxweb.ProtectedValue).getText()).toBe(
+            'pass1'
+        );
         expect(root2.entries[0].history.length).toBe(1);
         expect(root2.entries[0].binaries.size).toBe(1);
         expect(root2.groups[1].name).toBe('SubGroup');

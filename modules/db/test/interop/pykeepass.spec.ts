@@ -44,9 +44,7 @@ function credWithKey(password: string, keyFileName: string): kdbxweb.KdbxCredent
 
 /** Credentials with password only */
 function credPasswordOnly(password: string): kdbxweb.KdbxCredentials {
-    return new kdbxweb.Credentials(
-        kdbxweb.ProtectedValue.fromString(password)
-    );
+    return new kdbxweb.Credentials(kdbxweb.ProtectedValue.fromString(password));
 }
 
 describe('pykeepass interop', () => {
@@ -74,11 +72,7 @@ describe('pykeepass interop', () => {
         test('has entries from pykeepass test suite', async () => {
             const cred = credWithKey('password', 'test4.key');
             const db = await kdbxweb.Kdbx.load(readFile('test4.kdbx'), cred);
-            let entryCount = 0;
-            for (const _e of db.getDefaultGroup().allEntries()) {
-                entryCount++;
-            }
-            expect(entryCount).toBeGreaterThan(0);
+            expect([...db.getDefaultGroup().allEntries()].length).toBeGreaterThan(0);
         }, 30000);
     });
 
@@ -102,10 +96,7 @@ describe('pykeepass interop', () => {
     describe('test4_aes_uncompressed.kdbx (Argon2d + AES, uncompressed)', () => {
         test('loads uncompressed database', async () => {
             const cred = credPasswordOnly('password');
-            const db = await kdbxweb.Kdbx.load(
-                readFile('test4_aes_uncompressed.kdbx'),
-                cred
-            );
+            const db = await kdbxweb.Kdbx.load(readFile('test4_aes_uncompressed.kdbx'), cred);
             expect(db).toBeInstanceOf(kdbxweb.Kdbx);
             expect(db.versionMajor).toBe(4);
         }, 30000);
@@ -118,10 +109,7 @@ describe('pykeepass interop', () => {
     describe('test4_aeskdf.kdbx (AES KDF, password+keyfile)', () => {
         test('loads with AES key derivation', async () => {
             const cred = credWithKey('password', 'test4.key');
-            const db = await kdbxweb.Kdbx.load(
-                readFile('test4_aeskdf.kdbx'),
-                cred
-            );
+            const db = await kdbxweb.Kdbx.load(readFile('test4_aeskdf.kdbx'), cred);
             expect(db).toBeInstanceOf(kdbxweb.Kdbx);
             expect(db.versionMajor).toBe(4);
         }, 30000);
@@ -134,10 +122,7 @@ describe('pykeepass interop', () => {
     describe('test4_chacha20.kdbx (Argon2d + ChaCha20, password+keyfile)', () => {
         test('loads ChaCha20 encrypted database', async () => {
             const cred = credWithKey('password', 'test4.key');
-            const db = await kdbxweb.Kdbx.load(
-                readFile('test4_chacha20.kdbx'),
-                cred
-            );
+            const db = await kdbxweb.Kdbx.load(readFile('test4_chacha20.kdbx'), cred);
             expect(db).toBeInstanceOf(kdbxweb.Kdbx);
             expect(db.versionMajor).toBe(4);
         }, 30000);
@@ -150,10 +135,7 @@ describe('pykeepass interop', () => {
     describe('test4_chacha20_uncompressed.kdbx (Argon2d + ChaCha20, uncompressed)', () => {
         test('loads uncompressed ChaCha20 database', async () => {
             const cred = credPasswordOnly('password');
-            const db = await kdbxweb.Kdbx.load(
-                readFile('test4_chacha20_uncompressed.kdbx'),
-                cred
-            );
+            const db = await kdbxweb.Kdbx.load(readFile('test4_chacha20_uncompressed.kdbx'), cred);
             expect(db).toBeInstanceOf(kdbxweb.Kdbx);
             expect(db.versionMajor).toBe(4);
         }, 30000);
@@ -166,10 +148,7 @@ describe('pykeepass interop', () => {
     describe('test4_argon2id.kdbx (Argon2id, password only)', () => {
         test('loads Argon2id database', async () => {
             const cred = credPasswordOnly('password');
-            const db = await kdbxweb.Kdbx.load(
-                readFile('test4_argon2id.kdbx'),
-                cred
-            );
+            const db = await kdbxweb.Kdbx.load(readFile('test4_argon2id.kdbx'), cred);
             expect(db).toBeInstanceOf(kdbxweb.Kdbx);
             expect(db.versionMajor).toBe(4);
         }, 30000);
@@ -182,10 +161,7 @@ describe('pykeepass interop', () => {
     describe('test4_blankpass.kdbx (blank password + keyfile)', () => {
         test('loads with empty password and keyfile', async () => {
             const cred = credWithKey('', 'test4.key');
-            const db = await kdbxweb.Kdbx.load(
-                readFile('test4_blankpass.kdbx'),
-                cred
-            );
+            const db = await kdbxweb.Kdbx.load(readFile('test4_blankpass.kdbx'), cred);
             expect(db).toBeInstanceOf(kdbxweb.Kdbx);
             expect(db.versionMajor).toBe(4);
         }, 30000);
@@ -248,25 +224,18 @@ describe('pykeepass interop', () => {
             } catch (e) {
                 expect(e).toBeInstanceOf(kdbxweb.KdbxError);
                 // With correct credentials, reaches Unsupported cipher error
-                expect((e as kdbxweb.KdbxError).code).toBe(
-                    kdbxweb.Consts.ErrorCodes.Unsupported
-                );
+                expect((e as kdbxweb.KdbxError).code).toBe(kdbxweb.Consts.ErrorCodes.Unsupported);
             }
         }, 30000);
 
         test('rejects test4_twofish_uncompressed.kdbx (password only)', async () => {
             const cred = credPasswordOnly('password');
             try {
-                await kdbxweb.Kdbx.load(
-                    readFile('test4_twofish_uncompressed.kdbx'),
-                    cred
-                );
+                await kdbxweb.Kdbx.load(readFile('test4_twofish_uncompressed.kdbx'), cred);
                 throw new Error('Should have thrown');
             } catch (e) {
                 expect(e).toBeInstanceOf(kdbxweb.KdbxError);
-                expect((e as kdbxweb.KdbxError).code).toBe(
-                    kdbxweb.Consts.ErrorCodes.Unsupported
-                );
+                expect((e as kdbxweb.KdbxError).code).toBe(kdbxweb.Consts.ErrorCodes.Unsupported);
             }
         }, 30000);
     });
@@ -279,16 +248,11 @@ describe('pykeepass interop', () => {
         test('rejects test4_aes_uncompressed.kdbx with wrong password', async () => {
             const cred = credPasswordOnly('wrong-password');
             try {
-                await kdbxweb.Kdbx.load(
-                    readFile('test4_aes_uncompressed.kdbx'),
-                    cred
-                );
+                await kdbxweb.Kdbx.load(readFile('test4_aes_uncompressed.kdbx'), cred);
                 throw new Error('Should have thrown');
             } catch (e) {
                 expect(e).toBeInstanceOf(kdbxweb.KdbxError);
-                expect((e as kdbxweb.KdbxError).code).toBe(
-                    kdbxweb.Consts.ErrorCodes.InvalidKey
-                );
+                expect((e as kdbxweb.KdbxError).code).toBe(kdbxweb.Consts.ErrorCodes.InvalidKey);
             }
         }, 30000);
     });

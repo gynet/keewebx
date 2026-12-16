@@ -101,9 +101,7 @@ describe('KDBX4 Lifecycle', () => {
         expect(reloadedDb.meta.generator).toBe('KdbxWeb');
         expect(reloadedDb.meta.name).toBe('LifecycleTestDB');
         expect(reloadedDb.header.versionMajor).toBe(4);
-        expect(reloadedDb.header.dataCipherUuid!.toString()).toBe(
-            kdbxweb.Consts.CipherId.ChaCha20
-        );
+        expect(reloadedDb.header.dataCipherUuid!.toString()).toBe(kdbxweb.Consts.CipherId.ChaCha20);
 
         // Verify custom metadata
         expect(reloadedDb.meta.customData.get('app-version')?.value).toBe('2.0.0');
@@ -143,9 +141,7 @@ describe('KDBX4 Lifecycle', () => {
         // Verify custom data on entry
         expect(reloadedEntry.customData).toBeTruthy();
         expect(reloadedEntry.customData!.get('otp-secret')?.value).toBe('JBSWY3DPEHPK3PXP');
-        expect(reloadedEntry.customData!.get('last-rotated')?.value).toBe(
-            '2026-01-15T00:00:00Z'
-        );
+        expect(reloadedEntry.customData!.get('last-rotated')?.value).toBe('2026-01-15T00:00:00Z');
 
         // Verify binary attachment
         expect(reloadedEntry.binaries.size).toBe(1);
@@ -157,9 +153,7 @@ describe('KDBX4 Lifecycle', () => {
             const binaryValue = reloadedBinaryRef.value;
             expect(binaryValue).toBeTruthy();
             if (binaryValue instanceof kdbxweb.ProtectedValue) {
-                expect(binaryValue.getText()).toBe(
-                    'SSH private key content for testing purposes'
-                );
+                expect(binaryValue.getText()).toBe('SSH private key content for testing purposes');
             }
         }
 
@@ -254,9 +248,7 @@ describe('KDBX4 Lifecycle', () => {
         const db2 = await kdbxweb.Kdbx.load(savedBuffer1, createCredentials());
         db2.meta.recycleBinEnabled = false;
         const group2 = db2.getDefaultGroup();
-        const entryToDelete = group2.entries.find(
-            (e) => e.fields.get('Title') === 'Delete This'
-        );
+        const entryToDelete = group2.entries.find((e) => e.fields.get('Title') === 'Delete This');
         expect(entryToDelete).toBeTruthy();
 
         // Delete the entry (move to null = permanent delete with deleted object tracking)
@@ -357,9 +349,7 @@ describe('KDBX4 Lifecycle', () => {
         entry.fields.set('Password', kdbxweb.ProtectedValue.fromString('pass'));
 
         // Add two different binary attachments
-        const bin1 = await db.createBinary(
-            kdbxweb.ProtectedValue.fromString('Content of file 1')
-        );
+        const bin1 = await db.createBinary(kdbxweb.ProtectedValue.fromString('Content of file 1'));
         entry.binaries.set('file1.txt', bin1);
 
         const bin2Data = new Uint8Array(256);

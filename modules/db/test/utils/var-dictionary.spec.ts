@@ -8,7 +8,7 @@
 // @ts-nocheck
 
 import { describe, test, expect } from 'bun:test';
-import { BinaryStream, ByteUtils, Consts, Int64, VarDictionary } from '../../lib';
+import { BinaryStream, ByteUtils, Int64, VarDictionary } from '../../lib';
 import { ValueType } from '../../lib/utils/var-dictionary';
 
 describe('VarDictionary', () => {

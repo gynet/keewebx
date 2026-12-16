@@ -35,9 +35,7 @@ describe('keepass-rs interop', () => {
 
     describe('KDBX4 with password + AES KDF + AES cipher', () => {
         test('loads and has valid structure', async () => {
-            const cred = new kdbxweb.Credentials(
-                kdbxweb.ProtectedValue.fromString('demopass')
-            );
+            const cred = new kdbxweb.Credentials(kdbxweb.ProtectedValue.fromString('demopass'));
             const db = await kdbxweb.Kdbx.load(
                 readExternal('test_db_kdbx4_with_password_aes.kdbx'),
                 cred
@@ -48,9 +46,7 @@ describe('keepass-rs interop', () => {
         }, 30000);
 
         test('reads entry fields correctly', async () => {
-            const cred = new kdbxweb.Credentials(
-                kdbxweb.ProtectedValue.fromString('demopass')
-            );
+            const cred = new kdbxweb.Credentials(kdbxweb.ProtectedValue.fromString('demopass'));
             const db = await kdbxweb.Kdbx.load(
                 readExternal('test_db_kdbx4_with_password_aes.kdbx'),
                 cred
@@ -68,13 +64,8 @@ describe('keepass-rs interop', () => {
 
     describe('KDBX4 with few rounds (fuzzing db)', () => {
         test('loads with password "demopass"', async () => {
-            const cred = new kdbxweb.Credentials(
-                kdbxweb.ProtectedValue.fromString('demopass')
-            );
-            const db = await kdbxweb.Kdbx.load(
-                readExternal('test_db_few_rounds.kdbx'),
-                cred
-            );
+            const cred = new kdbxweb.Credentials(kdbxweb.ProtectedValue.fromString('demopass'));
+            const db = await kdbxweb.Kdbx.load(readExternal('test_db_few_rounds.kdbx'), cred);
             expect(db).toBeInstanceOf(kdbxweb.Kdbx);
             expect(db.groups.length).toBe(1);
             expect(db.groups[0].name).toBe('Root');
@@ -89,21 +80,37 @@ describe('keepass-rs interop', () => {
         const passwordCases: Array<[string, string, string]> = [
             ['Argon2d KDF + AES cipher', 'test_db_kdbx4_with_password_argon2.kdbx', 'demopass'],
             ['Argon2id KDF + AES cipher', 'test_db_kdbx4_with_password_argon2id.kdbx', 'demopass'],
-            ['Argon2d KDF + ChaCha20 cipher', 'test_db_kdbx4_with_password_argon2_chacha20.kdbx', 'demopass'],
-            ['Argon2id KDF + ChaCha20 cipher', 'test_db_kdbx4_with_password_argon2id_chacha20.kdbx', 'demopass'],
-            ['Argon2 + deleted entry with recycle bin', 'test_db_kdbx4_with_password_deleted_entry.kdbx', 'demopass'],
+            [
+                'Argon2d KDF + ChaCha20 cipher',
+                'test_db_kdbx4_with_password_argon2_chacha20.kdbx',
+                'demopass'
+            ],
+            [
+                'Argon2id KDF + ChaCha20 cipher',
+                'test_db_kdbx4_with_password_argon2id_chacha20.kdbx',
+                'demopass'
+            ],
+            [
+                'Argon2 + deleted entry with recycle bin',
+                'test_db_kdbx4_with_password_deleted_entry.kdbx',
+                'demopass'
+            ],
             ['Argon2 + TOTP entry', 'test_db_kdbx4_with_totp_entry.kdbx', 'test']
         ];
 
         for (const [name, file, password] of passwordCases) {
-            test(name, async () => {
-                const db = await kdbxweb.Kdbx.load(
-                    readExternal(file),
-                    new kdbxweb.Credentials(kdbxweb.ProtectedValue.fromString(password))
-                );
-                expect(db).toBeInstanceOf(kdbxweb.Kdbx);
-                expect(db.groups.length).toBe(1);
-            }, 120000);
+            test(
+                name,
+                async () => {
+                    const db = await kdbxweb.Kdbx.load(
+                        readExternal(file),
+                        new kdbxweb.Credentials(kdbxweb.ProtectedValue.fromString(password))
+                    );
+                    expect(db).toBeInstanceOf(kdbxweb.Kdbx);
+                    expect(db.groups.length).toBe(1);
+                },
+                120000
+            );
         }
 
         const twofishCases: Array<[string, string]> = [
@@ -124,22 +131,41 @@ describe('keepass-rs interop', () => {
         }
 
         const keyfileCases: Array<[string, string, string, string | null]> = [
-            ['Argon2 + keyfile v1 (no password)', 'test_db_kdbx4_with_keyfile.kdbx', 'test_key.key', null],
-            ['Argon2 + keyfile v2 + password', 'test_db_kdbx4_with_keyfile_v2.kdbx', 'test_db_kdbx4_with_keyfile_v2.keyx', 'demopass'],
-            ['Argon2 + keyfile v2 alt (tabs in key data) + password', 'test_db_kdbx4_with_keyfile_v2_alt.kdbx', 'test_db_kdbx4_with_keyfile_v2_alt.keyx', '123123']
+            [
+                'Argon2 + keyfile v1 (no password)',
+                'test_db_kdbx4_with_keyfile.kdbx',
+                'test_key.key',
+                null
+            ],
+            [
+                'Argon2 + keyfile v2 + password',
+                'test_db_kdbx4_with_keyfile_v2.kdbx',
+                'test_db_kdbx4_with_keyfile_v2.keyx',
+                'demopass'
+            ],
+            [
+                'Argon2 + keyfile v2 alt (tabs in key data) + password',
+                'test_db_kdbx4_with_keyfile_v2_alt.kdbx',
+                'test_db_kdbx4_with_keyfile_v2_alt.keyx',
+                '123123'
+            ]
         ];
 
         for (const [name, file, keyfile, password] of keyfileCases) {
-            test(name, async () => {
-                const db = await kdbxweb.Kdbx.load(
-                    readExternal(file),
-                    new kdbxweb.Credentials(
-                        password === null ? null : kdbxweb.ProtectedValue.fromString(password),
-                        readExternal(keyfile)
-                    )
-                );
-                expect(db).toBeInstanceOf(kdbxweb.Kdbx);
-            }, 120000);
+            test(
+                name,
+                async () => {
+                    const db = await kdbxweb.Kdbx.load(
+                        readExternal(file),
+                        new kdbxweb.Credentials(
+                            password === null ? null : kdbxweb.ProtectedValue.fromString(password),
+                            readExternal(keyfile)
+                        )
+                    );
+                    expect(db).toBeInstanceOf(kdbxweb.Kdbx);
+                },
+                120000
+            );
         }
     });
 
@@ -149,14 +175,9 @@ describe('keepass-rs interop', () => {
 
     describe('KDBX3 files (should be rejected)', () => {
         test('rejects KDBX3 with password', async () => {
-            const cred = new kdbxweb.Credentials(
-                kdbxweb.ProtectedValue.fromString('demopass')
-            );
+            const cred = new kdbxweb.Credentials(kdbxweb.ProtectedValue.fromString('demopass'));
             try {
-                await kdbxweb.Kdbx.load(
-                    readExternal('test_db_with_password.kdbx'),
-                    cred
-                );
+                await kdbxweb.Kdbx.load(readExternal('test_db_with_password.kdbx'), cred);
                 throw new Error('Should have thrown');
             } catch (e) {
                 expect(e).toBeInstanceOf(kdbxweb.KdbxError);
@@ -167,9 +188,7 @@ describe('keepass-rs interop', () => {
         });
 
         test('rejects KDBX3 with chacha20 protected fields', async () => {
-            const cred = new kdbxweb.Credentials(
-                kdbxweb.ProtectedValue.fromString('password')
-            );
+            const cred = new kdbxweb.Credentials(kdbxweb.ProtectedValue.fromString('password'));
             try {
                 await kdbxweb.Kdbx.load(
                     readExternal('test_db_kdbx3_with_chacha20_protected_fields.kdbx'),
@@ -191,14 +210,9 @@ describe('keepass-rs interop', () => {
 
     describe('broken files', () => {
         test('rejects random data', async () => {
-            const cred = new kdbxweb.Credentials(
-                kdbxweb.ProtectedValue.fromString('')
-            );
+            const cred = new kdbxweb.Credentials(kdbxweb.ProtectedValue.fromString(''));
             try {
-                await kdbxweb.Kdbx.load(
-                    readExternal('broken_random_data.kdbx'),
-                    cred
-                );
+                await kdbxweb.Kdbx.load(readExternal('broken_random_data.kdbx'), cred);
                 throw new Error('Should have thrown');
             } catch (e) {
                 expect(e).toBeInstanceOf(kdbxweb.KdbxError);
@@ -206,14 +220,9 @@ describe('keepass-rs interop', () => {
         });
 
         test('rejects broken KDBX version', async () => {
-            const cred = new kdbxweb.Credentials(
-                kdbxweb.ProtectedValue.fromString('')
-            );
+            const cred = new kdbxweb.Credentials(kdbxweb.ProtectedValue.fromString(''));
             try {
-                await kdbxweb.Kdbx.load(
-                    readExternal('broken_kdbx_version.kdbx'),
-                    cred
-                );
+                await kdbxweb.Kdbx.load(readExternal('broken_kdbx_version.kdbx'), cred);
                 throw new Error('Should have thrown');
             } catch (e) {
                 expect(e).toBeInstanceOf(kdbxweb.KdbxError);

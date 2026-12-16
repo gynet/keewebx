@@ -78,8 +78,4 @@ export type {
     KdbxEntryEditState,
     KdbxEntryField
 } from './format/kdbx-entry';
-export type {
-    KdbxMemoryProtection,
-    KdbxMetaEditState,
-    KdbxCustomIcon
-} from './format/kdbx-meta';
+export type { KdbxMemoryProtection, KdbxMetaEditState, KdbxCustomIcon } from './format/kdbx-meta';

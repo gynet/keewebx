@@ -39,9 +39,7 @@ describe('KeePassXC interop', () => {
 
     describe('Format400.kdbx (KDBX4, Argon2 1MB, password "t")', () => {
         test('loads and has valid root group', async () => {
-            const cred = new kdbxweb.Credentials(
-                kdbxweb.ProtectedValue.fromString('t')
-            );
+            const cred = new kdbxweb.Credentials(kdbxweb.ProtectedValue.fromString('t'));
             const db = await kdbxweb.Kdbx.load(readFile('Format400.kdbx'), cred);
             expect(db).toBeInstanceOf(kdbxweb.Kdbx);
             expect(db.groups.length).toBe(1);
@@ -49,9 +47,7 @@ describe('KeePassXC interop', () => {
         }, 30000);
 
         test('reads entry fields correctly', async () => {
-            const cred = new kdbxweb.Credentials(
-                kdbxweb.ProtectedValue.fromString('t')
-            );
+            const cred = new kdbxweb.Credentials(kdbxweb.ProtectedValue.fromString('t'));
             const db = await kdbxweb.Kdbx.load(readFile('Format400.kdbx'), cred);
             const root = db.getDefaultGroup();
 
@@ -63,9 +59,7 @@ describe('KeePassXC interop', () => {
         }, 30000);
 
         test('reads custom field "Format400"', async () => {
-            const cred = new kdbxweb.Credentials(
-                kdbxweb.ProtectedValue.fromString('t')
-            );
+            const cred = new kdbxweb.Credentials(kdbxweb.ProtectedValue.fromString('t'));
             const db = await kdbxweb.Kdbx.load(readFile('Format400.kdbx'), cred);
             const entry = db.getDefaultGroup().entries[0];
             // KeePassXC test: entry->attributes()->value("Format400") == "Format400"
@@ -79,9 +73,7 @@ describe('KeePassXC interop', () => {
         }, 30000);
 
         test('reads binary attachment', async () => {
-            const cred = new kdbxweb.Credentials(
-                kdbxweb.ProtectedValue.fromString('t')
-            );
+            const cred = new kdbxweb.Credentials(kdbxweb.ProtectedValue.fromString('t'));
             const db = await kdbxweb.Kdbx.load(readFile('Format400.kdbx'), cred);
             const entry = db.getDefaultGroup().entries[0];
             // KeePassXC test: entry->attachments()->keys().size() == 1
@@ -90,9 +82,7 @@ describe('KeePassXC interop', () => {
         }, 30000);
 
         test('is KDBX version 4', async () => {
-            const cred = new kdbxweb.Credentials(
-                kdbxweb.ProtectedValue.fromString('t')
-            );
+            const cred = new kdbxweb.Credentials(kdbxweb.ProtectedValue.fromString('t'));
             const db = await kdbxweb.Kdbx.load(readFile('Format400.kdbx'), cred);
             expect(db.versionMajor).toBe(4);
         }, 30000);
@@ -105,43 +95,23 @@ describe('KeePassXC interop', () => {
 
     describe('NewDatabaseBrowser.kdbx (KDBX4, AES KDF, password "a")', () => {
         test('loads successfully', async () => {
-            const cred = new kdbxweb.Credentials(
-                kdbxweb.ProtectedValue.fromString('a')
-            );
-            const db = await kdbxweb.Kdbx.load(
-                readFile('NewDatabaseBrowser.kdbx'),
-                cred
-            );
+            const cred = new kdbxweb.Credentials(kdbxweb.ProtectedValue.fromString('a'));
+            const db = await kdbxweb.Kdbx.load(readFile('NewDatabaseBrowser.kdbx'), cred);
             expect(db).toBeInstanceOf(kdbxweb.Kdbx);
             expect(db.versionMajor).toBe(4);
             expect(db.groups.length).toBe(1);
         }, 30000);
 
         test('has entries with browser integration fields', async () => {
-            const cred = new kdbxweb.Credentials(
-                kdbxweb.ProtectedValue.fromString('a')
-            );
-            const db = await kdbxweb.Kdbx.load(
-                readFile('NewDatabaseBrowser.kdbx'),
-                cred
-            );
+            const cred = new kdbxweb.Credentials(kdbxweb.ProtectedValue.fromString('a'));
+            const db = await kdbxweb.Kdbx.load(readFile('NewDatabaseBrowser.kdbx'), cred);
 
-            // Walk all entries
-            let totalEntries = 0;
-            for (const _entry of db.getDefaultGroup().allEntries()) {
-                totalEntries++;
-            }
-            expect(totalEntries).toBeGreaterThan(0);
+            expect([...db.getDefaultGroup().allEntries()].length).toBeGreaterThan(0);
         }, 30000);
 
         test('meta generator is KeePassXC', async () => {
-            const cred = new kdbxweb.Credentials(
-                kdbxweb.ProtectedValue.fromString('a')
-            );
-            const db = await kdbxweb.Kdbx.load(
-                readFile('NewDatabaseBrowser.kdbx'),
-                cred
-            );
+            const cred = new kdbxweb.Credentials(kdbxweb.ProtectedValue.fromString('a'));
+            const db = await kdbxweb.Kdbx.load(readFile('NewDatabaseBrowser.kdbx'), cred);
             // Older KeePassXC builds may write "KeePass" as the generator
             expect(db.meta.generator).toMatch(/KeePass/);
         }, 30000);
@@ -161,9 +131,7 @@ describe('KeePassXC interop', () => {
                 throw new Error('Should have thrown');
             } catch (e) {
                 expect(e).toBeInstanceOf(kdbxweb.KdbxError);
-                expect((e as kdbxweb.KdbxError).code).toBe(
-                    kdbxweb.Consts.ErrorCodes.InvalidKey
-                );
+                expect((e as kdbxweb.KdbxError).code).toBe(kdbxweb.Consts.ErrorCodes.InvalidKey);
             }
         }, 30000);
     });
