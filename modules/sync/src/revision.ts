@@ -1,0 +1,222 @@
+import { check, hash, isDigest, nonce, verify, type Identity } from '@keewebx/crypto';
+import { maxBytes } from '@keewebx/p2p/transport';
+
+export interface RevisionInput {
+    /** Random shared identifier, independent of filenames and local database IDs. */
+    readonly vaultId: string;
+    readonly parents: readonly string[];
+    /** Display only. Never used to select a head. */
+    readonly timestamp: number;
+}
+
+export interface VaultRevision extends RevisionInput {
+    readonly version: 1;
+    readonly deviceId: string; // Author's raw P-256 public key
+    readonly contentHash: string;
+    readonly revisionId: string;
+    readonly signature: string;
+}
+
+function parentsOf(value: readonly string[]) {
+    check(Array.isArray(value) && value.length <= 64, 'revision parents');
+    const parents = [...value];
+    check(parents.every(isDigest) && new Set(parents).size === parents.length, 'revision parents');
+    return parents;
+}
+
+// Canonical UTF-8 JSON tuple. The ID hashes the signed message, excluding the randomized signature.
+function message({ vaultId, parents, timestamp, deviceId, contentHash }: Omit<VaultRevision, 'signature' | 'revisionId'>) {
+    check(isDigest(vaultId) && isDigest(contentHash) && Number.isSafeInteger(timestamp) && timestamp >= 0 &&
+        typeof deviceId === 'string' && /^04[0-9a-f]{128}$/.test(deviceId), 'revision fields');
+    return new TextEncoder().encode(JSON.stringify(['kwx/revision/1', vaultId, parents, contentHash, deviceId, timestamp]));
+}
+
+function checkSize(bytes: ArrayBuffer) {
+    check(bytes instanceof ArrayBuffer && bytes.byteLength > 0 && bytes.byteLength <= maxBytes, 'snapshot size');
+}
+
+export async function signRevision(author: Identity, { vaultId, parents, timestamp }: RevisionInput,
+    bytes: ArrayBuffer): Promise<VaultRevision> {
+    checkSize(bytes);
+    const fields = {
+        version: 1 as const, vaultId, parents: Object.freeze(parentsOf(parents).sort()),
+        timestamp, deviceId: author.publicKey, contentHash: await hash(bytes)
+    };
+    const data = message(fields);
+    return Object.freeze({ ...fields, revisionId: await hash(data.buffer), signature: await author.sign(data) });
+}
+
+/** Authenticate metadata only. The caller must independently authorize the author. */
+export async function verifyRevision(vaultId: string, input: VaultRevision): Promise<VaultRevision> {
+    const { version, timestamp, deviceId, contentHash, revisionId, signature } = input;
+    check(version === 1 && input.vaultId === vaultId && isDigest(revisionId) &&
+        typeof signature === 'string' && signature.length === 128, 'revision header');
+    const parents = Object.freeze(parentsOf(input.parents));
+    check(parents.every((id, i) => !i || id > parents[i - 1]), 'revision order');
+    const revision = Object.freeze({ version, vaultId, parents, timestamp, deviceId, contentHash, revisionId, signature });
+    const data = message(revision);
+    check(await hash(data.buffer) === revisionId, 'revision id');
+    await verify(deviceId, data, signature);
+    return revision;
+}
+
+export type RevisionRelation = 'same' | 'ancestor' | 'descendant' | 'fork' | 'missing';
+
+/** Rebuild from previously admitted metadata. Incomplete branches cannot hide complete heads. */
+export async function revisionGraph(vaultId: string, revisions: readonly VaultRevision[]) {
+    const records = new Map<string, VaultRevision>();
+    const children = new Map<string, string[]>();
+    for (const input of revisions) {
+        const revision = await verifyRevision(vaultId, input);
+        const { revisionId, parents } = revision;
+        if (records.has(revisionId)) continue;
+        records.set(revisionId, revision);
+        for (const parent of parents) {
+            const ids = children.get(parent) ?? [];
+            ids.push(revisionId);
+            children.set(parent, ids);
+        }
+    }
+    const missing = [...children.keys()].filter(id => !records.has(id));
+    const pending = new Set<string>();
+    const queue = [...missing];
+    while (queue.length) {
+        for (const child of children.get(queue.pop()!) ?? []) {
+            if (pending.has(child)) continue;
+            pending.add(child);
+            queue.push(child);
+        }
+    }
+    const heads = [...records.keys()].filter(id =>
+        !pending.has(id) && !children.get(id)?.some(child => !pending.has(child)));
+
+    function ancestor(older: string, newer: string) {
+        const seen = new Set<string>();
+        const stack = [newer];
+        while (stack.length) {
+            const id = stack.pop()!;
+            if (id === older) return true;
+            if (seen.has(id)) continue;
+            seen.add(id);
+            stack.push(...records.get(id)!.parents);
+        }
+        return false;
+    }
+
+    return Object.freeze({
+        revisions: Object.freeze([...records.values()]),
+        heads: Object.freeze(heads.sort()),
+        missing: Object.freeze(missing.sort()),
+        pending: Object.freeze([...pending].sort()),
+        compare(a: string, b: string): RevisionRelation {
+            if (!records.has(a) || !records.has(b) || pending.has(a) || pending.has(b)) return 'missing';
+            if (a === b) return 'same';
+            if (ancestor(a, b)) return 'ancestor';
+            if (ancestor(b, a)) return 'descendant';
+            return 'fork';
+        }
+    });
+}
+
+export interface RevisionSnapshot {
+    readonly revision: VaultRevision;
+    readonly bytes: ArrayBuffer;
+}
+
+/** Trusted append-only storage. Keep metadata separate from the exact ciphertext.
+ * Atomically insert once per (vaultId, revisionId), calling guard immediately before
+ * commit. Resolve only after persistence. Existing records must never be replaced.
+ */
+export interface RevisionStore {
+    putIfAbsent(snapshot: RevisionSnapshot, guard: () => void): Promise<void>;
+    read(vaultId: string, revisionId: string): Promise<RevisionSnapshot | undefined>;
+    list(vaultId: string): Promise<readonly VaultRevision[]>;
+}
+
+/** Check the signed metadata and raw bytes before returning a detached copy. */
+export async function verifyRevisionSnapshot(vaultId: string, { revision, bytes }: RevisionSnapshot): Promise<RevisionSnapshot> {
+    checkSize(bytes);
+    const copy = bytes.slice(0);
+    const verified = await verifyRevision(vaultId, revision);
+    check(await hash(copy) === verified.contentHash, 'snapshot digest');
+    return { revision: verified, bytes: copy };
+}
+
+export interface RevisionReceipt {
+    readonly requestId: string;
+    readonly revisionId: string;
+    readonly signature: string;
+}
+
+function stored(requestId: string, { vaultId, revisionId, contentHash }: VaultRevision) {
+    return new TextEncoder().encode(JSON.stringify(['kwx/stored/1', requestId, vaultId, revisionId, contentHash]));
+}
+
+/** One fresh challenge per attempt, bound to a pinned storage key and exact revision.
+ * A receipt confirms storage only. It says nothing about decryptability or other peers.
+ */
+export function expectRevisionReceipt(nodeKey: string, revision: VaultRevision) {
+    const requestId = nonce();
+    const { revisionId } = revision;
+    const data = stored(requestId, revision);
+    let accepted = false;
+    return {
+        requestId,
+        async accept(receipt: RevisionReceipt) {
+            check(receipt.requestId === requestId && receipt.revisionId === revisionId, 'unexpected receipt');
+            await verify(nodeKey, data, receipt.signature);
+            if (accepted) return false;
+            accepted = true;
+            return true;
+        }
+    };
+}
+
+export type RevisionAccess = (vaultId: string, peer: string, action: 'read' | 'write') => boolean;
+
+/** Supply the peer key from the authenticated session. Only direct authors may publish.
+ * Revocation blocks further access without invalidating previously admitted history.
+ */
+export function revisionNode(store: RevisionStore, signer: Identity, vaultId: string, allowed: RevisionAccess) {
+    check(isDigest(vaultId), 'vault id');
+    const guard = (peer: string, action: 'read' | 'write') => check(allowed(vaultId, peer, action) === true, 'access denied');
+
+    async function load(revisionId: string) {
+        check(isDigest(revisionId), 'revision id');
+        const snapshot = await store.read(vaultId, revisionId);
+        check(snapshot, 'missing revision');
+        const verified = await verifyRevisionSnapshot(vaultId, snapshot);
+        check(verified.revision.revisionId === revisionId, 'wrong revision');
+        return verified;
+    }
+
+    return {
+        async put(peer: string, requestId: string, snapshot: RevisionSnapshot): Promise<RevisionReceipt> {
+            const current = () => guard(peer, 'write');
+            current();
+            check(isDigest(requestId), 'request id');
+            const verified = await verifyRevisionSnapshot(vaultId, snapshot);
+            check(verified.revision.deviceId === peer, 'revision author');
+            current();
+            await store.putIfAbsent(verified, current);
+            current();
+            const { revision } = await load(verified.revision.revisionId);
+            current();
+            const signature = await signer.sign(stored(requestId, revision));
+            current();
+            return { requestId, revisionId: revision.revisionId, signature };
+        },
+        async read(peer: string, revisionId: string) {
+            guard(peer, 'read');
+            const snapshot = await load(revisionId);
+            guard(peer, 'read');
+            return snapshot;
+        },
+        async history(peer: string) {
+            guard(peer, 'read');
+            const graph = await revisionGraph(vaultId, await store.list(vaultId));
+            guard(peer, 'read');
+            return graph;
+        }
+    };
+}

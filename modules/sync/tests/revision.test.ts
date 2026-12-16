@@ -1,0 +1,226 @@
+import { expect, test } from 'bun:test';
+import { generateIdentity, hash, identity, nonce, type Identity } from '@keewebx/crypto';
+import {
+    expectRevisionReceipt, revisionGraph, revisionNode, signRevision, verifyRevision,
+    type RevisionSnapshot, type RevisionStore, type VaultRevision
+} from '../src/revision';
+
+const vaultId = nonce();
+const device = () => generateIdentity().then(identity);
+const bytes = (n: number) => Uint8Array.of(0, n, 255).buffer;
+
+async function snapshot(author: Identity, n: number, parents: string[] = [], timestamp = 123): Promise<RevisionSnapshot> {
+    const data = bytes(n);
+    return { revision: await signRevision(author, { vaultId, parents, timestamp }, data), bytes: data };
+}
+
+// A fresh node can reopen the same storage. No graph or receipt cache survives a restart.
+async function setup() {
+    const [alice, bob, storage] = await Promise.all([device(), device(), device()]);
+    const writers = new Set([alice.publicKey, bob.publicKey]);
+    const records = new Map<string, RevisionSnapshot>();
+    let commits = 0;
+    const store: RevisionStore = {
+        async putIfAbsent(value, guard) {
+            const id = value.revision.revisionId;
+            if (records.has(id)) return;
+            guard();
+            records.set(id, value);
+            commits++;
+        },
+        async read(_, id) { return records.get(id); },
+        async list() { return [...records.values()].map(r => r.revision); }
+    };
+    const open = () => revisionNode(store, storage, vaultId, (vault, peer, action) =>
+        vault === vaultId && (writers.has(peer) || (peer === storage.publicKey && action === 'read')));
+    return { alice, bob, storage, writers, store, records, open, node: open(), commits: () => commits };
+}
+
+test('canonical signed metadata binds the ordered set of parents and exact ciphertext', async () => {
+    const author = await device();
+    const parents = [nonce(), nonce()].sort();
+    const { revision, bytes: data } = await snapshot(author, 1, [...parents].reverse());
+    expect(revision.parents).toEqual(parents);
+    expect(revision.contentHash).toBe(await hash(data));
+    const canonical = new TextEncoder().encode(JSON.stringify([
+        'kwx/revision/1', vaultId, parents, revision.contentHash, author.publicKey, 123
+    ]));
+    expect(revision.revisionId).toBe(await hash(canonical.buffer));
+    expect((await snapshot(author, 1, parents)).revision.revisionId).toBe(revision.revisionId);
+    expect(await verifyRevision(vaultId, JSON.parse(JSON.stringify(revision)))).toEqual(revision);
+    await expect(verifyRevision(nonce(), revision)).rejects.toThrow();
+    for (const change of [
+        { version: 2 }, { timestamp: 124 }, { timestamp: -1 }, { timestamp: 1.5 }, { deviceId: (await device()).publicKey },
+        { contentHash: nonce() }, { revisionId: nonce() }, { signature: '0'.repeat(128) },
+        { parents: [...parents].reverse() }, { parents: [parents[0], parents[0]] }, { parents: [] }
+    ]) {
+        await expect(verifyRevision(vaultId, { ...revision, ...change } as VaultRevision)).rejects.toThrow();
+    }
+    await expect(snapshot(author, 1, ['bad'])).rejects.toThrow();
+    await expect(snapshot(author, 1, [parents[0], parents[0]])).rejects.toThrow();
+    await expect(signRevision(author, { vaultId, parents, timestamp: 1 }, new ArrayBuffer(0))).rejects.toThrow();
+});
+
+test('an offline fork survives equal clocks, unrelated roots and replay after a multi-parent merge', async () => {
+    const { alice, bob, node, open, commits } = await setup();
+    const base = await snapshot(alice, 1);
+    const root = base.revision.revisionId;
+    const left = await snapshot(alice, 2, [root]);
+    const right = await snapshot(bob, 3, [root]);
+    const other = await snapshot(bob, 4);
+    const a = left.revision.revisionId, b = right.revision.revisionId, c = other.revision.revisionId;
+    await node.put(alice.publicKey, nonce(), base);
+    await Promise.all([left, right, other].map(s => node.put(s.revision.deviceId, nonce(), s)));
+    const fork = await open().history(bob.publicKey);
+    expect(fork.heads).toEqual([a, b, c].sort());
+    expect(fork.compare(a, a)).toBe('same');
+    expect(fork.compare(root, a)).toBe('ancestor');
+    expect(fork.compare(b, root)).toBe('descendant');
+    expect(fork.compare(a, b)).toBe('fork');
+    expect(fork.compare(b, c)).toBe('fork');
+
+    const merge = await snapshot(alice, 5, [a, b], 1);
+    await node.put(alice.publicKey, nonce(), merge);
+    await node.put(bob.publicKey, nonce(), right);
+    const merged = await node.history(alice.publicKey);
+    expect(merged.heads).toEqual([merge.revision.revisionId, c].sort());
+    expect(merged.compare(root, merge.revision.revisionId)).toBe('ancestor');
+    expect(fork.heads).toEqual([a, b, c].sort());
+    expect(commits()).toBe(5);
+    expect((await node.read(bob.publicKey, a)).bytes).toEqual(left.bytes);
+});
+
+test('out-of-order merges wait for all parents without hiding complete branches', async () => {
+    const { alice, node, open } = await setup();
+    const key = alice.publicKey;
+    const a = await snapshot(alice, 1), b = await snapshot(alice, 2);
+    const merge = await snapshot(alice, 3, [a.revision.revisionId, b.revision.revisionId]);
+    const tip = await snapshot(alice, 4, [merge.revision.revisionId]);
+    for (const s of [tip, merge, a]) await node.put(key, nonce(), s);
+    const before = await open().history(key);
+    expect(before.heads).toEqual([a.revision.revisionId]);
+    expect(before.pending).toEqual([merge.revision.revisionId, tip.revision.revisionId].sort());
+    expect(before.missing).toEqual([b.revision.revisionId]);
+    expect(before.compare(a.revision.revisionId, tip.revision.revisionId)).toBe('missing');
+    await node.put(key, nonce(), b);
+    const after = await open().history(key);
+    expect(after.missing).toEqual([]);
+    expect(after.pending).toEqual([]);
+    expect(after.heads).toEqual([tip.revision.revisionId]);
+    expect(after.compare(b.revision.revisionId, tip.revision.revisionId)).toBe('ancestor');
+    const replay = await revisionGraph(vaultId, [...after.revisions, b.revision]);
+    expect(replay.revisions).toHaveLength(4);
+});
+
+test('grants bind the authenticated uploader, author and vault, including after revocation', async () => {
+    const { alice, bob, writers, storage, node, open, commits } = await setup();
+    const key = alice.publicKey;
+    const data = await snapshot(alice, 1);
+    await expect(node.put(bob.publicKey, nonce(), data)).rejects.toThrow('author');
+    await expect(node.put(storage.publicKey, nonce(), await snapshot(storage, 1))).rejects.toThrow('access');
+    const foreign = await signRevision(alice, { vaultId: nonce(), parents: [], timestamp: 1 }, data.bytes);
+    await expect(node.put(key, nonce(), { ...data, revision: foreign })).rejects.toThrow();
+    const impostor = await snapshot(bob, 1);
+    const forged = { ...data.revision, signature: impostor.revision.signature };
+    await expect(node.put(key, nonce(), { ...data, revision: forged })).rejects.toThrow('signature');
+    expect(commits()).toBe(0);
+    await node.put(key, nonce(), data);
+    writers.delete(key);
+    const restarted = open();
+    await expect(restarted.put(key, nonce(), data)).rejects.toThrow('access');
+    await expect(restarted.read(key, data.revision.revisionId)).rejects.toThrow('access');
+    await expect(restarted.history(key)).rejects.toThrow('access');
+    expect((await restarted.read(bob.publicKey, data.revision.revisionId)).bytes).toEqual(data.bytes);
+    expect(commits()).toBe(1);
+});
+
+test('revocation during asynchronous storage blocks commit and disclosure', async () => {
+    const { alice, node, store, writers, commits } = await setup();
+    const key = alice.publicKey;
+    const data = await snapshot(alice, 1);
+    const insert = store.putIfAbsent;
+    store.putIfAbsent = async (value, guard) => {
+        writers.delete(key);
+        await insert(value, guard);
+    };
+    await expect(node.put(key, nonce(), data)).rejects.toThrow('access');
+    expect(commits()).toBe(0);
+    writers.add(key);
+    store.putIfAbsent = insert;
+    await node.put(key, nonce(), data);
+    const read = store.read;
+    store.read = async (vault, id) => { writers.delete(key); return read(vault, id); };
+    await expect(node.read(key, data.revision.revisionId)).rejects.toThrow('access');
+});
+
+test('copies isolate queued uploads and retrieved snapshots from caller mutations', async () => {
+    const { alice, node } = await setup();
+    const key = alice.publicKey;
+    const data = await snapshot(alice, 7, [nonce()]);
+    const input = JSON.parse(JSON.stringify(data.revision));
+    const upload = node.put(key, nonce(), { revision: input, bytes: data.bytes });
+    input.parents.length = 0;
+    new Uint8Array(data.bytes).fill(0);
+    await upload;
+    const first = await node.read(key, data.revision.revisionId);
+    expect(first.revision).toEqual(data.revision);
+    expect(Object.isFrozen(first.revision.parents)).toBe(true);
+    new Uint8Array(first.bytes).fill(0);
+    expect((await node.read(key, data.revision.revisionId)).bytes).toEqual(bytes(7));
+});
+
+test('corruption before upload or during persistence cannot produce a receipt or overwrite history', async () => {
+    const { alice, node, records, store, open, commits } = await setup();
+    const key = alice.publicKey;
+    const good = await snapshot(alice, 1);
+    const id = good.revision.revisionId;
+    const bad = { ...good, bytes: bytes(2) };
+    await expect(node.put(key, nonce(), bad)).rejects.toThrow('digest');
+    expect(commits()).toBe(0);
+    const insert = store.putIfAbsent;
+    store.putIfAbsent = (_, guard) => insert(bad, guard);
+    await expect(node.put(key, nonce(), good)).rejects.toThrow('digest');
+    store.putIfAbsent = insert;
+    await expect(open().read(key, id)).rejects.toThrow('digest');
+    await expect(open().put(key, nonce(), good)).rejects.toThrow('digest');
+    expect(commits()).toBe(1);
+    records.set(id, { ...good, revision: { ...good.revision, timestamp: 99 } });
+    await expect(open().history(key)).rejects.toThrow('revision id');
+    await expect(open().read(key, id)).rejects.toThrow('revision id');
+});
+
+test('failed, missing and misdirected writes never acknowledge the requested revision', async () => {
+    const { alice, node, store, open } = await setup();
+    const key = alice.publicKey;
+    const previous = await snapshot(alice, 1);
+    await node.put(key, nonce(), previous);
+    const next = await snapshot(alice, 2, [previous.revision.revisionId]);
+    store.putIfAbsent = async () => { throw Error('interrupted'); };
+    await expect(node.put(key, nonce(), next)).rejects.toThrow('interrupted');
+    store.putIfAbsent = async () => {};
+    await expect(open().put(key, nonce(), next)).rejects.toThrow('missing revision');
+    store.read = async () => previous;
+    await expect(open().put(key, nonce(), next)).rejects.toThrow('wrong revision');
+    expect((await open().history(key)).heads).toEqual([previous.revision.revisionId]);
+});
+
+test('lost receipts and concurrent retries after restart commit once and confirm only the current request', async () => {
+    const { alice, storage, node, open, commits } = await setup();
+    const key = alice.publicKey;
+    const data = await snapshot(alice, 1);
+    const attempt = () => expectRevisionReceipt(storage.publicKey, data.revision);
+    const dropped = await node.put(key, attempt().requestId, data);
+    const current = attempt();
+    const restarted = open();
+    const retry = () => restarted.put(key, current.requestId, data);
+    const [receipt, duplicate] = await Promise.all([retry(), retry()]);
+    expect(commits()).toBe(1);
+    await expect(current.accept(dropped)).rejects.toThrow('unexpected');
+    await expect(current.accept({ ...dropped, requestId: current.requestId })).rejects.toThrow('signature');
+    await expect(current.accept({ ...receipt, revisionId: nonce() })).rejects.toThrow('unexpected');
+    const confirmations = await Promise.all([current.accept(receipt), current.accept(duplicate)]);
+    expect(confirmations.sort()).toEqual([false, true]);
+    expect(await current.accept(receipt)).toBe(false);
+    const wrongKey = expectRevisionReceipt(alice.publicKey, data.revision);
+    await expect(wrongKey.accept(await restarted.put(key, wrongKey.requestId, data))).rejects.toThrow('signature');
+});
