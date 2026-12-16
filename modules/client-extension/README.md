@@ -56,11 +56,11 @@ Forms are never submitted automatically.
 
 ## Building
 
-Requires [Bun](https://bun.sh) runtime.
+Install [Bun](https://bun.sh) and [Node.js](https://nodejs.org/) 22.15 or later to use the same toolchain as the app development server.
 
 ```sh
 # Install dependencies (from monorepo root)
-bun install
+bun install --frozen-lockfile
 cd modules/client-extension
 
 # Build for all browsers

@@ -11,6 +11,11 @@
 | `ui-kit` | Shared components and design tokens |
 | `diagnostics` | Shared diagnostic events and redaction |
 
+## Local development
+
+Use Bun and Node.js 22.15 or later for the webpack development server.
+From the repository root, run `bun install --frozen-lockfile`, then `bun run dev`.
+
 ## Finding a built-in extension
 
 Start in `ui/src/extensions/core/<name>` for the interface and
