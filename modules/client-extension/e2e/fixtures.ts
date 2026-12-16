@@ -15,8 +15,16 @@ export const test = base.extend<{
                 `--load-extension=${pathToExtension}`,
             ],
         });
-        await use(context);
-        await context.close();
+        try {
+            // Chromium can reuse a newly opened blank tab for the first-run options page.
+            // Let onInstalled finish navigating before a test creates its own tab.
+            await base.expect.poll(() => context.pages().some(page =>
+                /^chrome-extension:\/\/[^/]+\/pages\/options\.html/.test(page.url())
+            )).toBe(true);
+            await use(context);
+        } finally {
+            await context.close();
+        }
     },
     extensionId: async ({ context }, use) => {
         let [sw] = context.serviceWorkers();
