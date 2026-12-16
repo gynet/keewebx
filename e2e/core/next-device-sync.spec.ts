@@ -117,12 +117,18 @@ test('enabling uses the displayed services and changing them releases the old re
         const save = button(p, 'Save connection settings');
         const initial = [await relays.inputValue(), await stun.inputValue()];
         await expect(toggle).not.toBeChecked();
+        await p.getByText('Network diagnostics', { exact: true }).click();
+        const report = p.locator('.device-sync__diagnostics');
+        await expect(report).toContainText('No active connection');
+        expect(server.addresses.size).toBe(0);
         await relays.fill('wss://custom.example.test/path');
         await stun.fill('');
         // No separate Save click before enabling. Pairing must never try the preset.
         await toggle.check();
         await button(p, 'Pair a device').click();
         await expect.poll(() => [...server.addresses]).toEqual(['wss://custom.example.test/path']);
+        await expect(report).toContainText('Connected');
+        await expect(report).not.toContainText('example.test');
         await relays.fill('wss://next.example.test');
         await save.click();
         await expect.poll(() => server.clients.size).toBe(0);
@@ -131,6 +137,7 @@ test('enabling uses the displayed services and changing them releases the old re
         await relays.fill('ws://insecure.example.test');
         await toggle.uncheck();
         await expect.poll(() => server.clients.size).toBe(0);
+        await expect(report).toContainText('Idle');
         await toggle.click();
         await expect(toggle).not.toBeChecked();
         await expect(p.locator('.device-sync [role=alert]')).toBeVisible();
@@ -441,6 +448,15 @@ test('P2P and a linked file are exclusive per vault without losing the pairing',
             await button(p, 'Back to vault').click();
         }));
         const card = (name: string) => a.locator('.open-vaults__item').filter({ hasText: name });
+        const workStatus = card('Work').locator('.vault-p2p summary');
+        await expect(workStatus).toHaveText('P2P · 1 of 1 confirmed');
+        const interrupted = await workStatus.evaluateHandle(summary => {
+            const history = { interrupted: false, observer: new MutationObserver(() => {
+                if (!summary.isConnected || summary.textContent !== 'P2P · 1 of 1 confirmed') history.interrupted = true;
+            }) };
+            history.observer.observe(document.body, { subtree: true, characterData: true, childList: true });
+            return history;
+        });
         const travelStatus = card('Travel').locator('.vault-p2p summary');
         await card('Travel').locator('.open-vaults__select').click();
         await travelStatus.click();
@@ -462,7 +478,11 @@ test('P2P and a linked file are exclusive per vault without losing the pairing',
         await local.click();
         await expect(local).toBeChecked();
         await expect(card('Travel').locator('.side__vault-location')).toHaveText('Linked local file');
-        await expect(card('Work').locator('.vault-p2p summary')).toHaveText('P2P · 1 of 1 confirmed');
+        await expect(workStatus).toHaveText('P2P · 1 of 1 confirmed');
+        expect(await interrupted.evaluate(state => {
+            state.observer.disconnect();
+            return state.interrupted;
+        })).toBe(false);
         await edit(b, 'Work Maps', 'New work map');
         await card('Work').locator('.open-vaults__select').click();
         await expect(row(a, 'New work map')).toBeVisible({ timeout: 30000 });

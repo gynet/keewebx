@@ -131,6 +131,7 @@ module.exports = (env, argv) => {
             new webpack.DefinePlugin({
                 __KW_STORAGE_NAMESPACE__: JSON.stringify(process.env.KEEWEBX_STORAGE_NAMESPACE || ''),
                 __KW_NEW_EXTENSION__: browserConnections,
+                __KW_DEVICE_SYNC__: process.env.KEEWEBX_DEVICE_SYNC !== '0',
                 __KW_BACKUP_HISTORY_PREVIEW__: process.env.KEEWEBX_BACKUP_HISTORY_PREVIEW === '1' || !!historyPreview,
                 __KW_BACKUP_HISTORY_PREVIEW_UNTIL__: JSON.stringify(historyPreviewUntil),
                 __KW_THEME_PACK_IMPORT__: process.env.KEEWEBX_THEME_PACK_IMPORT === '1',

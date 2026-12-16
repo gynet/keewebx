@@ -8,9 +8,17 @@
     ".": "./src/index.ts",
     "./transport": "./src/transport.ts",
     "./session": "./src/session.ts",
-    "./pairing": "./src/pairing.ts"
+    "./pairing": "./src/pairing.ts",
+    "./qr": "./src/qr.ts",
+    "./browser": "./src/browser/trystero.ts"
   },
   "dependencies": {
-    "@keewebx/crypto": "workspace:*"
+    "@keewebx/crypto": "workspace:*",
+    "jsqr": "1.4.0",
+    "qrcode-generator": "2.0.4",
+    "trystero": "0.27.0"
+  },
+  "scripts": {
+    "test": "bun ../../scripts/test-isolated.ts"
   }
 }

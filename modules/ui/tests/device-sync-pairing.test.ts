@@ -329,7 +329,7 @@ test('once hello starts, discovery errors cannot replace the channel and a silen
     scanner.unreachable!('relay');
     jest.advanceTimersByTime(70000);
     expect(retries).toEqual([]);
-    expect(reasons).toEqual(['timeout']);
+    expect(reasons).toEqual(['handshake']);
     jobs[0].stop();
 });
 

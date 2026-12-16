@@ -8,10 +8,14 @@
     ".": "./src/index.ts",
     "./catalog": "./src/catalog.ts",
     "./exchange": "./src/exchange.ts",
-    "./permissions": "./src/permissions.ts"
+    "./permissions": "./src/permissions.ts",
+    "./replication": "./src/replication.ts"
   },
   "dependencies": {
     "@keewebx/crypto": "workspace:*",
     "@keewebx/p2p": "workspace:*"
+  },
+  "scripts": {
+    "test": "bun ../../scripts/test-isolated.ts"
   }
 }

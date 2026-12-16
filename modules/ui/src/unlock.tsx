@@ -32,10 +32,8 @@ import type { BrowserAuth } from 'vault/extensions/core/authentication';
 import { savedAuth, SignInLinks, useWebDavFields } from './extensions/core/webdav/browser-auth';
 import { webDavError } from './extensions/core/webdav/webdav-error';
 import { WebDavConnectionHelp } from './extensions/core/webdav/webdav-connection-help';
-import { canPairDevice } from './extensions/core/device-sync/host';
-import type { ReceivedVault } from './extensions/core/device-sync/shared-vaults';
-import { runtime as deviceSync } from './extensions/core/device-sync/runtime';
-import { useDeviceSelection } from './extensions/core/device-sync/vault-sync-method';
+import { vaultSync, useDeviceSelection } from './extensions/vault-sync';
+import type { ReceivedVault } from './extensions/sync-contribution';
 import { localVaultLocation, vaultLocationIcon } from './vault-location';
 import { canLinkLocalFile, changeLocalFileLink, LocalFileCheckbox, localFileChangeGuard, reportLocalFileLinkFailure, selectLocalFile } from './extensions/core/linked-local-file/local-file-link';
 import { confirmDatabasePassword } from './confirm-database-password';
@@ -341,7 +339,7 @@ export function Unlock({ model, showForm = true, extensionRequest = false, onCan
                                 const access = getSessionAccess(model), epoch = access.epoch;
                                 try {
                                     await removeRecent(model, file.id);
-                                    if (!file.storage) deviceSync(model).refresh();
+                                    if (!file.storage) vaultSync?.refresh(model);
                                     if (access.state === 'open' && access.isCurrent(epoch)) selectPane({ kind: 'none' });
                                 } catch {
                                     if (access.state === 'open' && access.isCurrent(epoch)) setFileError({ message: t('The local copy could not be removed. Its recent entry is retained. Retry, or unlock and download a backup before removing it.') });
@@ -376,7 +374,7 @@ export function Unlock({ model, showForm = true, extensionRequest = false, onCan
                 {providers.map(provider => <button key={provider.name} class="add-row" disabled={busy} onClick={() => selectPane({ kind: 'provider', provider: provider.name })}>
                     <span class="add-row__icon"><Icon name="cloud" /></span>{providerTitle(provider.name)}
                 </button>)}
-                {!additional && onDeviceSync && !extensionRequest && canPairDevice(model) &&
+                {!additional && onDeviceSync && !extensionRequest && vaultSync?.canPair(model) &&
                     <button type="button" class="add-row" disabled={busy}
                         onClick={event => { if (admitted() && !busy) { leaveForExtensions(); onDeviceSync(event.currentTarget); } }}>
                         <span class="add-row__icon"><Icon name="mobile" /></span>{t('Pair a device')}
@@ -564,7 +562,8 @@ function UnlockCard({ model, pane, onUnlock, onCancel, capturePasskeySetup, canO
             if (!file || !current()) return;
             if (pane.kind === 'file' && pane.received) {
                 try {
-                    await deviceSync(model).acceptCopy(file, pane.received, ByteUtils.arrayToBuffer(ByteUtils.base64ToBytes(pane.data)));
+                    if (!vaultSync) throw Error('Device Sync unavailable');
+                    await vaultSync.acceptCopy(model, file, pane.received, ByteUtils.arrayToBuffer(ByteUtils.base64ToBytes(pane.data)));
                 } catch {
                     // The vault is already open. Do not discard it or automatically
                     // re-enroll on later unlocks after the user stopped sharing.
@@ -711,7 +710,8 @@ function UnlockCard({ model, pane, onUnlock, onCancel, capturePasskeySetup, canO
             {pane.kind === 'file' && pane.received && <p class="unlock-card__help">
                 {t('Unlock to save this vault and sync changes with its owner.')}
             </p>}
-            {syncHistory && <p class="unlock-card__help">{t('Manage this vault’s sync method after unlocking.')}</p>}
+            {syncHistory && <p class="unlock-card__help">{vaultSync ? t('Manage this vault’s sync method after unlocking.') :
+                t('Open this vault in a build with Device Sync to change its storage.')}</p>}
             {localLinkAvailable && <LocalFileCheckbox checked={!!destinationName} disabled={busy || readingKey}
                 progress={choosingLocalFile ? t('Selecting file…') : undefined}
                 onChange={checked => void chooseDestination(checked)} error={destinationError}

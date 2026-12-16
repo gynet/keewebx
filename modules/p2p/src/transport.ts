@@ -16,6 +16,8 @@ export interface Route extends Network {
     secret: string;
 }
 export interface ChannelEvents {
+    // Recheck the original session before attempting ICE recovery.
+    checkCurrent?(): void;
     negotiating?(): void;
     unreachable?(reason: 'relay' | 'peer'): void;
     connected(localBinding: string, remoteBinding: string): Promise<void>;

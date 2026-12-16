@@ -75,17 +75,6 @@ export function deviceIdentity() {
     return activeIdentity;
 }
 
-// Before unlock, only check whether this vault has sync history. Never load
-// peer identities, pairing secrets or snapshots into the lock screen.
-export async function hasSyncRecord(id: string): Promise<boolean> {
-    const db = await cacheDb();
-    return new Promise((resolve, reject) => {
-        const request = db.transaction('files').objectStore('files').getKey(recordKey(id));
-        request.onsuccess = () => resolve(request.result !== undefined);
-        request.onerror = () => reject(request.error);
-    });
-}
-
 export async function state(id: string): Promise<VaultState> {
     return await transaction<VaultState>(recordKey(id)) || { peers: [] };
 }

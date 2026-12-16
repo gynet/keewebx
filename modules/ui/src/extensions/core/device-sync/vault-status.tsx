@@ -1,3 +1,4 @@
+import { vaultRoot } from '../../../vault-sync-host';
 import { useEffect, useState } from 'preact/hooks';
 import type { AppModel } from 'models/app-model';
 import type { FileModel } from 'models/file-model';
@@ -71,7 +72,7 @@ export function useVaultReport(model: AppModel, file: FileModel) {
     const revision = sync.receiptVersion(file);
     const { editSeq, syncDate } = file;
     const received = model.fileInfos.get(file.id)?.shareSource;
-    const root = file.db.getDefaultGroup().uuid.id;
+    const root = vaultRoot(file);
     const [report, setReport] = useState<Report>();
     useEffect(() => {
         let active = true;
@@ -121,11 +122,14 @@ export function DeviceReceipt({ model, file, peer, confirmed, ready }: {
     const message = peer.removed ? t('Sync stopped on the other device') : peer.paused ? t('Paused') : peer.pending ? t('Review changes in the vault') :
         !sync.config.enabled ? t('Paused') : !ready ? t('Unsaved changes') :
         confirmed ? t('Current version confirmed') :
+        status === 'failed' ? t('Connection interrupted') :
         status === 'syncing' ? t('Syncing…') : t('Waiting for the other device');
     const date = peer.confirmed ? new Date(peer.confirmed) : undefined;
     const last = date && t('Last confirmed {}', date.toLocaleString());
     return <>
         <small class="muted">{message}</small>
+        {status === 'failed' && ready && !peer.pending && <button type="button" class="link"
+            onClick={() => sync.retryFailed(file, peer)}>{t('Retry connection')}</button>}
         {date && Number.isFinite(date.getTime()) && <time class="muted" title={last} aria-label={last} dateTime={date.toISOString()}>
             {date.toDateString() === new Date().toDateString()
                 ? date.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })

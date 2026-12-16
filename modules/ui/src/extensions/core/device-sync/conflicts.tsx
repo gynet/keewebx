@@ -1,14 +1,11 @@
 import { useEffect, useState } from 'preact/hooks';
-import { Kdbx } from 'kdbxweb';
 import type { AppModel } from 'models/app-model';
 import { getSessionAccess } from 'comp/app/session-access';
-import { mergePlan } from 'comp/app/vault-merge';
-import { check, hash } from '@keewebx/crypto';
-import { maxBytes } from '@keewebx/p2p/transport';
+import { check } from '@keewebx/crypto';
 import { t } from '../../../i18n';
 import { VaultConflicts, type VaultConflict } from '../../../vault-conflicts';
-import { clean, eligible, reviewPlan } from './host';
-import { saved, state } from './store';
+import { clean, eligible, reviewPlan, vaultHost } from './host';
+import { state } from './store';
 import { runtime } from './runtime';
 import { download } from './download';
 
@@ -28,32 +25,23 @@ export function DeviceSyncConflicts({ model }: { model: AppModel }) {
                     if (token !== version || !access.isCurrent(epoch)) return;
                     for (const peer of record.peers) {
                         const { pending, pendingHead } = peer;
-                        if (!pending || peer.paused) continue;
+                        if (!pending || peer.paused || peer.removed) continue;
                         const noHistory = !peer.conflictBase && !peer.head && !peer.confirmed && !peer.base;
                         const ready = () => access.isCurrent(epoch) && sync.config.enabled && clean(model, file);
                         next.push({
                             id: [epoch, file.id, peer.key, pendingHead, file.editSeq, noHistory].join('/'),
                             file, device: peer.name || t('Device {}', peer.key.slice(-6)), ready,
                             async load() {
-                                check(ready(), 'stale review');
-                                const bytes = await saved(file.id);
-                                const head = await hash(bytes);
+                                const current = () => check(ready(), 'stale review');
+                                const host = vaultHost(model, file, peer, current, true);
                                 if (noHistory) {
-                                    // A missing baseline alone says nothing about whether either copy can be opened.
-                                    check(bytes.byteLength <= maxBytes && pending.byteLength <= maxBytes &&
-                                        head !== pendingHead && await hash(pending) === pendingHead && ready(), 'invalid snapshots');
-                                    const { credentials } = file.db;
-                                    const here = await Kdbx.load(bytes.slice(0), credentials);
-                                    check(ready(), 'stale review');
-                                    const there = await Kdbx.load(pending.slice(0), credentials);
-                                    check(ready() && here.getDefaultGroup().uuid.id === file.db.getDefaultGroup().uuid.id &&
-                                        mergePlan(undefined, here, there) === 'review', 'invalid snapshots');
+                                    const head = await host.reviewFirstSync();
                                     return { keepLocal: () => sync.keepLocal(file, peer, head) };
                                 }
-                                check(ready(), 'stale review');
-                                const { conflicts } = await reviewPlan(file, peer, { head, bytes, base: peer.head || '' });
+                                const local = await host.read();
+                                const { conflicts } = await reviewPlan(model, file, peer, local, current);
                                 if (!conflicts.length) throw Error('manual recovery');
-                                return { conflicts, head };
+                                return { conflicts, head: local.head };
                             },
                             resolve: (head, picks) => sync.resolve(file, peer, head, picks),
                             backup() { if (ready()) download(file.name + '-incoming.kdbx', pending); },

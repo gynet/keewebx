@@ -10,7 +10,7 @@ import { ServiceWorkerClient } from 'comp/browser/service-worker-client';
 import { canUseAppUpdates } from 'comp/browser/app-update-policy';
 import { UpdateNotice } from './update-notice';
 import { Unlock } from './unlock';
-import { ReceiveVault, type ReceivedVault } from './extensions/core/device-sync/shared-vaults';
+import { ReceiveVault, type ReceivedVault } from './extensions/sync-contribution';
 import { Vault } from './vault';
 import { Settings } from './settings';
 import { useVaultVersion } from './vault-state';
@@ -24,9 +24,7 @@ import { LinkedFileSync } from './extensions/core/linked-local-file/linked-file-
 import { LocalFileLinkNotice } from './extensions/core/linked-local-file/local-file-link';
 import { LockDecision } from './lock-decision';
 import { SaveVerificationWarning } from './save-verification-warning';
-import { DeviceSyncNotice } from './extensions/core/device-sync/vault-status';
-import { DeviceSyncConflicts } from './extensions/core/device-sync/conflicts';
-import { useDeviceSync } from './extensions/core/device-sync/runtime';
+import { DeviceSyncNotice, DeviceSyncConflicts, useDeviceSync, vaultSync } from './extensions/vault-sync';
 import { useCoreConnect, NewProtocolUiHost } from './extensions/core/connect';
 import { EmbeddedVault } from 'comp/browser/embedded-vault';
 import { waitForPendingOperations } from './pending-operations';
@@ -231,7 +229,8 @@ function App({ model }: { model: AppModel }) {
         };
     }, [model]);
 
-    useDeviceSync(model);
+    const syncEnabled = useDeviceSync(model);
+    const syncId = vaultSync?.extension.id;
     const connect = useCoreConnect(model, showUnlockView);
     useThemeStorageSync();
     const workspaceTheme = useWorkspaceTheme();
@@ -253,7 +252,7 @@ function App({ model }: { model: AppModel }) {
     return (
         <>
         <PreferenceEffects />
-        {!gate && <DeviceSyncNotice model={model} />}
+        {!gate && syncEnabled && <DeviceSyncNotice model={model} />}
         {connect.enabled && <NewProtocolUiHost controller={connect.prompts} />}
         <SaveVerificationWarning model={model} version={version} suspended={!!gate} />
         {canUseAppUpdates() && <UpdateNotice canReload={!model.files.hasOpenFiles() && !gate} />}
@@ -262,7 +261,7 @@ function App({ model }: { model: AppModel }) {
                 <WebDavSyncAlert notices={lockedSyncNotices} />
                 <div class="app-workspace__body">
                     <Unlock model={model} showForm={!showExtensions} received={received} consumed={() => setReceived(undefined)}
-                        onDeviceSync={trigger => openExtensions('core.device-sync', trigger)}
+                        onDeviceSync={syncId && (trigger => openExtensions(syncId, trigger))}
                         onSettings={() => { if (model.settings.canOpenSettings) setSettingsOpen(true); }}
                         onExtensions={trigger => openExtensions('installed', trigger)}
                         onPasskeySetup={(id) => { if (model.settings.canOpenSettings) { setCredentialSettingsId(undefined); setPasskeySettingsId(id); setSettingsOpen(true); } }}
@@ -294,7 +293,7 @@ function App({ model }: { model: AppModel }) {
             }} />}
         <div ref={surface} hidden={!!gate} class="app-workspace">
         {!gate && <WebDavSyncAlert notices={syncNotices} model={model} />}
-        {!gate && !showExtensions && !showSettings && <DeviceSyncConflicts model={model} />}
+        {!gate && !showExtensions && !showSettings && syncEnabled && <DeviceSyncConflicts model={model} />}
         {!gate && <LinkedFileSync model={model} />}
         {!gate && <LocalFileLinkNotice model={model} />}
         <div class="app-workspace__body">

@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { AppModel } from 'models/app-model';
 import { getSessionAccess } from 'comp/app/session-access';
 import { IdleTracker } from 'comp/browser/idle-tracker';
-import type { ReceivedVault } from './extensions/core/device-sync/shared-vaults';
+import type { ReceivedVault } from './extensions/sync-contribution';
 import { Unlock } from './unlock';
 import { t } from './i18n';
 import './multi-vault-open.css';

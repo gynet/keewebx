@@ -16,7 +16,7 @@ const discoveryMs = 12000;
 const directMs = 25000;
 // With bundled candidates either end can spend up to 15 seconds gathering ICE.
 const retryMs = 45000;
-export type PairFailure = 'relay' | 'peer' | 'timeout' | 'expired';
+export type PairFailure = 'relay' | 'peer' | 'timeout' | 'expired' | 'handshake' | 'interrupted';
 
 function checkExpiry(expiry: number) {
     const remaining = expiry - Date.now();
@@ -187,7 +187,7 @@ export async function pair(transport: PairTransport, me: Identity, scope: string
                     session = attempt;
                 } else void listener?.close();
                 listener = undefined;
-                watch(15000, () => fail('timeout'));
+                watch(15000, () => fail('handshake'));
             },
             async ready(peer, code) {
                 if (!issuing) check(await issuerTag(secret, expiry, peer) === issuer, 'issuer');
@@ -213,7 +213,7 @@ export async function pair(transport: PairTransport, me: Identity, scope: string
                 }
                 await finish();
             },
-            closed: () => fail()
+            closed: () => fail(connected && !key ? 'handshake' : 'interrupted')
         }, mode);
         return attempt;
     }

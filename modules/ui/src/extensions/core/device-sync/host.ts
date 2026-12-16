@@ -1,16 +1,13 @@
 import type { AppModel } from 'models/app-model';
 import type { FileModel } from 'models/file-model';
-import { Kdbx } from 'kdbxweb';
 import { Storage } from 'storage';
 import { getSessionAccess } from 'comp/app/session-access';
 import { check, hash } from '@keewebx/crypto';
-import { mergePlan } from 'comp/app/vault-merge';
 import { maxBytes } from '@keewebx/p2p/transport';
 import type { Snapshot, VaultHost } from '@keewebx/sync/exchange';
-import { credentialChangeVersion } from 'util/kdbxweb/credential-changes';
-import { beginPendingOperation } from '../../../pending-operations';
+import { canSyncVault, createVaultSyncHost, hasSavedVault, readSharedVault, reviewVaultMerge } from '../../../vault-sync-host';
 import { blocksVaultReplacement } from '../../../pending-drafts';
-import { saved, state, update, Peer } from './store';
+import { saved, state, update, type Peer, type VaultState } from './store';
 
 export function allowed(model: AppModel) {
     return window.isSecureContext && !!window.RTCPeerConnection && !!crypto.subtle &&
@@ -27,8 +24,7 @@ export function canManageDevices(model: AppModel) {
     return canPairDevice(model) && (model.files.hasOpenFiles() || !model.fileInfos.length);
 }
 export function eligible(model: AppModel, file: FileModel) {
-    return allowed(model) && file.active && !(file as FileModel & { readOnly?: boolean }).readOnly && !file.demo && !file.storage && !file.chalResp &&
-        model.files.get(file.id) === file && getSessionAccess(model).state === 'open';
+    return allowed(model) && canSyncVault(model, file);
 }
 // Only locally created/imported vaults can be offered to another device.
 // A received vault stays editable and can sync without becoming a new source.
@@ -37,162 +33,170 @@ export function ownsVault(model: AppModel, file: FileModel) {
     return !!info && !info.shareSource;
 }
 export function hasSavedVersion(model: AppModel, file: FileModel) {
-    const info = model.fileInfos.get(file.id);
-    return eligible(model, file) && !!info && !info.storage && !info.cacheInvalid && !file.created && !file.dirty &&
-        !file.modified && !file.syncing && !file.syncError;
+    return allowed(model) && hasSavedVault(model, file);
 }
 export function clean(model: AppModel, file: FileModel) {
     return hasSavedVersion(model, file) && !blocksVaultReplacement(file.id);
 }
 
-// The only layer with access to the unlocked database. Stage and re-open changes
-// in isolation. The compare-and-swap also keeps the previous encrypted file.
-export function vaultHost(model: AppModel, file: FileModel, pair: Peer, current: () => void, resolving = false): VaultHost & { keepLocal(expected: string): Promise<void> } {
-    const id = file.id, epoch = getSessionAccess(model).epoch;
-    let database = file.db, seq = file.editSeq;
-    const credentials = database.credentials, version = credentialChangeVersion(credentials);
-    const root = database.getDefaultGroup().uuid.id;
-    function guard() {
-        current();
-        check(getSessionAccess(model).isCurrent(epoch) && clean(model, file) && file.id === id &&
-            file.db === database && file.editSeq === seq && database.credentials === credentials &&
-            credentialChangeVersion(credentials) === version, 'vault changed');
-    }
-    function find(peers: Peer[]) {
-        const peer = peers.find(p => p.key === pair.key && p.secret === pair.secret);
-        check(peer && !peer.paused && (!resolving || (peer.pending && peer.pendingHead === pair.pendingHead)), 'pair changed');
+function grant({ key, secret, pendingHead }: Peer, resolving: boolean) {
+    return ({ peers }: VaultState) => {
+        const peer = peers.find(p => p.key === key && p.secret === secret);
+        check(peer && !peer.paused && !peer.removed &&
+            (!resolving || (peer.pending && pendingHead && peer.pendingHead === pendingHead)), 'pair changed');
         return peer;
-    }
-    async function open(bytes: ArrayBuffer) {
-        guard();
-        check(bytes.byteLength <= maxBytes, 'size');
-        const db = await Kdbx.load(bytes.slice(0), database.credentials);
-        guard();
-        check(db.getDefaultGroup().uuid.id === root, 'vault mismatch');
-        return db;
-    }
-    async function read() {
-        guard();
-        const bytes = await saved(id);
-        const head = await hash(bytes);
-        const peer = find((await state(id)).peers);
-        guard();
-        return { bytes, head, base: peer.head || '', pending: peer.pendingHead,
-            replaces: peer.resolved?.head === head ? peer.resolved.replaces : undefined };
-    }
-    async function stage(local: Snapshot, bytes: ArrayBuffer, sharedBase: boolean) {
-        await open(bytes);
-        const pendingHead = await hash(bytes);
-        await update(id, record => {
-            guard();
-            const peer = find(record.peers);
-            if (peer.pending && peer.pendingHead !== pendingHead) record.previous = peer.pending;
-            peer.pending = bytes;
-            peer.pendingHead = pendingHead;
-            peer.conflictBase = sharedBase ? local.base : undefined;
-        }, local.bytes);
-    }
-    async function install(local: Snapshot, bytes: ArrayBuffer): Promise<Snapshot> {
-        const candidate = await open(bytes);
-        const head = await hash(bytes);
-        guard();
-        const finish = beginPendingOperation(model, id);
-        try {
-            await update(id, record => {
-                guard();
-                const peer = find(record.peers);
-                if (resolving) peer.resolved = { head, replaces: peer.pendingHead! };
-                delete peer.pending;
-                delete peer.pendingHead;
-                delete peer.conflictBase;
-            }, local.bytes, bytes, guard);
-            // An intervening lock or draft must never be replaced in the live editor.
-            guard();
-            file.db = database = candidate;
-            file.set({ editSeq: ++seq, syncDate: new Date() });
-            file.setOpenFile({ passwordLength: file.passwordLength });
-            file.reload();
-            const info = model.fileInfos.get(id)!;
-            info.set({ editState: file.getLocalEditState(), syncDate: file.syncDate });
-            model.fileInfos.save();
-            check(await hash(await saved(id)) === head, 'readback');
-            guard();
-        } finally { finish(); }
-        return { bytes, head, base: local.base };
-    }
+    };
+}
+
+function vaultAccess(model: AppModel, id: string, current: () => void) {
     return {
-        read, install, stage,
-        async equivalent(local, bytes) {
-            return mergePlan(undefined, await open(local.bytes), await open(bytes)) === 'equal';
-        },
-        async keepLocal(expected) {
-            const local = await read();
-            const pending = pair.pending, incoming = pair.pendingHead;
-            check(resolving && local.head === expected && pending && incoming &&
-                local.pending === incoming && await hash(pending) === incoming, 'stale review');
-            // Only an explicitly reviewed, independently verified branch may
-            // replace a peer's matching pending head. A later edit invalidates it.
-            await open(local.bytes);
-            await open(pending);
-            await update(id, record => {
-                guard();
-                const peer = find(record.peers);
-                check(!peer.head && !peer.confirmed && !peer.conflictBase && !peer.base, 'has baseline');
-                record.previous = pending;
-                peer.resolved = { head: local.head, replaces: incoming };
-                delete peer.pending;
-                delete peer.pendingHead;
-            }, local.bytes, undefined, guard);
-        },
-        async reconcile(local, bytes, sharedBase) {
-            const peer = find((await state(id)).peers);
-            const here = await open(local.bytes);
-            const there = await open(bytes);
-            const base = sharedBase && peer.base && await hash(peer.base) === local.base ? await open(peer.base) : undefined;
-            const plan = mergePlan(base, here, there);
-            if (plan === 'equal') return local;
-            if (typeof plan === 'object' && !plan.conflicts.length) {
-                plan.apply();
-                const merged = await here.save();
-                if (plan.verify(await open(merged))) return install(local, merged);
-            }
-            await stage(local, bytes, sharedBase);
-            return undefined;
-        },
-        async confirm(local) {
-            guard();
-            await update(id, record => {
-                guard();
-                const peer = find(record.peers);
-                delete peer.pending;
-                delete peer.pendingHead;
-                delete peer.conflictBase;
-                delete peer.resolved;
-                peer.head = local.head;
-                peer.base = local.bytes;
-                delete peer.awaitingConsent;
-                peer.confirmed = Date.now();
-            }, local.bytes);
+        hash, maxBytes, read: () => saved(id),
+        current() {
+            current();
+            check(allowed(model), 'vault changed');
         }
     };
 }
 
-/** Rebuild choices from the current encrypted files, never from network-provided labels. */
-export async function reviewPlan(file: FileModel, peer: Peer, local: Snapshot, picks: ('local' | 'remote')[] = []) {
-    check(peer.base && peer.pending && peer.conflictBase === local.base && await hash(peer.base) === local.base &&
-        await hash(peer.pending) === peer.pendingHead, 'missing baseline');
-    const credentials = file.db.credentials;
-    const load = (bytes: ArrayBuffer) => Kdbx.load(bytes.slice(0), credentials);
-    const here = await load(local.bytes);
-    const plan = mergePlan(await load(peer.base), here, await load(peer.pending), picks);
-    check(typeof plan === 'object', 'manual recovery');
+export function readSharedCopy(model: AppModel, file: FileModel, current: () => void) {
+    return readSharedVault(model, file, vaultAccess(model, file.id, current));
+}
+
+type DeviceVaultHost = VaultHost & {
+    reviewFirstSync(): Promise<string>;
+    keepLocal(expected: string): Promise<void>;
+    onVaultSaved(callback: () => void): () => void;
+};
+
+// Only this adapter understands pairings, consent, staged branches and receipts.
+export function vaultHost(model: AppModel, file: FileModel, pair: Peer, current: () => void, resolving = false): DeviceVaultHost {
+    const id = file.id, find = grant(pair, resolving);
+    // A newer pending branch can arrive without changing the saved vault.
+    let observed: Pick<Peer, 'head' | 'pendingHead'> | undefined;
+    function forWrite(record: VaultState) {
+        const peer = find(record);
+        check(observed && observed.head === peer.head && observed.pendingHead === peer.pendingHead, 'stale branch');
+        return peer;
+    }
+    const vault = createVaultSyncHost(model, file, {
+        ...vaultAccess(model, id, current),
+        commit(expected, next, validate) {
+            return update(id, record => {
+                validate();
+                const peer = forWrite(record);
+                if (resolving) peer.resolved = { head: next.head, replaces: peer.pendingHead! };
+                delete peer.pending;
+                delete peer.pendingHead;
+                delete peer.conflictBase;
+            }, expected, next.bytes, validate);
+        }
+    });
+    async function activePeer() {
+        vault.assertCurrent();
+        const peer = find(await state(id));
+        vault.assertCurrent();
+        return peer;
+    }
+    async function read() {
+        await activePeer();
+        const { bytes, head } = await vault.getEncryptedSnapshot();
+        const peer = await activePeer();
+        observed = { head: peer.head, pendingHead: peer.pendingHead };
+        return { bytes, head, base: peer.head || '', pending: peer.pendingHead,
+            replaces: peer.resolved?.head === head ? peer.resolved.replaces : undefined };
+    }
+    function change(head: string, edit: (peer: Peer, record: VaultState, bytes: ArrayBuffer) => void) {
+        return vault.updateMetadata(head, (bytes, validate) => update(id, record => {
+            validate();
+            edit(forWrite(record), record, bytes);
+        }, bytes, undefined, validate));
+    }
+    function stage(local: Snapshot, remote: { bytes: ArrayBuffer; head: string }, sharedBase: boolean) {
+        return change(local.head, (peer, record) => {
+            if (peer.pending && peer.pendingHead !== remote.head) record.previous = peer.pending;
+            peer.pending = remote.bytes;
+            peer.pendingHead = remote.head;
+            peer.conflictBase = sharedBase ? local.base : undefined;
+        });
+    }
+    async function install({ head, base }: Snapshot, bytes: ArrayBuffer): Promise<Snapshot> {
+        const installed = await vault.applySnapshot(head, bytes);
+        if (observed) delete observed.pendingHead;
+        return { ...installed, base };
+    }
+    async function firstSync(expected?: string) {
+        check(resolving, 'stale review');
+        const peer = await activePeer();
+        check(!peer.head && !peer.confirmed && !peer.conflictBase && !peer.base, 'has baseline');
+        const { pending, pendingHead } = peer;
+        observed = { pendingHead };
+        const { head } = await vault.getEncryptedSnapshot();
+        check((expected === undefined || head === expected) && pending && pendingHead && head !== pendingHead, 'stale review');
+        const result = await vault.mergeSnapshots(head, pending);
+        check(result.kind === 'review' && result.head === pendingHead, 'stale review');
+        return { head, incoming: pendingHead, bytes: result.bytes };
+    }
     return {
-        conflicts: plan.conflicts,
-        async apply() {
-            plan.apply();
-            const merged = await here.save();
-            check(plan.verify(await load(merged)), 'merge verification');
-            return merged;
+        read, install, onVaultSaved: vault.onVaultSaved,
+        async stage(local, bytes, sharedBase) {
+            await stage(local, await vault.verifySnapshot(bytes), sharedBase);
+        },
+        async equivalent(local, bytes) {
+            const result = await vault.mergeSnapshots(local.head, bytes);
+            await activePeer();
+            return result.kind === 'equal';
+        },
+        async reviewFirstSync() {
+            const { head } = await firstSync();
+            await activePeer();
+            return head;
+        },
+        async keepLocal(expected) {
+            const { bytes, incoming } = await firstSync(expected);
+            await change(expected, (peer, record) => {
+                check(!peer.head && !peer.confirmed && !peer.conflictBase && !peer.base, 'has baseline');
+                record.previous = bytes;
+                peer.resolved = { head: expected, replaces: incoming };
+                delete peer.pending;
+                delete peer.pendingHead;
+            });
+        },
+        async reconcile(local, bytes, sharedBase) {
+            const peer = await activePeer();
+            const base = sharedBase && peer.base && await hash(peer.base) === local.base ? peer.base : undefined;
+            const result = await vault.mergeSnapshots(local.head, bytes, base);
+            if (result.kind === 'equal') {
+                await activePeer();
+                return local;
+            }
+            if (result.kind === 'merged') return install(local, result.bytes);
+            await stage(local, result, sharedBase);
+            return undefined;
+        },
+        async confirm({ head }) {
+            await change(head, (peer, _record, bytes) => {
+                delete peer.pending;
+                delete peer.pendingHead;
+                delete peer.conflictBase;
+                delete peer.resolved;
+                peer.head = head;
+                peer.base = bytes;
+                delete peer.awaitingConsent;
+                peer.confirmed = Date.now();
+            });
         }
     };
+}
+
+/** Rebuild choices from local storage for the unlocked conflict dialog. */
+export async function reviewPlan(model: AppModel, file: FileModel, peer: Peer, { base, head }: Snapshot,
+    current: () => void, picks: ('local' | 'remote')[] = []) {
+    const incoming = peer.pendingHead;
+    check(peer.base && peer.pending && incoming && peer.conflictBase === base, 'missing baseline');
+    const id = file.id, find = grant(peer, true);
+    return reviewVaultMerge(model, file, vaultAccess(model, id, current), head, picks, async () => {
+        const stored = find(await state(id));
+        check(stored.base && stored.pending && stored.head === base && stored.conflictBase === base, 'stale review');
+        return { base: { bytes: stored.base, head: base }, pending: { bytes: stored.pending, head: incoming } };
+    });
 }

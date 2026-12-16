@@ -1,4 +1,5 @@
 import { test, expect, mock, beforeEach } from 'bun:test';
+import { EventEmitter } from 'node:events';
 import { CryptoEngine, Kdbx, Credentials, ProtectedValue } from 'kdbxweb';
 import { argon2 } from '../../db/test/test-support/argon2';
 import type { AppModel } from '../../vault/src/models/app-model';
@@ -11,9 +12,17 @@ CryptoEngine.setArgon2Impl(argon2);
 const browser = { isSecureContext: true, RTCPeerConnection: class {}, top: {} };
 browser.top = browser;
 Object.assign(globalThis, { window: browser });
-const access = { state: 'open', epoch: 1, isCurrent(epoch: number) { return this.epoch === epoch; } };
+const session = new EventEmitter();
+const access = {
+    state: 'open', epoch: 1,
+    isCurrent(epoch: number) { return this.epoch === epoch; },
+    subscribeInvalidation(listener: () => void) {
+        session.on('invalidate', listener);
+        return () => session.off('invalidate', listener);
+    }
+};
 let draft = '', disk: ArrayBuffer, record: VaultState;
-let beforeCommit: () => void;
+let beforeCommit: () => void, afterCommit: () => void;
 const cache = { enabled: true };
 mock.module('storage', () => ({ Storage: { cache } }));
 mock.module('comp/app/session-access', () => ({ getSessionAccess: () => access }));
@@ -31,11 +40,16 @@ mock.module('../src/extensions/core/device-sync/store', () => ({
         beforeCommit();
         guard?.();
         record = staged;
-        if (next) disk = next;
+        if (next) {
+            record.previous = expected.slice(0);
+            disk = next.slice(0);
+        }
+        afterCommit();
     }
 }));
-const { allowed, canManageDevices, canPairDevice, clean, eligible, vaultHost, reviewPlan } = await import('../src/extensions/core/device-sync/host');
-const { listShared } = await import('../src/extensions/core/device-sync/discovery');
+const { allowed, canManageDevices, canPairDevice, clean, eligible, vaultHost, reviewPlan, readSharedCopy }:
+    typeof import('../src/extensions/core/device-sync/host') = require('../src/extensions/core/device-sync/host');
+const { listShared }: typeof import('../src/extensions/core/device-sync/discovery') = require('../src/extensions/core/device-sync/discovery');
 
 function modelFixture() {
     const file = { id: 'personal', active: true, editSeq: 7, set(update: object) { Object.assign(this, update); },
@@ -70,11 +84,13 @@ async function hostFixture() {
     f.file.db = await Kdbx.load(disk.slice(0), credentials);
     const pair = { key: nonce(), secret: nonce(), name: 'Phone' };
     record = { peers: [pair] };
-    const host = vaultHost(f.model, f.file, pair, () => {});
+    let granted = true;
+    const current = () => { if (!granted) throw Error('revoked'); };
+    const host = vaultHost(f.model, f.file, pair, current);
     const local = await host.read();
     db.getDefaultGroup().entries[0].fields.set('Title', 'Phone edit');
     const remote = await db.save();
-    return { ...f, host, local, remote, credentials, pair };
+    return { ...f, host, local, remote, credentials, pair, current, revoke: () => { granted = false; } };
 }
 beforeEach(() => {
     browser.isSecureContext = cache.enabled = true;
@@ -82,6 +98,7 @@ beforeEach(() => {
     access.epoch = 1;
     access.state = 'open';
     beforeCommit = () => {};
+    afterCommit = () => {};
     draft = '';
 });
 
@@ -292,12 +309,12 @@ test('saving and confirming are separate events and the new encrypted file can b
     expect(record.peers[0].confirmed).toBeGreaterThan(0);
 });
 test('unrelated histories stay encrypted and staged, even if one device claims a baseline', async () => {
-    const { host, file, local, remote } = await hostFixture();
+    const { model, host, file, local, remote, current } = await hostFixture();
     record.peers[0].base = local.bytes;
     local.base = local.head;
     expect(await host.reconcile(local, remote, false)).toBeUndefined();
     expect(await hash(record.peers[0].pending!)).toBe(await hash(remote));
-    await expect(reviewPlan(file, record.peers[0], local)).rejects.toThrow('missing baseline');
+    await expect(reviewPlan(model, file, record.peers[0], local, current)).rejects.toThrow('missing baseline');
     expect(await hash(disk)).toBe(local.head);
     expect(file.reload).not.toHaveBeenCalled();
 });
@@ -309,9 +326,10 @@ test('old first-sync reviews distinguish an equivalent re-save from an independe
 });
 
 test('keeping this device requires a current review and backs up the other encrypted branch', async () => {
-    const { host, file, model, local, remote } = await hostFixture();
+    const { host, file, model, local, remote, current } = await hostFixture();
     await host.stage(local, remote, false);
-    const reviewer = vaultHost(model, file, structuredClone(record.peers[0]), () => {}, true);
+    const reviewer = vaultHost(model, file, structuredClone(record.peers[0]), current, true);
+    expect(await reviewer.reviewFirstSync()).toBe(local.head);
     await expect(reviewer.keepLocal(nonce())).rejects.toThrow();
     await expect(host.keepLocal(local.head)).rejects.toThrow();
     record.peers[0].confirmed = 1;
@@ -324,4 +342,156 @@ test('keeping this device requires a current review and backs up the other encry
     expect(record.peers[0].pending).toBeUndefined();
     expect(await hash(disk)).toBe(local.head);
     await expect(reviewer.keepLocal(local.head)).rejects.toThrow();
+});
+
+test('revoking the grant inside a transaction blocks the file, staged branch and receipt', async () => {
+    const { model, file, pair, remote } = await hostFixture();
+    for (const action of ['install', 'stage', 'confirm'] as const) {
+        let revoked = false;
+        const host = vaultHost(model, file, pair, () => { if (revoked) throw Error('revoked'); });
+        const local = await host.read();
+        beforeCommit = () => { revoked = true; };
+        await expect(host[action](local, remote, false)).rejects.toThrow('revoked');
+        expect(record.peers[0].pending).toBeUndefined();
+        expect(record.peers[0].confirmed).toBeUndefined();
+        expect(await hash(disk)).toBe(local.head);
+        expect(file.reload).not.toHaveBeenCalled();
+    }
+});
+
+test('a stale head or mutated caller buffers cannot replace the pinned revision', async () => {
+    const { host, local, remote } = await hostFixture();
+    const forged = { ...local, head: nonce() };
+    await expect(host.install(forged, remote)).rejects.toThrow('stale revision');
+    await expect(host.confirm(forged)).rejects.toThrow('stale revision');
+    const head = await hash(remote);
+    const installing = host.install(local, remote);
+    new Uint8Array(local.bytes).fill(0);
+    new Uint8Array(remote).fill(0);
+    const result = await installing;
+    expect(await hash(record.previous!)).toBe(local.head);
+    expect(await hash(disk)).toBe(head);
+    await expect(host.confirm(local)).rejects.toThrow('stale revision');
+    new Uint8Array(result.bytes).fill(0);
+    await host.confirm(result);
+    expect(await hash(record.peers[0].base!)).toBe(head);
+});
+
+test('failed readback or a session change after storage commit never publishes to the editor', async () => {
+    for (const failure of ['readback', 'vault changed']) {
+        const { file, host, local, remote } = await hostFixture();
+        const original = file.db;
+        afterCommit = () => {
+            if (failure === 'readback') disk = local.bytes;
+            else access.epoch++;
+        };
+        await expect(host.install(local, remote)).rejects.toThrow(failure);
+        expect(file.db === original).toBe(true);
+        expect(file.reload).not.toHaveBeenCalled();
+        expect(record.peers[0].confirmed).toBeUndefined();
+        expect(await hash(record.previous!)).toBe(local.head);
+    }
+});
+
+async function fork(conflict: boolean) {
+    const { file, model, pair, local: base, remote, credentials, current } = await hostFixture();
+    record.peers[0].base = base.bytes;
+    record.peers[0].head = base.head;
+    const entry = file.db.getDefaultGroup().entries[0];
+    entry.fields.set(conflict ? 'Title' : 'Notes', 'Local edit');
+    disk = await file.db.save();
+    const host = vaultHost(model, file, pair, current);
+    const local = await host.read();
+    return { file, model, host, local, remote, credentials };
+}
+
+test('automatic merge returns only a verified encrypted snapshot and preserves both edits', async () => {
+    const { host, local, remote, credentials } = await fork(false);
+    const result = await host.reconcile(local, remote, true);
+    expect(Object.keys(result!).sort()).toEqual(['base', 'bytes', 'head']);
+    expect(result!.head).toBe(await hash(disk));
+    const reopened = await Kdbx.load(disk.slice(0), credentials);
+    const fields = reopened.getDefaultGroup().entries[0].fields;
+    expect(fields.get('Title')).toBe('Phone edit');
+    expect(fields.get('Notes')).toBe('Local edit');
+});
+
+test('only the current local review can resolve a staged field conflict', async () => {
+    const { file, model, host, local, remote } = await fork(true);
+    expect(await host.reconcile(local, remote, true)).toBeUndefined();
+    const peer = structuredClone(record.peers[0]);
+    let enabled = true;
+    const guard = () => { if (!enabled) throw Error('disabled'); };
+    const preview = await reviewPlan(model, file, peer, local, guard);
+    expect(preview.conflicts.map(field => field.field)).toEqual(['Title']);
+    enabled = false;
+    expect(() => preview.conflicts).toThrow('disabled');
+    enabled = true;
+    const stale = await reviewPlan(model, file, peer, local, guard, ['local']);
+    access.epoch++;
+    await expect(stale.apply()).rejects.toThrow('vault changed');
+    const revoked = await reviewPlan(model, file, peer, local, guard, ['remote']);
+    record.peers[0].removed = true;
+    await expect(revoked.apply()).rejects.toThrow('pair changed');
+    delete record.peers[0].removed;
+    const reviewer = vaultHost(model, file, peer, guard, true);
+    const current = await reviewer.read();
+    const plan = await reviewPlan(model, file, peer, current, guard, ['remote']);
+    const merged = await plan.apply();
+    expect(await hash(disk)).toBe(local.head);
+    await reviewer.install(current, merged);
+    expect(record.peers[0].resolved?.replaces).toBe(await hash(remote));
+    expect(file.db.getDefaultGroup().entries[0].fields.get('Title')).toBe('Phone edit');
+});
+
+test('a reused file ID cannot disclose the encrypted bytes of another root', async () => {
+    const { file, model, pair, credentials, current } = await hostFixture();
+    const copy = await readSharedCopy(model, file, current);
+    expect(copy.bytes).toEqual(disk);
+    disk = await Kdbx.create(credentials, 'Other').save();
+    await expect(readSharedCopy(model, file, current)).rejects.toThrow('vault mismatch');
+    await expect(vaultHost(model, file, pair, current).read()).rejects.toThrow('vault mismatch');
+});
+
+test('a new pending branch survives a stale receipt or install even when disk is unchanged', async () => {
+    const { host, local, remote } = await hostFixture();
+    record.peers[0].pending = remote;
+    record.peers[0].pendingHead = await hash(remote);
+    await expect(host.confirm(local)).rejects.toThrow('stale branch');
+    await expect(host.install(local, remote)).rejects.toThrow('stale branch');
+    expect(record.peers[0].pendingHead).toBe(await hash(remote));
+    expect(await hash(disk)).toBe(local.head);
+});
+
+test('save notifications carry no model and end on unsubscribe, lock or revocation', async () => {
+    const { file, host, revoke } = await hostFixture();
+    const events = new EventEmitter();
+    file.on = events.on.bind(events);
+    file.off = events.off.bind(events);
+    const saved = mock(() => {});
+    const finish = () => events.emit('change:syncing', file, false);
+    const off = host.onVaultSaved(saved);
+    finish();
+    file.syncError = 'failed';
+    await Promise.resolve();
+    expect(saved).not.toHaveBeenCalled();
+    file.syncError = null;
+    file.editSeq++;
+    finish();
+    await Promise.resolve();
+    expect(saved.mock.calls).toEqual([[]]);
+    finish();
+    off();
+    await Promise.resolve();
+    host.onVaultSaved(saved);
+    finish();
+    session.emit('invalidate');
+    await Promise.resolve();
+    host.onVaultSaved(saved);
+    finish();
+    revoke();
+    await Promise.resolve();
+    expect(saved).toHaveBeenCalledTimes(1);
+    expect(events.listenerCount('change:syncing')).toBe(0);
+    expect(session.listenerCount('invalidate')).toBe(0);
 });

@@ -1,3 +1,4 @@
+import { vaultRoot } from '../../../vault-sync-host';
 import { useEffect, useState } from 'preact/hooks';
 import { getSessionAccess } from 'comp/app/session-access';
 import { storageKey } from 'comp/settings/storage-namespace';
@@ -7,28 +8,32 @@ import { check, hash } from '@keewebx/crypto';
 import { Permissions } from '@keewebx/sync/permissions';
 import { Network, PairTransport, validateNetwork } from '@keewebx/p2p/transport';
 import { offerId, ownerTag, type ShareSource } from '@keewebx/sync/catalog';
-import { exchange } from '@keewebx/sync/exchange';
+import { replicate, retryDelay, type Replication } from '@keewebx/sync/replication';
 import { pair, type PairFailure, route } from '@keewebx/p2p/pairing';
-import { connect, Session } from '@keewebx/p2p/session';
 import { allowed, canManageDevices, canPairDevice, clean, eligible, ownsVault, vaultHost, reviewPlan } from './host';
 import { addDevice, Device, devices, removeDevice, deviceIdentity, Peer, grantSecret, state, stopGrant, update } from './store';
 import type { ConnectionState } from './progress';
 import { readPreferences } from './services';
 import { RemovalDelivery, type GrantCheck, type Disconnected } from './removals';
 import { scope, enablePeer, seedBase, sourceDevice, syncGrant } from './enrollment';
-import { trystero } from './trystero';
+
+// Loading the app offline or viewing a paused vault must not initialize WebRTC.
+declare function require(module: '@keewebx/p2p/browser'): typeof import('@keewebx/p2p/browser');
+const browserTransport: PairTransport = {
+    open: (...args) => require('@keewebx/p2p/browser').trystero.open(...args)
+};
 
 const preference = storageKey('deviceSync.v1');
 interface Link {
     file: FileModel;
     peer: Peer;
     status: ConnectionState;
-    session?: Session;
+    session?: Replication;
+    failures?: number;
     retry?: number;
     timer?: number;
     stamp?: number;
     checkAfter?: number;
-    changed?(): void;
 }
 const preferences = () => readPreferences(() => localStorage.getItem(preference));
 
@@ -38,6 +43,8 @@ class Runtime {
     private permissions = new Permissions();
     private links = new Map<string, Link>();
     private generation = 0;
+    private catalogEpoch = 0;
+    private mutations = new WeakSet<FileModel>();
     private receiptVersions = new WeakMap<FileModel, number>();
     private disconnects = new Set<Disconnected>();
     onDisconnect(listener: Disconnected) {
@@ -46,7 +53,7 @@ class Runtime {
     }
     private listeners = new Set<() => void>();
     private stopped = false;
-    private loading = new Set<FileModel>();
+    private loading = new Map<FileModel, symbol>();
     private loaded = new Set<FileModel>();
     private index(file: FileModel, key: string) { return file.id + '/' + key; }
     private notify() { this.listeners.forEach(listener => listener()); }
@@ -56,33 +63,77 @@ class Runtime {
         return () => { this.listeners.delete(fn); };
     }
     subscribeSelection(read: () => void) {
-        let version = this.generation;
+        let version = this.catalogEpoch;
         return this.subscribe(() => {
-            if (version === this.generation) return;
-            version = this.generation;
+            if (version === this.catalogEpoch) return;
+            version = this.catalogEpoch;
             read();
         });
     }
-    status(file: FileModel, peer: Pick<Peer, 'key'>) { return this.links.get(this.index(file, peer.key))?.status; }
+    status(file: FileModel, peer: Pick<Peer, 'key'>) {
+        const link = this.links.get(this.index(file, peer.key));
+        // A peer locking its vault is normal. Show a manual retry only once
+        // the automatic retry cycle has finished.
+        return link?.retry ? 'waiting' : link?.status;
+    }
+    retryFailed(file: FileModel, peer: Pick<Peer, 'key'>) {
+        const link = this.links.get(this.index(file, peer.key));
+        if (!link || link.status !== 'failed' || !this.active(file)) return;
+        link.failures = 0;
+        link.retry = Date.now();
+        this.tick();
+        this.notify();
+    }
     receiptVersion(file: FileModel) {
         return this.generation + '/' + (this.receiptVersions.get(file) ?? 0);
     }
     configure(enabled: boolean, network: Network) {
         check(!enabled || allowed(this.model), 'disabled by policy');
         const next = { enabled, network: validateNetwork(network) };
-        this.reset();
-        this.config = { ...next, enabled: false };
-        localStorage.setItem(preference, JSON.stringify(next));
-        this.config = next;
-        this.tick();
-        this.notify();
+        try {
+            localStorage.setItem(preference, JSON.stringify(next));
+            this.config = next;
+        } catch (error) {
+            this.config = { ...next, enabled: false };
+            throw error;
+        } finally {
+            this.refresh();
+        }
     }
     active(file: FileModel) {
         return !this.stopped && this.config.enabled && !document.hidden && navigator.onLine !== false &&
             eligible(this.model, file);
     }
+    // A grant belongs to one vault. Changing that vault's storage must not
+    // tear down authenticated sessions or clear receipts for its siblings.
+    private detachVault(file: FileModel) {
+        this.catalogEpoch++;
+        this.loading.delete(file);
+        this.loaded.delete(file);
+        this.receiptVersions.set(file, (this.receiptVersions.get(file) ?? 0) + 1);
+        for (const [key, link] of this.links) {
+            if (link.file !== file) continue;
+            this.links.delete(key);
+            this.permissions.revoke(file.id, link.peer.key);
+            clearTimeout(link.timer);
+            void link.session?.close();
+        }
+    }
+    private async changeGrants(file: FileModel, change: () => Promise<void>) {
+        check(!this.mutations.has(file), 'grant change in progress');
+        this.mutations.add(file);
+        this.detachVault(file);
+        try { await change(); }
+        finally {
+            this.mutations.delete(file);
+            this.catalogEpoch++;
+            this.tick();
+            this.notify();
+        }
+    }
     private reset(resetNotices = true) {
         this.generation++;
+        this.catalogEpoch++;
         this.permissions.suspend();
         if (resetNotices) this.removals.reset();
         for (const link of this.links.values()) {
@@ -102,17 +153,17 @@ class Runtime {
         this.reset();
         try { await removeDevice(device); } finally { this.refresh(); }
     }
-    catalogVersion() { return this.generation; }
+    catalogVersion() { return this.catalogEpoch; }
     async allowCopy(file: FileModel, device: Device, enabled: boolean) {
         const version = this.catalogVersion();
-        const root = file.db.getDefaultGroup().uuid.id;
+        const root = vaultRoot(file);
         const id = await offerId(device, root);
         const grant = await syncGrant(file, device);
         const installed = await devices();
         let selected: Peer | undefined;
         await update(file.id, (record, store) => {
             check(version === this.catalogVersion() && eligible(this.model, file) &&
-                file.db.getDefaultGroup().uuid.id === root &&
+                vaultRoot(file) === root &&
                 installed.some(d => d.key === device.key && d.secret === device.secret), 'stale device');
             const grants = (record.copyGrants || []).filter(g => g.key !== device.key);
             if (enabled) {
@@ -126,7 +177,9 @@ class Runtime {
             record.copyGrants = grants;
         });
         if (!enabled) {
-            this.refresh();
+            this.detachVault(file);
+            this.tick();
+            this.notify();
             return;
         }
         // Do not restart a catalog ICE negotiation to open the separate sync channel.
@@ -138,14 +191,14 @@ class Runtime {
     // Never re-enable a paused/removed grant merely by reopening a stored copy.
     async acceptCopy(file: FileModel, source: ShareSource, bytes: ArrayBuffer) {
         const access = getSessionAccess(this.model), epoch = access.epoch;
-        const root = file.db.getDefaultGroup().uuid.id;
+        const root = vaultRoot(file);
         const device = await sourceDevice(source, root, await devices());
         const grant = await syncGrant(file, device);
         const head = await hash(bytes);
         const current = () => {
             const info = this.model.fileInfos.get(file.id);
             check(access.isCurrent(epoch) && this.config.enabled && eligible(this.model, file) &&
-                file.db.getDefaultGroup().uuid.id === root && info?.shareSource?.id === source.id &&
+                vaultRoot(file) === root && info?.shareSource?.id === source.id &&
                 info.shareSource.owner === source.owner, 'stale import');
         };
         const installed = await devices();
@@ -155,22 +208,23 @@ class Runtime {
             check(!record.peers.length && !record.copyGrants?.length, 'existing selection');
             seedBase(enablePeer(record, store, grant), bytes, head);
         }, bytes, undefined, current);
-        this.refresh();
+        this.detachVault(file);
+        this.tick();
+        this.notify();
     }
     async pauseVault(file: FileModel) {
         const access = getSessionAccess(this.model), epoch = access.epoch;
         const current = () => access.state === 'open' && access.isCurrent(epoch) &&
             this.model.files.get(file.id) === file && file.active;
         check(current(), 'inactive');
-        this.reset();
-        try {
+        await this.changeGrants(file, async () => {
             const vault = await scope(file);
             await update(file.id, (record, store) => {
                 check(current(), 'inactive');
                 for (const peer of record.peers) stopGrant(store, peer, vault);
                 delete record.copyGrants;
             });
-        } finally { this.refresh(); }
+        });
     }
     async pause(file: FileModel, peer: Peer) {
         const device = (await devices()).find(d => d.key === peer.key);
@@ -178,27 +232,27 @@ class Runtime {
         await this.share(file, device, false);
     }
     async share(file: FileModel, device: Device, enabled: boolean) {
-        this.reset();
-        const generation = this.generation;
-        const grant = await syncGrant(file, device);
-        const source = this.model.fileInfos.get(file.id)?.shareSource;
-        if (enabled && source) check(source.owner === await ownerTag(device, source.id), 'not the source device');
-        const installed = await devices();
-        await update(file.id, (record, store) => {
-            check(generation === this.generation && eligible(this.model, file) &&
-                installed.some(d => d.key === device.key && d.secret === device.secret), 'stale device');
-            const existing = record.peers.find(p => p.key === device.key);
-            if (enabled) {
-                check(this.model.fileInfos.get(file.id)?.shareSource === source, 'vault changed');
-                check(this.active(file) && clean(this.model, file), 'stale grant');
-                enablePeer(record, store, grant);
-            } else if (existing) {
-                check(existing.secret === grant.secret, 'invalid device');
-                stopGrant(store, existing, grant.scope);
-                record.copyGrants = record.copyGrants?.filter(g => g.key !== device.key || !g.sync);
-            }
+        await this.changeGrants(file, async () => {
+            const generation = this.generation;
+            const grant = await syncGrant(file, device);
+            const source = this.model.fileInfos.get(file.id)?.shareSource;
+            if (enabled && source) check(source.owner === await ownerTag(device, source.id), 'not the source device');
+            const installed = await devices();
+            await update(file.id, (record, store) => {
+                check(generation === this.generation && eligible(this.model, file) &&
+                    installed.some(d => d.key === device.key && d.secret === device.secret), 'stale device');
+                const existing = record.peers.find(p => p.key === device.key);
+                if (enabled) {
+                    check(this.model.fileInfos.get(file.id)?.shareSource === source, 'vault changed');
+                    check(this.active(file) && clean(this.model, file), 'stale grant');
+                    enablePeer(record, store, grant);
+                } else if (existing) {
+                    check(existing.secret === grant.secret, 'invalid device');
+                    stopGrant(store, existing, grant.scope);
+                    record.copyGrants = record.copyGrants?.filter(g => g.key !== device.key || !g.sync);
+                }
+            });
         });
-        this.refresh();
     }
     async keepLocal(file: FileModel, peer: Peer, expected: string) {
         this.reset();
@@ -216,7 +270,7 @@ class Runtime {
         try {
             const local = await host.read();
             check(local.head === expected && local.pending === peer.pendingHead, 'changed');
-            const plan = await reviewPlan(file, peer, local, picks);
+            const plan = await reviewPlan(this.model, file, peer, local, current, picks);
             current();
             const merged = await plan.apply();
             current();
@@ -252,7 +306,7 @@ class Runtime {
     }
     private connectPeer(file: FileModel, peer: Peer) {
         const key = this.index(file, peer.key);
-        if (peer.paused || this.links.has(key)) return;
+        if (this.mutations.has(file) || peer.paused || peer.removed || this.links.has(key)) return;
         const link: Link = { file, peer, status: 'waiting' };
         this.links.set(key, link);
         void this.start(link);
@@ -265,10 +319,12 @@ class Runtime {
         const guard = this.permissions.grant(file.id, peer.key, ['announce', 'send', 'receive', 'apply']);
         const verify = () => { check(current(), 'inactive'); guard('announce'); };
         const fail = () => {
-            if (!current() || link.retry) return;
+            if (!current() || link.status === 'failed') return;
             this.permissions.revoke(file.id, peer.key);
             clearTimeout(link.timer);
-            link.retry = Date.now() + 3000 + Math.random() * 2000;
+            link.failures = (link.failures ?? 0) + 1;
+            const delay = retryDelay(link.failures);
+            link.retry = delay === undefined ? undefined : Date.now() + delay;
             link.status = 'failed';
             void link.session?.close();
             this.notify();
@@ -281,6 +337,10 @@ class Runtime {
         try {
             const me = await deviceIdentity();
             const vault = await scope(file);
+            // Do not reconnect using a grant cached before going offline.
+            const record = await state(file.id);
+            const fresh = record.peers.find(p => p.key === peer.key && p.secret === peer.secret);
+            check(fresh && !fresh.paused && !fresh.removed && (!fresh.scope || fresh.scope === vault), 'stale grant');
             const device = (await devices()).find(d => d.key === peer.key);
             check(device && await grantSecret(vault, device.secret) === peer.secret, 'grant');
             // Older grants predate removal notices. Bind the scope while this
@@ -297,51 +357,27 @@ class Runtime {
             if (peer.confirmed && !peer.awaitingConsent) link.checkAfter = Date.now() + 10000;
             const config = await route(peer.secret, this.config.network, 'sync');
             verify();
-            const first = me.publicKey < peer.key;
-            let round: ReturnType<typeof exchange> | undefined;
-            const begin = async () => {
-                verify();
-                if (round || link.status === 'review') return;
-                link.status = 'syncing';
-                watch();
-                this.notify();
-                round = exchange(first, vaultHost(this.model, file, peer, verify), guard, link.session!.send, status => {
+            link.session = replicate({
+                transport: this.transport, route: config, identity: me, vault, peer: peer.key,
+                guard: action => { verify(); guard(action); },
+                host: () => vaultHost(this.model, file, peer, verify),
+                progress: status => {
                     verify();
-                    clearTimeout(link.timer);
-                    this.receiptVersions.set(file, (this.receiptVersions.get(file) ?? 0) + 1);
-                    if (status === 'confirmed') {
-                        peer.confirmed = Date.now();
-                        delete peer.awaitingConsent;
-                    }
                     link.status = status;
-                    link.stamp = file.editSeq;
-                    round = undefined;
-                    this.notify();
-                });
-                await round.start();
-            };
-            link.session = connect(this.transport, config, me, vault, peer.key, {
-                check: verify, closed: fail,
-                ready: async () => {
-                    link.changed = () => {
-                        if (round || link.status !== 'confirmed') return;
-                        link.stamp = file.editSeq;
-                        if (first) void begin().catch(fail);
-                        else {
-                            link.status = 'syncing';
-                            this.notify();
-                            watch();
-                            void link.session!.send(['changed']).catch(fail);
+                    if (status === 'syncing') watch();
+                    else {
+                        clearTimeout(link.timer);
+                        this.receiptVersions.set(file, (this.receiptVersions.get(file) ?? 0) + 1);
+                        if (status === 'confirmed') {
+                            link.failures = 0;
+                            peer.confirmed = Date.now();
+                            delete peer.awaitingConsent;
                         }
-                    };
-                    await begin();
+                        link.stamp = file.editSeq;
+                    }
+                    this.notify();
                 },
-                async message(fields, bytes) {
-                    if (first && fields.length === 1 && fields[0] === 'changed' && !bytes) return begin();
-                    if (!round && !first) await begin();
-                    check(round, 'unexpected frame');
-                    await round.receive(fields, bytes);
-                }
+                disconnected: fail
             });
         } catch { fail(); }
     }
@@ -357,53 +393,68 @@ class Runtime {
     }
     private tick = () => {
         if (!this.config.enabled || this.stopped) return;
-        if ([...this.loaded, ...this.loading].some(file => !this.active(file))) this.reset();
+        for (const file of new Set([...this.loaded, ...this.loading.keys()])) {
+            if (!this.active(file)) this.detachVault(file);
+        }
         const deliver = () => !document.hidden && navigator.onLine !== false && canPairDevice(this.model);
         if (deliver()) this.removals.tick(this.transport, this.config.network, deliver, () => canManageDevices(this.model), this.pendingCheck(), (device, id) => {
             // Stop data channels immediately, keeping the signed receipt channel
             // open until the sender acknowledges durable delivery by leaving.
-            this.reset(false);
+            if (id) {
+                const file = this.model.files.get(id);
+                if (file) this.detachVault(file);
+            } else this.reset(false);
             this.disconnects.forEach(listener => listener(device, id));
             this.tick();
             this.notify();
         });
         for (const file of this.model.files) {
-            if (!this.active(file) || !clean(this.model, file)) continue;
+            if (this.mutations.has(file) || !this.active(file) || !clean(this.model, file)) continue;
             if (this.loaded.has(file)) {
                 for (const [key, link] of this.links) {
                     if (link.file !== file || link.status === 'review') continue;
                     if (link.retry && Date.now() >= link.retry) {
-                        const replacement: Link = { file, peer: link.peer, status: 'waiting' };
+                        const replacement: Link = { file, peer: link.peer, status: 'waiting', failures: link.failures };
                         this.links.set(key, replacement);
                         void this.start(replacement);
-                    } else if (!link.retry && link.stamp !== file.editSeq) link.changed?.();
+                    } else if (link.status === 'confirmed' && link.stamp !== file.editSeq) {
+                        link.session?.changed();
+                    }
                 }
                 continue;
             }
             if (this.loading.has(file)) continue;
-            this.loading.add(file);
-            const generation = this.generation;
+            const attempt = Symbol();
+            this.loading.set(file, attempt);
             void state(file.id).then(record => {
-                if (generation !== this.generation || !this.active(file)) return;
+                if (this.loading.get(file) !== attempt || !this.active(file)) return;
                 this.loaded.add(file);
                 for (const peer of record.peers) this.connectPeer(file, peer);
                 this.notify();
-            }).catch(() => this.notify()).finally(() => { if (generation === this.generation) this.loading.delete(file); });
+            }).catch(() => this.notify()).finally(() => { if (this.loading.get(file) === attempt) this.loading.delete(file); });
         }
     };
     attach() {
         this.stopped = false;
         const suspend = () => { this.reset(); this.notify(); };
         const resume = () => { if (document.hidden) suspend(); else this.tick(); };
-        const changes = (event: StorageEvent) => {
-            if (event.key === preference || !event.key) { this.config = preferences(); this.refresh(); }
+        const network = (navigator as Navigator & { connection?: EventTarget }).connection;
+        const changed = () => {
+            if (document.hidden || navigator.onLine === false) return;
+            // A network switch can leave failed channels dormant without firing online.
+            for (const link of this.links.values()) {
+                if (link.status !== 'failed') continue;
+                link.failures = 0;
+                link.retry = Date.now();
+            }
+            this.tick();
         };
+        network?.addEventListener('change', changed);
         const unsubscribe = getSessionAccess(this.model).subscribeInvalidation(suspend);
         window.addEventListener('pagehide', suspend);
         window.addEventListener('pageshow', resume);
         window.addEventListener('offline', suspend);
         window.addEventListener('online', resume);
-        window.addEventListener('storage', changes);
         document.addEventListener('visibilitychange', resume);
         const timer = setInterval(this.tick, 2000);
         this.tick();
@@ -411,19 +462,19 @@ class Runtime {
             this.stopped = true;
             this.reset();
             clearInterval(timer);
+            network?.removeEventListener('change', changed);
             unsubscribe();
             window.removeEventListener('pagehide', suspend);
             window.removeEventListener('pageshow', resume);
             window.removeEventListener('offline', suspend);
             window.removeEventListener('online', resume);
-            window.removeEventListener('storage', changes);
             document.removeEventListener('visibilitychange', resume);
         };
     }
 }
 const installations = new WeakMap<AppModel, Runtime>();
 export function runtime(model: AppModel) {
-    if (!installations.has(model)) installations.set(model, new Runtime(model, trystero));
+    if (!installations.has(model)) installations.set(model, new Runtime(model, browserTransport));
     return installations.get(model)!;
 }
 export function useDeviceSyncEnabled(model: AppModel) {
@@ -433,5 +484,18 @@ export function useDeviceSyncEnabled(model: AppModel) {
     return sync.config.enabled;
 }
 export function useDeviceSync(model: AppModel) {
-    useEffect(() => runtime(model).attach(), [model]);
+    const sync = runtime(model);
+    const enabled = useDeviceSyncEnabled(model);
+    useEffect(() => {
+        const changes = (event: StorageEvent) => {
+            if (event.key === preference || !event.key) {
+                sync.config = preferences();
+                sync.refresh();
+            }
+        };
+        window.addEventListener('storage', changes);
+        return () => window.removeEventListener('storage', changes);
+    }, [sync]);
+    useEffect(() => enabled ? sync.attach() : undefined, [sync, enabled]);
+    return enabled;
 }

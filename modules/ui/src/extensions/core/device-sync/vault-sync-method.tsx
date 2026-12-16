@@ -2,7 +2,8 @@ import { useEffect, useState } from 'preact/hooks';
 import type { AppModel } from 'models/app-model';
 import type { FileModel } from 'models/file-model';
 import { runtime } from './runtime';
-import { hasSyncRecord, state } from './store';
+import { state } from './store';
+import { hasSyncRecord } from '../../sync-history';
 import { t } from '../../../i18n';
 import { vaultDisplayName } from '../../../vault-location';
 

@@ -1,9 +1,10 @@
-import { createContext } from 'preact';
+import { vaultRoot } from '../../../vault-sync-host';
+import type { ReceivedVault } from '../../sync-contribution';
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { Icon } from 'ui-kit/mark';
 import type { AppModel } from 'models/app-model';
 import type { FileModel } from 'models/file-model';
-import { offerId, ownerTag, validName, type ShareSource, type CatalogState } from '@keewebx/sync/catalog';
+import { offerId, ownerTag, validName, type CatalogState } from '@keewebx/sync/catalog';
 import { getSessionAccess } from 'comp/app/session-access';
 import { t } from '../../../i18n';
 import { vaultDisplayName } from '../../../vault-location';
@@ -15,9 +16,6 @@ import { deviceName, shareMode, type ShareMode } from './vault-status';
 
 type Channel = Awaited<ReturnType<typeof openCatalog>>;
 type View = CatalogState & { matches: Map<string, FileModel | null>; channel: Channel };
-export interface ReceivedVault { source: ShareSource; name: string; bytes: ArrayBuffer }
-
-export const ReceiveVault = createContext<((copy: ReceivedVault) => void) | undefined>(undefined);
 
 export function SharedVaults({ model, device, initialOpen, receive }: {
     model: AppModel; device: Device; initialOpen: boolean; receive(copy: ReceivedVault): void;
@@ -32,12 +30,12 @@ export function SharedVaults({ model, device, initialOpen, receive }: {
     const [revision, refresh] = useState(0);
     const opened = model.files.filter(file => eligible(model, file));
     const owned = opened.filter(file => ownsVault(model, file));
-    const roots = opened.map(f => f.db.getDefaultGroup().uuid.id);
+    const roots = opened.map(f => vaultRoot(f));
     const ambiguous = (file: FileModel) => {
-        const root = file.db.getDefaultGroup().uuid.id;
+        const root = vaultRoot(file);
         return roots.indexOf(root) !== roots.lastIndexOf(root);
     };
-    const fileKey = JSON.stringify(opened.map(f => [f.id, f.name, f.db.getDefaultGroup().uuid.id, ownsVault(model, f), clean(model, f)]));
+    const fileKey = JSON.stringify(opened.map(f => [f.id, f.name, vaultRoot(f), ownsVault(model, f), clean(model, f)]));
     const name = deviceName(device);
     const config = sync.config;
     const version = sync.catalogVersion();
@@ -69,7 +67,7 @@ export function SharedVaults({ model, device, initialOpen, receive }: {
         async function start() {
             const selected = new Map<string, ShareMode>();
             for (const file of owned) {
-                const id = await offerId(device, file.db.getDefaultGroup().uuid.id);
+                const id = await offerId(device, vaultRoot(file));
                 const mode = shareMode(await state(file.id), device.key, id);
                 if (mode) selected.set(file.id, mode);
             }

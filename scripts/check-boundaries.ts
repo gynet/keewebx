@@ -67,6 +67,10 @@ function importsConnectImplementation(file: string, targetFile: string): boolean
     );
 }
 
+const syncDirectory = path.join(root, 'modules/ui/src/extensions/core/device-sync') + path.sep;
+const browserTransport = path.join(root, 'modules/p2p/src/browser') + path.sep;
+const syncRegistration = path.join(root, 'modules/ui/src/extensions/vault-sync.ts');
+
 let errors = 0;
 let checked = 0;
 for (const name of packages) {
@@ -112,6 +116,14 @@ function checkSource(name: Package, directory: string) {
                 else if (target && !allowed[name].includes(target)) error = `${name} must not import ${target}`;
                 else if (targetFile && importsConnectImplementation(file, targetFile)) {
                     error = 'Import Connect through its public index.ts';
+                } else if (targetFile?.startsWith(browserTransport) && !file.startsWith(browserTransport) &&
+                    !file.startsWith(syncDirectory)) {
+                    error = 'Only browser adapters may use the WebRTC implementation';
+                } else if (targetFile?.startsWith(syncDirectory) && !file.startsWith(syncDirectory) &&
+                    !(file === syncRegistration && targetFile === path.join(syncDirectory, 'index.ts'))) {
+                    error = 'Access Device Sync through its registered contribution';
+                } else if (name === 'ui' && (target === 'sync' || target === 'p2p') && !file.startsWith(syncDirectory)) {
+                    error = 'Use the registered sync interface outside Device Sync';
                 }
                 if (error) {
                     const line = ast.getLineAndCharacterOfPosition(node.getStart(ast)).line + 1;

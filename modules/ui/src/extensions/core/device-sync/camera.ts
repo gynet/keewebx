@@ -1,4 +1,4 @@
-import jsQR from 'jsqr';
+import { decodeInvitation } from '@keewebx/p2p/qr';
 
 // The video is visible only during an explicit scan. Sample the same center
 // square the user sees with object-fit: cover, without recording any frames.
@@ -41,8 +41,8 @@ export async function readCamera(video: HTMLVideoElement, signal: AbortSignal): 
                     try {
                         ctx!.drawImage(video, (w - side) / 2, (h - side) / 2, side, side, 0, 0, size, size);
                         const pixels = ctx!.getImageData(0, 0, size, size);
-                        const result = jsQR(pixels.data, size, size, { inversionAttempts: 'dontInvert' });
-                        if (result) return finish(result.data);
+                        const result = decodeInvitation(pixels, true);
+                        if (result) return finish(result);
                     } catch { return interrupted(); }
                 }
                 timer = window.setTimeout(sample, 180);

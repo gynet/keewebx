@@ -1,41 +1,33 @@
 import { vaultDisplayName } from '../../../vault-location';
 import { download } from './download';
 import { useContext, useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import qr from 'qrcode-generator';
+import { invitationImage } from '@keewebx/p2p/qr';
 import { type PairFailure, parseInvitation } from '@keewebx/p2p/pairing';
 import { invitationFileAccept } from '../../../database-file-accept';
 import { readCamera } from './camera';
+import { NetworkDiagnostics } from './network-diagnostics';
 import { readInvitation } from './invitation';
 import { useLinkedFileName } from '../../../database-details';
 import { linkedFilePermission, linkedFileStorage } from 'storage/linked-local-file';
 import { getSessionAccess } from 'comp/app/session-access';
 import type { AppModel } from 'models/app-model';
 import type { FileModel } from 'models/file-model';
-import type { CoreExtension } from 'vault/extensions/core/registry';
+import { ReceiveVault } from '../../sync-contribution';
 import { t } from '../../../i18n';
 import { allowed, canManageDevices, canPairDevice, clean, eligible } from './host';
 import { runtime } from './runtime';
 import { defaultNetwork, parseServices, serviceFields } from './services';
 import { devices, Device, state } from './store';
 import { Icon } from 'ui-kit/mark';
-import { ReceiveVault, SharedVaults } from './shared-vaults';
+import { SharedVaults } from './shared-vaults';
 import { deviceName, DeviceReceipt, useVaultReport } from './vault-status';
 import './settings.css';
 
-export const deviceSyncExtension = {
-    id: 'core.device-sync', name: 'Device Sync', kind: 'sync'
-} as const satisfies CoreExtension<'sync'>;
-
-function invitationImage(invite: string) {
-    if (!invite) return '';
-    const image = qr(0, 'M');
-    image.addData(invite);
-    image.make();
-    return image.createDataURL(7);
-}
 function pairingError(reason?: PairFailure) {
     if (reason === 'expired') return t('This invitation is outside its 10-minute window. Check both device clocks and create a new code.');
     if (reason === 'relay') return t('Could not reach any discovery relay. Check your connection and the relay addresses on both devices, then create a new invitation.');
+    if (reason === 'handshake') return t('The secure handshake failed. Create a new invitation and compare the codes again.');
+    if (reason === 'interrupted') return t('Pairing was interrupted. Keep both pages visible and try again.');
     if (reason === 'peer') return t('The devices found each other but could not connect directly. Try the same Wi-Fi network or check the STUN settings, then create a new invitation.');
     if (reason === 'timeout') return t('Pairing timed out. Keep both pages visible, check that both devices use a common relay and try a new invitation.');
     return t('Pairing failed. Check your connection settings and try a new invitation.');
@@ -215,7 +207,7 @@ function SyncVault({ model, file, list }: Props & { list: Device[] }) {
             const checked = !!peer && !peer.paused;
             if (report.received && sharing.source !== device.key && !checked) return null;
             const linked = checked && sharing.linked.has(device.key);
-            const Row = linked ? 'div' : 'label';
+            const Row = linked || (peer && sync.status(file, peer) === 'failed') ? 'div' : 'label';
             return <Row class="cardlist__row" key={device.key}>
                 <span>{deviceName(device)}
                     {peer && <DeviceReceipt model={model} file={file} peer={peer}
@@ -351,6 +343,7 @@ export function DeviceSyncSettings({ model, onManageLocalFile }: { model: AppMod
                 }}>{t('Restore defaults')}</button>
             </div>
         </details>
+        <NetworkDiagnostics />
         {draft && enabled && <small role="status">{t('Save your changes to use these settings for sync.')}</small>}
         {error && <p role="alert">{t('Check the server addresses and browser storage.')}</p>}
     </div>;

@@ -1,9 +1,10 @@
+import { vaultRoot } from '../../../vault-sync-host';
 import { offerId, ownerTag, type ShareSource } from '@keewebx/sync/catalog';
 import { check, encode, hash } from '@keewebx/crypto';
 import type { FileModel } from 'models/file-model';
 import { grantSecret, removalId, type Device, type Peer, type VaultState } from './store';
 
-export const scope = (file: FileModel) => hash(encode('vault', file.db.getDefaultGroup().uuid.id).buffer);
+export const scope = (file: FileModel) => hash(encode('vault', vaultRoot(file)).buffer);
 
 // A received vault is bound to the specific pairing and the decrypted root.
 // Neither a matching filename nor a previous pairing with the same key suffices.

@@ -17,10 +17,10 @@ async function state(id: string) {
 }
 
 mock.module('storage', () => ({ Storage: {} }));
-mock.module('../src/extensions/core/device-sync/trystero', () => ({ trystero: {} }));
+mock.module('@keewebx/p2p/browser', () => ({ trystero: {} }));
 mock.module('../src/extensions/core/device-sync/services', () => ({ readPreferences: () => ({ enabled: false }) }));
 mock.module('../src/extensions/core/device-sync/store', () => ({
-    state, hasSyncRecord: async () => true, pendingRemovals: mock(), clearRemoval: mock(), removalId: mock(), inbox: mock(), withdraw: mock(), grantSecret: mock(), hasGrant: mock(), stopGrant: mock(),
+    state, pendingRemovals: mock(), clearRemoval: mock(), removalId: mock(), inbox: mock(), withdraw: mock(), grantSecret: mock(), hasGrant: mock(), stopGrant: mock(),
     saved: mock(), addDevice: mock(), removeDevice: mock(), devices: mock(), deviceIdentity: mock(),
     async update(id: string, edit: (record: VaultState) => void) {
         const record = await state(id);

@@ -92,6 +92,9 @@
       "version": "0.1.0",
       "dependencies": {
         "@keewebx/crypto": "workspace:*",
+        "jsqr": "1.4.0",
+        "qrcode-generator": "2.0.4",
+        "trystero": "0.27.0",
       },
     },
     "modules/sync": {
@@ -110,12 +113,9 @@
         "@keewebx/p2p": "workspace:*",
         "@keewebx/sync": "workspace:*",
         "@keewebx/ui-kit": "workspace:*",
-        "jsqr": "1.4.0",
         "jsqrcode": "antelle/jsqrcode",
         "kdbxweb": "workspace:@keewebx/db@*",
         "preact": "^11.3.0",
-        "qrcode-generator": "2.0.4",
-        "trystero": "0.27.0",
       },
       "devDependencies": {
         "@types/mini-css-extract-plugin": "^1.4.3",

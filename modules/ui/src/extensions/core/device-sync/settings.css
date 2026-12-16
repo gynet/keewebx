@@ -194,3 +194,12 @@
     pointer-events: none;
 }
 .device-sync-notice button { pointer-events: auto; flex: none; color: var(--kx-link, var(--kx-acc)); }
+.device-sync__diagnostics {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 8px 16px;
+    margin: 0 0 12px;
+    line-height: 1.5;
+}
+.device-sync__diagnostics dt { color: var(--kx-muted); }
+.device-sync__diagnostics dd { margin: 0; text-align: end; }
