@@ -500,7 +500,12 @@ export class KdbxMeta {
             Defaults.MntncHistoryDays
         );
         XmlUtils.setText(XmlUtils.addChildNode(node, XmlNames.Elem.DbColor), this.color);
-        ctx.setXmlDate(XmlUtils.addChildNode(node, XmlNames.Elem.DbKeyChanged), this.keyChanged);
+        if (this.keyChanged) {
+            ctx.setXmlDate(
+                XmlUtils.addChildNode(node, XmlNames.Elem.DbKeyChanged),
+                this.keyChanged
+            );
+        }
         XmlUtils.writeInt(node, XmlNames.Elem.DbKeyChangeRec, this.keyChangeRec, -1);
         XmlUtils.writeInt(node, XmlNames.Elem.DbKeyChangeForce, this.keyChangeForce, -1);
         XmlUtils.setBoolean(

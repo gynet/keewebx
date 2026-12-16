@@ -73,11 +73,11 @@ jobs:
           SOURCE_SHA: ${{ steps.source.outputs.sha }}
           KEEWEBX_NEW_EXTENSION: "1"
 
-      - name: Open edited KDBX files in KeePassXC
+      - name: Validate KDBX XML and open edited files in KeePassXC
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends keepassxc
-          bun run check:keepassxc
+          sudo apt-get install -y --no-install-recommends keepassxc libxml2-utils
+          bun run check:kdbx
 
       - name: Verify static assets present in dist
         run: |

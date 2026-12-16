@@ -91,6 +91,18 @@ kdbxweb offers the following feature sets:
 
 Supported formats are Kdbx3 and Kdbx4, current KeePass file format. Old kdb files (for KeePass v1) are out of scope of this library. We currently have no plans to support the older formats.
 
+### Checking the KDBX writer
+
+After building the database module, run `bun run check:kdbx` from the repository root with
+`keepassxc-cli`, `xmllint` and `curl` installed. It saves each test vault twice, reopens the
+files in KeePassXC and checks their internal XML against the
+[KeePass 4.1 XML schema](https://keepass.info/help/download/KDBX_XML.xsd).
+The 4.0 fixtures exercise fields shared with 4.1. The schema covers XML only.
+The database unit tests check key derivation and header authentication separately.
+
+For offline runs, set `KDBX_XML_SCHEMA` to a local copy of the XSD. The script checks the
+same SHA-256 digest for both sources. Only the test runner fetches the schema.
+
 <br />
 
 ---

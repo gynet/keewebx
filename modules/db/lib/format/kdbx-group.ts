@@ -94,23 +94,11 @@ export class KdbxGroup {
         XmlUtils.setText(XmlUtils.addChildNode(node, XmlNames.Elem.Name), this.name);
         XmlUtils.setText(XmlUtils.addChildNode(node, XmlNames.Elem.Notes), this.notes);
         XmlUtils.writeInt(node, XmlNames.Elem.Icon, this.icon, Icons.Folder);
-        if (this.tags.length && ctx.kdbx.versionIsAtLeast(4, 1)) {
-            XmlUtils.setTags(XmlUtils.addChildNode(node, XmlNames.Elem.Tags), this.tags);
-        }
         if (this.customIcon) {
             XmlUtils.setUuid(
                 XmlUtils.addChildNode(node, XmlNames.Elem.CustomIconID),
                 this.customIcon
             );
-        }
-        if (this.previousParentGroup !== undefined && ctx.kdbx.versionIsAtLeast(4, 1)) {
-            XmlUtils.setUuid(
-                XmlUtils.addChildNode(node, XmlNames.Elem.PreviousParentGroup),
-                this.previousParentGroup
-            );
-        }
-        if (this.customData) {
-            KdbxCustomData.write(node, ctx, this.customData);
         }
         this.times.write(node, ctx);
         XmlUtils.setBoolean(XmlUtils.addChildNode(node, XmlNames.Elem.IsExpanded), this.expanded);
@@ -131,11 +119,24 @@ export class KdbxGroup {
             XmlUtils.addChildNode(node, XmlNames.Elem.LastTopVisibleEntry),
             this.lastTopVisibleEntry
         );
-        for (const group of this.groups) {
-            group.write(node, ctx);
+        if (this.previousParentGroup !== undefined && ctx.kdbx.versionIsAtLeast(4, 1)) {
+            XmlUtils.setUuid(
+                XmlUtils.addChildNode(node, XmlNames.Elem.PreviousParentGroup),
+                this.previousParentGroup
+            );
         }
+        if (this.tags.length && ctx.kdbx.versionIsAtLeast(4, 1)) {
+            XmlUtils.setTags(XmlUtils.addChildNode(node, XmlNames.Elem.Tags), this.tags);
+        }
+        if (this.customData) {
+            KdbxCustomData.write(node, ctx, this.customData);
+        }
+        // TGroup in the KeePass XML schema requires all entries before any child group.
         for (const entry of this.entries) {
             entry.write(node, ctx);
+        }
+        for (const group of this.groups) {
+            group.write(node, ctx);
         }
     }
 

@@ -9,7 +9,8 @@ import {
     Kdbx,
     KdbxContext,
     KdbxHeader,
-    ProtectedValue
+    ProtectedValue,
+    XmlUtils
 } from '../../lib';
 import { argon2 } from '../test-support/argon2';
 
@@ -58,6 +59,7 @@ function checkHeader(bytes: ArrayBuffer, variant: 'Argon2d' | 'Argon2id'): void 
 function checkXml(xml: Document): void {
     const values = (tag: string) =>
         Array.from(xml.getElementsByTagName(tag), (node) => node.textContent);
+    expect(values('MasterKeyChanged')).toHaveLength(0);
     expect(values('MaintenanceHistoryDays')).toEqual(['365']);
     expect(values('MasterKeyChangeRec')).toEqual(['-1']);
     expect(values('MasterKeyChangeForce')).toEqual(['-1']);
@@ -91,6 +93,46 @@ function checkXml(xml: Document): void {
 describe('KDBX 4 encrypted writer', () => {
     beforeAll(() => CryptoEngine.setArgon2Impl(argon2));
     afterAll(() => CryptoEngine.setArgon2Impl(undefined as any));
+
+    test('4.1 writes entries before child groups without mixing protected values', async () => {
+        const db = Kdbx.create(credentials(), 'Root');
+        db.header.versionMinor = 1;
+        db.meta.keyChanged = new Date('2024-01-02T03:04:05Z');
+        const root = db.getDefaultGroup();
+        const parent = db.createGroup(root, 'Mixed');
+        parent.previousParentGroup = root.uuid;
+        parent.tags = ['test'];
+        parent.customData = new Map([['test', { value: 'sample' }]]);
+        const child = db.createGroup(parent, 'Nested');
+        for (const group of [parent, child]) {
+            const entry = db.createEntry(group);
+            entry.qualityCheck = false;
+            entry.fields.set('Password', ProtectedValue.fromString('secret-' + group.name));
+        }
+
+        const saved = await Kdbx.load(await db.save(), credentials(), { preserveXml: true });
+        expect(saved.meta.keyChanged).toEqual(db.meta.keyChanged);
+        const entry = saved.xml!.getElementsByTagName('Entry')[0];
+        const group = entry.parentNode!;
+        expect(XmlUtils.getChildNode(group, 'Name')!.textContent).toBe('Mixed');
+        const orderedFields = (node: Node, names: string[]) =>
+            Array.from(node.childNodes, (n) => n.nodeName).filter((name) => names.includes(name));
+        const groupFields = [
+            'Times',
+            'PreviousParentGroup',
+            'Tags',
+            'CustomData',
+            'Entry',
+            'Group'
+        ];
+        expect(orderedFields(group, groupFields)).toEqual(groupFields);
+        const entryFields = ['QualityCheck', 'Tags', 'Times'];
+        expect(orderedFields(entry, entryFields)).toEqual(entryFields);
+        for (const original of [parent, child]) {
+            const field = saved.getGroup(original.uuid)!.entries[0].fields.get('Password');
+            expect((field as ProtectedValue).getText()).toBe('secret-' + original.name);
+        }
+    });
 
     for (const [minor, variant] of [
         [0, 'Argon2d'],
