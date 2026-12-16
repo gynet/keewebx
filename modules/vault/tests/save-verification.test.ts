@@ -5,6 +5,7 @@ import { argon2d, argon2id } from 'hash-wasm';
 import { saveAndLock } from '../src/comp/app/vault-lifecycle';
 import { getSessionAccess } from '../src/comp/app/session-access';
 import { fileSyncState, SyncScheduler } from '../src/comp/app/sync-scheduler';
+import { loadVaultData, pendingFormatFixes } from '../src/util/kdbxweb/compatibility';
 import { captureSaveCredentials, releaseSaveCredentials } from '../src/util/kdbxweb/save-verification';
 
 // Real AppModel, FileModel, serialization and verification. Only platform I/O and
@@ -41,6 +42,7 @@ mock.module('util/fn', () => ({ noop: () => {}, debounce: (fn: unknown) => fn })
 
 const { AppModel } = await import('../src/models/app-model');
 const { FileModel } = await import('../src/models/file-model');
+const { saveVault, exportVault } = await import('../src/comp/app/vault-files');
 const load = Kdbx.load;
 const password = 'Disposable verification password';
 const pw = () => ProtectedValue.fromString(password);
@@ -87,9 +89,54 @@ function holdVerification(fail = false) {
     return { started, release, spy };
 }
 
+for (const tag of ['EnableSearching', 'UsageCount']) {
+    test(`explicit save repairs empty ${tag} without edits and only clears the warning on success`, async () => {
+        const h = await setup();
+        const nested = h.db.createGroup(h.db.getDefaultGroup(), 'Nested');
+        const child = h.db.createEntry(nested);
+        child.fields.set('Password', ProtectedValue.fromString('synthetic protected value'));
+        child.pushHistory();
+        const build = h.db.buildXml.bind(h.db);
+        h.db.buildXml = ctx => {
+            build(ctx);
+            const fields = h.db.xml!.getElementsByTagName(tag);
+            fields[fields.length - 1].textContent = '';
+        };
+        const open = (data: ArrayBuffer | string) => loadVaultData(data, new Credentials(pw()));
+        const legacy = await open(await h.db.save());
+        expect(legacy.xml).toBeUndefined();
+        expect(pendingFormatFixes(legacy)).toEqual([tag]);
+        const imported = await open(await h.db.saveXml());
+        expect(imported.xml).toBeUndefined();
+        expect(pendingFormatFixes(imported)).toEqual([tag]);
+        h.file.db = legacy;
+        h.file.set({ dirty: false, modified: false, created: false });
+        h.app.settings.saveVerify = false;
+        await new Promise(resolve => h.app.syncFile(h.file, undefined, resolve));
+        expect(cache.save).not.toHaveBeenCalled();
+        expect(pendingFormatFixes(await open(await exportVault(h.file)))).toBeUndefined();
+        expect(pendingFormatFixes(legacy)).toEqual([tag]);
+        const spy = spyOn(Kdbx, 'load');
+        cache.save.mockImplementationOnce((_id, _opts, _data, done) => done(new Error('Cache write failed')));
+        await expect(saveVault(h.app, h.file)).rejects.toThrow();
+        expect(spy).toHaveBeenCalledTimes(1);
+        expect(pendingFormatFixes(legacy)).toEqual([tag]);
+        await saveVault(h.app, h.file);
+        expect(spy).toHaveBeenCalledTimes(2);
+        expect(pendingFormatFixes(legacy)).toBeUndefined();
+        const repaired = await open(cache.save.mock.calls.at(-1)![2]);
+        expect(pendingFormatFixes(repaired)).toBeUndefined();
+        const group = repaired.getGroup(nested.uuid)!;
+        expect(group.enableSearching).toBeNull();
+        expect(group.entries[0].history[0].times.usageCount).toBe(0);
+        expect((group.entries[0].fields.get('Password') as ProtectedValue).getText()).toBe('synthetic protected value');
+    });
+}
+
 for (const [tag, value] of [
     ['EnableSearching', ''], ['EnableAutoType', ''], ['UsageCount', ''], ['IconID', '  '],
     ['MasterKeyChangeRec', '1.5'], ['MasterKeyChangeForce', 'NaN'], ['MaintenanceHistoryDays', '1e2'],
+    ['UsageCount', '-1'], ['DataTransferObfuscation', '2'], ['HistoryMaxItems', '-2'],
     ['HistoryMaxItems', '2147483648'], ['HistoryMaxSize', '-2147483649'], ['DataTransferObfuscation', '']
 ]) {
     test(`verification rejects an encrypted vault with an invalid ${tag} before publishing it`, async () => {

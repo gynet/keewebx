@@ -496,6 +496,24 @@ button {
     border-right: 1px solid var(--kx-line);
     min-height: 0;
 }
+.vault-format {
+    margin: 6px 12px 10px;
+    padding: 12px;
+    border: 1px solid var(--kx-line);
+    border-inline-start: 3px solid var(--kx-acc);
+    border-radius: var(--kx-radius-control);
+    background: var(--kx-sub);
+    color: var(--kx-text);
+    font-size: 13px;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+}
+.vault-format p { margin: 4px 0; }
+.vault-format details { color: var(--kx-muted); }
+.vault-format summary { cursor: pointer; }
+.vault-format__actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.vault-format__actions .pill { min-width: 0; padding: 6px 10px; font-size: inherit; }
+.vault-format__actions .pill:first-child { color: var(--kx-acc); }
 .list__bar {
     display: flex;
     align-items: center;

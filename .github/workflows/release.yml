@@ -74,10 +74,22 @@ jobs:
           KEEWEBX_NEW_EXTENSION: "1"
 
       - name: Validate KDBX XML and open edited files in KeePassXC
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
         run: |
+          # Only manual rebuilds can select a tag predating this workflow.
+          if [[ -n "$RELEASE_TAG" ]] && git merge-base --is-ancestor HEAD refs/tags/v0.4.18; then
+            echo '::notice::This release predates KDBX compatibility checks.'
+            exit 0
+          fi
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends keepassxc libxml2-utils
-          bun run check:kdbx
+          # v0.4.19 shipped the readback check before XML validation was added.
+          if [[ "$RELEASE_TAG" == v0.4.19 ]]; then
+            bun run check:keepassxc
+          else
+            bun run check:kdbx
+          fi
 
       - name: Verify static assets present in dist
         run: |

@@ -1,4 +1,5 @@
-import { ByteUtils, Credentials, Kdbx, ProtectedValue, XmlNames } from 'kdbxweb';
+import { compatibilityIssues } from './compatibility';
+import { ByteUtils, Credentials, Kdbx, ProtectedValue } from 'kdbxweb';
 
 export class SaveVerificationError extends Error {
     readonly code = 'SaveVerificationFailed';
@@ -38,26 +39,6 @@ export function releaseSaveCredentials(credentials: Credentials): void {
     }
 }
 
-const { Elem } = XmlNames;
-const integerFields = new Set<string>([
-    Elem.DbMntncHistoryDays, Elem.DbKeyChangeRec, Elem.DbKeyChangeForce,
-    Elem.HistoryMaxItems, Elem.HistoryMaxSize, Elem.Icon, Elem.UsageCount, Elem.AutoTypeObfuscation
-]);
-
-// Inspect the serialized fields before relying on the model's permissive defaults.
-// KeePassXC reads these elements as signed 32-bit decimal integers, including in history.
-function verifyIntegers(xml: Document): void {
-    const elements = xml.getElementsByTagName('*');
-    for (let i = 0; i < elements.length; i++) {
-        const node = elements[i];
-        if (!integerFields.has(node.tagName)) continue;
-        const text = node.textContent ?? '';
-        if (!/^-?\d+$/.test(text) || Number(text) < -2147483648 || Number(text) > 2147483647) {
-            throw new SaveVerificationError();
-        }
-    }
-}
-
 /** Reopen the exact serialized bytes with their detached factors before any durable write. */
 export async function verifySavedData(data: ArrayBuffer, credentials: Credentials): Promise<void> {
     let timeout: ReturnType<typeof setTimeout> | undefined;
@@ -70,8 +51,7 @@ export async function verifySavedData(data: ArrayBuffer, credentials: Credential
         ]);
         const xml = reopened.xml;
         reopened.xml = undefined;
-        if (!xml) throw new SaveVerificationError();
-        verifyIntegers(xml);
+        if (!xml || compatibilityIssues(xml, 'save').length) throw new SaveVerificationError();
         // Loading is permissive so older files can be repaired. Our own output
         // must have explicit true, false or null flags on every group.
         for (const root of reopened.groups) {

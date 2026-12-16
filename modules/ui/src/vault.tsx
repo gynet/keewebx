@@ -1,6 +1,7 @@
 import { EntryActions } from './entry-actions';
 import { EntryAppearance, EntryFlag, EntryColorFilter } from './entry-appearance';
 import { EntryListing } from './entry-listing';
+import { VaultFormatNotice } from './vault-format-notice';
 import { EntryListControls } from './entry-list-controls';
 import { ProtectedValue } from 'kdbxweb';
 import { EntryExportActions, dragField } from './entry-export-actions';
@@ -715,6 +716,9 @@ export function Vault(props: {
                     }} />}
                 />
                 <div class="list__results" ref={results}>
+                    {files.map(file => <VaultFormatNotice key={file.id} file={file}
+                        name={allFiles.length > 1 ? vaultLabel(file) : kdbxName(file.name)}
+                        busy={saving.includes(file.id)} save={() => void saveFile(file)} />)}
                     {filter.trash && <TrashGroups model={model} onChanged={lifecycleChanged} />}
                     {filter.tag && <TagActions key={filter.tag} model={model} tag={filter.tag} onChanged={tag => {
                         setEditing(null); setSelected(undefined); setFilter(tag ? { tag } : {}); setQuery('');

@@ -20,6 +20,7 @@ export const Elem = {
     DbKeyChanged: 'MasterKeyChanged',
     DbKeyChangeRec: 'MasterKeyChangeRec',
     DbKeyChangeForce: 'MasterKeyChangeForce',
+    DbKeyChangeForceOnce: 'MasterKeyChangeForceOnce',
     RecycleBinEnabled: 'RecycleBinEnabled',
     RecycleBinUuid: 'RecycleBinUUID',
     RecycleBinChanged: 'RecycleBinChanged',

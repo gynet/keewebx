@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Credentials, CryptoEngine, Kdbx, ProtectedValue, VarDictionary } from '../modules/db';
 import { argon2 } from '../modules/db/test/test-support/argon2';
-import { checkEmptyFields, checkXml, prepareSchema } from './kdbx-schema';
+import { checkRejectedField, checkXml, prepareSchema } from './kdbx-schema';
 
 const cli = process.env.KEEPASSXC_CLI || 'keepassxc-cli';
 const fixtures = join(import.meta.dir, '../modules/db/resources');
@@ -54,7 +54,10 @@ try {
         if (name === 'KDBX4.1') {
             group.tags = ['fixture'];
             group.previousParentGroup = root.uuid;
-            group.customData = new Map([['test', { value: 'data' }]]);
+            const data = new Map([['test', { value: 'data', lastModified: new Date() }]]);
+            group.customData = data;
+            nested.customData = data;
+            db.meta.customData.set('test', data.get('test')!);
             nested.qualityCheck = false;
             nested.fgColor = '#FFA000';
             db.meta.mntncHistoryDays = undefined;
@@ -86,13 +89,17 @@ try {
             });
             if (schema) {
                 checkXml(schema, saved.xml!, name + ' revision ' + revision);
-                if (create && revision === 1) checkEmptyFields(schema, saved.xml!);
                 saved.xml = undefined;
             }
             return saved;
         };
         const reopened = await reopen(1);
         const edited = reopened.getGroup(group.uuid)!.entries[0];
+        if (name === 'KDBX4.1') {
+            assert(reopened.meta.customData.get('test')?.lastModified instanceof Date);
+            assert.deepEqual(edited.customData?.get('test'), { value: 'data' });
+            assert.deepEqual(edited.parentGroup!.customData?.get('test'), { value: 'data' });
+        }
         edited.pushHistory();
         edited.fields.set('Title', 'Second revision');
         edited.times.update();
@@ -103,6 +110,33 @@ try {
         assert(!second.includes('New nested entry'), name);
         if (schema) await reopen(2);
         console.log('KeePassXC verified', name);
+
+        if (schema && create) {
+            // Start each case with the same known-good file. Reencrypt after
+            // injecting the old bug so the KDBX authentication checks still pass.
+            const control = await Bun.file(target).arrayBuffer();
+            for (const [tag, expected] of [['EnableSearching', 'null'], ['UsageCount', '0']]) {
+                const legacy = await Kdbx.load(control.slice(0), await credentials());
+                const build = legacy.buildXml.bind(legacy);
+                legacy.buildXml = ctx => {
+                    build(ctx);
+                    const fields = legacy.xml!.getElementsByTagName(tag);
+                    const field = fields[fields.length - 1];
+                    assert.equal(field.textContent, expected, tag);
+                    field.textContent = '';
+                };
+                const broken = await Kdbx.load(await legacy.save(), await credentials(), { preserveXml: true });
+                checkRejectedField(schema, broken.xml!, tag);
+                broken.xml = undefined;
+                await Bun.write(target, await broken.save());
+                const repaired = await reopen(3);
+                const child = repaired.getGroup(group.uuid)!;
+                assert.equal(child.enableSearching, null);
+                assert.equal(child.entries[0].history[0].times.usageCount, 0);
+                assert(readListing().includes('Second revision'), tag);
+                console.log('KeePassXC verified repaired', tag);
+            }
+        }
     }
 } finally {
     rmSync(dir, { recursive: true, force: true });

@@ -1593,5 +1593,13 @@
   "This vault is no longer available.": "Dieser Tresor ist nicht mehr verfügbar.",
   "Unlock to save this vault and sync changes with its owner.": "Entsperren Sie diesen Tresor, um ihn zu speichern und Änderungen mit dem Eigentümer zu synchronisieren.",
   "The vault opened, but sync could not start. Check Device Sync before editing.": "Der Tresor wurde geöffnet, aber die Synchronisierung konnte nicht gestartet werden. Prüfen Sie die Gerätesynchronisierung, bevor Sie Änderungen vornehmen.",
-  "Unlock a vault to share it or manage previously paired devices.": "Entsperren Sie einen Tresor, um ihn freizugeben oder zuvor gekoppelte Geräte zu verwalten."
+  "Unlock a vault to share it or manage previously paired devices.": "Entsperren Sie einen Tresor, um ihn freizugeben oder zuvor gekoppelte Geräte zu verwalten.",
+  "KDBX compatibility": "KDBX-Kompatibilität",
+  "Compatibility update for {}": "Kompatibilitätsupdate für {}",
+  "This vault is read-only. Some apps may have trouble opening it.": "Dieser Tresor ist schreibgeschützt. Manche Apps können ihn möglicherweise nicht öffnen.",
+  "Save to fix the format in this browser. Download a new KDBX to update your external copy.": "Speichern korrigiert das Format in diesem Browser. Laden Sie eine neue KDBX-Datei herunter, um Ihre externe Kopie zu aktualisieren.",
+  "Saving will correct the format in the connected file. Keep a backup of the original.": "Speichern korrigiert das Format der verbundenen Datei. Bewahren Sie eine Sicherung des Originals auf.",
+  "Affected XML fields": "Betroffene XML-Felder",
+  "Save in browser": "Im Browser speichern",
+  "Save to linked file": "In verknüpfter Datei speichern"
 }

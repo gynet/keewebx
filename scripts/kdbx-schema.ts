@@ -39,21 +39,12 @@ export function checkXml(schema: string, xml: Document, label: string) {
     console.log('KeePass XSD verified', label);
 }
 
-// Isolate each regression in a copy of the same schema-valid document.
-export function checkEmptyFields(schema: string, xml: Document) {
-    for (const [tag, value] of [['EnableSearching', 'null'], ['UsageCount', '0']]) {
-        const copy = xml.cloneNode(true) as Document;
-        // The last group inherits search settings. Its entry has a history record.
-        const nodes = copy.getElementsByTagName(tag);
-        const node = nodes[nodes.length - 1];
-        assert(node, 'Missing control field ' + tag);
-        assert.equal(node.textContent, value, tag);
-        node.textContent = '';
-        const invalid = validate(schema, copy);
-        assert.equal(invalid.status, 3, invalid.stderr);
-        const errors = invalid.stderr.split('\n').filter(line => line.includes('Schemas validity error'));
-        assert.equal(errors.length, 1, invalid.stderr);
-        assert(errors[0].includes("Element '" + tag + "'"), invalid.stderr);
-        console.log('KeePass XSD rejected empty', tag);
-    }
+// Check the field too. An unrelated invalid element must never satisfy this test.
+export function checkRejectedField(schema: string, xml: Document, tag: string) {
+    const invalid = validate(schema, xml);
+    assert.equal(invalid.status, 3, invalid.stderr);
+    const errors = invalid.stderr.split('\n').filter(line => line.includes('Schemas validity error'));
+    assert.equal(errors.length, 1, invalid.stderr);
+    assert(errors[0].includes("Element '" + tag + "'"), invalid.stderr);
+    console.log('KeePass XSD rejected empty', tag);
 }

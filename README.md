@@ -34,6 +34,16 @@ Use your existing `.kdbx` file in a modern desktop or mobile browser. Unlock it 
 
 Keep an independent backup of your `.kdbx` file. Clearing site data can remove the browser copy.
 
+## KeePass compatibility
+
+KeeWebX follows the [KeePass KDBX 4 specification](https://keepass.info/help/kb/kdbx.html) so you can edit a vault in your browser and reopen it in KeePass or KeePassXC without converting it.
+
+KeeWebX improves compatibility with older KeeWeb vaults. Empty fields can prevent KeePassXC from opening a file. When you save, KeeWebX restores inherited search and auto-type settings for groups and writes `0` for a missing usage count.
+
+If KeeWebX finds a known format issue when you unlock a vault, it shows the affected fields. Save to apply the fix. For a file imported into browser storage, download a new KDBX to keep the corrected file outside the browser. Keep your original as a backup.
+
+Our [compatibility tests](scripts/check-keepassxc.ts) run in CI and before each release. They save seven sample vaults twice each. We validate the internal XML of all 14 encrypted saves against the [official KDBX 4.1 XML schema](https://keepass.info/help/download/KDBX_XML.xsd) and reopen each file in KeePassXC to verify the edits. We also reproduce empty `EnableSearching` and `UsageCount` fields in separate encrypted files and verify that saving repairs both.
+
 ## Run KeeWebX offline or self-host it
 
 Download `keewebx-new-<version>.zip` or `.tar.gz` from [Releases](https://github.com/gynet/keewebx/releases/latest), verify its accompanying SHA-256 checksum, and extract the complete archive.

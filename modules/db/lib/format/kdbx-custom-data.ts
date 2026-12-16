@@ -28,11 +28,17 @@ export class KdbxCustomData {
         }
         const node = XmlUtils.addChildNode(parentNode, XmlNames.Elem.CustomData);
         for (const [key, item] of customData) {
-            if (item?.value) {
+            if (key && item?.value !== undefined) {
                 const itemNode = XmlUtils.addChildNode(node, XmlNames.Elem.StringDictExItem);
                 XmlUtils.setText(XmlUtils.addChildNode(itemNode, XmlNames.Elem.Key), key);
                 XmlUtils.setText(XmlUtils.addChildNode(itemNode, XmlNames.Elem.Value), item.value);
-                if (item.lastModified && ctx.kdbx.versionIsAtLeast(4, 1)) {
+                // KDBX 4.1 reserves per-item timestamps for Meta/CustomData.
+                // Group and entry changes are recorded by their own Times elements.
+                if (
+                    parentNode.nodeName === XmlNames.Elem.Meta &&
+                    item.lastModified &&
+                    ctx.kdbx.versionIsAtLeast(4, 1)
+                ) {
                     ctx.setXmlDate(
                         XmlUtils.addChildNode(itemNode, XmlNames.Elem.LastModTime),
                         item.lastModified

@@ -242,6 +242,25 @@ export function getNumber(node: Node): number | undefined {
     return text && /^[+-]?\d+$/.test(text) ? Number(text) : undefined;
 }
 
+// Schema minima depend on the field. Disabled history and key-change limits
+// use -1. A negative usage count or icon identifier has no defined meaning.
+export function validInteger(name: string, value: number): boolean {
+    if (!Number.isInteger(value)) {
+        return false;
+    }
+    switch (name) {
+        case XmlNames.Elem.AutoTypeObfuscation:
+            return value === 0 || value === 1;
+        case XmlNames.Elem.DbKeyChangeRec:
+        case XmlNames.Elem.DbKeyChangeForce:
+        case XmlNames.Elem.HistoryMaxSize:
+        case XmlNames.Elem.HistoryMaxItems:
+            return value >= -1;
+        default:
+            return value >= 0;
+    }
+}
+
 // KeePassXC accepts omitted integer elements but rejects empty ones. Writers
 // must choose a field-specific default, including -1 for disabled limits.
 export function writeInt(
@@ -250,7 +269,10 @@ export function writeInt(
     value: number | undefined,
     fallback: number
 ): void {
-    setNumber(addChildNode(parent, name), Number.isInteger(value) ? value : fallback);
+    setNumber(
+        addChildNode(parent, name),
+        value !== undefined && validInteger(name, value) ? value : fallback
+    );
 }
 
 export function setNumber(node: Node, number: number | undefined): void {

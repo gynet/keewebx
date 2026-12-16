@@ -13,6 +13,7 @@ import { StringFormat } from 'util/formatting/string-format';
 import { FileInfoCollection } from 'collections/file-info-collection';
 import { linkedFileIdentity, linkedFileStorage } from 'storage/linked-local-file';
 import { changeCredential, credentialChangeVersion, isSupportedCredentialShape, publishCredentialHashes, resetCredentialHash, waitForCredentialChanges, withCredentialChanges } from 'util/kdbxweb/credential-changes';
+import { clearFormatFixes, loadVaultData, pendingFormatFixes } from 'util/kdbxweb/compatibility';
 import { captureSaveCredentials, releaseSaveCredentials, verifySavedData } from 'util/kdbxweb/save-verification';
 
 export interface PreparedFileCredentials {
@@ -220,7 +221,7 @@ class FileModel extends Model {
             );
             const ts = logger.ts();
 
-            kdbxweb.Kdbx.load(fileData, credentials)
+            loadVaultData(fileData, credentials)
                 .then((db) => {
                     this.db = db;
                 })
@@ -300,7 +301,7 @@ class FileModel extends Model {
             const ts = logger.ts();
             const password = kdbxweb.ProtectedValue.fromString('');
             const credentials = new kdbxweb.Credentials(password);
-            kdbxweb.Kdbx.loadXml(fileXml, credentials)
+            loadVaultData(fileXml, credentials)
                 .then((db) => {
                     this.db = db;
                 })
@@ -507,7 +508,7 @@ class FileModel extends Model {
             if (!canMerge()) throw new Error('The database changed before merging. Retry syncing.');
             const loadRemote = async () => {
                 try {
-                    return await kdbxweb.Kdbx.load(fileData, credentials);
+                    return await loadVaultData(fileData, credentials);
                 } catch (error) {
                     if (!canMerge()) throw new Error('The database changed before merging. Retry syncing.');
                     // A pending local key change must still read the previously saved remote copy.
@@ -519,7 +520,7 @@ class FileModel extends Model {
                     await previous.ready;
                     previous.passwordHash = this.oldPasswordHash;
                     previous.keyFileHash = this.oldKeyFileHash;
-                    return kdbxweb.Kdbx.load(fileData, previous);
+                    return loadVaultData(fileData, previous);
                 }
             };
             loadRemote()
@@ -690,11 +691,10 @@ class FileModel extends Model {
     }
 
     private serializeData(cb: (data?: ArrayBuffer, err?: unknown) => void, forSync: boolean, verify = false): void {
-        this.db.cleanup({
-            historyRules: true,
-            customIcons: true,
-            binaries: true
-        });
+        // A format repair must preserve history, icons and attachments.
+        if (!pendingFormatFixes(this.db)) {
+            this.db.cleanup({ historyRules: true, customIcons: true, binaries: true });
+        }
         this.db.cleanup({ binaries: true });
         const db = this.db;
         const credentials = db.credentials;
@@ -795,6 +795,7 @@ class FileModel extends Model {
         }
         const editedDuringSync = this.editSeq !== this.syncStartEditSeq;
         if (!error && !editedDuringSync) {
+            if (written && (!storage || this.modified || this.storage !== storage)) clearFormatFixes(written.db);
             this.db.removeLocalEditState();
         }
         const modified = this.modified && (!!error || editedDuringSync);

@@ -1593,5 +1593,13 @@
   "This vault is no longer available.": "Ce coffre n’est plus disponible.",
   "Unlock to save this vault and sync changes with its owner.": "Déverrouillez ce coffre pour l’enregistrer et synchroniser les modifications avec son propriétaire.",
   "The vault opened, but sync could not start. Check Device Sync before editing.": "Le coffre est ouvert, mais la synchronisation n’a pas pu démarrer. Vérifiez la synchronisation des appareils avant de faire des modifications.",
-  "Unlock a vault to share it or manage previously paired devices.": "Déverrouillez un coffre pour le partager ou gérer les appareils déjà associés."
+  "Unlock a vault to share it or manage previously paired devices.": "Déverrouillez un coffre pour le partager ou gérer les appareils déjà associés.",
+  "KDBX compatibility": "Compatibilité KDBX",
+  "Compatibility update for {}": "Mise à jour de compatibilité pour {}",
+  "This vault is read-only. Some apps may have trouble opening it.": "Ce coffre est en lecture seule. Certaines applications pourraient avoir du mal à l’ouvrir.",
+  "Save to fix the format in this browser. Download a new KDBX to update your external copy.": "Enregistrez pour corriger le format dans ce navigateur. Téléchargez un nouveau fichier KDBX pour mettre à jour votre copie externe.",
+  "Saving will correct the format in the connected file. Keep a backup of the original.": "L’enregistrement corrigera le format du fichier connecté. Gardez une sauvegarde de l’original.",
+  "Affected XML fields": "Champs XML concernés",
+  "Save in browser": "Enregistrer dans le navigateur",
+  "Save to linked file": "Enregistrer dans le fichier lié"
 }

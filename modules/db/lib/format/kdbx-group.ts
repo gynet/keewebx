@@ -7,6 +7,7 @@ import { KdbxCustomData, KdbxCustomDataMap } from './kdbx-custom-data';
 import { Icons } from '../defs/consts';
 import { KdbxContext } from './kdbx-context';
 import { MergeObjectMap } from './kdbx';
+import { writeOptionalBoolean, writeOptionalUuid } from './kdbx-xml-writer';
 
 export class KdbxGroup {
     uuid = new KdbxUuid();
@@ -94,14 +95,14 @@ export class KdbxGroup {
         XmlUtils.setText(XmlUtils.addChildNode(node, XmlNames.Elem.Name), this.name);
         XmlUtils.setText(XmlUtils.addChildNode(node, XmlNames.Elem.Notes), this.notes);
         XmlUtils.writeInt(node, XmlNames.Elem.Icon, this.icon, Icons.Folder);
-        if (this.customIcon) {
+        if (this.customIcon && !this.customIcon.empty) {
             XmlUtils.setUuid(
                 XmlUtils.addChildNode(node, XmlNames.Elem.CustomIconID),
                 this.customIcon
             );
         }
         this.times.write(node, ctx);
-        XmlUtils.setBoolean(XmlUtils.addChildNode(node, XmlNames.Elem.IsExpanded), this.expanded);
+        writeOptionalBoolean(node, XmlNames.Elem.IsExpanded, this.expanded);
         XmlUtils.setText(
             XmlUtils.addChildNode(node, XmlNames.Elem.GroupDefaultAutoTypeSeq),
             this.defaultAutoTypeSeq
@@ -115,10 +116,7 @@ export class KdbxGroup {
             XmlUtils.addChildNode(node, XmlNames.Elem.EnableSearching),
             this.enableSearching ?? null
         );
-        XmlUtils.setUuid(
-            XmlUtils.addChildNode(node, XmlNames.Elem.LastTopVisibleEntry),
-            this.lastTopVisibleEntry
-        );
+        writeOptionalUuid(node, XmlNames.Elem.LastTopVisibleEntry, this.lastTopVisibleEntry);
         if (this.previousParentGroup !== undefined && ctx.kdbx.versionIsAtLeast(4, 1)) {
             XmlUtils.setUuid(
                 XmlUtils.addChildNode(node, XmlNames.Elem.PreviousParentGroup),

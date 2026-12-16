@@ -89,7 +89,7 @@ kdbxweb offers the following feature sets:
 
 ## Compatibility
 
-Supported formats are Kdbx3 and Kdbx4, current KeePass file format. Old kdb files (for KeePass v1) are out of scope of this library. We currently have no plans to support the older formats.
+This build reads and writes KDBX 4. For KDBX 3 or older KDB files, save a separate KDBX 4 copy in KeePass before opening it here.
 
 ### Checking the KDBX writer
 
@@ -99,6 +99,11 @@ files in KeePassXC and checks their internal XML against the
 [KeePass 4.1 XML schema](https://keepass.info/help/download/KDBX_XML.xsd).
 The 4.0 fixtures exercise fields shared with 4.1. The schema covers XML only.
 The database unit tests check key derivation and header authentication separately.
+
+Two negative controls put an empty `EnableSearching` or `UsageCount` element into an
+otherwise valid encrypted file. Each must fail schema validation at the intended field.
+A save without edits must restore the inherited setting or a zero count and produce a
+file that passes the schema check and opens in KeePassXC.
 
 For offline runs, set `KDBX_XML_SCHEMA` to a local copy of the XSD. The script checks the
 same SHA-256 digest for both sources. Only the test runner fetches the schema.
@@ -202,8 +207,6 @@ db.cleanup({
 // upgrade the db to latest version (currently KDBX4)
 db.upgrade();
 
-// downgrade to KDBX3
-db.setVersion(3);
 
 // set KDF to AES
 db.setKdf(kdbxweb.Consts.KdfId.Aes);

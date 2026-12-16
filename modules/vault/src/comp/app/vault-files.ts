@@ -2,6 +2,7 @@ import { ProtectedValue } from 'kdbxweb';
 import type { AppModel } from 'models/app-model';
 import type { FileModel } from 'models/file-model';
 import { applyDatabaseSettings, validateDatabaseSettings, type DatabaseSettings } from './database-settings';
+import { pendingFormatFixes } from '../../util/kdbxweb/compatibility';
 import { createExportSnapshot } from '../../util/kdbxweb/export-snapshot';
 import { captureSaveCredentials, releaseSaveCredentials, verifySavedData } from '../../util/kdbxweb/save-verification';
 import { credentialChangeVersion, waitForCredentialChanges } from '../../util/kdbxweb/credential-changes';
@@ -30,7 +31,9 @@ export async function waitForSync(file: FileModel, signal?: AbortSignal): Promis
 }
 
 export async function saveVault(model: AppModel, file: FileModel, options?: Parameters<AppModel['syncFile']>[1]): Promise<void> {
+    const source = file.db;
     await waitForSync(file);
+    if (!options && source === file.db && pendingFormatFixes(source)) options = { normalizeFormat: true };
     await new Promise<void>((resolve, reject) => model.syncFile(file, options,
         (error) => error ? reject(new Error(String(error))) : resolve()));
 }

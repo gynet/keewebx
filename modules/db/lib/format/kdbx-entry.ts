@@ -10,6 +10,7 @@ import { KdbxBinaries, KdbxBinary, KdbxBinaryOrRef, KdbxBinaryWithHash } from '.
 import { KdbxMeta } from './kdbx-meta';
 import { KdbxGroup } from './kdbx-group';
 import { MergeObjectMap } from './kdbx';
+import { writeBinary, writeColor, writeOptionalBoolean } from './kdbx-xml-writer';
 
 export type KdbxEntryField = string | ProtectedValue;
 
@@ -138,8 +139,8 @@ export class KdbxEntry {
             valueNode = XmlUtils.getChildNode(node, XmlNames.Elem.Value);
         if (keyNode && valueNode) {
             const key = XmlUtils.getText(keyNode),
-                value = XmlUtils.getProtectedBinary(valueNode);
-            if (key && value) {
+                value = XmlUtils.getProtectedBinary(valueNode) ?? new ArrayBuffer(0);
+            if (key) {
                 if (KdbxBinaries.isKdbxBinaryRef(value)) {
                     const binary = ctx.kdbx.binaries.getByRef(value);
                     if (binary) {
@@ -166,7 +167,7 @@ export class KdbxEntry {
             }
             const node = XmlUtils.addChildNode(parentNode, XmlNames.Elem.Binary);
             XmlUtils.setText(XmlUtils.addChildNode(node, XmlNames.Elem.Key), id);
-            XmlUtils.setProtectedBinary(XmlUtils.addChildNode(node, XmlNames.Elem.Value), bin);
+            writeBinary(XmlUtils.addChildNode(node, XmlNames.Elem.Value), bin, ctx);
         }
     }
 
@@ -193,7 +194,7 @@ export class KdbxEntry {
 
     private readAutoTypeItem(node: Node) {
         let window = '';
-        let keystrokeSequence = '';
+        let keystrokeSequence: string | undefined;
         for (let i = 0, cn = node.childNodes, len = cn.length; i < len; i++) {
             const childNode = <Element>cn[i];
             switch (childNode.tagName) {
@@ -205,17 +206,15 @@ export class KdbxEntry {
                     break;
             }
         }
-        if (window && keystrokeSequence) {
+        // An empty sequence means to use the default for this window.
+        if (window && keystrokeSequence !== undefined) {
             this.autoType.items.push({ window, keystrokeSequence });
         }
     }
 
     private writeAutoType(parentNode: Node) {
         const node = XmlUtils.addChildNode(parentNode, XmlNames.Elem.AutoType);
-        XmlUtils.setBoolean(
-            XmlUtils.addChildNode(node, XmlNames.Elem.AutoTypeEnabled),
-            this.autoType.enabled
-        );
+        writeOptionalBoolean(node, XmlNames.Elem.AutoTypeEnabled, this.autoType.enabled);
         XmlUtils.writeInt(
             node,
             XmlNames.Elem.AutoTypeObfuscation,
@@ -282,14 +281,14 @@ export class KdbxEntry {
         const node = XmlUtils.addChildNode(parentNode, XmlNames.Elem.Entry);
         XmlUtils.setUuid(XmlUtils.addChildNode(node, XmlNames.Elem.Uuid), this.uuid);
         XmlUtils.writeInt(node, XmlNames.Elem.Icon, this.icon, Icons.Key);
-        if (this.customIcon) {
+        if (this.customIcon && !this.customIcon.empty) {
             XmlUtils.setUuid(
                 XmlUtils.addChildNode(node, XmlNames.Elem.CustomIconID),
                 this.customIcon
             );
         }
-        XmlUtils.setText(XmlUtils.addChildNode(node, XmlNames.Elem.FgColor), this.fgColor);
-        XmlUtils.setText(XmlUtils.addChildNode(node, XmlNames.Elem.BgColor), this.bgColor);
+        writeColor(node, XmlNames.Elem.FgColor, this.fgColor);
+        writeColor(node, XmlNames.Elem.BgColor, this.bgColor);
         XmlUtils.setText(XmlUtils.addChildNode(node, XmlNames.Elem.OverrideUrl), this.overrideUrl);
         if (typeof this.qualityCheck === 'boolean' && ctx.kdbx.versionIsAtLeast(4, 1)) {
             XmlUtils.setBoolean(

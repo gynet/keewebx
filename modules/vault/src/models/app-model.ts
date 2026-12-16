@@ -12,6 +12,7 @@ import { AppSettingsModel } from 'models/app-settings-model';
 import { EntryModel, type EntryFilter } from 'models/entry-model';
 import { FileInfoModel } from 'models/file-info-model';
 import { FileModel, type RemoteKey } from 'models/file-model';
+import { pendingFormatFixes } from 'util/kdbxweb/compatibility';
 import { SaveVerificationError } from 'util/kdbxweb/save-verification';
 import { GroupModel } from 'models/group-model';
 import { MenuModel } from 'models/menu/menu-model';
@@ -176,6 +177,8 @@ interface OpenFileParams {
 }
 
 interface SyncOptions {
+    /** Only an explicit Save may rewrite an otherwise unchanged older file. */
+    normalizeFormat?: boolean;
     /** Optional UI continuation guard. Omitted by Classic callers. */
     canContinue?: () => boolean;
     sessionEpoch?: number;
@@ -1381,6 +1384,9 @@ class AppModel {
         }
         const startSync = (resolvedFileInfo: FileInfoModel): void => {
             if (!canStart()) { callback?.('Sync request expired'); return; }
+            if (syncOptions.normalizeFormat && pendingFormatFixes(syncDb) && !file.modified && !isReadOnly(file)) {
+                file.setModified();
+            }
             file.setSyncProgress();
             // A registered save may finish while immediate locking waits for it, but not
             // after timeout/recovery has advanced the session again.
@@ -1448,7 +1454,7 @@ class AppModel {
             };
             const getVerifiedData = (done: (data?: ArrayBuffer, error?: unknown) => void): void => {
                 if (!continueOrFail()) return;
-                const verify = linked || !!localFileChange || !!syncOptions.saveAs || this.settings.saveVerify;
+                const verify = linked || !!localFileChange || !!syncOptions.saveAs || !!pendingFormatFixes(file.db) || this.settings.saveVerify;
                 file.getDataForSync((data, error) => {
                     if (error instanceof SaveVerificationError) {
                         // No unverified bytes were written; retain the recoverable live model.

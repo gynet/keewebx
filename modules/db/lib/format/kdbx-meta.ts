@@ -7,6 +7,13 @@ import { KdbxError } from '../errors/kdbx-error';
 import { Defaults, ErrorCodes } from '../defs/consts';
 import { MergeObjectMap } from './kdbx';
 import { KdbxBinaries } from './kdbx-binaries';
+import {
+    writeBinary,
+    writeColor,
+    writeOptionalBoolean,
+    writeOptionalDate,
+    writeOptionalUuid
+} from './kdbx-xml-writer';
 
 const MetaConst = {
     Generator: 'KdbxWeb'
@@ -53,6 +60,7 @@ export class KdbxMeta {
     keyChanged: Date | undefined;
     _keyChangeRec: number | undefined;
     _keyChangeForce: number | undefined;
+    keyChangeForceOnce: boolean | undefined;
     _recycleBinEnabled: boolean | undefined;
     _recycleBinUuid: KdbxUuid | undefined;
     recycleBinChanged: Date | undefined;
@@ -275,6 +283,9 @@ export class KdbxMeta {
             case XmlNames.Elem.DbKeyChangeForce:
                 this._keyChangeForce = XmlUtils.getNumber(node);
                 break;
+            case XmlNames.Elem.DbKeyChangeForceOnce:
+                this.keyChangeForceOnce = XmlUtils.getBoolean(node) ?? undefined;
+                break;
             case XmlNames.Elem.RecycleBinEnabled:
                 this._recycleBinEnabled = XmlUtils.getBoolean(node) ?? undefined;
                 break;
@@ -342,26 +353,11 @@ export class KdbxMeta {
 
     private writeMemoryProtection(parentNode: Element) {
         const node = XmlUtils.addChildNode(parentNode, XmlNames.Elem.MemoryProt);
-        XmlUtils.setBoolean(
-            XmlUtils.addChildNode(node, XmlNames.Elem.ProtTitle),
-            this.memoryProtection.title
-        );
-        XmlUtils.setBoolean(
-            XmlUtils.addChildNode(node, XmlNames.Elem.ProtUserName),
-            this.memoryProtection.userName
-        );
-        XmlUtils.setBoolean(
-            XmlUtils.addChildNode(node, XmlNames.Elem.ProtPassword),
-            this.memoryProtection.password
-        );
-        XmlUtils.setBoolean(
-            XmlUtils.addChildNode(node, XmlNames.Elem.ProtUrl),
-            this.memoryProtection.url
-        );
-        XmlUtils.setBoolean(
-            XmlUtils.addChildNode(node, XmlNames.Elem.ProtNotes),
-            this.memoryProtection.notes
-        );
+        writeOptionalBoolean(node, XmlNames.Elem.ProtTitle, this.memoryProtection.title);
+        writeOptionalBoolean(node, XmlNames.Elem.ProtUserName, this.memoryProtection.userName);
+        writeOptionalBoolean(node, XmlNames.Elem.ProtPassword, this.memoryProtection.password);
+        writeOptionalBoolean(node, XmlNames.Elem.ProtUrl, this.memoryProtection.url);
+        writeOptionalBoolean(node, XmlNames.Elem.ProtNotes, this.memoryProtection.notes);
     }
 
     private readCustomIcons(node: Element) {
@@ -439,8 +435,9 @@ export class KdbxMeta {
 
     private readBinary(node: Element, ctx: KdbxContext) {
         const id = node.getAttribute(XmlNames.Attr.Id);
-        const binary = XmlUtils.getProtectedBinary(node);
-        if (id && binary) {
+        if (id) {
+            // An empty Base64 payload is a valid zero-byte attachment.
+            const binary = XmlUtils.getProtectedBinary(node) ?? new ArrayBuffer(0);
             if (KdbxBinaries.isKdbxBinaryRef(binary)) {
                 throw new KdbxError(ErrorCodes.FileCorrupt, 'binary ref in meta');
             }
@@ -454,7 +451,7 @@ export class KdbxMeta {
         for (const binary of binaries) {
             const itemNode = XmlUtils.addChildNode(node, XmlNames.Elem.Binary);
             itemNode.setAttribute(XmlNames.Attr.Id, binary.ref);
-            XmlUtils.setProtectedBinary(itemNode, binary.value);
+            writeBinary(itemNode, binary.value, ctx);
         }
     }
 
@@ -475,58 +472,38 @@ export class KdbxMeta {
                 XmlUtils.addChildNode(node, XmlNames.Elem.HeaderHash),
                 this.headerHash
             );
-        } else if (this.settingsChanged) {
-            ctx.setXmlDate(
-                XmlUtils.addChildNode(node, XmlNames.Elem.SettingsChanged),
-                this.settingsChanged
-            );
+        } else {
+            writeOptionalDate(node, XmlNames.Elem.SettingsChanged, this.settingsChanged, ctx);
         }
         XmlUtils.setText(XmlUtils.addChildNode(node, XmlNames.Elem.DbName), this.name);
-        ctx.setXmlDate(XmlUtils.addChildNode(node, XmlNames.Elem.DbNameChanged), this.nameChanged);
+        writeOptionalDate(node, XmlNames.Elem.DbNameChanged, this.nameChanged, ctx);
         XmlUtils.setText(XmlUtils.addChildNode(node, XmlNames.Elem.DbDesc), this.desc);
-        ctx.setXmlDate(XmlUtils.addChildNode(node, XmlNames.Elem.DbDescChanged), this.descChanged);
+        writeOptionalDate(node, XmlNames.Elem.DbDescChanged, this.descChanged, ctx);
         XmlUtils.setText(
             XmlUtils.addChildNode(node, XmlNames.Elem.DbDefaultUser),
             this.defaultUser
         );
-        ctx.setXmlDate(
-            XmlUtils.addChildNode(node, XmlNames.Elem.DbDefaultUserChanged),
-            this.defaultUserChanged
-        );
+        writeOptionalDate(node, XmlNames.Elem.DbDefaultUserChanged, this.defaultUserChanged, ctx);
         XmlUtils.writeInt(
             node,
             XmlNames.Elem.DbMntncHistoryDays,
             this.mntncHistoryDays,
             Defaults.MntncHistoryDays
         );
-        XmlUtils.setText(XmlUtils.addChildNode(node, XmlNames.Elem.DbColor), this.color);
-        if (this.keyChanged) {
-            ctx.setXmlDate(
-                XmlUtils.addChildNode(node, XmlNames.Elem.DbKeyChanged),
-                this.keyChanged
-            );
-        }
+        writeColor(node, XmlNames.Elem.DbColor, this.color);
+        writeOptionalDate(node, XmlNames.Elem.DbKeyChanged, this.keyChanged, ctx);
         XmlUtils.writeInt(node, XmlNames.Elem.DbKeyChangeRec, this.keyChangeRec, -1);
         XmlUtils.writeInt(node, XmlNames.Elem.DbKeyChangeForce, this.keyChangeForce, -1);
-        XmlUtils.setBoolean(
-            XmlUtils.addChildNode(node, XmlNames.Elem.RecycleBinEnabled),
-            this.recycleBinEnabled
-        );
-        XmlUtils.setUuid(
-            XmlUtils.addChildNode(node, XmlNames.Elem.RecycleBinUuid),
-            this.recycleBinUuid
-        );
-        ctx.setXmlDate(
-            XmlUtils.addChildNode(node, XmlNames.Elem.RecycleBinChanged),
-            this.recycleBinChanged
-        );
-        XmlUtils.setUuid(
-            XmlUtils.addChildNode(node, XmlNames.Elem.EntryTemplatesGroup),
-            this.entryTemplatesGroup
-        );
-        ctx.setXmlDate(
-            XmlUtils.addChildNode(node, XmlNames.Elem.EntryTemplatesGroupChanged),
-            this.entryTemplatesGroupChanged
+        writeOptionalBoolean(node, XmlNames.Elem.DbKeyChangeForceOnce, this.keyChangeForceOnce);
+        writeOptionalBoolean(node, XmlNames.Elem.RecycleBinEnabled, this.recycleBinEnabled);
+        writeOptionalUuid(node, XmlNames.Elem.RecycleBinUuid, this.recycleBinUuid);
+        writeOptionalDate(node, XmlNames.Elem.RecycleBinChanged, this.recycleBinChanged, ctx);
+        writeOptionalUuid(node, XmlNames.Elem.EntryTemplatesGroup, this.entryTemplatesGroup);
+        writeOptionalDate(
+            node,
+            XmlNames.Elem.EntryTemplatesGroupChanged,
+            this.entryTemplatesGroupChanged,
+            ctx
         );
         XmlUtils.writeInt(
             node,
@@ -540,14 +517,8 @@ export class KdbxMeta {
             this.historyMaxSize,
             Defaults.HistoryMaxSize
         );
-        XmlUtils.setUuid(
-            XmlUtils.addChildNode(node, XmlNames.Elem.LastSelectedGroup),
-            this.lastSelectedGroup
-        );
-        XmlUtils.setUuid(
-            XmlUtils.addChildNode(node, XmlNames.Elem.LastTopVisibleGroup),
-            this.lastTopVisibleGroup
-        );
+        writeOptionalUuid(node, XmlNames.Elem.LastSelectedGroup, this.lastSelectedGroup);
+        writeOptionalUuid(node, XmlNames.Elem.LastTopVisibleGroup, this.lastTopVisibleGroup);
         this.writeMemoryProtection(node);
         this.writeCustomIcons(node, ctx);
         if (ctx.exportXml || ctx.kdbx.versionMajor < 4) {

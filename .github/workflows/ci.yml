@@ -4,10 +4,11 @@ on:
   push:
     branches: [master]
   pull_request:
+  workflow_dispatch:
 
-# Only the newest commit on a branch needs to finish acceptance.
+# A manual run must not cancel the required push or pull request checks.
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.ref }}
+  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:

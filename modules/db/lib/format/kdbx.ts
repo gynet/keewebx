@@ -88,7 +88,11 @@ export class Kdbx {
      * Import database from an xml file
      * If there was an error loading file, throws an exception
      */
-    static loadXml(data: string, credentials: KdbxCredentials): Promise<Kdbx> {
+    static loadXml(
+        data: string,
+        credentials: KdbxCredentials,
+        options?: { preserveXml?: boolean }
+    ): Promise<Kdbx> {
         if (typeof data !== 'string') {
             return Promise.reject(new KdbxError(ErrorCodes.InvalidArg, 'data'));
         }
@@ -98,6 +102,7 @@ export class Kdbx {
         const kdbx = new Kdbx();
         kdbx.credentials = credentials;
         const format = new KdbxFormat(kdbx);
+        format.preserveXml = options?.preserveXml || false;
         return format.loadXml(data);
     }
 

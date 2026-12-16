@@ -2,6 +2,7 @@ import { Credentials, Kdbx, KdbxEntry, ProtectedValue } from 'kdbxweb';
 import type { AppModel } from 'models/app-model';
 import type { FileModel } from 'models/file-model';
 import type { GroupModel } from 'models/group-model';
+import { loadVaultData } from '../../util/kdbxweb/compatibility';
 import { getSessionAccess } from './session-access';
 import { createExportSnapshot } from '../../util/kdbxweb/export-snapshot';
 import { waitForCredentialChanges } from '../../util/kdbxweb/credential-changes';
@@ -91,7 +92,7 @@ export async function prepareImportedDatabase(format: 'xml' | 'csv', source: str
     if (!name.trim() || !password) throw new Error('A name and master password are required.');
     const credentials = new Credentials(ProtectedValue.fromString(password));
     await credentials.ready;
-    if (format === 'xml') return Kdbx.loadXml(source as string, credentials);
+    if (format === 'xml') return loadVaultData(source as string, credentials);
     const db = Kdbx.create(credentials, name.trim());
     const group = db.getDefaultGroup();
     group.entries = csvEntries(db, group, source as CsvData, mapping);

@@ -1,6 +1,7 @@
 import * as XmlNames from './../defs/xml-names';
 import * as XmlUtils from './../utils/xml-utils';
 import { KdbxContext } from './kdbx-context';
+import { writeOptionalBoolean, writeOptionalDate } from './kdbx-xml-writer';
 
 export class KdbxTimes {
     creationTime: Date | undefined;
@@ -57,19 +58,13 @@ export class KdbxTimes {
 
     write(parentNode: Element, ctx: KdbxContext): void {
         const node = XmlUtils.addChildNode(parentNode, XmlNames.Elem.Times);
-        ctx.setXmlDate(XmlUtils.addChildNode(node, XmlNames.Elem.CreationTime), this.creationTime);
-        ctx.setXmlDate(XmlUtils.addChildNode(node, XmlNames.Elem.LastModTime), this.lastModTime);
-        ctx.setXmlDate(
-            XmlUtils.addChildNode(node, XmlNames.Elem.LastAccessTime),
-            this.lastAccessTime
-        );
-        ctx.setXmlDate(XmlUtils.addChildNode(node, XmlNames.Elem.ExpiryTime), this.expiryTime);
-        XmlUtils.setBoolean(XmlUtils.addChildNode(node, XmlNames.Elem.Expires), this.expires);
+        writeOptionalDate(node, XmlNames.Elem.CreationTime, this.creationTime, ctx);
+        writeOptionalDate(node, XmlNames.Elem.LastModTime, this.lastModTime, ctx);
+        writeOptionalDate(node, XmlNames.Elem.LastAccessTime, this.lastAccessTime, ctx);
+        writeOptionalDate(node, XmlNames.Elem.ExpiryTime, this.expiryTime, ctx);
+        writeOptionalBoolean(node, XmlNames.Elem.Expires, this.expires);
         XmlUtils.writeInt(node, XmlNames.Elem.UsageCount, this.usageCount, 0);
-        ctx.setXmlDate(
-            XmlUtils.addChildNode(node, XmlNames.Elem.LocationChanged),
-            this.locationChanged
-        );
+        writeOptionalDate(node, XmlNames.Elem.LocationChanged, this.locationChanged, ctx);
     }
 
     static create(): KdbxTimes {

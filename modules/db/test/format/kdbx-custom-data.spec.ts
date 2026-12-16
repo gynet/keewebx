@@ -75,7 +75,7 @@ describe('KdbxCustomData', () => {
         ).toEqual('<root/>');
     });
 
-    test('skips keys without values', () => {
+    test('preserves empty strings and skips missing values', () => {
         const xml = XmlUtils.create('root');
         KdbxCustomData.write(
             xml.documentElement,
@@ -89,6 +89,7 @@ describe('KdbxCustomData', () => {
         expect(XmlUtils.serialize(<Document>(<unknown>xml.documentElement))).toEqual(
             '<root><CustomData>' +
                 '<Item><Key>k1</Key><Value>v1</Value></Item>' +
+                '<Item><Key>k2</Key><Value/></Item>' +
                 '</CustomData></root>'
         );
     });
