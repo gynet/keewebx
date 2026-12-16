@@ -13,7 +13,7 @@ export function CreateVault({ model, onCreated, onBusyChange }: { model: AppMode
     const [confirmation, setConfirmation] = useState('');
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
-    const created = useRef<FileModel>();
+    const created = useRef<FileModel>(undefined);
     const running = useRef(false);
     const mounted = useRef(true);
     useLayoutEffect(() => () => { mounted.current = false; }, []);

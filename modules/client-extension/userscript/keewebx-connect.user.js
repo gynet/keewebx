@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         KeeWebX Connect (experimental)
 // @namespace    https://keewebx.app/
-// @version      0.6.38
+// @version      0.6.39
 // @description  Authorize KeeWebX once and fill accounts on all websites using the existing encrypted Connect protocol. Experimental iOS Safari support.
 // @icon         data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAEMklEQVR4nMxXXWwUVRT+7uxsd2bZLtst25Y25UeLgH+0JBAhrTHGGGPiT1blQQ2iZEFjpSovhEAlEtL4oAWbGBcMioka/2qMCWogRKU2aQi1GhF8AJH+rRS7ZVl2Zrszcz0zg822wnS3soXvZebeuXPOd8/9zrn3ipiIbVyU47FnGWd11JrDGa8GZ1WMwYc8wDmSYLyf7PRS8wz1dKeCFVFsY1r2OJbdkF4428AEfQ8DW4gCgIP/zg1XRG0rOzyewDru9kqxrRxsM83UhQKCIqMzxnekBipexadMF8xOSRp6HIxtLbRzE7YP1izNjq222niJy1491k9fSjCt4MMphVeLknH2kel3boIFJVkI0xLwelwluMjabZUiKvxCjn/welEAXzYhGaaEkE/AwaYgakK2jNp7VGz4JIF4il/xH8axhKiyKifDnGTr/jUKb/vdYMm+y44RiP8X60vGnJsI10r4pjEIn+fKkyNBzhfIQQAOcA0fh+fYOxAyFyAdfhnQlP+MWXOHjLpqEQmVo+GNvxH54LzVfystx8NLJDhMLiAwxjxwgFF6M0ZvesImk/gDns5NVlSyUTfHbT07T42i+4yGD4+oOPGXbvXN8jlFgHlyUku6dgO02bZW3YOdFJE9477/0p+xnvcs8mDVUglrV8pYVO6CQTwPHB91tJ0TAcYEKCtboM+ssdpFRMA18OPYd8MAlAwHKRrvrp6JN1f5rf7mr5I4Nqj9fwIWCVGC0rATuqfUaku0FFCHce/iIux6zA/ZzdDTp6E3buC3mIYn3xtB66GLk9oVkQ9mlCN9Vxukg2uRuSWChXND2PdUwFQzRmnJn/voPC2HlpfJ/AgQjMACpB79AQGZoX1dCfySLbI174/k7XxKBEyYef8ZOZ9Xauf99v1JfPlzGlNBzhrIhimyFfPt1Pv4qIqWb5MQYl2YCvImEKmX8fQK2XrvOp1BZF+MCtSL8H7fCNfpr5Ev8iLQUOPG62E7xf4c1hGOxqFrOoQLdomWjmyHMNSDfJAzgRtovfc/H7R2vLTG8cBbcYwoVGmKfFAoMwy3H8zIUDQ2AhcHcjWbG4EZRaR42myES1XVIzJsud9Hz38HVEK5s5XOriLtGQnI3zVSXiZzMQ1zM5pUvjseLMaCMlvxJ8/ZNd4suS0PFY+N4bNuh7r8FevdleyF1LER3NAd7Zq+zc1oBJMgVGwHauehFJa/dg4HTtj1PZYwxo3T592H9OJn7JklToEpQ452Td/M2zR4lF6XOg00Q71srhsdJzOXfgRqq0T81Kddbla0V+yGdmMYXA7BGbybSU2xt2l+63ENQPGLmieiDlwzsA5BVfR284iMaQYlcL8qlH0uYHdliiSzGdMMbqAZrUyx5J3aVR6l08sWbi1LgR3DPCjxTWpbxV6zfZ1cTrNRsOs5ulLB8r0Tr+f/AAAA//8qmFvWAAAABklEQVQDAOX9hz3GdXh6AAAAAElFTkSuQmCC
 // @match        https://*/*
@@ -2444,7 +2444,7 @@ SOFTWARE.
   });
 
   // modules/client-extension/userscript/src/version.ts
-  var CONNECT_VERSION = "0.6.38";
+  var CONNECT_VERSION = "0.6.39";
 
   // modules/client-extension/userscript/src/operation.ts
   class Operation {
@@ -5983,333 +5983,348 @@ SOFTWARE.
     });
   }
 
-  // node_modules/.bun/preact@10.29.1/node_modules/preact/dist/preact.module.js
+  // node_modules/.bun/preact@11.3.0/node_modules/preact/dist/preact.mjs
   var n;
-  var l;
-  var u;
   var t;
-  var i;
   var r;
+  var i;
+  var f;
+  var u;
   var o;
   var e;
-  var f;
+  var l;
   var c;
-  var s;
   var a;
-  var h;
-  var p;
-  var v;
-  var y;
-  var d = {};
-  var w = [];
-  var _ = /acit|ex(?:s|g|n|p|$)|rph|grid|ows|mnc|ntw|ine[ch]|zoo|^ord|itera/i;
-  var g = Array.isArray;
-  function m(n2, l2) {
-    for (var u2 in l2)
-      n2[u2] = l2[u2];
-    return n2;
+  var s;
+  var h = Symbol.for("pv");
+  var p = {};
+  var y = [];
+  var v = /^m(i|n|o|s|text|space)$/;
+  var w = Array.isArray;
+  var d = y.slice;
+  var _ = Object.assign;
+  function g(n2) {
+    n2 && n2.parentNode && n2.remove();
   }
-  function b(n2) {
-    n2 && n2.parentNode && n2.parentNode.removeChild(n2);
+  function k(n2, t2, r2) {
+    var i2, f2, u2, o2 = {}, e2 = arguments.length;
+    for (u2 in t2)
+      u2 == "key" ? i2 = t2[u2] : u2 == "ref" && typeof n2 != "function" ? f2 = t2[u2] : o2[u2] = t2[u2];
+    return e2 > 2 && (o2.children = e2 > 3 ? d.call(arguments, 2) : r2), m(n2, o2, i2, f2, null);
   }
-  function k(l2, u2, t2) {
-    var i2, r2, o2, e2 = {};
-    for (o2 in u2)
-      o2 == "key" ? i2 = u2[o2] : o2 == "ref" ? r2 = u2[o2] : e2[o2] = u2[o2];
-    if (arguments.length > 2 && (e2.children = arguments.length > 3 ? n.call(arguments, 2) : t2), typeof l2 == "function" && l2.defaultProps != null)
-      for (o2 in l2.defaultProps)
-        e2[o2] === undefined && (e2[o2] = l2.defaultProps[o2]);
-    return x(l2, e2, i2, r2, null);
+  function m(r2, i2, f2, u2, o2) {
+    var e2 = { type: r2, props: i2, key: f2, ref: u2, __k: null, __: null, __b: 0, __e: null, __c: null, constructor: h, __v: o2 || ++t, __i: -1, __u: 0 };
+    return !o2 && n.vnode && n.vnode(e2), e2;
   }
-  function x(n2, t2, i2, r2, o2) {
-    var e2 = { type: n2, props: t2, key: i2, ref: r2, __k: null, __: null, __b: 0, __e: null, __c: null, constructor: undefined, __v: o2 == null ? ++u : o2, __i: -1, __u: 0 };
-    return o2 == null && l.vnode != null && l.vnode(e2), e2;
-  }
-  function S(n2) {
+  function $(n2) {
     return n2.children;
   }
-  function C(n2, l2) {
-    this.props = n2, this.context = l2;
+  function x(n2, t2) {
+    this.props = n2, this.context = t2, this.__g = 0;
   }
-  function $(n2, l2) {
-    if (l2 == null)
-      return n2.__ ? $(n2.__, n2.__i + 1) : null;
-    for (var u2;l2 < n2.__k.length; l2++)
-      if ((u2 = n2.__k[l2]) != null && u2.__e != null)
-        return u2.__e;
-    return typeof n2.type == "function" ? $(n2) : null;
-  }
-  function I(n2) {
-    if (n2.__P && n2.__d) {
-      var u2 = n2.__v, t2 = u2.__e, i2 = [], r2 = [], o2 = m({}, u2);
-      o2.__v = u2.__v + 1, l.vnode && l.vnode(o2), q(n2.__P, o2, u2, n2.__n, n2.__P.namespaceURI, 32 & u2.__u ? [t2] : null, i2, t2 == null ? $(u2) : t2, !!(32 & u2.__u), r2), o2.__v = u2.__v, o2.__.__k[o2.__i] = o2, D(i2, o2, r2), u2.__e = u2.__ = null, o2.__e != t2 && P(o2);
+  function S(n2, t2) {
+    if (t2 != null) {
+      for (var r2;t2 < n2.__k.length; t2++)
+        if ((r2 = n2.__k[t2]) && r2.__e)
+          return r2.__e;
+      if (typeof n2.type != "function" || n2.props.__P)
+        return null;
     }
+    return n2.__ && S(n2.__, n2.__i + 1);
   }
-  function P(n2) {
-    if ((n2 = n2.__) != null && n2.__c != null)
-      return n2.__e = n2.__c.base = null, n2.__k.some(function(l2) {
-        if (l2 != null && l2.__e != null)
-          return n2.__e = n2.__c.base = l2.__e;
-      }), P(n2);
+  function C(t2) {
+    (8 & t2.__g || (t2.__g |= 8, i.push(t2), u++)) && f == n.debounceRendering || ((f = n.debounceRendering) || queueMicrotask)(j);
   }
-  function A(n2) {
-    (!n2.__d && (n2.__d = true) && i.push(n2) && !H.__r++ || r != l.debounceRendering) && ((r = l.debounceRendering) || o)(H);
-  }
-  function H() {
+  function j() {
     try {
-      for (var n2, l2 = 1;i.length; )
-        i.length > l2 && i.sort(e), n2 = i.shift(), l2 = i.length, I(n2);
+      for (var t2, r2, e2, l2, c2, a2, s2, p2 = 1;i.length; )
+        if (n.__k && n.__k(), i.length > p2 && i.sort(o), t2 = i.shift(), p2 = i.length, t2 && 8 & t2.__g && (c2 = t2.__P) && (l2 = (r2 = t2.__v).__e, a2 = [], s2 = [], (e2 = _({ constructor: h }, r2)).__v = r2.__v + 1, n.vnode && n.vnode(e2), N(c2, e2, r2, t2.__n, c2.namespaceURI, 32 & r2.__u ? [l2] : null, a2, l2 || S(r2), 32 & r2.__u, s2), e2.__v = r2.__v, e2.__.__k[e2.__i] = e2, B(a2, e2, s2), r2.__ = r2.__e = null, e2.__e != l2))
+          for (;(e2 = e2.__) && e2.__c && !e2.props.__P; )
+            e2.__e = null, e2.__k.some(function(n2) {
+              return n2 && (e2.__e = n2.__e);
+            });
     } finally {
-      i.length = H.__r = 0;
+      (u = i.length) && (f || queueMicrotask)(j);
     }
   }
-  function L(n2, l2, u2, t2, i2, r2, o2, e2, f2, c2, s2) {
-    var a2, h2, p2, v2, y2, _2, g2, m2 = t2 && t2.__k || w, b2 = l2.length;
-    for (f2 = T(u2, l2, m2, f2, b2), a2 = 0;a2 < b2; a2++)
-      (p2 = u2.__k[a2]) != null && (h2 = p2.__i != -1 && m2[p2.__i] || d, p2.__i = a2, _2 = q(n2, p2, h2, i2, r2, o2, e2, f2, c2, s2), v2 = p2.__e, p2.ref && h2.ref != p2.ref && (h2.ref && J(h2.ref, null, p2), s2.push(p2.ref, p2.__c || v2, p2)), y2 == null && v2 != null && (y2 = v2), (g2 = !!(4 & p2.__u)) || h2.__k === p2.__k ? (f2 = j(p2, f2, n2, g2), g2 && h2.__e && (h2.__e = null)) : typeof p2.type == "function" && _2 !== undefined ? f2 = _2 : v2 && (f2 = v2.nextSibling), p2.__u &= -7);
-    return u2.__e = y2, f2;
+  function L(n2, t2, r2, i2, f2, u2, o2, e2, l2, c2, a2) {
+    var s2, h2, v2, d2, _2, g2, k2, b = i2.__k || y;
+    for (w(t2) || (t2 = [t2]), l2 = H(r2, t2, b, l2, g2 = t2.length), s2 = 0;s2 < g2; s2++)
+      (v2 = r2.__k[s2]) != null && (h2 = ~v2.__i && b[v2.__i] || p, v2.__i = s2, k2 = N(n2, v2, h2, f2, u2, o2, e2, l2, c2, a2), d2 = v2.__e, (h2.ref != v2.ref || 8 & h2.__u) && (h2.ref && E(h2.ref, null, v2, h2), v2.ref && a2.push(v2.ref, v2.__c || d2, v2)), _2 = _2 || d2, !(4 & v2.__u) || v2.__v && l2 && l2 == h2.__e && typeof v2.type == "function" ? typeof v2.type == "function" && k2 !== undefined ? l2 = k2 : d2 && (l2 = d2.nextSibling) : l2 = I(v2, l2, n2, !h2.__v), h2.__ && (h2.__ = h2.__e = null), v2.__u &= -21);
+    return r2.__e = _2, l2;
   }
-  function T(n2, l2, u2, t2, i2) {
-    var r2, o2, e2, f2, c2, s2 = u2.length, a2 = s2, h2 = 0;
-    for (n2.__k = new Array(i2), r2 = 0;r2 < i2; r2++)
-      (o2 = l2[r2]) != null && typeof o2 != "boolean" && typeof o2 != "function" ? (typeof o2 == "string" || typeof o2 == "number" || typeof o2 == "bigint" || o2.constructor == String ? o2 = n2.__k[r2] = x(null, o2, null, null, null) : g(o2) ? o2 = n2.__k[r2] = x(S, { children: o2 }, null, null, null) : o2.constructor === undefined && o2.__b > 0 ? o2 = n2.__k[r2] = x(o2.type, o2.props, o2.key, o2.ref ? o2.ref : null, o2.__v) : n2.__k[r2] = o2, f2 = r2 + h2, o2.__ = n2, o2.__b = n2.__b + 1, e2 = null, (c2 = o2.__i = O(o2, u2, f2, a2)) != -1 && (a2--, (e2 = u2[c2]) && (e2.__u |= 2)), e2 == null || e2.__v == null ? (c2 == -1 && (i2 > s2 ? h2-- : i2 < s2 && h2++), typeof o2.type != "function" && (o2.__u |= 4)) : c2 != f2 && (c2 == f2 - 1 ? h2-- : c2 == f2 + 1 ? h2++ : (c2 > f2 ? h2-- : h2++, o2.__u |= 4))) : n2.__k[r2] = null;
-    if (a2)
-      for (r2 = 0;r2 < s2; r2++)
-        (e2 = u2[r2]) != null && (2 & e2.__u) == 0 && (e2.__e == t2 && (t2 = $(e2)), K(e2, e2));
+  function H(n2, t2, r2, i2, f2) {
+    var u2, o2, e2, l2, c2, a2, s2, p2, y2, v2 = r2.length, d2 = v2, _2 = 0, g2 = 0, k2 = n2.__k = Array(f2);
+    for (u2 = 0;u2 < f2; u2++)
+      (o2 = t2[u2]) != null && typeof o2 != "boolean" && typeof o2 != "function" ? (typeof o2 != "object" || o2.constructor === String ? o2 = k2[u2] = m(null, o2) : w(o2) ? o2 = k2[u2] = m($, { children: o2 }) : o2.constructor === h && o2.__b ? o2 = k2[u2] = m(o2.type, o2.props, o2.key, o2.ref, o2.__v) : k2[u2] = o2, l2 = u2 + _2, o2.__ = n2, o2.__b = n2.__b + 1, e2 = null, ~(c2 = o2.__i = A(o2, r2, l2, d2)) && (d2--, (e2 = r2[c2]) && (e2.__u |= 2)), e2 && e2.__v ? (o2.__u |= 16, c2 == l2 - 1 ? _2-- : c2 == l2 + 1 ? _2++ : c2 != l2 && (c2 > l2 ? _2-- : _2++, g2 = 1)) : (~c2 || (f2 > v2 ? _2-- : f2 < v2 && _2++), typeof o2.type != "function" && (o2.__u |= 4))) : k2[u2] = null;
+    if (g2) {
+      for (a2 = [], s2 = [], u2 = 0;u2 < f2; u2++)
+        if ((o2 = k2[u2]) && 16 & o2.__u) {
+          for (_2 = 0, p2 = a2.length;_2 < p2; )
+            a2[y2 = _2 + p2 >> 1] < o2.__i ? _2 = y2 + 1 : p2 = y2;
+          a2[_2] = o2.__i, s2[u2] = _2 + 1;
+        }
+      for (_2 = a2.length;u2--; )
+        s2[u2] && (s2[u2] == _2 ? _2-- : k2[u2].__u |= 4);
+    }
+    if (d2)
+      for (u2 = 0;u2 < v2; u2++)
+        !(e2 = r2[u2]) || 2 & e2.__u || (e2.__e == i2 && (i2 = S(e2)), F(e2, e2));
+    return i2;
+  }
+  function I(n2, t2, r2, i2) {
+    var f2, u2, o2, e2, l2;
+    if (typeof n2.type == "function") {
+      if (n2.props.__P)
+        return t2;
+      if (f2 = n2.__k)
+        for (u2 = 0;u2 < f2.length; u2++)
+          (o2 = f2[u2]) && (o2.__ = n2, t2 = I(o2, t2, r2, false));
+      return t2;
+    }
+    for (t2 && !t2.parentNode && (t2 = S(n2)) && !t2.parentNode && (t2 = null), e2 = n2.__e, l2 = t2;l2 && l2.nodeType == 8; )
+      l2 = l2.nextSibling;
+    for (e2 != l2 && (!i2 && r2.moveBefore && e2.parentNode ? r2.moveBefore(e2, t2) : r2.insertBefore(e2, t2 || null)), t2 = e2;(t2 = t2 && t2.nextSibling) && t2.nodeType == 8 && !t2.data.startsWith("$s"); )
+      ;
     return t2;
   }
-  function j(n2, l2, u2, t2) {
-    var i2, r2;
-    if (typeof n2.type == "function") {
-      for (i2 = n2.__k, r2 = 0;i2 && r2 < i2.length; r2++)
-        i2[r2] && (i2[r2].__ = n2, l2 = j(i2[r2], l2, u2, t2));
-      return l2;
-    }
-    n2.__e != l2 && (t2 && (l2 && n2.type && !l2.parentNode && (l2 = $(n2)), u2.insertBefore(n2.__e, l2 || null)), l2 = n2.__e);
-    do {
-      l2 = l2 && l2.nextSibling;
-    } while (l2 != null && l2.nodeType == 8);
-    return l2;
-  }
-  function O(n2, l2, u2, t2) {
-    var i2, r2, o2, e2 = n2.key, f2 = n2.type, c2 = l2[u2], s2 = c2 != null && (2 & c2.__u) == 0;
-    if (c2 === null && e2 == null || s2 && e2 == c2.key && f2 == c2.type)
-      return u2;
-    if (t2 > (s2 ? 1 : 0)) {
-      for (i2 = u2 - 1, r2 = u2 + 1;i2 >= 0 || r2 < l2.length; )
-        if ((c2 = l2[o2 = i2 >= 0 ? i2-- : r2++]) != null && (2 & c2.__u) == 0 && e2 == c2.key && f2 == c2.type)
-          return o2;
+  function A(n2, t2, r2, i2) {
+    var f2, u2 = n2.key, o2 = n2.type, e2 = t2[r2], l2 = e2 && !(2 & e2.__u);
+    if (e2 === null && u2 == null || l2 && u2 == e2.key && o2 == e2.type)
+      return r2;
+    if (i2 > (l2 ? 1 : 0)) {
+      for (f2 = r2 - 1;f2 >= 0; f2--)
+        if ((e2 = t2[f2]) && !(2 & e2.__u) && u2 == e2.key && o2 == e2.type)
+          return f2;
+      for (f2 = r2 + 1;f2 < t2.length; f2++)
+        if ((e2 = t2[f2]) && !(2 & e2.__u) && u2 == e2.key && o2 == e2.type)
+          return f2;
     }
     return -1;
   }
-  function z(n2, l2, u2) {
-    l2[0] == "-" ? n2.setProperty(l2, u2 == null ? "" : u2) : n2[l2] = u2 == null ? "" : typeof u2 != "number" || _.test(l2) ? u2 : u2 + "px";
+  function O(n2, t2, r2) {
+    r2 == null && (r2 = ""), t2[0] == "-" ? n2.setProperty(t2, r2) : n2[t2] = r2;
   }
-  function N(n2, l2, u2, t2, i2) {
-    var r2, o2;
-    n:
-      if (l2 == "style")
-        if (typeof u2 == "string")
-          n2.style.cssText = u2;
-        else {
-          if (typeof t2 == "string" && (n2.style.cssText = t2 = ""), t2)
-            for (l2 in t2)
-              u2 && l2 in u2 || z(n2.style, l2, "");
-          if (u2)
-            for (l2 in u2)
-              t2 && u2[l2] == t2[l2] || z(n2.style, l2, u2[l2]);
-        }
-      else if (l2[0] == "o" && l2[1] == "n")
-        r2 = l2 != (l2 = l2.replace(a, "$1")), o2 = l2.toLowerCase(), l2 = o2 in n2 || l2 == "onFocusOut" || l2 == "onFocusIn" ? o2.slice(2) : l2.slice(2), n2.l || (n2.l = {}), n2.l[l2 + r2] = u2, u2 ? t2 ? u2[s] = t2[s] : (u2[s] = h, n2.addEventListener(l2, r2 ? v : p, r2)) : n2.removeEventListener(l2, r2 ? v : p, r2);
+  function P(n2, t2, r2, i2, f2) {
+    var u2, o2;
+    if (t2 == "style")
+      if (typeof r2 == "string")
+        n2.style.cssText = r2;
       else {
-        if (i2 == "http://www.w3.org/2000/svg")
-          l2 = l2.replace(/xlink(H|:h)/, "h").replace(/sName$/, "s");
-        else if (l2 != "width" && l2 != "height" && l2 != "href" && l2 != "list" && l2 != "form" && l2 != "tabIndex" && l2 != "download" && l2 != "rowSpan" && l2 != "colSpan" && l2 != "role" && l2 != "popover" && l2 in n2)
-          try {
-            n2[l2] = u2 == null ? "" : u2;
-            break n;
-          } catch (n3) {}
-        typeof u2 == "function" || (u2 == null || u2 === false && l2[4] != "-" ? n2.removeAttribute(l2) : n2.setAttribute(l2, l2 == "popover" && u2 == 1 ? "" : u2));
+        if (typeof i2 == "string" && (n2.style.cssText = i2 = ""), i2)
+          for (t2 in i2)
+            r2 && t2 in r2 || O(n2.style, t2);
+        if (r2)
+          for (t2 in r2)
+            i2 && r2[t2] === i2[t2] || O(n2.style, t2, r2[t2]);
       }
+    else if (t2[0] == "o" && t2[1] == "n")
+      typeof r2 != "function" && (r2 = null), (n2.__e || (n2.__e = {}))[t2] = r2, r2 && typeof i2 == "function" || (o2 = a[t2] || (a[t2] = T(t2)), (n2.__a || (n2.__a = {}))[t2] = c, u2 = t2 != (t2 = t2.replace(l, "$1")), (t2 = t2.slice(2))[0] < "a" && (t2 = t2.toLowerCase()), r2 ? n2.addEventListener(t2, o2, u2) : n2.removeEventListener(t2, o2, u2));
+    else {
+      if (f2 == "http://www.w3.org/2000/svg")
+        t2 = t2.replace(/xlink(H|:h)/, "h").replace(/sName$/, "s");
+      else if (t2 != "width" && t2 != "height" && t2 != "href" && t2 != "list" && t2 != "form" && t2 != "tabIndex" && t2 != "download" && t2 != "rowSpan" && t2 != "colSpan" && t2 != "role" && t2 != "popover" && t2 in n2)
+        try {
+          return void (n2[t2] = r2 == null ? "" : r2);
+        } catch (n3) {}
+      if (typeof r2 == "function")
+        return;
+      r2 == null || r2 === false && t2[4] != "-" ? n2.removeAttribute(t2) : n2.setAttribute(t2, t2 == "popover" && r2 == 1 ? "" : r2);
+    }
   }
-  function V(n2) {
-    return function(u2) {
-      if (this.l) {
-        var t2 = this.l[u2.type + n2];
-        if (u2[c] == null)
-          u2[c] = h++;
-        else if (u2[c] < t2[s])
+  function T(t2) {
+    return function(r2) {
+      var i2 = this.__e;
+      if (i2) {
+        if (i2 = i2[t2], r2[e] == null)
+          r2[e] = c++;
+        else if (r2[e] < this.__a[t2])
           return;
-        return t2(l.event ? l.event(u2) : u2);
+        return i2(n.event ? n.event(r2) : r2);
       }
     };
   }
-  function q(n2, u2, t2, i2, r2, o2, e2, f2, c2, s2) {
-    var a2, h2, p2, v2, y2, d2, _2, k2, x2, M, $2, I2, P2, A2, H2, T2 = u2.type;
-    if (u2.constructor !== undefined)
+  function N(t2, r2, i2, f2, u2, o2, e2, l2, c2, a2) {
+    var s2, p2, v2, w2, d2, k2, b, m2, M, C2, j2, H2, I2, q, A2, O2, P2, T2, N2 = r2.type;
+    if (r2.constructor !== h)
       return null;
-    128 & t2.__u && (c2 = !!(32 & t2.__u), o2 = [f2 = u2.__e = t2.__e]), (a2 = l.__b) && a2(u2);
+    128 & i2.__u && (c2 = 32 & i2.__u, s2 = i2.__c.__z) && (r2.__u |= c2, p2 = o2 = [], s2.nodeType == 8 ? l2 = V(s2, o2) : o2.push(s2), l2 = o2[0] || l2), (s2 = n.__b) && s2(r2);
     n:
-      if (typeof T2 == "function")
+      if (typeof N2 == "function") {
+        v2 = e2.length;
         try {
-          if (k2 = u2.props, x2 = T2.prototype && T2.prototype.render, M = (a2 = T2.contextType) && i2[a2.__c], $2 = a2 ? M ? M.props.value : a2.__ : i2, t2.__c ? _2 = (h2 = u2.__c = t2.__c).__ = h2.__E : (x2 ? u2.__c = h2 = new T2(k2, $2) : (u2.__c = h2 = new C(k2, $2), h2.constructor = T2, h2.render = Q), M && M.sub(h2), h2.state || (h2.state = {}), h2.__n = i2, p2 = h2.__d = true, h2.__h = [], h2._sb = []), x2 && h2.__s == null && (h2.__s = h2.state), x2 && T2.getDerivedStateFromProps != null && (h2.__s == h2.state && (h2.__s = m({}, h2.__s)), m(h2.__s, T2.getDerivedStateFromProps(k2, h2.__s))), v2 = h2.props, y2 = h2.state, h2.__v = u2, p2)
-            x2 && T2.getDerivedStateFromProps == null && h2.componentWillMount != null && h2.componentWillMount(), x2 && h2.componentDidMount != null && h2.__h.push(h2.componentDidMount);
-          else {
-            if (x2 && T2.getDerivedStateFromProps == null && k2 !== v2 && h2.componentWillReceiveProps != null && h2.componentWillReceiveProps(k2, $2), u2.__v == t2.__v || !h2.__e && h2.shouldComponentUpdate != null && h2.shouldComponentUpdate(k2, h2.__s, $2) === false) {
-              u2.__v != t2.__v && (h2.props = k2, h2.state = h2.__s, h2.__d = false), u2.__e = t2.__e, u2.__k = t2.__k, u2.__k.some(function(n3) {
-                n3 && (n3.__ = u2);
-              }), w.push.apply(h2.__h, h2._sb), h2._sb = [], h2.__h.length && e2.push(h2);
+          if (m2 = r2.props, M = (s2 = N2.prototype) && s2.render, C2 = (s2 = N2.contextType) && f2[s2.__c], j2 = s2 ? C2 ? C2.props.value : s2.__ : f2, (w2 = i2.__c) ? (r2.__c = w2, 2 & w2.__g && (w2.__g |= 1)) : (M ? r2.__c = w2 = new N2(m2, j2) : (r2.__c = w2 = new x(m2, j2), w2.constructor = N2, w2.render = G), C2 && C2.sub(w2), w2.state || (w2.state = {}), w2.__n = f2, w2.__g |= 8, w2.__h = [], w2.__k = []), M && (w2.__s || (w2.__s = w2.state), N2.getDerivedStateFromProps && (w2.__s == w2.state && (w2.__s = _({}, w2.__s)), _(w2.__s, N2.getDerivedStateFromProps(m2, w2.__s)))), d2 = w2.props, k2 = w2.state, w2.__v = r2, i2.__c) {
+            if (m2 !== d2 && M && !N2.getDerivedStateFromProps && w2.componentWillReceiveProps && w2.componentWillReceiveProps(m2, j2), r2.__v == i2.__v && !(8 & w2.__g) || !(4 & w2.__g) && w2.shouldComponentUpdate && w2.shouldComponentUpdate(m2, w2.__s, j2) === false) {
+              r2.__v != i2.__v && (w2.props = m2, w2.state = w2.__s, w2.__g &= -9), r2.__e = i2.__e, r2.__k = i2.__k, r2.__k.some(function(n2) {
+                n2 && (n2.__ = r2);
+              }), y.push.apply(w2.__h, w2.__k), w2.__k = [], w2.__h.length && e2.push(w2), l2 = S(i2);
               break n;
             }
-            h2.componentWillUpdate != null && h2.componentWillUpdate(k2, h2.__s, $2), x2 && h2.componentDidUpdate != null && h2.__h.push(function() {
-              h2.componentDidUpdate(v2, y2, d2);
+            w2.componentWillUpdate && w2.componentWillUpdate(m2, w2.__s, j2), M && w2.componentDidUpdate && w2.__h.push(function() {
+              w2.componentDidUpdate(d2, k2, b);
             });
-          }
-          if (h2.context = $2, h2.props = k2, h2.__P = n2, h2.__e = false, I2 = l.__r, P2 = 0, x2)
-            h2.state = h2.__s, h2.__d = false, I2 && I2(u2), a2 = h2.render(h2.props, h2.state, h2.context), w.push.apply(h2.__h, h2._sb), h2._sb = [];
+          } else
+            M && !N2.getDerivedStateFromProps && w2.componentWillMount && w2.componentWillMount(), M && w2.componentDidMount && w2.__h.push(w2.componentDidMount);
+          w2.context = j2, w2.props = m2, w2.__P = t2, w2.__g &= -5, H2 = n.__r, I2 = M ? 1 : 25;
+          do {
+            w2.__g &= -9, H2 && H2(r2), s2 = w2.render(w2.props, w2.state = w2.__s, w2.context);
+          } while (8 & w2.__g && --I2);
+          M && (y.push.apply(w2.__h, w2.__k), w2.__k = []), w2.state = w2.__s, w2.getChildContext && (f2 = _({}, f2, w2.getChildContext())), M && i2.__c && w2.getSnapshotBeforeUpdate && (b = w2.getSnapshotBeforeUpdate(d2, k2)), q = s2 && s2.type === $ && s2.key == null ? s2.props.children : s2, m2.__P && (s2 = l2, u2 = (t2 = m2.__P).namespaceURI, c2 = o2 = null, i2.props && i2.props.__P != t2 && (i2.__k.some(function(n2) {
+            n2 && F(n2, n2);
+          }), i2.__k = null), l2 = i2.__k && S(i2, 0)), l2 = L(t2, q, r2, i2, f2, u2, o2, e2, l2, c2, a2), m2.__P && (r2.__e = null, l2 = s2), r2.__u &= -161, p2 && p2.some(g), w2.__h.length && e2.push(w2), 1 & w2.__g && (w2.__g &= -4);
+        } catch (t3) {
+          if (e2.length = v2, r2.__v = null, c2 || o2)
+            if (t3 && t3.then) {
+              if (r2.__u |= 128 | c2, o2) {
+                for (~(P2 = o2.indexOf(l2 || undefined)) || (P2 = o2.length);(T2 = o2[P2 - 1]) && T2.nodeType == 8; )
+                  P2--;
+                for (;P2 < o2.length; P2++)
+                  if (T2 = o2[P2])
+                    if (o2[P2] = null, A2) {
+                      if (T2 == O2)
+                        break;
+                    } else {
+                      if (T2.nodeType != 8)
+                        break;
+                      T2.data.startsWith("$s") && (O2 = V(A2 = T2));
+                    }
+              }
+              if (!A2) {
+                for (;l2 && l2.nodeType == 8 && l2.nextSibling; )
+                  l2 = l2.nextSibling;
+                A2 = l2;
+              }
+              (s2 = V(A2 = r2.__c.__z || (r2.__c.__z = A2))) ? (r2.__e = A2, l2 = s2) : r2.__e = l2, l2 = l2 && l2.nextSibling;
+            } else
+              o2 && o2.some(g);
           else
-            do {
-              h2.__d = false, I2 && I2(u2), a2 = h2.render(h2.props, h2.state, h2.context), h2.state = h2.__s;
-            } while (h2.__d && ++P2 < 25);
-          h2.state = h2.__s, h2.getChildContext != null && (i2 = m(m({}, i2), h2.getChildContext())), x2 && !p2 && h2.getSnapshotBeforeUpdate != null && (d2 = h2.getSnapshotBeforeUpdate(v2, y2)), A2 = a2 != null && a2.type === S && a2.key == null ? E(a2.props.children) : a2, f2 = L(n2, g(A2) ? A2 : [A2], u2, t2, i2, r2, o2, e2, f2, c2, s2), h2.base = u2.__e, u2.__u &= -161, h2.__h.length && e2.push(h2), _2 && (h2.__E = h2.__ = null);
-        } catch (n3) {
-          if (u2.__v = null, c2 || o2 != null)
-            if (n3.then) {
-              for (u2.__u |= c2 ? 160 : 128;f2 && f2.nodeType == 8 && f2.nextSibling; )
-                f2 = f2.nextSibling;
-              o2[o2.indexOf(f2)] = null, u2.__e = f2;
-            } else {
-              for (H2 = o2.length;H2--; )
-                b(o2[H2]);
-              B(u2);
-            }
-          else
-            u2.__e = t2.__e, u2.__k = t2.__k, n3.then || B(u2);
-          l.__e(n3, u2, t2);
+            r2.__e = i2.__e;
+          r2.__k || (r2.__k = i2.__k || []), r2.__k.some(function(n2) {
+            n2 && (n2.__ = r2);
+          }), t3 && t3.then || z(r2), (s2 = i2.__c) && s2.__v != r2 && ((r2.__c = s2).__v = r2), n.__e(t3, r2, i2);
         }
-      else
-        o2 == null && u2.__v == t2.__v ? (u2.__k = t2.__k, u2.__e = t2.__e) : f2 = u2.__e = G(t2.__e, u2, t2, i2, r2, o2, e2, c2, s2);
-    return (a2 = l.diffed) && a2(u2), 128 & u2.__u ? undefined : f2;
+      } else
+        l2 = r2.__e = D(i2.__e, r2, i2, f2, u2, o2, e2, c2, a2, t2);
+    return (s2 = n.diffed) && s2(r2), l2;
   }
-  function B(n2) {
-    n2 && (n2.__c && (n2.__c.__e = true), n2.__k && n2.__k.some(B));
+  function V(n2, t2) {
+    if (n2 && n2.nodeType == 8 && n2.data.startsWith("$s"))
+      for (var r2 = 1;n2 = n2.nextSibling; ) {
+        if (n2.nodeType == 8) {
+          if (n2.data.startsWith("$s"))
+            r2++;
+          else if (n2.data.startsWith("/$s") && !--r2)
+            return n2;
+        }
+        t2 && t2.push(n2);
+      }
   }
-  function D(n2, u2, t2) {
-    for (var i2 = 0;i2 < t2.length; i2++)
-      J(t2[i2], t2[++i2], t2[++i2]);
-    l.__c && l.__c(u2, n2), n2.some(function(u3) {
+  function z(n2) {
+    n2 && (n2.__c && (n2.__c.__g |= 4), n2.__k && n2.__k.some(z));
+  }
+  function B(t2, r2, i2) {
+    for (var f2 = 0;f2 < i2.length; )
+      E(i2[f2++], i2[f2++], i2[f2++]);
+    n.__c && n.__c(r2, t2), t2.some(function(r3) {
       try {
-        n2 = u3.__h, u3.__h = [], n2.some(function(n3) {
-          n3.call(u3);
+        t2 = r3.__h, r3.__h = [], t2.some(function(n2) {
+          n2.call(r3);
         });
-      } catch (n3) {
-        l.__e(n3, u3.__v);
+      } catch (t3) {
+        n.__e(t3, r3.__v);
       }
     });
   }
-  function E(n2) {
-    return typeof n2 != "object" || n2 == null || n2.__b > 0 ? n2 : g(n2) ? n2.map(E) : m({}, n2);
-  }
-  function G(u2, t2, i2, r2, o2, e2, f2, c2, s2) {
-    var a2, h2, p2, v2, y2, w2, _2, m2 = i2.props || d, k2 = t2.props, x2 = t2.type;
-    if (x2 == "svg" ? o2 = "http://www.w3.org/2000/svg" : x2 == "math" ? o2 = "http://www.w3.org/1998/Math/MathML" : o2 || (o2 = "http://www.w3.org/1999/xhtml"), e2 != null) {
-      for (a2 = 0;a2 < e2.length; a2++)
-        if ((y2 = e2[a2]) && "setAttribute" in y2 == !!x2 && (x2 ? y2.localName == x2 : y2.nodeType == 3)) {
-          u2 = y2, e2[a2] = null;
+  function D(t2, r2, i2, f2, u2, o2, e2, l2, c2, a2) {
+    var s2, h2, y2, w2, _2, k2, b, m2, M = i2.props || p, $2 = r2.props, x2 = r2.type;
+    if (x2 == "svg" ? u2 = "http://www.w3.org/2000/svg" : x2 == "math" ? u2 = "http://www.w3.org/1998/Math/MathML" : u2 || (u2 = "http://www.w3.org/1999/xhtml"), o2) {
+      for (s2 = 0;s2 < o2.length; s2++)
+        if ((_2 = o2[s2]) && (x2 ? _2.localName == x2 : _2.nodeType == 3)) {
+          t2 = _2, o2[s2] = null;
           break;
         }
     }
-    if (u2 == null) {
-      if (x2 == null)
-        return document.createTextNode(k2);
-      u2 = document.createElementNS(o2, x2, k2.is && k2), c2 && (l.__m && l.__m(t2, e2), c2 = false), e2 = null;
+    if (!t2) {
+      if (m2 = a2.ownerDocument || document, !x2)
+        return m2.createTextNode($2);
+      t2 = m2.createElementNS(u2, x2, $2.is ? $2 : a2), l2 && (n.__m && n.__m(r2, o2), l2 = false), o2 = null;
     }
-    if (x2 == null)
-      m2 === k2 || c2 && u2.data == k2 || (u2.data = k2);
-    else {
-      if (e2 = e2 && n.call(u2.childNodes), !c2 && e2 != null)
-        for (m2 = {}, a2 = 0;a2 < u2.attributes.length; a2++)
-          m2[(y2 = u2.attributes[a2]).name] = y2.value;
-      for (a2 in m2)
-        y2 = m2[a2], a2 == "dangerouslySetInnerHTML" ? p2 = y2 : a2 == "children" || (a2 in k2) || a2 == "value" && ("defaultValue" in k2) || a2 == "checked" && ("defaultChecked" in k2) || N(u2, a2, null, y2, o2);
-      for (a2 in k2)
-        y2 = k2[a2], a2 == "children" ? v2 = y2 : a2 == "dangerouslySetInnerHTML" ? h2 = y2 : a2 == "value" ? w2 = y2 : a2 == "checked" ? _2 = y2 : c2 && typeof y2 != "function" || m2[a2] === y2 || N(u2, a2, y2, m2[a2], o2);
-      if (h2)
-        c2 || p2 && (h2.__html == p2.__html || h2.__html == u2.innerHTML) || (u2.innerHTML = h2.__html), t2.__k = [];
-      else if (p2 && (u2.innerHTML = ""), L(t2.type == "template" ? u2.content : u2, g(v2) ? v2 : [v2], t2, i2, r2, x2 == "foreignObject" ? "http://www.w3.org/1999/xhtml" : o2, e2, f2, e2 ? e2[0] : i2.__k && $(i2, 0), c2, s2), e2 != null)
-        for (a2 = e2.length;a2--; )
-          b(e2[a2]);
-      c2 || (a2 = "value", x2 == "progress" && w2 == null ? u2.removeAttribute("value") : w2 != null && (w2 !== u2[a2] || x2 == "progress" && !w2 || x2 == "option" && w2 != m2[a2]) && N(u2, a2, w2, m2[a2], o2), a2 = "checked", _2 != null && _2 != u2[a2] && N(u2, a2, _2, m2[a2], o2));
-    }
-    return u2;
+    if (x2) {
+      if (a2 = x2 == "template" && t2.content || t2, o2 = x2 == "textarea" && $2.defaultValue != null ? null : o2 && d.call(a2.childNodes), !l2 && o2)
+        for (M = {}, s2 = 0;s2 < t2.attributes.length; s2++)
+          M[(_2 = t2.attributes[s2]).name] = _2.value;
+      for (s2 in M)
+        _2 = M[s2], s2 == "dangerouslySetInnerHTML" ? y2 = _2 : s2 == "children" || (s2 in $2) || s2 == "value" && ("defaultValue" in $2) || s2 == "checked" && ("defaultChecked" in $2) || P(t2, s2, null, _2, u2);
+      for (s2 in $2)
+        _2 = $2[s2], s2 == "children" ? w2 = _2 : s2 == "dangerouslySetInnerHTML" ? h2 = _2 : s2 == "value" ? k2 = _2 : s2 == "checked" ? b = _2 : l2 && typeof _2 != "function" || M[s2] === _2 || P(t2, s2, _2, M[s2], u2);
+      h2 ? (l2 || y2 && (h2.__html == y2.__html || h2.__html == t2.innerHTML) || (t2.innerHTML = h2.__html), r2.__k = []) : (y2 && (t2.textContent = ""), (x2 == "foreignObject" || u2 == "http://www.w3.org/1998/Math/MathML" && v.test(x2)) && (u2 = "http://www.w3.org/1999/xhtml"), L(a2, w2, r2, i2, f2, u2, o2, e2, o2 ? o2[0] : i2.__k && S(i2, 0), l2, c2), o2 && o2.some(g)), l2 && x2 != "textarea" || (s2 = "value", x2 == "progress" && k2 == null ? t2.removeAttribute(s2) : k2 == null || k2 === t2[s2] && (x2 != "progress" || k2) || P(t2, s2, k2, M[s2], u2), s2 = "checked", b != null && b != t2[s2] && P(t2, s2, b, M[s2], u2));
+    } else
+      M === $2 || l2 && t2.data == $2 || (t2.data = $2);
+    return t2;
   }
-  function J(n2, u2, t2) {
+  function E(t2, r2, i2, f2) {
     try {
-      if (typeof n2 == "function") {
-        var i2 = typeof n2.__u == "function";
-        i2 && n2.__u(), i2 && u2 == null || (n2.__u = n2(u2));
-      } else
-        n2.current = u2;
-    } catch (n3) {
-      l.__e(n3, t2);
+      typeof t2 == "function" ? r2 ? r2.__x = t2(r2) || 1 : f2 && (f2 = f2.__c || f2.__e) && (r2 = f2.__x) && (f2.__x = null, typeof r2 == "function" ? r2() : t2(null)) : t2.current = r2;
+    } catch (t3) {
+      n.__e(t3, i2);
     }
   }
-  function K(n2, u2, t2) {
-    var i2, r2;
-    if (l.unmount && l.unmount(n2), (i2 = n2.ref) && (i2.current && i2.current != n2.__e || J(i2, null, u2)), (i2 = n2.__c) != null) {
-      if (i2.componentWillUnmount)
+  function F(t2, r2, i2) {
+    var f2, u2, o2, e2;
+    if (n.unmount && n.unmount(t2), !(f2 = t2.ref) || f2.current && f2.current != t2.__e || E(f2, null, r2, t2), f2 = t2.__c) {
+      if (f2.componentWillUnmount)
         try {
-          i2.componentWillUnmount();
-        } catch (n3) {
-          l.__e(n3, u2);
+          f2.componentWillUnmount();
+        } catch (t3) {
+          n.__e(t3, r2);
         }
-      i2.base = i2.__P = null;
+      f2.__P = f2.__n = null;
     }
-    if (i2 = n2.__k)
-      for (r2 = 0;r2 < i2.length; r2++)
-        i2[r2] && K(i2[r2], u2, t2 || typeof n2.type != "function");
-    t2 || b(n2.__e), n2.__c = n2.__ = n2.__e = undefined;
+    if (f2 = t2.__k)
+      for (e2 = 0;e2 < f2.length; e2++)
+        f2[e2] && F(f2[e2], r2, typeof t2.type != "function" || i2 && !t2.props.__P);
+    i2 || ((f2 = t2.__c) && (f2 = f2.__z) && (u2 = V(f2, o2 = [])) && (f2 == t2.__e && o2.some(g), g(u2), g(f2)), g(t2.__e)), t2.__e = t2.__c = t2.__ = null;
   }
-  function Q(n2, l2, u2) {
-    return this.constructor(n2, u2);
+  function G(n2, t2, r2) {
+    return this.constructor(n2, r2);
   }
-  function R(u2, t2, i2) {
-    var r2, o2, e2, f2;
-    t2 == document && (t2 = document.documentElement), l.__ && l.__(u2, t2), o2 = (r2 = typeof i2 == "function") ? null : i2 && i2.__k || t2.__k, e2 = [], f2 = [], q(t2, u2 = (!r2 && i2 || t2).__k = k(S, null, [u2]), o2 || d, d, t2.namespaceURI, !r2 && i2 ? [i2] : o2 ? null : t2.firstChild ? n.call(t2.childNodes) : null, e2, !r2 && i2 ? i2 : o2 ? o2.__e : t2.firstChild, r2, f2), D(e2, u2, f2);
+  function J(t2, r2) {
+    var i2, f2, u2, o2;
+    n.__ && n.__(t2, r2), r2.nodeType == 9 && (r2 = r2.documentElement), f2 = (i2 = t2 && 32 & t2.__u) ? null : r2.__k, r2.__k = m($, { children: [t2] }), u2 = [], o2 = [], N(r2, r2.__k, f2 || p, p, r2.namespaceURI, f2 ? null : r2.firstChild ? d.call(r2.childNodes) : null, u2, f2 ? f2.__e : r2.firstChild, i2, o2), B(u2, r2.__k, o2), r2.__k.props.children = null;
   }
-  n = w.slice, l = { __e: function(n2, l2, u2, t2) {
-    for (var i2, r2, o2;l2 = l2.__; )
-      if ((i2 = l2.__c) && !i2.__)
+  n = { __e: function(n2, t2, r2, i2) {
+    for (var f2, o2, e2;t2 = t2.__; )
+      if ((f2 = t2.__c) && (t2 = f2.__v) && !(1 & f2.__g)) {
+        f2.__g |= 4;
         try {
-          if ((r2 = i2.constructor) && r2.getDerivedStateFromError != null && (i2.setState(r2.getDerivedStateFromError(n2)), o2 = i2.__d), i2.componentDidCatch != null && (i2.componentDidCatch(n2, t2 || {}), o2 = i2.__d), o2)
-            return i2.__E = i2;
-        } catch (l3) {
-          n2 = l3;
+          if ((e2 = (o2 = f2.constructor) && o2.getDerivedStateFromError) && f2.setState(o2.getDerivedStateFromError(n2)), f2.componentDidCatch && (f2.componentDidCatch(n2, i2 || {}), e2 = 1), e2 && 8 & f2.__g)
+            return void (f2.__g |= 2);
+        } catch (t3) {
+          n2 = t3;
         }
-    throw n2;
-  } }, u = 0, t = function(n2) {
-    return n2 != null && n2.constructor === undefined;
-  }, C.prototype.setState = function(n2, l2) {
-    var u2;
-    u2 = this.__s != null && this.__s != this.state ? this.__s : this.__s = m({}, this.state), typeof n2 == "function" && (n2 = n2(m({}, u2), this.props)), n2 && m(u2, n2), n2 != null && this.__v && (l2 && this._sb.push(l2), A(this));
-  }, C.prototype.forceUpdate = function(n2) {
-    this.__v && (this.__e = true, n2 && this.__h.push(n2), A(this));
-  }, C.prototype.render = S, i = [], o = typeof Promise == "function" ? Promise.prototype.then.bind(Promise.resolve()) : setTimeout, e = function(n2, l2) {
-    return n2.__v.__b - l2.__v.__b;
-  }, H.__r = 0, f = Math.random().toString(8), c = "__d" + f, s = "__a" + f, a = /(PointerCapture)$|Capture$/i, h = 0, p = V(false), v = V(true), y = 0;
-  // node_modules/.bun/preact@10.29.1/node_modules/preact/jsx-runtime/dist/jsxRuntime.module.js
-  var f2 = 0;
-  function u2(e2, t2, n2, o2, i2, u3) {
-    t2 || (t2 = {});
-    var a2, c2, p2 = t2;
-    if ("ref" in p2)
-      for (c2 in p2 = {}, t2)
-        c2 == "ref" ? a2 = t2[c2] : p2[c2] = t2[c2];
-    var l2 = { type: e2, props: p2, key: n2, ref: a2, __k: null, __: null, __b: 0, __e: null, __c: null, constructor: undefined, __v: --f2, __i: -1, __u: 0, __source: i2, __self: u3 };
-    if (typeof e2 == "function" && (a2 = e2.defaultProps))
-      for (c2 in a2)
-        p2[c2] === undefined && (p2[c2] = a2[c2]);
-    return l.vnode && l.vnode(l2), l2;
+      }
+    throw u = 0, n2;
+  } }, t = 0, r = function(n2) {
+    return n2 != null && n2.constructor === h;
+  }, x.prototype.setState = function(n2, t2) {
+    var r2 = this.__s;
+    r2 && r2 != this.state || (r2 = this.__s = _({}, this.state)), typeof n2 == "function" && (n2 = n2(_({}, r2), this.props)), n2 && (_(r2, n2), this.__v && (t2 && this.__k.push(t2), C(this)));
+  }, x.prototype.forceUpdate = function(n2) {
+    this.__v && (this.__g |= 4, n2 && this.__h.push(n2), C(this));
+  }, x.prototype.render = $, i = [], u = 0, o = function(n2, t2) {
+    return n2.__v.__b - t2.__v.__b;
+  }, e = Symbol(), l = /(PointerCapture)$|Capture$/i, c = 0, a = {}, s = 0;
+  // node_modules/.bun/preact@11.3.0/node_modules/preact/jsx-runtime/dist/jsxRuntime.mjs
+  var f2 = Symbol.for("pv");
+  var o2 = 0;
+  function a2(t2, e2, n2, u2, a3, i2) {
+    e2 || (e2 = {});
+    var c2, l2, p2 = e2;
+    if ("ref" in p2 && typeof t2 != "function")
+      for (l2 in p2 = {}, e2)
+        l2 == "ref" ? c2 = e2[l2] : p2[l2] = e2[l2];
+    var s2 = { type: t2, props: p2, key: n2, ref: c2, __k: null, __: null, __b: 0, __e: null, __c: null, constructor: f2, __v: --o2, __i: -1, __u: 0 };
+    return (a3 || i2) && (s2.__source = a3, s2.__self = i2), n.vnode && n.vnode(s2), s2;
   }
 
   // modules/client-extension/userscript/src/app-settings.tsx
@@ -6363,33 +6378,33 @@ SOFTWARE.
     textarea { box-sizing:border-box; width:100%; margin-top:8px; background:var(--kx-sub); color:var(--kx-text); }
 `;
   function AppSettings({ state, onAction, children }) {
-    const button = (name) => /* @__PURE__ */ u2("button", {
+    const button = (name) => /* @__PURE__ */ a2("button", {
       type: "button",
       "data-action": name,
       disabled: state.actions[name].disabled,
       onClick: (event) => onAction(name, event),
       children: state.actions[name].label
     });
-    return /* @__PURE__ */ u2(S, {
+    return /* @__PURE__ */ a2($, {
       children: [
-        /* @__PURE__ */ u2("style", {
+        /* @__PURE__ */ a2("style", {
           children: styles
         }),
-        /* @__PURE__ */ u2("small", {
+        /* @__PURE__ */ a2("small", {
           children: [
             "App server · ",
             state.version
           ]
         }),
-        /* @__PURE__ */ u2("strong", {
+        /* @__PURE__ */ a2("strong", {
           dir: "ltr",
           children: state.address
         }),
-        /* @__PURE__ */ u2("p", {
+        /* @__PURE__ */ a2("p", {
           role: state.status === "Error" ? "alert" : "status",
           children: state.message
         }),
-        /* @__PURE__ */ u2("div", {
+        /* @__PURE__ */ a2("div", {
           class: "actions",
           children: [
             button("authorize"),
@@ -6403,32 +6418,32 @@ SOFTWARE.
 
   // modules/ui-kit/src/brand-mark.tsx
   function Mark({ size }) {
-    return /* @__PURE__ */ u2("svg", {
+    return /* @__PURE__ */ a2("svg", {
       width: size,
       height: size,
       viewBox: "0 0 512 512",
       "aria-hidden": "true",
       focusable: "false",
       children: [
-        /* @__PURE__ */ u2("path", {
+        /* @__PURE__ */ a2("path", {
           fill: "#0a6fe8",
           d: "M160 0H352C460 0 512 52 512 160V352C512 460 460 512 352 512H160C52 512 0 460 0 352V160C0 52 52 0 160 0Z"
         }),
-        /* @__PURE__ */ u2("g", {
+        /* @__PURE__ */ a2("g", {
           transform: "translate(256 256) scale(0.88) translate(-256 -256)",
           children: [
-            /* @__PURE__ */ u2("g", {
+            /* @__PURE__ */ a2("g", {
               fill: "#16181d",
               transform: "rotate(-40 256 262)",
               children: [
-                /* @__PURE__ */ u2("rect", {
+                /* @__PURE__ */ a2("rect", {
                   x: "234",
                   y: "78",
                   width: "44",
                   height: "140",
                   rx: "7"
                 }),
-                /* @__PURE__ */ u2("rect", {
+                /* @__PURE__ */ a2("rect", {
                   x: "234",
                   y: "306",
                   width: "44",
@@ -6437,23 +6452,23 @@ SOFTWARE.
                 })
               ]
             }),
-            /* @__PURE__ */ u2("g", {
+            /* @__PURE__ */ a2("g", {
               fill: "none",
               stroke: "#fff",
               "stroke-linecap": "round",
               transform: "rotate(40 256 262)",
               children: [
-                /* @__PURE__ */ u2("circle", {
+                /* @__PURE__ */ a2("circle", {
                   cx: "256",
                   cy: "122",
                   r: "42.5",
                   "stroke-width": "39"
                 }),
-                /* @__PURE__ */ u2("path", {
+                /* @__PURE__ */ a2("path", {
                   d: "M256 192V420",
                   "stroke-width": "44"
                 }),
-                /* @__PURE__ */ u2("path", {
+                /* @__PURE__ */ a2("path", {
                   d: "M256 372H314",
                   "stroke-width": "42.5"
                 })
@@ -6468,12 +6483,12 @@ SOFTWARE.
   // modules/ui-kit/src/connect/account-list.tsx
   function AccountList({ state, onAction, onSelectAccount }) {
     const action = state.actions.lookup;
-    return /* @__PURE__ */ u2("div", {
+    return /* @__PURE__ */ a2("div", {
       class: "kwx-connect__accounts",
       children: [
-        /* @__PURE__ */ u2("div", {
+        /* @__PURE__ */ a2("div", {
           class: "kwx-connect__actions",
-          children: /* @__PURE__ */ u2("button", {
+          children: /* @__PURE__ */ a2("button", {
             type: "button",
             class: `kwx-connect__button kwx-connect__button--${action.variant ?? "secondary"}`,
             "data-action": "lookup",
@@ -6483,34 +6498,34 @@ SOFTWARE.
             children: action.label
           })
         }),
-        /* @__PURE__ */ u2("div", {
+        /* @__PURE__ */ a2("div", {
           class: "kwx-connect__entries",
           "data-role": "entries",
           children: [
-            state.accounts.map((account) => /* @__PURE__ */ u2("button", {
+            state.accounts.map((account) => /* @__PURE__ */ a2("button", {
               type: "button",
               class: "kwx-connect__button kwx-connect__entry",
               "data-action": `entry-${account.id}`,
               disabled: state.busy,
               onClick: (event) => onSelectAccount(account.id, event),
               children: [
-                /* @__PURE__ */ u2("strong", {
+                /* @__PURE__ */ a2("strong", {
                   class: "kwx-connect__entry-title",
                   children: account.title || "Untitled account"
                 }),
-                /* @__PURE__ */ u2("span", {
+                /* @__PURE__ */ a2("span", {
                   class: "kwx-connect__entry-username",
                   children: account.username || "No username"
                 })
               ]
             }, account.id)),
-            state.accounts.length === 0 && state.emptyMessage && /* @__PURE__ */ u2("p", {
+            state.accounts.length === 0 && state.emptyMessage && /* @__PURE__ */ a2("p", {
               class: "kwx-connect__empty",
               children: state.emptyMessage
             })
           ]
         }),
-        /* @__PURE__ */ u2("p", {
+        /* @__PURE__ */ a2("p", {
           class: "kwx-connect__note",
           children: "Select an account to fill it. The login form will not be submitted automatically."
         })
@@ -6528,7 +6543,7 @@ SOFTWARE.
   }) {
     const actionButton = (name) => {
       const action = state.actions[name];
-      return /* @__PURE__ */ u2("button", {
+      return /* @__PURE__ */ a2("button", {
         type: "button",
         class: `kwx-connect__button kwx-connect__button--${action.variant ?? "secondary"}`,
         "data-action": name,
@@ -6538,43 +6553,43 @@ SOFTWARE.
         children: action.label
       }, name);
     };
-    return /* @__PURE__ */ u2("div", {
+    return /* @__PURE__ */ a2("div", {
       class: "kwx-connect__settings",
       children: [
-        /* @__PURE__ */ u2("div", {
+        /* @__PURE__ */ a2("div", {
           class: "kwx-connect__pairing",
           hidden: state.pairingOrigin === undefined,
           role: "group",
           "aria-labelledby": `${idPrefix}-pairing-title`,
           "aria-describedby": `${idPrefix}-pairing-origin`,
           children: [
-            /* @__PURE__ */ u2("h3", {
+            /* @__PURE__ */ a2("h3", {
               class: "kwx-connect__pairing-title",
               id: `${idPrefix}-pairing-title`,
               children: "Website connection request"
             }),
-            /* @__PURE__ */ u2("p", {
+            /* @__PURE__ */ a2("p", {
               class: "kwx-connect__note",
               children: "Connect this KeeWebX tab to:"
             }),
-            /* @__PURE__ */ u2("p", {
+            /* @__PURE__ */ a2("p", {
               class: "kwx-connect__pairing-origin",
               id: `${idPrefix}-pairing-origin`,
               dir: "ltr",
               children: state.pairingOrigin
             }),
-            /* @__PURE__ */ u2("div", {
+            /* @__PURE__ */ a2("div", {
               class: "kwx-connect__actions",
               children: ["pair", "decline"].map(actionButton)
             })
           ]
         }),
-        /* @__PURE__ */ u2("label", {
+        /* @__PURE__ */ a2("label", {
           class: "kwx-connect__label",
           for: `${idPrefix}-address`,
           children: "KeeWebX address"
         }),
-        /* @__PURE__ */ u2("input", {
+        /* @__PURE__ */ a2("input", {
           id: `${idPrefix}-address`,
           class: "kwx-connect__input",
           type: "url",
@@ -6585,20 +6600,20 @@ SOFTWARE.
           value: state.address,
           onInput: (event) => onAddressInput(event.currentTarget.value, event)
         }),
-        /* @__PURE__ */ u2("div", {
+        /* @__PURE__ */ a2("div", {
           class: "kwx-connect__actions",
           children: ["save", "open", "authorize", "return", "revoke", "probe"].map(actionButton)
         }),
-        /* @__PURE__ */ u2("div", {
+        /* @__PURE__ */ a2("div", {
           class: "kwx-connect__preference",
           hidden: state.mode !== "website",
           "aria-busy": state.preferencePending,
           children: [
-            /* @__PURE__ */ u2("label", {
+            /* @__PURE__ */ a2("label", {
               class: "kwx-connect__check-label",
               for: `${idPrefix}-auto-fill-single`,
               children: [
-                /* @__PURE__ */ u2("input", {
+                /* @__PURE__ */ a2("input", {
                   id: `${idPrefix}-auto-fill-single`,
                   class: "kwx-connect__checkbox",
                   type: "checkbox",
@@ -6608,17 +6623,17 @@ SOFTWARE.
                   "aria-describedby": `${idPrefix}-auto-fill-hint${state.preferenceError ? ` ${idPrefix}-preference-error` : ""}`,
                   onChange: (event) => onAutoFillSingleChange(event.currentTarget.checked, event)
                 }),
-                /* @__PURE__ */ u2("span", {
+                /* @__PURE__ */ a2("span", {
                   children: "Fill a single matching account automatically"
                 })
               ]
             }),
-            /* @__PURE__ */ u2("p", {
+            /* @__PURE__ */ a2("p", {
               class: "kwx-connect__note kwx-connect__preference-hint",
               id: `${idPrefix}-auto-fill-hint`,
               children: "Only fills when exactly one account matches. The login form will not be submitted automatically."
             }),
-            state.preferenceError && /* @__PURE__ */ u2("p", {
+            state.preferenceError && /* @__PURE__ */ a2("p", {
               class: "kwx-connect__error",
               id: `${idPrefix}-preference-error`,
               role: "alert",
@@ -6626,7 +6641,7 @@ SOFTWARE.
             })
           ]
         }),
-        state.note && /* @__PURE__ */ u2("p", {
+        state.note && /* @__PURE__ */ a2("p", {
           class: "kwx-connect__note",
           children: state.note
         })
@@ -6636,19 +6651,19 @@ SOFTWARE.
 
   // modules/ui-kit/src/connect/connection-status.tsx
   function ConnectionStatus({ state, idPrefix = "kwx-connect" }) {
-    return /* @__PURE__ */ u2("p", {
+    return /* @__PURE__ */ a2("p", {
       class: "kwx-connect__status",
       id: `${idPrefix}-status`,
       role: "status",
       "aria-live": "polite",
       "aria-atomic": "true",
       children: [
-        /* @__PURE__ */ u2("span", {
+        /* @__PURE__ */ a2("span", {
           class: "kwx-connect__indicator",
           "data-state": state.status,
           "aria-hidden": "true"
         }),
-        /* @__PURE__ */ u2("span", {
+        /* @__PURE__ */ a2("span", {
           children: state.message
         })
       ]
@@ -6668,12 +6683,12 @@ SOFTWARE.
     const accountsActive = state.mode === "website" && state.tab === "accounts";
     const relay = state.mode === "relay";
     const draggable = state.mode === "app" && !!launcherRef;
-    return /* @__PURE__ */ u2("div", {
+    return /* @__PURE__ */ a2("div", {
       class: "kwx-connect",
       "data-mode": state.mode,
       onKeyDown: callbacks.onPanelKeyDown,
       children: [
-        /* @__PURE__ */ u2("section", {
+        /* @__PURE__ */ a2("section", {
           class: "kwx-connect__panel",
           id: `${idPrefix}-panel`,
           role: "dialog",
@@ -6683,42 +6698,42 @@ SOFTWARE.
           style: panelStyle,
           ref: panelRef,
           children: [
-            /* @__PURE__ */ u2("header", {
+            /* @__PURE__ */ a2("header", {
               class: "kwx-connect__header",
               children: [
-                /* @__PURE__ */ u2("h2", {
+                /* @__PURE__ */ a2("h2", {
                   class: "kwx-connect__title",
                   id: `${idPrefix}-title`,
                   children: [
-                    /* @__PURE__ */ u2(Mark, {
+                    /* @__PURE__ */ a2(Mark, {
                       size: 22
                     }),
-                    /* @__PURE__ */ u2("span", {
+                    /* @__PURE__ */ a2("span", {
                       children: "KeeWebX Connect"
                     })
                   ]
                 }),
-                /* @__PURE__ */ u2("button", {
+                /* @__PURE__ */ a2("button", {
                   type: "button",
                   class: "kwx-connect__button kwx-connect__close",
                   "data-action": "close",
                   hidden: relay,
                   "aria-label": "Close",
                   onClick: callbacks.onClose,
-                  children: /* @__PURE__ */ u2("span", {
+                  children: /* @__PURE__ */ a2("span", {
                     "aria-hidden": "true",
                     children: "×"
                   })
                 })
               ]
             }),
-            /* @__PURE__ */ u2("div", {
+            /* @__PURE__ */ a2("div", {
               class: "kwx-connect__tabs",
               role: "tablist",
               "aria-label": "KeeWebX Connect",
               hidden: relay,
               children: [
-                /* @__PURE__ */ u2("button", {
+                /* @__PURE__ */ a2("button", {
                   type: "button",
                   class: "kwx-connect__button kwx-connect__tab",
                   id: `${idPrefix}-accounts-tab`,
@@ -6730,7 +6745,7 @@ SOFTWARE.
                   onClick: (event) => callbacks.onTab("accounts", event),
                   children: "Accounts"
                 }),
-                /* @__PURE__ */ u2("button", {
+                /* @__PURE__ */ a2("button", {
                   type: "button",
                   class: "kwx-connect__button kwx-connect__tab",
                   id: `${idPrefix}-config-tab`,
@@ -6743,30 +6758,30 @@ SOFTWARE.
                 })
               ]
             }),
-            /* @__PURE__ */ u2(ConnectionStatus, {
+            /* @__PURE__ */ a2(ConnectionStatus, {
               state,
               idPrefix
             }),
-            /* @__PURE__ */ u2("section", {
+            /* @__PURE__ */ a2("section", {
               class: "kwx-connect__tab-panel",
               id: `${idPrefix}-accounts`,
               role: "tabpanel",
               "aria-labelledby": `${idPrefix}-accounts-tab`,
               hidden: !accountsActive,
-              children: /* @__PURE__ */ u2(AccountList, {
+              children: /* @__PURE__ */ a2(AccountList, {
                 state,
                 onAction: callbacks.onAction,
                 onSelectAccount: callbacks.onSelectAccount
               })
             }),
-            /* @__PURE__ */ u2("section", {
+            /* @__PURE__ */ a2("section", {
               class: "kwx-connect__tab-panel",
               id: `${idPrefix}-config`,
               role: relay ? undefined : "tabpanel",
               "aria-labelledby": relay ? `${idPrefix}-title` : `${idPrefix}-config-tab`,
               hidden: accountsActive,
               children: [
-                /* @__PURE__ */ u2(ConnectionSettings, {
+                /* @__PURE__ */ a2(ConnectionSettings, {
                   state,
                   idPrefix,
                   onAction: callbacks.onAction,
@@ -6776,14 +6791,14 @@ SOFTWARE.
                 connectionExtra
               ]
             }),
-            /* @__PURE__ */ u2("footer", {
+            /* @__PURE__ */ a2("footer", {
               class: "kwx-connect__version",
               "data-role": "version",
               children: state.version
             })
           ]
         }),
-        /* @__PURE__ */ u2("button", {
+        /* @__PURE__ */ a2("button", {
           type: "button",
           class: "kwx-connect__button kwx-connect__toggle",
           "data-action": "toggle",
@@ -6797,11 +6812,11 @@ SOFTWARE.
           title: draggable ? "Drag to move. Arrow keys move; Shift moves farther." : undefined,
           ref: draggable ? launcherRef : undefined,
           onClick: callbacks.onToggle,
-          children: /* @__PURE__ */ u2(Mark, {
+          children: /* @__PURE__ */ a2(Mark, {
             size: 44
           })
         }),
-        draggable && /* @__PURE__ */ u2("span", {
+        draggable && /* @__PURE__ */ a2("span", {
           class: "kwx-connect__move-hint",
           id: `${idPrefix}-move-hint`,
           children: "Drag to move. When focused, use arrow keys to move, or Shift and arrow keys to move farther. Enter or Space opens Connect."
@@ -7080,145 +7095,149 @@ SOFTWARE.
     };
   }
 
-  // node_modules/.bun/preact@10.29.1/node_modules/preact/hooks/dist/hooks.module.js
+  // node_modules/.bun/preact@11.3.0/node_modules/preact/hooks/dist/hooks.mjs
   var t2;
   var r2;
-  var u3;
-  var i2;
-  var o2 = 0;
+  var u2;
+  var o3 = Object.is;
+  var i2 = 0;
   var f3 = [];
-  var c2 = l;
-  var e2 = c2.__b;
-  var a2 = c2.__r;
-  var v2 = c2.diffed;
-  var l2 = c2.__c;
-  var m2 = c2.unmount;
-  var s2 = c2.__;
-  function p2(n2, t3) {
-    c2.__h && c2.__h(r2, n2, o2 || t3), o2 = 0;
-    var u4 = r2.__H || (r2.__H = { __: [], __h: [] });
-    return n2 >= u4.__.length && u4.__.push({}), u4.__[n2];
+  var c2 = [];
+  var e2 = n;
+  var a3 = e2.__r;
+  var v2 = e2.diffed;
+  var l2 = e2.__c;
+  var h2 = e2.unmount;
+  function m2(n2) {
+    var u3 = t2++;
+    e2.__h && e2.__h(r2, u3, i2 || n2), i2 = 0;
+    var o4 = r2.__H || (r2.__H = { __: [], __h: [] });
+    return o4.__[u3] || (o4.__[u3] = {});
   }
-  function d2(n2) {
-    return o2 = 1, h2(D2, n2);
+  function s2(n2) {
+    return i2 = 1, p2(D2, n2);
   }
-  function h2(n2, u4, i3) {
-    var o3 = p2(t2++, 2);
-    if (o3.t = n2, !o3.__c && (o3.__ = [i3 ? i3(u4) : D2(undefined, u4), function(n3) {
-      var t3 = o3.__N ? o3.__N[0] : o3.__[0], r3 = o3.t(t3, n3);
-      t3 !== r3 && (o3.__N = [r3, o3.__[1]], o3.__c.setState({}));
-    }], o3.__c = r2, !r2.__f)) {
-      var f4 = function(n3, t3, r3) {
-        if (!o3.__c.__H)
-          return true;
-        var u5 = o3.__c.__H.__.filter(function(n4) {
-          return n4.__c;
-        });
-        if (u5.every(function(n4) {
-          return !n4.__N;
-        }))
-          return !c3 || c3.call(this, n3, t3, r3);
-        var i4 = o3.__c.props !== n3;
-        return u5.some(function(n4) {
-          if (n4.__N) {
-            var t4 = n4.__[0];
-            n4.__ = n4.__N, n4.__N = undefined, t4 !== n4.__[0] && (i4 = true);
-          }
-        }), c3 && c3.call(this, n3, t3, r3) || i4;
-      };
-      r2.__f = true;
-      var { shouldComponentUpdate: c3, componentWillUpdate: e3 } = r2;
-      r2.componentWillUpdate = function(n3, t3, r3) {
-        if (this.__e) {
-          var u5 = c3;
-          c3 = undefined, f4(n3, t3, r3), c3 = u5;
-        }
-        e3 && e3.call(this, n3, t3, r3);
-      }, r2.shouldComponentUpdate = f4;
-    }
-    return o3.__N || o3.__;
+  function p2(n2, t3, u3) {
+    var i3, f4 = m2(2);
+    return f4.t = n2, f4.__c || (f4.__ = [u3 ? u3(t3) : D2(undefined, t3), function(n3) {
+      var t4 = (f4.__N || f4.__)[0], r3 = f4.t(t4, n3);
+      o3(t4, r3) || (f4.__N = [r3, f4.__[1]], f4.__c.setState({}));
+    }], f4.__c = r2, r2.__f || (r2.__f = true, r2.shouldComponentUpdate = (i3 = r2.shouldComponentUpdate, function(n3, t4, r3) {
+      var u4 = this.__H;
+      if (!u4)
+        return true;
+      var f5 = false, c3 = this.props != n3;
+      if (u4.__.some(function(n4) {
+        n4.__N && (f5 = true, o3(n4.__[0], n4.__N[0]) || (c3 = true));
+      }), i3) {
+        var e3 = i3.call(this, n3, t4, r3);
+        return f5 ? e3 || c3 : e3;
+      }
+      return !f5 || c3;
+    }))), f4.__;
   }
-  function y2(n2, u4) {
-    var i3 = p2(t2++, 3);
-    !c2.__s && C2(i3.__H, u4) && (i3.__ = n2, i3.u = u4, r2.__H.__h.push(i3));
+  function y2(n2, t3) {
+    var u3 = m2(3);
+    !e2.__s && C2(u3.__H, t3) && (u3.__P = true, u3.__ = n2, u3.u = t3, r2.__H.__h.push(u3));
   }
-  function A2(n2) {
-    return o2 = 5, T2(function() {
+  function _2(n2) {
+    return i2 = 5, A2(function() {
       return { current: n2 };
     }, []);
   }
-  function T2(n2, r3) {
-    var u4 = p2(t2++, 7);
-    return C2(u4.__H, r3) && (u4.__ = n2(), u4.__H = r3, u4.__h = n2), u4.__;
+  function A2(n2, t3) {
+    var r3 = m2(7);
+    return C2(r3.__H, t3) && (r3.__ = n2(), r3.__H = t3), r3.__;
   }
-  function j2() {
-    for (var n2;n2 = f3.shift(); ) {
-      var t3 = n2.__H;
-      if (n2.__P && t3)
-        try {
-          t3.__h.some(z2), t3.__h.some(B2), t3.__h = [];
-        } catch (r3) {
-          t3.__h = [], c2.__e(r3, n2.__v);
-        }
-    }
+  function x2(n2) {
+    for (var t3, r3 = [], u3 = function() {
+      try {
+        z2(t3);
+      } catch (u4) {
+        n2 ? e2.__e(u4, { __: (t3 = t3.__P) && t3.__v }) : (t3.__c = function() {
+          throw u4;
+        }, r3.push(t3));
+      }
+    };t3 = c2.shift(); )
+      u3();
+    c2 = r3;
   }
-  c2.__b = function(n2) {
-    r2 = null, e2 && e2(n2);
-  }, c2.__ = function(n2, t3) {
-    n2 && t3.__k && t3.__k.__m && (n2.__m = t3.__k.__m), s2 && s2(n2, t3);
-  }, c2.__r = function(n2) {
-    a2 && a2(n2), t2 = 0;
-    var i3 = (r2 = n2.__c).__H;
-    i3 && (u3 === r2 ? (i3.__h = [], r2.__h = [], i3.__.some(function(n3) {
+  function O2() {
+    var n2;
+    do {
+      for (x2(1);n2 = f3.shift(); ) {
+        var t3 = n2.__H;
+        if (n2.__P && t3)
+          try {
+            t3.__h.some(z2), t3.__h.some(B2), t3.__h = [];
+          } catch (r3) {
+            t3.__h = [], e2.__e(r3, n2.__v);
+          }
+      }
+    } while (c2.length);
+  }
+  e2.__k = x2, e2.__r = function(n2) {
+    a3 && a3(n2);
+    var u3 = n2.__c, o4 = u3.__H;
+    o4 && (r2 == u3 ? u3.__h = [] : (o4.__h.some(z2), o4.__h.some(B2)), o4.__h = [], o4.__.some(function(n3) {
       n3.__N && (n3.__ = n3.__N), n3.u = n3.__N = undefined;
-    })) : (i3.__h.some(z2), i3.__h.some(B2), i3.__h = [], t2 = 0)), u3 = r2;
-  }, c2.diffed = function(n2) {
+    })), r2 = u3, t2 = 0;
+  }, e2.diffed = function(n2) {
     v2 && v2(n2);
     var t3 = n2.__c;
-    t3 && t3.__H && (t3.__H.__h.length && (f3.push(t3) !== 1 && i2 === c2.requestAnimationFrame || ((i2 = c2.requestAnimationFrame) || w2)(j2)), t3.__H.__.some(function(n3) {
-      n3.u && (n3.__H = n3.u), n3.u = undefined;
-    })), u3 = r2 = null;
-  }, c2.__c = function(n2, t3) {
+    t3 && t3.__H && (t3.__H.__h.length && k2(f3.push(t3)), t3.__H.__.some(function(n3) {
+      n3.u && (n3.__H = n3.u);
+    })), r2 = null;
+  }, e2.__c = function(n2, t3) {
     t3.some(function(n3) {
       try {
         n3.__h.some(z2), n3.__h = n3.__h.filter(function(n4) {
           return !n4.__ || B2(n4);
         });
-      } catch (r3) {
-        t3.some(function(n4) {
-          n4.__h && (n4.__h = []);
-        }), t3 = [], c2.__e(r3, n3.__v);
+      } catch (t4) {
+        n3.__h = [function() {
+          throw t4;
+        }];
       }
     }), l2 && l2(n2, t3);
-  }, c2.unmount = function(n2) {
-    m2 && m2(n2);
-    var t3, r3 = n2.__c;
-    r3 && r3.__H && (r3.__H.__.some(function(n3) {
+  }, e2.unmount = function(n2) {
+    h2 && h2(n2);
+    var t3, r3, u3 = n2.__c;
+    u3 && u3.__H && (u3.__H.__.some(function(u4) {
       try {
-        z2(n3);
-      } catch (n4) {
-        t3 = n4;
+        if (u4.__P && u4.__c) {
+          if (r3 === undefined) {
+            for (r3 = n2.__;r3 && (!r3.__c || !r3.__c.__P); )
+              r3 = r3.__;
+            r3 = r3 && r3.__c;
+          }
+          u4.__P = r3, k2(c2.push(u4));
+        } else
+          z2(u4);
+      } catch (n3) {
+        t3 = n3;
       }
-    }), r3.__H = undefined, t3 && c2.__e(t3, r3.__v));
+    }), u3.__H = undefined, t3 && e2.__e(t3, u3.__v));
   };
-  var k2 = typeof requestAnimationFrame == "function";
-  function w2(n2) {
-    var t3, r3 = function() {
-      clearTimeout(u4), k2 && cancelAnimationFrame(t3), setTimeout(n2);
-    }, u4 = setTimeout(r3, 35);
-    k2 && (t3 = requestAnimationFrame(r3));
+  var P2 = typeof requestAnimationFrame == "function";
+  function g2(n2) {
+    var t3 = function() {
+      clearTimeout(r3), P2 && cancelAnimationFrame(u3), setTimeout(n2);
+    }, r3 = setTimeout(t3, 35), u3 = P2 && requestAnimationFrame(t3);
+  }
+  function k2(n2) {
+    n2 != 1 && u2 == e2.requestAnimationFrame || ((u2 = e2.requestAnimationFrame) || g2)(O2);
   }
   function z2(n2) {
-    var t3 = r2, u4 = n2.__c;
-    typeof u4 == "function" && (n2.__c = undefined, u4()), r2 = t3;
+    var t3 = n2.__c;
+    typeof t3 == "function" && (n2.__c = undefined, t3());
   }
   function B2(n2) {
-    var t3 = r2;
-    n2.__c = n2.__(), r2 = t3;
+    n2.__c = n2.__();
   }
   function C2(n2, t3) {
-    return !n2 || n2.length !== t3.length || t3.some(function(t4, r3) {
-      return t4 !== n2[r3];
+    return !n2 || n2.length != t3.length || t3.some(function(t4, r3) {
+      return !o3(t4, n2[r3]);
     });
   }
   function D2(n2, t3) {
@@ -7325,13 +7344,13 @@ SOFTWARE.
   // modules/client-extension/userscript/src/local-connect-log.tsx
   var MAX_LINES = 300;
   function LocalConnectLog({ mode, snapshot }) {
-    const [enabled, setEnabled] = d2(false);
-    const [output, setOutput] = d2("");
-    const [copied, setCopied] = d2(false);
-    const lines = A2([]);
-    const textarea = A2(null);
-    const active = A2(false);
-    const toggled = A2(false);
+    const [enabled, setEnabled] = s2(false);
+    const [output, setOutput] = s2("");
+    const [copied, setCopied] = s2(false);
+    const lines = _2([]);
+    const textarea = _2(null);
+    const active = _2(false);
+    const toggled = _2(false);
     y2(() => {
       let mounted = true;
       localLogPreference.load().then((saved) => {
@@ -7429,16 +7448,16 @@ App page receiver (local only)
         }
       }
     };
-    return /* @__PURE__ */ u2("details", {
+    return /* @__PURE__ */ a2("details", {
       class: "kwx-connect__local-log",
       children: [
-        /* @__PURE__ */ u2("summary", {
+        /* @__PURE__ */ a2("summary", {
           children: "Connection log"
         }),
-        /* @__PURE__ */ u2("label", {
+        /* @__PURE__ */ a2("label", {
           class: "kwx-connect__check-label",
           children: [
-            /* @__PURE__ */ u2("input", {
+            /* @__PURE__ */ a2("input", {
               class: "kwx-connect__checkbox",
               type: "checkbox",
               checked: enabled,
@@ -7457,24 +7476,24 @@ App page receiver (local only)
             "Record local connection events"
           ]
         }),
-        /* @__PURE__ */ u2("p", {
+        /* @__PURE__ */ a2("p", {
           class: "kwx-connect__note",
           children: "Your recording preference is saved for future tabs and reloads. This tab keeps the latest 300 events in memory until you turn logging off or reload. You can copy the log manually."
         }),
-        enabled && /* @__PURE__ */ u2("button", {
+        enabled && /* @__PURE__ */ a2("button", {
           type: "button",
           class: "kwx-connect__button",
           onClick: copy,
           children: "Copy connection log"
         }),
-        enabled && output && /* @__PURE__ */ u2(S, {
+        enabled && output && /* @__PURE__ */ a2($, {
           children: [
-            /* @__PURE__ */ u2("p", {
+            /* @__PURE__ */ a2("p", {
               class: "kwx-connect__note",
               "aria-live": "polite",
               children: copied ? "Copied." : "You can also select and copy the text below."
             }),
-            /* @__PURE__ */ u2("textarea", {
+            /* @__PURE__ */ a2("textarea", {
               class: "kwx-connect__log-text",
               "aria-label": "Local connection log",
               readOnly: true,
@@ -7666,7 +7685,7 @@ App page receiver (local only)
     };
     paint() {
       if (this.settings) {
-        R(k(AppSettings, { state: this.view, onAction: this.dispatch }, !this.shadow && k(LocalConnectLog, { mode: "app", snapshot: this.readLogSnapshot })), this.settings);
+        J(k(AppSettings, { state: this.view, onAction: this.dispatch }, !this.shadow && k(LocalConnectLog, { mode: "app", snapshot: this.readLogSnapshot })), this.settings);
       }
       if (!this.shadow)
         return;
@@ -7676,7 +7695,7 @@ App page receiver (local only)
         probe: { ...this.view.actions.probe, disabled: true },
         open: { ...this.view.actions.open, disabled: true }
       } } : this.view;
-      R(k(S, null, k("style", null, connectStyles), k(ConnectPanel, {
+      J(k($, null, k("style", null, connectStyles), k(ConnectPanel, {
         state,
         panelStyle: this.panelStyle,
         panelRef: this.panelRef,
@@ -7776,9 +7795,9 @@ App page receiver (local only)
       const vx = visualViewport?.offsetLeft || 0, vy = visualViewport?.offsetTop || 0;
       const vw = visualViewport?.width || innerWidth, vh = visualViewport?.height || innerHeight;
       const clamp = (n2, lo, hi) => Math.min(Math.max(n2, lo), Math.max(lo, hi));
-      const x2 = clamp(rect.right + 50 <= vx + vw - 8 ? rect.right + 6 : rect.right - 46, vx + 8, vx + vw - 52);
+      const x3 = clamp(rect.right + 50 <= vx + vw - 8 ? rect.right + 6 : rect.right - 46, vx + 8, vx + vw - 52);
       const y3 = clamp(rect.top + (rect.height - 44) / 2, vy + 8, vy + vh - 52);
-      this.host.style.left = `${x2}px`;
+      this.host.style.left = `${x3}px`;
       this.host.style.top = `${y3}px`;
       this.host.style.right = "auto";
       this.host.style.bottom = "auto";

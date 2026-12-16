@@ -24,7 +24,7 @@ export function DirectoryBrowser({ beginPreview, onPreview }: {
     const [query, setQuery] = useState('');
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState('');
-    const request = useRef<AbortController>();
+    const request = useRef<AbortController>(undefined);
     useEffect(() => () => request.current?.abort(), []);
 
     if (!themeDirectoryAvailable()) return null;

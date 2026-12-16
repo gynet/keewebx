@@ -16,7 +16,7 @@ import './entry-appearance.css';
 
 export function GroupIcon({ group }: { group: { iconId?: number | null; customIcon?: string | null } }) {
     const [failed, setFailed] = useState('');
-    return <span class="group-icon" aria-hidden="true" style={{ display: 'inline-flex', flexShrink: 0, width: 18, height: 18 }}>
+    return <span class="group-icon" aria-hidden="true" style={{ display: 'inline-flex', flexShrink: 0, width: '18px', height: '18px' }}>
         {group.customIcon && failed !== group.customIcon
             ? <img src={group.customIcon} alt="" width="18" height="18" style={{ objectFit: 'contain', filter: AppSettingsModel.colorfulIcons ? undefined : 'grayscale(1)' }} onError={() => setFailed(group.customIcon!)} />
             : <EntryIcon name={ENTRY_ICONS[group.iconId ?? 48] ?? ENTRY_ICONS[48]} size={18} />}

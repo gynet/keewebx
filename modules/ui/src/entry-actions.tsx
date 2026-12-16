@@ -9,7 +9,7 @@ export function EntryActions({ children, label = t('More actions'), title = t('E
 }) {
     const panelId = useId();
     const [open, setOpen] = useState(false);
-    const [position, setPosition] = useState({ left: 8, top: 0, maxHeight: 320 });
+    const [position, setPosition] = useState({ left: '8px', top: '0px', maxHeight: '320px' });
     const root = useRef<HTMLDivElement>(null), trigger = useRef<HTMLButtonElement>(null);
     const panel = useRef<HTMLDivElement>(null);
     const close = (restoreFocus = false) => {
@@ -39,8 +39,8 @@ export function EntryActions({ children, label = t('More actions'), title = t('E
             const visibleHeight = Math.min(height, maxHeight);
             const desiredTop = upwards ? rect.top - 6 - visibleHeight : rect.bottom + 6;
             const top = Math.max(edgeTop, Math.min(desiredTop, edgeBottom - visibleHeight));
-            setPosition({ left: Math.max(8, Math.min(rect.left, innerWidth - Math.min(300, innerWidth - 32) - 8)),
-                top, maxHeight });
+            const left = Math.max(8, Math.min(rect.left, innerWidth - Math.min(300, innerWidth - 32) - 8));
+            setPosition({ left: `${left}px`, top: `${top}px`, maxHeight: `${maxHeight}px` });
         };
         place();
         window.addEventListener('resize', place);

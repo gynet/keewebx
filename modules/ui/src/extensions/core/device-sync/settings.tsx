@@ -66,13 +66,13 @@ function Pairing({ model, onPaired }: { model: AppModel; onPaired(device: Device
     const [scanning, setScanning] = useState(false);
     const [cameraUnavailable, setCameraUnavailable] = useState(false);
     const video = useRef<HTMLVideoElement>(null);
-    const scan = useRef<AbortController>();
+    const scan = useRef<AbortController>(undefined);
     const touch = navigator.maxTouchPoints > 0 || matchMedia('(pointer: coarse)').matches;
-    const pending = useRef<() => void>();
+    const pending = useRef<() => void>(undefined);
     const camera = useRef<HTMLInputElement>(null);
     const picker = useRef<HTMLInputElement>(null);
     const generation = useRef(0);
-    const job = useRef<Awaited<ReturnType<typeof sync.request>>>();
+    const job = useRef<Awaited<ReturnType<typeof sync.request>>>(undefined);
     const image = useMemo(() => invitationImage(invite), [invite]);
     function cancel() {
         generation.current++;

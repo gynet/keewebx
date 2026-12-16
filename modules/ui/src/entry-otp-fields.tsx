@@ -4,6 +4,7 @@ import type { AppModel } from 'models/app-model';
 import { Otp } from 'util/data/otp';
 import { getSessionAccess } from 'comp/app/session-access';
 import { normalizeOtpInput, type OtpDraft } from 'comp/app/entry-otp';
+import { inputTypes } from './input-type';
 import { t } from './i18n';
 import { OtpQrInput } from './otp-qr-input';
 
@@ -40,7 +41,7 @@ export function EntryOtpFields({ model, value, original, onChange }: {
         </> : value.action === 'set' ? <>
             <label class="field-label">
                 <span>{t('OTP secret or otpauth URL')}</span>
-                <input class="input" type={reveal ? 'text' : 'password'} value={value.value} autoComplete="off"
+                <input class="input" {...inputTypes[reveal ? 'text' : 'password']} value={value.value} autoComplete="off"
                     spellcheck={false} autoCapitalize="off" onInput={(event) => change({ action: 'set', value: event.currentTarget.value })} />
             </label>
             <p>{t('Enter a Base32 secret or an otpauth URL. Save the entry to apply; Cancel keeps the existing configuration.')}</p>

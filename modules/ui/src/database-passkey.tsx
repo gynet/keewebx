@@ -18,7 +18,7 @@ export function DatabasePasskey({ model, file }: { model: AppModel; file: FileMo
     const verifyingNow = useRef(false);
     const verification = useRef<{
         request(): Promise<unknown>; resolve(value: unknown): void; reject(error: unknown): void;
-    }>();
+    }>(undefined);
     const [message, setMessage] = useState('');
     const [capability, setCapability] = useState<'checking' | 'unsupported' | 'available'>(canUseLocalPasskeys() ? 'checking' : 'unsupported');
     const info = model.fileInfos.get(file.id);

@@ -1,5 +1,5 @@
 import { HOSTED_APP_URL } from 'common/app-location';
-import { FunctionComponent, JSX } from 'preact';
+import { FunctionComponent, type TargetedInputEvent } from 'preact';
 import { res } from 'options/utils';
 import { model } from 'options/settings-model';
 import { useState } from 'preact/hooks';
@@ -18,7 +18,7 @@ const ConnectionWeb: FunctionComponent = () => {
     const [inputKeeWebUrl, setInputKeeWebUrl] = useState('');
     const [inputKeeWebUrlError, setInputKeeWebUrlError] = useState('');
 
-    const keeWebUrlChanged = ({ currentTarget }: JSX.TargetedEvent<HTMLInputElement, Event>) => {
+    const keeWebUrlChanged = ({ currentTarget }: TargetedInputEvent<HTMLInputElement>) => {
         setInputKeeWebUrlError('');
         setInputKeeWebUrl(currentTarget.value);
     };

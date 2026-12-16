@@ -49,7 +49,7 @@ function FaviconDownload({ model, entry, selection, disabled, onImage, onBusy }:
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
     const alive = useRef(true);
-    const controller = useRef<AbortController>();
+    const controller = useRef<AbortController>(undefined);
     useLayoutEffect(() => {
         const unsubscribe = getSessionAccess(model).subscribeInvalidation(() => { controller.current?.abort(); });
         return () => { alive.current = false; controller.current?.abort(); unsubscribe(); };

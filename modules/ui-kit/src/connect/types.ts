@@ -1,4 +1,4 @@
-import type { ComponentChildren, JSX } from 'preact';
+import type { ComponentChildren, CSSProperties } from 'preact';
 
 export type ConnectMode = 'website' | 'app' | 'relay';
 export type ConnectTab = 'accounts' | 'config';
@@ -44,7 +44,7 @@ export interface ConnectViewState {
 export interface ConnectPanelProps {
     state: ConnectViewState;
     idPrefix?: string;
-    panelStyle?: JSX.CSSProperties;
+    panelStyle?: CSSProperties;
     onAction(action: ConnectAction, event: MouseEvent): void;
     onTab(tab: ConnectTab, event: MouseEvent): void;
     onToggle(event: MouseEvent): void;

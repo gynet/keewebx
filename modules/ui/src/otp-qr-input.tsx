@@ -9,7 +9,7 @@ import { t } from './i18n';
 export function OtpQrInput({ model, revision, onRead }: { model: AppModel; revision: string; onRead(secret: string): void }) {
     const input = useRef<HTMLInputElement>(null);
     const active = useRef(true), generation = useRef(0);
-    const pending = useRef<(() => void) | undefined>();
+    const pending = useRef<(() => void) | undefined>(undefined);
     const currentRevision = useRef(revision); currentRevision.current = revision;
     const [busy, setBusy] = useState(false), [error, setError] = useState('');
     useEffect(() => {

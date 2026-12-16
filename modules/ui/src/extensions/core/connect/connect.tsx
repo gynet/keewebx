@@ -41,7 +41,7 @@ export function useCoreConnect(model: AppModel, showUnlockView: () => void) {
     const prompts = useMemo(() => createNewProtocolUi(model, () => !!document.querySelector('dialog[open]')), [model]);
     const sessions = useMemo(() => __KW_NEW_EXTENSION__ ? createExtensionSessionsApi(model) : undefined, [model]);
     const [unlockRequest, setUnlockRequest] = useState(model.fileUnlockPromise);
-    const changeTransport = useRef<(enabled: boolean) => void>();
+    const changeTransport = useRef<(enabled: boolean) => void>(undefined);
 
     useEffect(() => {
         if (!__KW_NEW_EXTENSION__) return;

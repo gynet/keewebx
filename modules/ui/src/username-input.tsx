@@ -17,10 +17,13 @@ export function UsernameInput({ model, value, hidden, onInput }: {
             || input.current.closest('[hidden], [inert]') || !model.completeUserNames(value).includes(name)) return;
         onInput(name); setOpen(false); setIndex(-1); input.current.focus();
     };
+    const field = hidden ? { type: 'password' } as const : {
+        type: 'text', role: 'combobox', 'aria-autocomplete': 'list', 'aria-expanded': suggestions.length > 0,
+        'aria-controls': 'username-suggestions',
+        'aria-activedescendant': index >= 0 && suggestions[index] ? `username-suggestion-${index}` : undefined
+    } as const;
     return <span style={{ display: 'block', position: 'relative' }}>
-        <input ref={input} class="input" aria-label={t('Username')} type={hidden ? 'password' : 'text'}
-            role="combobox" aria-autocomplete="list" aria-expanded={suggestions.length > 0}
-            aria-controls="username-suggestions" aria-activedescendant={index >= 0 && suggestions[index] ? `username-suggestion-${index}` : undefined}
+        <input ref={input} class="input" aria-label={t('Username')} {...field}
             autoComplete="off" spellcheck={false} value={value}
             onFocus={() => setOpen(true)} onBlur={() => { setOpen(false); setIndex(-1); }}
             onInput={event => { onInput(event.currentTarget.value); setOpen(true); setIndex(-1); }}

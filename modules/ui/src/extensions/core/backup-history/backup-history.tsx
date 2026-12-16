@@ -43,7 +43,7 @@ export function BackupHistory({ model, heading }: {
     const [message, setMessage] = useState('');
     const [busy, setBusy] = useState(false);
     const [clock, redraw] = useState(0);
-    const pending = useRef<AbortController>();
+    const pending = useRef<AbortController>(undefined);
     const chooserId = useId();
     const access = getSessionAccess(model);
     const files = model.files.filter(file => file.active && !file.demo);

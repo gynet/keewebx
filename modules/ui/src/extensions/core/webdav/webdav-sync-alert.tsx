@@ -55,7 +55,7 @@ export function webDavSyncNotices(model: AppModel, includeTimedOut = false): Web
 }
 
 function RecoverSession({ model, id }: { model: AppModel; id: string }) {
-    const pending = useRef<AbortController>();
+    const pending = useRef<AbortController>(undefined);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
     useLayoutEffect(() => () => pending.current?.abort(), []);

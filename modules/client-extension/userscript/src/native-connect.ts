@@ -127,7 +127,7 @@ export function openDirect(endpoint: URL, force = false, retryDirect = false): b
 /** One explicitly selected app, one active encrypted protocol session. */
 export class NativeHost {
     private host = uuid();
-    private owner = uuid();
+    private owner: string = uuid();
     private ownerReady: Promise<void>;
     private authorization = 0;
     private publishedAuthorization?: number;

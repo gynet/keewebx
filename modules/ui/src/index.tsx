@@ -68,7 +68,7 @@ function App({ model }: { model: AppModel }) {
     const operation = useRef<AbortController | null>(null);
     const surface = useRef<HTMLDivElement>(null);
     const previousFocus = useRef<HTMLElement | null>(null);
-    const extensionTrigger = useRef<HTMLElement>();
+    const extensionTrigger = useRef<HTMLElement>(undefined);
     const dialogs = useRef<HTMLDialogElement[]>([]);
     const preparation = useRef(0);
     const showUnlockView = useCallback(() => {

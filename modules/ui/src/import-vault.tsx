@@ -19,7 +19,7 @@ export function ImportVault({ model, onDone, canImport, initialFile }: { initial
     const [message, setMessage] = useState('');
     const [busy, setBusy] = useState(false);
     const [showPreview, setShowPreview] = useState(false);
-    const target = useRef<ReturnType<typeof captureImportTarget>>();
+    const target = useRef<ReturnType<typeof captureImportTarget>>(undefined);
     const generation = useRef(0);
     const working = useRef(false);
     const input = useRef<HTMLInputElement>(null);

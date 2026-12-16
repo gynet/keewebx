@@ -5,6 +5,7 @@ import { GeneratorPresetEditor } from './generator-preset-editor';
 import { validateGeneratorOptions } from './generator-preset-settings';
 import { GeneratorPresets } from 'comp/app/generator-presets';
 import { PasswordGenerator } from 'util/generators/password-generator';
+import { inputTypes } from './input-type';
 import { t } from './i18n';
 import './password-generator.css';
 
@@ -67,7 +68,7 @@ export function PasswordGeneratorPanel({ onUse, onClose, actionLabel, sourcePass
             <div class="password-generator__preview">
                 <label class="field-label" for="generated-password-result">{t('Generated password')}</label>
                 <div class="password-generator__output">
-                    <input id="generated-password-result" class="input password-generator__result" type={reveal ? 'text' : 'password'}
+                    <input id="generated-password-result" class="input password-generator__result" {...inputTypes[reveal ? 'text' : 'password']}
                         value={result.password} readOnly autoComplete="off" spellcheck={false} />
                     <button class="icon-btn password-generator__reveal" type="button" aria-controls="generated-password-result"
                         aria-label={t(reveal ? 'Hide generated password' : 'Show generated password')} aria-pressed={reveal}

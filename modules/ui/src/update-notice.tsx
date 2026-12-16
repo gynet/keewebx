@@ -6,7 +6,7 @@ import { t } from './i18n';
 export function UpdateNotice({ canReload }: { canReload: boolean }) {
     const [ready, setReady] = useState(UpdateModel.updateStatus === 'ready');
     const allowed = useRef(canReload);
-    const cancelUpdate = useRef<(() => void) | undefined>();
+    const cancelUpdate = useRef<(() => void) | undefined>(undefined);
     allowed.current = canReload;
     useLayoutEffect(() => {
         allowed.current = canReload;

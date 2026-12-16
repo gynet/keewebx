@@ -35,7 +35,7 @@ export function WebDavConnectionHelp({ close, test, focus, browserSession = fals
     const [result, setResult] = useState('');
     const tablist = useRef<HTMLDivElement>(null);
     const code = useRef<HTMLPreElement>(null);
-    const pending = useRef<AbortController>();
+    const pending = useRef<AbortController>(undefined);
     useEffect(() => () => pending.current?.abort(), []);
     const guide = guides[selected];
     const copy = async () => {

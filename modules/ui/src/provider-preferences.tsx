@@ -8,6 +8,7 @@ import { setShortLivedProviderSessions } from 'comp/app/provider-preferences';
 import { Events } from 'framework/events';
 import { getSessionAccess } from 'comp/app/session-access';
 import { usePreferences } from './app-preferences';
+import { providerInputType } from './input-type';
 import { t } from './i18n';
 
 interface ConfigField {
@@ -92,7 +93,7 @@ function ProviderField({ provider, field, disabled, apply }: {
                 : field.type === 'select' ? <select id={id} class="plain-select" value={selected} disabled={disabled} onChange={e => apply(e.currentTarget.value)}>
                     {!Object.prototype.hasOwnProperty.call(field.options ?? {}, selected) && <option value={selected}>{selected}</option>}
                     {Object.entries(field.options ?? {}).map(([value, text]) => <option key={value} value={value}>{label(text)}</option>)}
-                </select> : <input id={id} class="input" type={field.type} value={draft} disabled={disabled}
+                </select> : <input id={id} class="input" {...providerInputType(field.type)} value={draft} disabled={disabled}
                     required={field.required} pattern={field.pattern} placeholder={field.placeholder && label(field.placeholder)}
                     onInput={e => {
                         const value = e.currentTarget.value;

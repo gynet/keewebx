@@ -1,4 +1,4 @@
-import { h, render, Fragment, type JSX } from 'preact';
+import { h, render, Fragment, type CSSProperties } from 'preact';
 import { mountAppSettings, AppSettings, supportsInlineSettings } from './app-settings';
 import { ConnectPanel, connectStyles } from 'ui-kit/connect';
 import type { ActionState, ConnectAction, ConnectMode, ConnectTab, ConnectViewState } from 'ui-kit/connect';
@@ -32,7 +32,7 @@ export class ConnectUI {
     private view: ConnectViewState;
     private settings?: HTMLElement;
     private panel?: HTMLElement;
-    private panelStyle?: JSX.CSSProperties;
+    private panelStyle?: CSSProperties;
     private appDrag?: ConnectLauncherDrag;
     private field?: HTMLInputElement;
     private connectionPending = false;
@@ -201,7 +201,7 @@ export class ConnectUI {
             const useAbove = above >= desiredHeight || above >= below;
             const maxHeight = useAbove ? above : below, height = Math.min(desiredHeight, maxHeight);
             const py = useAbove ? rect.top - height - 12 : rect.bottom + 12;
-            const style: JSX.CSSProperties = { position: 'fixed', left: `${clamp(rect.right - width, vx + 12, vx + vw - width - 12)}px`,
+            const style: CSSProperties = { position: 'fixed', left: `${clamp(rect.right - width, vx + 12, vx + vw - width - 12)}px`,
                 top: `${clamp(py, vy + 12, vy + vh - height - 12)}px`, right: 'auto', bottom: 'auto',
                 width: `${width}px`, maxHeight: `${maxHeight}px` };
             if (JSON.stringify(style) !== JSON.stringify(this.panelStyle)) { this.panelStyle = style; this.paint(); }
@@ -218,7 +218,7 @@ export class ConnectUI {
         this.host.style.left = `${x}px`; this.host.style.top = `${y}px`; this.host.style.right = 'auto'; this.host.style.bottom = 'auto';
         const width = Math.min(348, vw - 24), height = Math.min(this.panel?.offsetHeight || 310, vh - 24);
         const py = rect.bottom + 8 + height <= vy + vh - 8 ? rect.bottom + 8 : rect.top - height - 8;
-        const style: JSX.CSSProperties = { position: 'fixed', left: `${clamp(rect.left, vx + 12, vx + vw - width - 12)}px`,
+        const style: CSSProperties = { position: 'fixed', left: `${clamp(rect.left, vx + 12, vx + vw - width - 12)}px`,
             top: `${clamp(py, vy + 12, vy + vh - height - 12)}px`, right: 'auto', bottom: 'auto', width: `${width}px`, maxHeight: `${Math.max(100, vh - 24)}px` };
         if (JSON.stringify(style) !== JSON.stringify(this.panelStyle)) { this.panelStyle = style; this.paint(); }
     }

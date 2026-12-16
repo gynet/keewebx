@@ -31,9 +31,9 @@ export function Tile({
     const size = large ? ' tile--large' : '';
     // Shared geometry also applies in extension pages with their own stylesheet.
     const geometry = {
-        width: large ? 54 : 36,
-        height: large ? 54 : 36,
-        borderRadius: large ? 10 : 8,
+        width: large ? '54px' : '36px',
+        height: large ? '54px' : '36px',
+        borderRadius: large ? '10px' : '8px',
         display: 'flex',
         flexShrink: 0,
         alignItems: 'center',
@@ -52,8 +52,8 @@ export function Tile({
                     src={customIcon}
                     alt=""
                     style={{
-                        width: large ? 36 : 24,
-                        height: large ? 36 : 24,
+                        width: large ? '36px' : '24px',
+                        height: large ? '36px' : '24px',
                         objectFit: 'contain'
                     }}
                 />

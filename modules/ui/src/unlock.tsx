@@ -10,6 +10,7 @@ import { linkedFileIdentity, linkedFileMissing, linkedFilePermission, linkedFile
 import type { LocalFileDestination } from 'storage/impl/storage-local-file';
 import { Locale } from 'util/locale';
 import { Icon, Mark } from 'ui-kit/mark';
+import { inputTypes } from './input-type';
 import { t } from './i18n';
 import { ImportVault } from './import-vault';
 import { CreateVault } from './create-vault';
@@ -452,7 +453,7 @@ function UnlockCard({ model, pane, onUnlock, onCancel, capturePasskeySetup, canO
     const mounted = useRef(true);
     const canceled = useRef(false);
     const opening = useRef(false);
-    const destination = useRef<LocalFileDestination>();
+    const destination = useRef<LocalFileDestination>(undefined);
     const clearDestination = () => {
         if (destination.current) Storage[linkedFileStorage].abandon(destination.current.id);
         destination.current = undefined;
@@ -672,7 +673,7 @@ function UnlockCard({ model, pane, onUnlock, onCancel, capturePasskeySetup, canO
                 <input
                     id="password" ref={passwordInput}
                     class={error ? 'input input--error' : 'input'}
-                    type={show ? 'text' : 'password'}
+                    {...inputTypes[show ? 'text' : 'password']}
                     placeholder={t('Master password')}
                     value={password}
                     onInput={(e) => setPassword(e.currentTarget.value)}
@@ -756,7 +757,7 @@ function WebDavForm({ onNext, initialUrl, initialAuth, canCheck }: {
         if (!auth || !valid || !canCheck()) throw new Error('WebDAV request canceled');
         return Storage.webdav.testConnection(webDavAddress(url), { user, password, auth }, signal);
     };
-    const pending = useRef<AbortController>();
+    const pending = useRef<AbortController>(undefined);
     useLayoutEffect(() => () => pending.current?.abort(), []);
     const next = async () => {
         if (!valid || pending.current || !canCheck()) return;

@@ -116,7 +116,18 @@ for (const touch of [false, true]) test.describe(touch ? '320px touch field work
         await expect(suggestions.getByRole('option')).toHaveText(['alice', 'albert', 'alfa', 'alpine', 'alto']);
         if (touch) await click(suggestions.getByRole('option', { name: 'alice', exact: true }), touch);
         else { await editor(page).getByLabel('Username', { exact: true }).press('ArrowDown'); await editor(page).getByLabel('Username', { exact: true }).press('Enter'); }
-        await expect(editor(page).getByLabel('Username', { exact: true })).toHaveValue('alice');
+        const username = editor(page).getByLabel('Username', { exact: true });
+        const protect = editor(page).getByRole('checkbox', { name: 'Protect Username', exact: true });
+        await expect(username).toHaveValue('alice');
+        await click(protect, touch);
+        await expect(username).toHaveAttribute('type', 'password');
+        await expect(username).not.toHaveAttribute('role', 'combobox');
+        await username.focus();
+        await expect(suggestions).toHaveCount(0);
+        await click(protect, touch);
+        await expect(username).toHaveAttribute('type', 'text');
+        await expect(username).toHaveRole('combobox');
+        await expect(username).toHaveValue('alice');
         await click(editor(page).getByRole('button', { name: 'Add website', exact: true }), touch);
         await (await field(page, 'KP2A_URL_2')).getByLabel('Field value', { exact: true }).fill('https://additional.example/path?q=1');
         await click(editor(page).getByRole('button', { name: 'Add website', exact: true }), touch);

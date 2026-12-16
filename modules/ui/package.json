@@ -15,7 +15,7 @@
     "jsqr": "1.4.0",
     "jsqrcode": "antelle/jsqrcode",
     "kdbxweb": "workspace:@keewebx/db@*",
-    "preact": "^10.5.13",
+    "preact": "^11.3.0",
     "qrcode-generator": "2.0.4",
     "trystero": "0.27.0"
   },

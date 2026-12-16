@@ -9,6 +9,7 @@ import { EntryModel } from 'models/entry-model';
 import type { FileModel } from 'models/file-model';
 import type { GroupModel } from 'models/group-model';
 import { PasswordGeneratorPanel } from './password-generator';
+import { inputTypes } from './input-type';
 import { t } from './i18n';
 import './entry-editor.css';
 import { usePendingDraft } from './pending-drafts';
@@ -217,7 +218,7 @@ export function EntryEditor({ model, entry, group, tags = [], draftSource, onSav
                                     hidden={!!draft.protection?.UserName && !revealedFields.has('UserName')}
                                     onInput={value => setDraft({ ...draft, fields: { ...draft.fields, UserName: value } })} />
                             ) : (
-                                <input class="input" type={(name === 'Password' ? !reveal : draft.protection?.[name] && !revealedFields.has(name)) ? 'password' : 'text'}
+                                <input class="input" {...inputTypes[(name === 'Password' ? !reveal : draft.protection?.[name] && !revealedFields.has(name)) ? 'password' : 'text']}
                                     ref={name === 'Title' ? titleInput : undefined} autoFocus={name === 'Title'} autoComplete="off" spellcheck={false}
                                     value={draft.fields[name]}
                                     onInput={(event) => setDraft({ ...draft, fields: { ...draft.fields, [name]: event.currentTarget.value } })} />
@@ -278,7 +279,7 @@ export function EntryEditor({ model, entry, group, tags = [], draftSource, onSav
                                     readOnly={field.protected && !revealedFields.has(`custom:${field.id}`)}
                                     value={field.protected && !revealedFields.has(`custom:${field.id}`) ? (field.value ? '••••••••' : '') : field.value}
                                     onInput={event => { if (!field.protected || revealedFields.has(`custom:${field.id}`)) updateCustom(field.id, { value: event.currentTarget.value }); }} /> :
-                                <input class="input" type={field.protected && !revealedFields.has(`custom:${field.id}`) ? 'password' : 'text'}
+                                <input class="input" {...inputTypes[field.protected && !revealedFields.has(`custom:${field.id}`) ? 'password' : 'text']}
                                     value={field.value} autoComplete="off" spellcheck={false}
                                     onInput={(event) => updateCustom(field.id, { value: event.currentTarget.value })} />}
                             </label>

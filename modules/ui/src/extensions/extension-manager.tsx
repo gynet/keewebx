@@ -36,7 +36,7 @@ export function ExtensionManager({ model, initialRoute, sessions, control, pageT
     const installedButton = useRef<HTMLButtonElement>(null);
     const browseButton = useRef<HTMLButtonElement>(null);
     const upload = useRef<HTMLInputElement>(null);
-    const returnTo = useRef<HTMLButtonElement>();
+    const returnTo = useRef<HTMLButtonElement>(undefined);
     const detail = useRef<HTMLElement>(null);
     const archiveHeading = useRef<HTMLHeadingElement>(null);
     const importGeneration = useRef(0);

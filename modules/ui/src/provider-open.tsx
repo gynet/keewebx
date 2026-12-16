@@ -4,6 +4,7 @@ import { Storage } from 'storage';
 import { Locale } from 'util/locale';
 import { canOpenProvider } from 'comp/app/vault-policy';
 import { getSessionAccess } from 'comp/app/session-access';
+import { providerInputType } from './input-type';
 import { t } from './i18n';
 
 export interface ProviderItem { name: string; path: string; dir?: boolean; rev?: string; id?: string; opts?: Record<string, unknown>; }
@@ -76,7 +77,7 @@ export function ProviderOpen({ model, provider, title, canOpen, select, cancel }
                     {field.type === 'file' ? <input class="input" type="file" required={field.required} accept={field.accept} onChange={event => setValues({ ...values, [field.id]: event.currentTarget.files?.[0] })} /> : field.type === 'select' ? <select class="input" value={String(values[field.id])} onChange={event => setValues({ ...values, [field.id]: event.currentTarget.value })}>
                         {Object.entries(field.options ?? {}).map(([value, text]) => <option value={value}>{label(text)}</option>)}
                     </select> : field.type === 'checkbox' ? <input type="checkbox" checked={values[field.id] === true} onChange={event => setValues({ ...values, [field.id]: event.currentTarget.checked })} />
-                        : <input class="input" type={['password', 'url', 'number'].includes(field.type ?? '') ? field.type : 'text'}
+                        : <input class="input" {...providerInputType(field.type)}
                             required={field.required} pattern={field.pattern} placeholder={field.placeholder && label(field.placeholder)} value={String(values[field.id])}
                             onInput={event => setValues({ ...values, [field.id]: event.currentTarget.value })} />}
                 </label>)}

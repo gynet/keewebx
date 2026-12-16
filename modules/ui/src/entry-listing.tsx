@@ -65,7 +65,7 @@ export function EntryListing({ entries, selected, choose, historyMatch, children
             <button type="button" class="pill" disabled={start + ENTRY_PAGE_SIZE >= entries.length} onClick={() => setPage(currentPage + 1)}>{t('Next page')}</button>
         </nav>}
         {!settings.tableView || !wide ? <div class="list__items">{toChildArray(children).slice(start, start + ENTRY_PAGE_SIZE)}</div>
-            : <div class="list__items entry-table-scroll"><table class="entry-table" style={{ minWidth: columns.length * 120 + 30 }} aria-label={t('Entries table')}>
+            : <div class="list__items entry-table-scroll"><table class="entry-table" style={{ minWidth: `${columns.length * 120 + 30}px` }} aria-label={t('Entries table')}>
                 <thead><tr>{columns.map(key => <th scope="col" key={key}>{t(tableColumns.find(column => column[0] === key)![1])}</th>)}</tr></thead>
                 <tbody>{shown.map(entry => {
                     const summary = summarizeEntry(entry);

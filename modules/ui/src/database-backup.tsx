@@ -15,7 +15,7 @@ export function DatabaseBackup({ model, file, disabled = false }: { model: AppMo
     const [draft, setDraft] = useState(initial), [baseline, setBaseline] = useState(() => configuration(readBackup(file)));
     const [dirty, setDirty] = useState(false), [busy, setBusy] = useState(false), [message, setMessage] = useState('');
     const [, refresh] = useState(0);
-    const operation = useRef<AbortController>(), mounted = useRef(true);
+    const operation = useRef<AbortController>(undefined), mounted = useRef(true);
     const access = getSessionAccess(model);
     const available = () => mounted.current && file.active && !file.demo && model.files.get(file.id) === file
         && access.state === 'open' && model.settings.canSaveTo && !(file as FileModel & { readOnly?: boolean }).readOnly;

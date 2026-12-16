@@ -35,6 +35,7 @@ test('desktop table uses shared search, sorting and keyboard selection and prese
     const table = page.getByRole('table', { name: 'Entries table', exact: true });
     await expect(table.getByRole('columnheader')).toHaveText(['Title', 'Username', 'Website', 'Notes', 'Group', 'Database']);
     await expect(table.getByRole('row')).toHaveCount(3);
+    await expect(table).toHaveCSS('min-width', '750px');
     await expect(table).toContainText('Alpha-user');
     for (const secret of ['ProtectedUserNeverRender', 'protected.example.com', 'second secret line']) await expect(table).not.toContainText(secret);
     await expect(table).toContainText('••••••');

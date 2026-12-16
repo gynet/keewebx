@@ -107,6 +107,9 @@ jobs:
           bunx tsc --noEmit -p ../vault/tsconfig.json
           bunx tsc -p sw/tsconfig.json
           bunx tsc -p ../extension-contract/tsconfig.json
+      - name: Type-check the browser extension
+        working-directory: modules/client-extension
+        run: bunx tsc --noEmit
 
   e2e-theme-directory:
     runs-on: ubuntu-24.04
