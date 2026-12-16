@@ -7,6 +7,7 @@
   "scripts": {
     "build": "webpack --mode=production",
     "dev": "webpack serve --mode=development",
+    "typecheck:config": "tsc -p tsconfig.config.json",
     "test": "bun ../../scripts/test-isolated.ts"
   },
   "dependencies": {
@@ -19,6 +20,8 @@
     "trystero": "0.27.0"
   },
   "devDependencies": {
+    "@types/mini-css-extract-plugin": "^1.4.3",
+    "@types/node": "^22.15.0",
     "webpack": "^5.36.2",
     "webpack-cli": "^5.1.4",
     "copy-webpack-plugin": "^14.0.0",

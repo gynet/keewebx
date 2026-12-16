@@ -1,3 +1,4 @@
+// @ts-check
 // Every app entry loads the same bundle. The old URLs also serve installed apps
 // and extensions with an explicitly configured app document.
 const path = require('path');
@@ -34,6 +35,11 @@ const gitSha = process.env.GITHUB_SHA || process.env.GIT_SHA || (() => {
 })();
 const buildTime = new Date().toISOString();
 
+/**
+ * @param {unknown} env
+ * @param {{ mode?: import("webpack").Configuration["mode"] }} argv
+ * @returns {import("webpack").Configuration}
+ */
 module.exports = (env, argv) => {
     const mode = argv.mode || 'development';
     const devMode = mode === 'development';
@@ -45,7 +51,7 @@ module.exports = (env, argv) => {
             'connect-port/worker': path.join(rootDir, 'connect-port/worker.js') },
         output: {
             path: path.resolve(rootDir, '../../dist'),
-            filename: ({ chunk }) => chunk.name === 'service-worker' || chunk.name.startsWith('connect-port/') ? '[name].js' : 'js/[name].js',
+            filename: ({ chunk }) => chunk?.name === 'service-worker' || chunk?.name?.startsWith('connect-port/') ? '[name].js' : 'js/[name].js',
             clean: true
         },
         target: 'web',
@@ -156,7 +162,7 @@ module.exports = (env, argv) => {
                 ...(offlineEnabled ? [
                     { from: path.join(rootDir, 'assets/manifest/manifest.json'), to: 'manifest.json' },
                     { from: path.join(rootDir, 'assets/manifest/manifest.json'), to: 'manifest-new.json',
-                        transform: content => JSON.stringify({ ...JSON.parse(content.toString()), id: './next.html', start_url: './next.html' }) }
+                        transform: (/** @type {Buffer} */ content) => JSON.stringify({ ...JSON.parse(content.toString()), id: './next.html', start_url: './next.html' }) }
                 ] : []),
                 { from: path.join(rootDir, '../../LICENSE'), to: 'LICENSE', toType: 'file' },
                 { from: path.join(rootDir, '../../THIRD-PARTY-LICENSES.md'), to: 'THIRD-PARTY-LICENSES.md' }

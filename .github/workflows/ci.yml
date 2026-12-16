@@ -93,6 +93,13 @@ jobs:
       - uses: oven-sh/setup-bun@v2.2.0
       - run: bun install --frozen-lockfile
       - run: bun run --filter @keewebx/db build
+      - name: Type-check webpack and ESLint configs
+        run: |
+          bun run --filter @keewebx/ui typecheck:config
+          bun run --filter @keewebx/db typecheck:config
+      - name: Lint database sources and tests
+        working-directory: modules/db
+        run: bun run lint
       - name: Type-check the app, vault and offline worker
         working-directory: modules/ui
         run: |

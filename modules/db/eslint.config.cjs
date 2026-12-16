@@ -1,77 +1,24 @@
-/*
-    Eslint 9 Flat Config
-
-    old eslint < 8 .rc files are no longer supported! do not place .eslintrc files in subfolders.
-    eslint developers are currently working on an experimental feature to allow for sub-folder
-    override rules
-    @ref        https://github.com/eslint/eslint/discussions/18574#discussioncomment-9729092
-                https://eslint.org/docs/latest/use/configure/configuration-files#experimental-configuration-file-resolution
-
-    eslint config migration docs
-    @ref        https://eslint.org/docs/latest/use/configure/migration-guide
-*/
+// @ts-check
 
 const js = require('@eslint/js');
 const globals = require('globals');
-
-/*
-    Parser
-*/
-
-const parserTS = require('@typescript-eslint/parser');
-
-/*
-    Plugins
-*/
-
-const pluginChaiFriendly = require('eslint-plugin-chai-friendly');
+const tseslint = require('typescript-eslint');
 const pluginImport = require('eslint-plugin-import');
 const pluginNode = require('eslint-plugin-n');
-const pluginPrettier = require('eslint-plugin-prettier');
-const pluginPromise = require('eslint-plugin-promise');
-const mochaPlugin = require('eslint-plugin-mocha');
-const tsPlugin = require('@typescript-eslint/eslint-plugin');
+const prettierRecommended = require('eslint-plugin-prettier/recommended');
 
-/*
-    Globals
-*/
-
-const customGlobals = {
-    guid: 'readable',
-    uuid: 'readable'
-};
-
-/*
-    Compatibility
-*/
-
-const { FlatCompat } = require('@eslint/eslintrc');
-
-const compat = new FlatCompat({
-    baseDirectory: __dirname,
-    recommendedConfig: js.configs.recommended,
-    allConfig: js.configs.all
-});
-
-/*
-    Eslint > Flat Config
-*/
-
-module.exports = [{
-    ignores: [
-        '**/test-support',
-        '**/eslint.config.cjs'
-    ],
-}, ...compat.extends('eslint:recommended', 'plugin:prettier/recommended', 'plugin:chai-friendly/recommended'), {
+/** @type {import('eslint').Linter.Config[]} */
+const config = [
+    { ignores: ['**/test-support', '**/eslint.config.cjs'] },
+    js.configs.recommended,
+    prettierRecommended,
+    { rules: { 'no-unused-expressions': 'error' } },
+    {
         files: ['**/*.{ts,tsx}'],
         plugins: {
-            'chai-friendly': pluginChaiFriendly,
             'import': pluginImport,
-            'mocha': mochaPlugin,
             'n': pluginNode,
-            'prettier': pluginPrettier,
-            'promise': pluginPromise,
-            '@typescript-eslint': tsPlugin
+            '@typescript-eslint': tseslint.plugin
         },
 
         linterOptions: {
@@ -79,7 +26,7 @@ module.exports = [{
         },
 
         languageOptions: {
-            parser: parserTS,
+            parser: tseslint.parser,
             ecmaVersion: 13,
             parserOptions: {
                 project: [
@@ -89,7 +36,8 @@ module.exports = [{
                 tsconfigRootDir: __dirname,
             },
             globals: {
-                ...customGlobals,
+                guid: 'readonly',
+                uuid: 'readonly',
                 ...globals.browser,
                 ...globals.node,
                 ...globals.jest,
@@ -129,6 +77,7 @@ module.exports = [{
             'no-throw-literal': 'off',
             'no-unneeded-ternary': 'error',
             'no-unused-expressions': 'off',
+            '@typescript-eslint/no-unused-expressions': 'error',
             'no-useless-constructor': 'error',
             'no-useless-escape': 'off',
             'no-var': 'error',
@@ -158,12 +107,6 @@ module.exports = [{
                     'message': 'Prefer named exports'
                 }
             ],
-
-            /*
-                @plugin         eslint-plugin-chai-friendly
-            */
-
-            'chai-friendly/no-unused-expressions': 2,
 
             /*
                 @plugin         eslint-plugin-import
@@ -274,3 +217,5 @@ module.exports = [{
         }
     }
 ];
+
+module.exports = config;
