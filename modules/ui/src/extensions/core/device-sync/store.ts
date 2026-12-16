@@ -1,6 +1,6 @@
 import { Storage } from 'storage';
-import { check, generateIdentity, identity, Identity, isDigest, nonce, hash, encode } from 'comp/device-sync/identity';
-import type { Pair } from 'comp/device-sync/pairing';
+import { check, generateIdentity, identity, Identity, isDigest, nonce, hash, encode } from '@keewebx/crypto';
+import type { Pair } from '@keewebx/p2p/pairing';
 import { sameBytes } from 'comp/app/vault-merge';
 
 export interface Peer extends Pair {

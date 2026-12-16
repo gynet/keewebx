@@ -1,4 +1,4 @@
-import { type Network, validateNetwork } from 'comp/device-sync/transport';
+import { type Network, validateNetwork } from '@keewebx/p2p/transport';
 
 export function defaultNetwork(): Network {
     return {

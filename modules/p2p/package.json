@@ -1,0 +1,16 @@
+{
+  "name": "@keewebx/p2p",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./transport": "./src/transport.ts",
+    "./session": "./src/session.ts",
+    "./pairing": "./src/pairing.ts"
+  },
+  "dependencies": {
+    "@keewebx/crypto": "workspace:*"
+  }
+}

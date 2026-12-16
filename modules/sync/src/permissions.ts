@@ -1,4 +1,4 @@
-import { check } from './identity';
+import { check } from '@keewebx/crypto';
 
 export type Action = 'announce' | 'send' | 'receive' | 'apply';
 export type Guard = (action: Action) => void;

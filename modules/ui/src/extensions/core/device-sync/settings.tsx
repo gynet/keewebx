@@ -2,7 +2,7 @@ import { vaultDisplayName } from '../../../vault-location';
 import { download } from './download';
 import { useContext, useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import qr from 'qrcode-generator';
-import { type PairFailure, parseInvitation } from 'comp/device-sync/pairing';
+import { type PairFailure, parseInvitation } from '@keewebx/p2p/pairing';
 import { invitationFileAccept } from '../../../database-file-accept';
 import { readCamera } from './camera';
 import { readInvitation } from './invitation';

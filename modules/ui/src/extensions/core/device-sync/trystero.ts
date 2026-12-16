@@ -1,6 +1,6 @@
 import { getRelaySockets, joinRoom } from 'trystero';
-import { check, isDigest } from 'comp/device-sync/identity';
-import { maxBytes, PairTransport, validateNetwork } from 'comp/device-sync/transport';
+import { check, isDigest } from '@keewebx/crypto';
+import { maxBytes, PairTransport, validateNetwork } from '@keewebx/p2p/transport';
 
 function binding(description: RTCSessionDescription | null) {
     const fingerprint = description?.sdp.match(/^a=fingerprint:sha-256 ([a-f0-9:]+)\r?$/im)?.[1]

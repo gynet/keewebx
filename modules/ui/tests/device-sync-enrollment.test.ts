@@ -1,6 +1,6 @@
 import { expect, mock, test } from 'bun:test';
-import { offerId, ownerTag } from '../../vault/src/comp/device-sync/catalog';
-import { hash, nonce } from '../../vault/src/comp/device-sync/identity';
+import { offerId, ownerTag } from '@keewebx/sync/catalog';
+import { hash, nonce } from '@keewebx/crypto';
 import type { Peer, VaultState } from '../src/extensions/core/device-sync/store';
 import { progressFor } from '../src/extensions/core/device-sync/progress';
 

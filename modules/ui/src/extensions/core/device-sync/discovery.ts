@@ -1,7 +1,7 @@
 import { seedBase, syncGrant } from './enrollment';
-import { catalog, offerId, validName, type CatalogState, type Offer } from 'comp/device-sync/catalog';
-import { check, hash } from 'comp/device-sync/identity';
-import type { Network, PairTransport } from 'comp/device-sync/transport';
+import { catalog, offerId, validName, type CatalogState, type Offer } from '@keewebx/sync/catalog';
+import { check, hash } from '@keewebx/crypto';
+import type { Network, PairTransport } from '@keewebx/p2p/transport';
 import type { FileModel } from 'models/file-model';
 import type { AppModel } from 'models/app-model';
 import { canPairDevice, clean, eligible, ownsVault } from './host';

@@ -1,5 +1,5 @@
-import { offerId, ownerTag, type ShareSource } from 'comp/device-sync/catalog';
-import { check, encode, hash } from 'comp/device-sync/identity';
+import { offerId, ownerTag, type ShareSource } from '@keewebx/sync/catalog';
+import { check, encode, hash } from '@keewebx/crypto';
 import type { FileModel } from 'models/file-model';
 import { grantSecret, removalId, type Device, type Peer, type VaultState } from './store';
 

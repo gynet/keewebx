@@ -1,7 +1,7 @@
 import { test, expect } from 'bun:test';
-import { hash, nonce } from '../../vault/src/comp/device-sync/identity';
-import { exchange, type Snapshot, type VaultHost } from '../../vault/src/comp/device-sync/exchange';
-import { Permissions } from '../../vault/src/comp/device-sync/permissions';
+import { hash, nonce } from '@keewebx/crypto';
+import { exchange, type Snapshot, type VaultHost } from '@keewebx/sync/exchange';
+import { Permissions } from '@keewebx/sync/permissions';
 
 async function snapshot(n: number, base = ''): Promise<Snapshot> {
     const bytes = Uint8Array.of(n).buffer;

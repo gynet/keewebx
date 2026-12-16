@@ -3,7 +3,7 @@ import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { Icon } from 'ui-kit/mark';
 import type { AppModel } from 'models/app-model';
 import type { FileModel } from 'models/file-model';
-import { offerId, ownerTag, validName, type ShareSource, type CatalogState } from 'comp/device-sync/catalog';
+import { offerId, ownerTag, validName, type ShareSource, type CatalogState } from '@keewebx/sync/catalog';
 import { getSessionAccess } from 'comp/app/session-access';
 import { t } from '../../../i18n';
 import { vaultDisplayName } from '../../../vault-location';

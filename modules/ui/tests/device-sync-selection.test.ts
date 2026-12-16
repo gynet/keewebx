@@ -1,5 +1,5 @@
 import { beforeEach, expect, mock, spyOn, test } from 'bun:test';
-import { offerId } from '../../vault/src/comp/device-sync/catalog';
+import { offerId } from '@keewebx/sync/catalog';
 import type { AppModel } from '../../vault/src/models/app-model';
 import type { FileModel } from '../../vault/src/models/file-model';
 import type { VaultState } from '../src/extensions/core/device-sync/store';

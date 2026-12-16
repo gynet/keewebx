@@ -3,11 +3,11 @@ import { argon2 } from '../../db/test/test-support/argon2';
 import { test, expect } from 'bun:test';
 import { CryptoEngine, Kdbx, Credentials, ProtectedValue } from 'kdbxweb';
 import { mergePlan } from '../../vault/src/comp/app/vault-merge';
-import { Permissions } from '../../vault/src/comp/device-sync/permissions';
-import { generateIdentity, identity, hash, nonce } from '../../vault/src/comp/device-sync/identity';
-import { connect, Session } from '../../vault/src/comp/device-sync/session';
-import { exchange, Snapshot, VaultHost } from '../../vault/src/comp/device-sync/exchange';
-import { ChannelEvents, PairTransport, validateNetwork } from '../../vault/src/comp/device-sync/transport';
+import { Permissions } from '@keewebx/sync/permissions';
+import { generateIdentity, identity, hash, nonce } from '@keewebx/crypto';
+import { connect, Session } from '@keewebx/p2p/session';
+import { exchange, Snapshot, VaultHost } from '@keewebx/sync/exchange';
+import { ChannelEvents, PairTransport, validateNetwork } from '@keewebx/p2p/transport';
 
 async function fixture() {
     const credentials = new Credentials(ProtectedValue.fromString('test'));

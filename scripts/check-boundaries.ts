@@ -6,11 +6,14 @@ import path from 'node:path';
 const require = createRequire(new URL('../modules/ui/package.json', import.meta.url));
 const ts: typeof import('../modules/ui/node_modules/typescript') = require('typescript');
 const root = path.resolve(import.meta.dir, '..');
-const packages = ['ui', 'vault', 'ui-kit', 'db', 'diagnostics', 'extension-contract', 'extension-sdk', 'client-extension'] as const;
+const packages = ['crypto', 'p2p', 'sync', 'ui', 'vault', 'ui-kit', 'db', 'diagnostics', 'extension-contract', 'extension-sdk', 'client-extension'] as const;
 type Package = typeof packages[number];
 const allowed: Record<Package, readonly Package[]> = {
-    ui: ['ui', 'vault', 'ui-kit', 'db', 'extension-contract'],
-    vault: ['vault', 'db'],
+    crypto: ['crypto'],
+    p2p: ['p2p', 'crypto'],
+    sync: ['sync', 'p2p', 'crypto'],
+    ui: ['ui', 'crypto', 'p2p', 'sync', 'vault', 'ui-kit', 'db', 'extension-contract'],
+    vault: ['vault', 'db', 'crypto'],
     'ui-kit': ['ui-kit'],
     db: ['db'],
     diagnostics: ['diagnostics'],

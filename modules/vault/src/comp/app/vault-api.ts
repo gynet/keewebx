@@ -5,7 +5,7 @@
  * Results are plain objects without secrets, except field reads.
  */
 import * as kdbxweb from 'kdbxweb';
-import { isDigest } from 'comp/device-sync/identity';
+import { isDigest } from '@keewebx/crypto';
 import { assertVaultPolicy } from './vault-policy';
 import { Events } from 'framework/events';
 import { AppModel } from 'models/app-model';

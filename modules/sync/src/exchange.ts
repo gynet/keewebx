@@ -1,7 +1,7 @@
-import { check, hash, isDigest, nonce } from './identity';
-import type { Session } from './session';
+import { check, hash, isDigest, nonce } from '@keewebx/crypto';
+import type { Session } from '@keewebx/p2p/session';
 import type { Guard } from './permissions';
-import { maxBytes } from './transport';
+import { maxBytes } from '@keewebx/p2p/transport';
 
 export interface Snapshot {
     head: string;

@@ -1,0 +1,17 @@
+{
+  "name": "@keewebx/sync",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./catalog": "./src/catalog.ts",
+    "./exchange": "./src/exchange.ts",
+    "./permissions": "./src/permissions.ts"
+  },
+  "dependencies": {
+    "@keewebx/crypto": "workspace:*",
+    "@keewebx/p2p": "workspace:*"
+  }
+}

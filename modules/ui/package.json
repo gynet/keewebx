@@ -11,6 +11,9 @@
     "test": "bun ../../scripts/test-isolated.ts"
   },
   "dependencies": {
+    "@keewebx/crypto": "workspace:*",
+    "@keewebx/p2p": "workspace:*",
+    "@keewebx/sync": "workspace:*",
     "@keewebx/ui-kit": "workspace:*",
     "jsqr": "1.4.0",
     "jsqrcode": "antelle/jsqrcode",

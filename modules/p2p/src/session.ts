@@ -1,4 +1,4 @@
-import { check, encode, hash, Identity, isDigest, nonce, verify } from './identity';
+import { check, encode, hash, Identity, isDigest, nonce, verify } from '@keewebx/crypto';
 import { Channel, ChannelEvents, DiscoveryMode, PairTransport, Route, maxBytes } from './transport';
 
 export interface Session {

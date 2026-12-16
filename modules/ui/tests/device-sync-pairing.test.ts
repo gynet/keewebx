@@ -1,10 +1,10 @@
 import { test, expect, spyOn, jest, afterEach } from 'bun:test';
-import { catalog, offerId, ownerTag, validName, type CatalogState, type Offer } from '../../vault/src/comp/device-sync/catalog';
-import { generateIdentity, identity, nonce } from '../../vault/src/comp/device-sync/identity';
-import { pair, route, type Pair, type PairFailure } from '../../vault/src/comp/device-sync/pairing';
-import { Permissions } from '../../vault/src/comp/device-sync/permissions';
-import { connect } from '../../vault/src/comp/device-sync/session';
-import { maxBytes, validateNetwork, type PairTransport, type ChannelEvents, type DiscoveryMode, type Route } from '../../vault/src/comp/device-sync/transport';
+import { catalog, offerId, ownerTag, validName, type CatalogState, type Offer } from '@keewebx/sync/catalog';
+import { generateIdentity, identity, nonce } from '@keewebx/crypto';
+import { pair, route, type Pair, type PairFailure } from '@keewebx/p2p/pairing';
+import { Permissions } from '@keewebx/sync/permissions';
+import { connect } from '@keewebx/p2p/session';
+import { maxBytes, validateNetwork, type PairTransport, type ChannelEvents, type DiscoveryMode, type Route } from '@keewebx/p2p/transport';
 
 const network = { relays: ['wss://example.org'], stun: [] };
 const me = () => generateIdentity().then(identity);

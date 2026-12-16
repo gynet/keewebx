@@ -1,4 +1,4 @@
-import { check, encode, hash, Identity, isDigest, nonce } from './identity';
+import { check, encode, hash, Identity, isDigest, nonce } from '@keewebx/crypto';
 import { connect, Session } from './session';
 import type { DiscoveryMode, Network, PairTransport } from './transport';
 

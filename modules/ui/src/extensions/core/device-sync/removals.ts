@@ -1,7 +1,7 @@
-import { check, nonce, isDigest } from 'comp/device-sync/identity';
-import { route } from 'comp/device-sync/pairing';
-import { connect, type Session } from 'comp/device-sync/session';
-import type { Network, PairTransport } from 'comp/device-sync/transport';
+import { check, nonce, isDigest } from '@keewebx/crypto';
+import { route } from '@keewebx/p2p/pairing';
+import { connect, type Session } from '@keewebx/p2p/session';
+import type { Network, PairTransport } from '@keewebx/p2p/transport';
 import { clearRemoval, devices, deviceIdentity, hasGrant, inbox, pendingRemovals, withdraw, type Device, type Removal } from './store';
 
 export type Disconnected = (device: Device, fileId?: string) => void;

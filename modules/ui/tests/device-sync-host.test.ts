@@ -4,8 +4,8 @@ import { argon2 } from '../../db/test/test-support/argon2';
 import type { AppModel } from '../../vault/src/models/app-model';
 import type { FileModel } from '../../vault/src/models/file-model';
 import type { VaultState } from '../src/extensions/core/device-sync/store';
-import { offerId } from '../../vault/src/comp/device-sync/catalog';
-import { nonce, hash } from '../../vault/src/comp/device-sync/identity';
+import { offerId } from '@keewebx/sync/catalog';
+import { nonce, hash } from '@keewebx/crypto';
 
 CryptoEngine.setArgon2Impl(argon2);
 const browser = { isSecureContext: true, RTCPeerConnection: class {}, top: {} };

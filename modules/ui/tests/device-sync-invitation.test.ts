@@ -1,6 +1,6 @@
 import { test, expect } from 'bun:test';
-import { parseInvitation } from '../../vault/src/comp/device-sync/pairing';
-import { nonce } from '../../vault/src/comp/device-sync/identity';
+import { parseInvitation } from '@keewebx/p2p/pairing';
+import { nonce } from '@keewebx/crypto';
 import { detailRegion, readInvitation, scanRegions } from '../src/extensions/core/device-sync/invitation';
 
 test('read the QR from the whole image and then the original pixels near the center', () => {

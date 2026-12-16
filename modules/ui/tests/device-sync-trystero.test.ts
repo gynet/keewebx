@@ -1,6 +1,6 @@
 import { expect, jest, mock, test } from 'bun:test';
-import { nonce } from '../../vault/src/comp/device-sync/identity';
-import type { ChannelEvents } from '../../vault/src/comp/device-sync/transport';
+import { nonce } from '@keewebx/crypto';
+import type { ChannelEvents } from '@keewebx/p2p/transport';
 
 const address = { room: nonce(), secret: nonce(), relays: ['wss://example.org'], stun: ['stun:example.org'] };
 const description = () => ({ sdp: 'a=fingerprint:sha-256 ' + nonce().match(/../g)!.join(':') + '\r\n' });

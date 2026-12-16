@@ -1,7 +1,8 @@
-import type { ShareSource } from 'comp/device-sync/catalog';
 import { Model } from 'framework/model';
 import { pick } from 'util/fn';
 import { getRegisteredFileInfoFields } from 'hooks/data-registry';
+
+interface ShareSource { id: string; owner: string }
 
 interface FileInfoProperties {
     id: string;

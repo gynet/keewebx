@@ -3,7 +3,7 @@ import type { AppModel } from 'models/app-model';
 import type { FileModel } from 'models/file-model';
 import { getSessionAccess } from 'comp/app/session-access';
 import { vaultDisplayName } from '../../../vault-location';
-import { hash } from 'comp/device-sync/identity';
+import { hash } from '@keewebx/crypto';
 import { Icon } from 'ui-kit/mark';
 import { t } from '../../../i18n';
 import { PauseVaultSync } from './vault-sync-method';
@@ -12,7 +12,7 @@ import { hasSavedVersion, eligible } from './host';
 import { progressFor, type Receipt } from './progress';
 import { runtime } from './runtime';
 import { devices, saved, state, type VaultState } from './store';
-import { offerId, ownerTag } from 'comp/device-sync/catalog';
+import { offerId, ownerTag } from '@keewebx/sync/catalog';
 
 interface Report {
     file: FileModel;

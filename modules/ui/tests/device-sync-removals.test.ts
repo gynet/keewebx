@@ -1,5 +1,5 @@
 import { expect, mock, test } from 'bun:test';
-import { nonce } from '../../vault/src/comp/device-sync/identity';
+import { nonce } from '@keewebx/crypto';
 import type { Removal, VaultState } from '../src/extensions/core/device-sync/store';
 
 mock.module('storage', () => ({ Storage: {} }));

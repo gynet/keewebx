@@ -1,7 +1,7 @@
-import { check, hash, encode, isDigest, type Identity } from './identity';
-import { type Pair, route } from './pairing';
-import { connect } from './session';
-import { maxBytes, type Network, type PairTransport } from './transport';
+import { check, hash, encode, isDigest, type Identity } from '@keewebx/crypto';
+import { type Pair, route } from '@keewebx/p2p/pairing';
+import { connect } from '@keewebx/p2p/session';
+import { maxBytes, type Network, type PairTransport } from '@keewebx/p2p/transport';
 
 export interface Offer { id: string; name: string }
 export interface CatalogState {
