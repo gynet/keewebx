@@ -1482,6 +1482,17 @@ class AppModel {
                     !file.keyFileChanged && !resolvedFileInfo.cacheInvalid && !resolvedFileInfo.modified &&
                     file.editSeq === file.syncStartEditSeq;
                 const getLinkData = (done: Parameters<typeof getVerifiedData>[0]) => {
+                    // An initial import can still be waiting for the browser cache.
+                    // A pending format repair alone must not overwrite the original.
+                    if (target && pendingFormatFixes(syncDb) && !file.modified && !resolvedFileInfo.modified &&
+                        !file.passwordChanged && !file.keyFileChanged && file.editSeq === file.syncStartEditSeq) {
+                        void Storage[linkedFileStorage].openedDestination(syncDb, target.id).then(original => {
+                            if (!continueOrFail()) return;
+                            if (original) done(original);
+                            else getVerifiedData(done);
+                        }, complete);
+                        return;
+                    }
                     if (!cleanUnlink()) return getVerifiedData(done);
                     Storage.cache.load(resolvedFileInfo.id, null, (err, cached) => {
                         if (!continueOrFail()) return;

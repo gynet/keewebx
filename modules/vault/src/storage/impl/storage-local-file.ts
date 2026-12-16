@@ -149,6 +149,17 @@ export class StorageLocalFile extends StorageBase {
         return { id, rev, name: handle.name };
     }
 
+    // Linking the exact file just unlocked need not rewrite it. A download
+    // or an empty target is a separate destination and needs a verified save.
+    async openedDestination(database: Kdbx, id: string): Promise<ArrayBuffer | undefined> {
+        const target = this.pending.get(id);
+        if (!target || target.checkedVault !== database.getDefaultGroup().uuid.id) throw new Error(linkedFileIdentity);
+        if (target.empty || target.rev !== await this.revisions.get(database)?.opened) return;
+        const { data, rev } = await this.snapshot(target.handle);
+        if (rev !== target.rev) throw conflict();
+        return data;
+    }
+
     async saveDestination(id: string, data: ArrayBuffer, rev: string, database: Kdbx, canContinue: () => boolean): Promise<string> {
         try {
             const vaultId = database.getDefaultGroup().uuid.id;
@@ -226,6 +237,9 @@ export class StorageLocalFile extends StorageBase {
         assertCurrent(canContinue);
         if ((await this.snapshot(handle)).rev !== expected) throw conflict();
         assertCurrent(canContinue);
+        // Rechecked the digest and permissions above. Identical ciphertext
+        // needs no write stream, including when linking an unrepaired vault.
+        if (rev === expected) return rev;
         const writer = await handle.createWritable({ mode: 'exclusive' });
         let committed = false;
         try {

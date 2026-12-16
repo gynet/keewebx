@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { Credentials, CryptoEngine, Kdbx, ProtectedValue } from '../../modules/db/lib';
+import { mockLinkPicker } from './local-file-picker';
 import { argon2 } from '../../modules/db/test/test-support/argon2';
 
 const credentials = () => new Credentials(ProtectedValue.fromString('compatibility fixture'));
@@ -63,4 +64,37 @@ test('old KDBX opens without an edit and an explicit save repairs the stored cop
     expect((entry.fields.get('Password') as ProtectedValue).getText()).toBe('synthetic protected value');
     expect(entry.history[0].times.usageCount).toBe(0);
     expect(entry.parentGroup!.enableSearching).toBeNull();
+});
+
+test('linking an old original waits for an explicit repair before writing', async ({ page, browserName }) => {
+    test.skip(browserName !== 'chromium', 'Requires a writable file handle.');
+    const name = 'Archive.kdbx';
+    const original = await oldFile();
+    await mockLinkPicker(page, name);
+    await page.goto('/next.html');
+    await page.locator('#open-file-input').setInputFiles({ name, mimeType: 'application/octet-stream', buffer: original });
+    await page.evaluate(async ({ name, bytes }) => {
+        const handle = await (await navigator.storage.getDirectory()).getFileHandle(name, { create: true });
+        const writer = await handle.createWritable();
+        await writer.write(Uint8Array.from(bytes));
+        await writer.close();
+    }, { name, bytes: Array.from(original) });
+    const disk = async () => Buffer.from(await page.evaluate(async name => {
+        const handle = await (await navigator.storage.getDirectory()).getFileHandle(name);
+        return Array.from(new Uint8Array(await (await handle.getFile()).arrayBuffer()));
+    }, name));
+    await page.getByRole('checkbox', { name: 'Link to local file' }).click();
+    await unlock(page);
+    await expect(page.locator('.side__vault-location')).toHaveText('Linked local file');
+    const notice = page.getByRole('region', { name: 'KDBX compatibility' });
+    await expect(notice).toBeVisible();
+    expect((await disk()).equals(original)).toBe(true);
+    await notice.getByRole('button', { name: 'Save to linked file' }).click();
+    await expect(notice).toHaveCount(0);
+    const db = await Kdbx.load(Uint8Array.from(await disk()).buffer, credentials(), { preserveXml: true });
+    expect(Array.from(db.xml!.getElementsByTagName('EnableSearching')).at(-1)?.textContent).toBe('null');
+    expect(Array.from(db.xml!.getElementsByTagName('UsageCount')).at(-1)?.textContent).toBe('0');
+    await page.reload();
+    await unlock(page);
+    await expect(notice).toHaveCount(0);
 });

@@ -1,6 +1,6 @@
 # <img src="modules/ui/assets/keewebx-logo.svg" width="36" height="36" alt="" align="top"> KeeWebX
 
-**[KeeWebX](https://keewebx.app/) is a KeePass-compatible password manager for your browser.** Open, edit, and save KDBX 4 files from KeePass or KeePassXC. KeeWebX encrypts and decrypts your vault on your device and works offline. No account or backend server required.
+**[KeeWebX](https://keewebx.app/) is a KeePass-compatible password manager for your browser.** Open, edit, and save your KeePass database (`.kdbx`) offline. Encryption and decryption happen on your device. No account or backend server required.
 
 [![Try the demo](https://img.shields.io/badge/demo-keewebx.app%2Fdemo-f5b324?style=flat-square)](https://keewebx.app/demo)
 [![Latest release](https://img.shields.io/github/v/release/gynet/keewebx?style=flat-square)](https://github.com/gynet/keewebx/releases/latest)
@@ -22,7 +22,7 @@
 
 ## Private by default
 
-Use your existing `.kdbx` file in a modern desktop or mobile browser. Unlock it with your usual master password and a key file if you use one. Opening a local vault keeps it on your device. You can take the encrypted file back to KeePass or KeePassXC at any time.
+Use your existing `.kdbx` file in a modern desktop or mobile browser. Unlock it with your usual master password and a key file if you use one. Opening a local vault keeps it on your device. You can take the encrypted file back to KeePass at any time.
 
 ### Where your changes go
 
@@ -36,13 +36,11 @@ Keep an independent backup of your `.kdbx` file. Clearing site data can remove t
 
 ## KeePass compatibility
 
-KeeWebX follows the [KeePass KDBX 4 specification](https://keepass.info/help/kb/kdbx.html) so you can edit a vault in your browser and reopen it in KeePass or KeePassXC without converting it.
+KeeWebX follows the [KeePass KDBX 4 specification](https://keepass.info/help/kb/kdbx.html). Edit a vault in your browser and open the same file on your desktop without converting it.
 
-KeeWebX improves compatibility with older KeeWeb vaults. Empty fields can prevent KeePassXC from opening a file. When you save, KeeWebX restores inherited search and auto-type settings for groups and writes `0` for a missing usage count.
+Some older KeeWeb vaults contain empty fields that can stop other apps from opening them. KeeWebX checks for known issues locally when you unlock a vault. Saving restores inherited group settings and fills in missing usage counts. If you imported a copy, choose **Download KDBX** to keep the corrected file outside your browser.
 
-If KeeWebX finds a known format issue when you unlock a vault, it shows the affected fields. Save to apply the fix. For a file imported into browser storage, download a new KDBX to keep the corrected file outside the browser. Keep your original as a backup.
-
-Our [compatibility tests](scripts/check-keepassxc.ts) run in CI and before each release. They save seven sample vaults twice each. We validate the internal XML of all 14 encrypted saves against the [official KDBX 4.1 XML schema](https://keepass.info/help/download/KDBX_XML.xsd) and reopen each file in KeePassXC to verify the edits. We also reproduce empty `EnableSearching` and `UsageCount` fields in separate encrypted files and verify that saving repairs both.
+Our [compatibility tests](modules/db/README.md#checking-the-kdbx-writer) check saved files against the [official KDBX 4.1 XML schema](https://keepass.info/help/download/KDBX_XML.xsd) and reopen them with an independent reader to verify the edits.
 
 ## Run KeeWebX offline or self-host it
 

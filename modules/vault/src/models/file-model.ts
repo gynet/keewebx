@@ -695,7 +695,6 @@ class FileModel extends Model {
         if (!pendingFormatFixes(this.db)) {
             this.db.cleanup({ historyRules: true, customIcons: true, binaries: true });
         }
-        this.db.cleanup({ binaries: true });
         const db = this.db;
         const credentials = db.credentials;
         const sync = forSync ? syncCredentials.get(this) : undefined;
@@ -795,7 +794,9 @@ class FileModel extends Model {
         }
         const editedDuringSync = this.editSeq !== this.syncStartEditSeq;
         if (!error && !editedDuringSync) {
-            if (written && (!storage || this.modified || this.storage !== storage)) clearFormatFixes(written.db);
+            // Only a freshly serialized save can have repaired this database.
+            // Binding the unchanged original and reusing cached bytes cannot.
+            if (written) clearFormatFixes(written.db);
             this.db.removeLocalEditState();
         }
         const modified = this.modified && (!!error || editedDuringSync);
