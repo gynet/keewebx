@@ -45,11 +45,12 @@ test('network invitations cannot promote a legacy pair or bypass the ten minute 
     const expiry = Date.now() + 599000;
     const legacy = (deadline: number) => JSON.stringify(['kwx2', deadline, nonce(), nonce()]);
     const bare = legacy(expiry);
-    const text = 'kwxn1.' + commitment + '.' + bare;
+    const text = 'kwxn2.' + commitment + '.' + bare;
+    expect(() => parseNetworkInvitation('kwxn1.' + commitment + '.' + bare)).toThrow('network invitation');
     expect(() => parseNetworkInvitation(bare)).toThrow('network invitation');
     expect(() => parseInvitation(text)).toThrow();
-    expect(() => parseNetworkInvitation('kwxn1.' + commitment + '.' + legacy(Date.now() - 1))).toThrow('expired');
-    expect(() => parseNetworkInvitation('kwxn1.' + commitment + '.' + legacy(expiry + 50000))).toThrow('expired');
+    expect(() => parseNetworkInvitation('kwxn2.' + commitment + '.' + legacy(Date.now() - 1))).toThrow('expired');
+    expect(() => parseNetworkInvitation('kwxn2.' + commitment + '.' + legacy(expiry + 50000))).toThrow('expired');
     expect(() => parseNetworkInvitation(text + ' '.repeat(256))).toThrow('network invitation');
     expect(() => parseNetworkInvitation(text.replace(commitment, 'x'.repeat(64)))).toThrow('commitment');
     const file = new File([text], 'invite.kwx-pair');

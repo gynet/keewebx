@@ -1,8 +1,8 @@
 import { expect, test } from 'bun:test';
-import { nonce } from '@keewebx/crypto';
+import { generateDiscoveryKeys, nonce } from '@keewebx/crypto';
 import {
     admissionCommitment, admitDevice, offerAdmission, openNetwork, prepareAdmission, proveNetworkMember,
-    receiveAdmission, requestAdmission, type NetworkMember, type NetworkStore
+    maxRosterBytes, receiveAdmission, requestAdmission, type NetworkMember, type NetworkStore
 } from '../src';
 import { allow, memory, signer } from './network-fixture';
 
@@ -13,30 +13,31 @@ async function invite(role: NetworkMember['role'] = 'member') {
     const admin = await openNetwork(pin, owner, authority, allow, 'create');
     const offer = prepareAdmission(admin, role);
     const commitment = await admissionCommitment(offer);
-    const request = (store = replica) => requestAdmission(offer, commitment, device, store, allow);
-    const issue = (proof: string) => admitDevice(admin, offer, device.publicKey, proof, allow);
-    return { pin, owner, device, authority, replica, admin, offer, commitment, request, issue };
+    const discoveryKey = (await generateDiscoveryKeys()).publicKey;
+    const request = (store = replica) => requestAdmission(offer, commitment, device, store, allow, discoveryKey);
+    const issue = (proof: string) => admitDevice(admin, offer, device.publicKey, { proof, discoveryKey }, allow);
+    return { pin, owner, device, authority, replica, admin, offer, commitment, request, issue, discoveryKey };
 }
 
 test('new network invitations conceal the selected roster and commit to exactly one role and epoch', async () => {
-    const { admin, device, offer, commitment, replica } = await invite();
+    const { admin, device, offer, commitment, replica, discoveryKey } = await invite();
     expect(await admissionCommitment(prepareAdmission(admin, 'member'))).not.toBe(commitment);
     for (const changed of [
         { ...offer, networkId: nonce() }, { ...offer, adminKey: (await signer()).publicKey },
         { ...offer, role: 'storage-only' as const }, { ...offer, joined: 3 },
         { ...offer, previousDigest: nonce() }, { ...offer, salt: nonce() }
     ]) {
-        await expect(requestAdmission(changed, commitment, device, replica, allow)).rejects.toThrow('commitment');
+        await expect(requestAdmission(changed, commitment, device, replica, allow, discoveryKey)).rejects.toThrow('commitment');
     }
     expect(await replica.read()).toBeUndefined();
     expect(admin.roster.list.members).toHaveLength(1);
 });
 
 test('only the selected authenticated device can accept the approved role, including on retry', async () => {
-    const { pin, admin, device, replica, issue, request } = await invite('storage-only');
+    const { pin, admin, device, replica, issue, request, discoveryKey } = await invite('storage-only');
     const other = await signer();
-    await expect(issue((await proveNetworkMember(pin, other, 2, 'storage-only')).proof)).rejects.toThrow('signature');
-    await expect(issue((await proveNetworkMember(pin, device, 2)).proof)).rejects.toThrow('signature');
+    await expect(issue((await proveNetworkMember(pin, other, 2, 'storage-only', discoveryKey)).proof)).rejects.toThrow('signature');
+    await expect(issue((await proveNetworkMember(pin, device, 2, 'member', discoveryKey)).proof)).rejects.toThrow('signature');
     expect(admin.roster.list.epoch).toBe(1);
     const enrollment = await request();
     const head = await issue(enrollment.proof);
@@ -62,20 +63,37 @@ test('a lost receipt can be acknowledged after restart without rewriting the cat
     admin.close();
     const resumed = await openNetwork(pin, owner, authority, allow);
     const second = await request();
-    const retry = await admitDevice(resumed, offer, device.publicKey, second.proof, allow);
+    const retry = await admitDevice(resumed, offer, device.publicKey, second, allow);
     await second.install(retry.list, retry.digest);
     expect(resumed.generation).toBe(2);
     expect(await replica.read()).toEqual(saved);
 });
 
+test('an admission retry must prove the originally approved discovery key on both devices', async () => {
+    const { admin, offer, device, replica, request, issue, commitment } = await invite();
+    const original = await request();
+    const changed = await requestAdmission(offer, commitment, device, replica, allow,
+        (await generateDiscoveryKeys()).publicKey);
+    const head = await issue(original.proof);
+    await expect(admitDevice(admin, offer, device.publicKey, changed, allow)).rejects.toThrow('changed admission key');
+    await expect(changed.install(head.list, head.digest)).rejects.toThrow('admission mismatch');
+    expect(await replica.read()).toBeUndefined();
+    await original.install(head.list, head.digest);
+    await expect(requestAdmission(offer, commitment, device, replica, allow, changed.discoveryKey))
+        .rejects.toThrow('different local admission');
+    expect(admin.generation).toBe(2);
+    expect((await replica.read())?.generation).toBe(1);
+});
+
 test('concurrent invitations, removal and re-admission do not resurrect old approvals', async () => {
     const { pin, admin, request, issue, offer, device, replica } = await invite();
     const original = admin.roster.list.members;
-    const { proof } = await request();
+    const { proof, discoveryKey } = await request();
     const old = await issue(proof);
     const other = await signer();
     await expect(admitDevice(admin, offer, other.publicKey,
-        (await proveNetworkMember(pin, other, 2)).proof, allow)).rejects.toThrow('superseded');
+        { proof: (await proveNetworkMember(pin, other, 2, 'member', discoveryKey)).proof, discoveryKey }, allow))
+        .rejects.toThrow('superseded');
     await admin.changeMembers(original);
     await expect(issue(proof)).rejects.toThrow('superseded');
     const fresh = await admin.changeMembers([...original, await proveNetworkMember(pin, device, 4)]);
@@ -121,35 +139,36 @@ test('aborting while the administrator signs prevents a late roster write', asyn
     const delayed = await openNetwork(pin, {
         ...owner, async sign(data) { locked = true; return owner.sign(data); }
     }, authority, allow);
-    const { proof } = await request();
-    await expect(admitDevice(delayed, offer, device.publicKey, proof, () => {
+    const enrollment = await request();
+    await expect(admitDevice(delayed, offer, device.publicKey, enrollment, () => {
         if (locked) throw Error('locked');
     })).rejects.toThrow('locked');
     expect((await authority.read())?.generation).toBe(1);
 });
 
 test('admission rejects out-of-order, oversized and extra fields before saving or acknowledging', async () => {
-    const { admin, offer, device, commitment, replica } = await invite();
+    const { admin, offer, device, commitment, replica, discoveryKey } = await invite();
     const sent: string[] = [];
     const endpoint = {
         check: allow, async send(fields: string[]) { sent.push(fields[0]); }, async end() {}, finish: allow
     };
     const source = offerAdmission(endpoint, admin, offer, device.publicKey);
-    const guest = receiveAdmission(endpoint, device, offer.adminKey, offer.role, commitment, () => replica);
+    const guest = receiveAdmission(endpoint, device, offer.adminKey, offer.role, commitment, () => replica, discoveryKey);
     await expect(source.message(['installed', nonce()])).rejects.toThrow('receipt');
     await expect(guest.message(['roster', nonce()])).rejects.toThrow('phase');
     await source.ready();
-    await expect(source.message(['proof', nonce(), 'member'])).rejects.toThrow('frame');
+    await expect(source.message(['proof', nonce(), discoveryKey, 'member'])).rejects.toThrow('frame');
+    await expect(source.message(['proof', nonce()])).rejects.toThrow('frame');
     const fields = ['offer', offer.networkId, '2', offer.previousDigest, offer.salt];
     await guest.message(fields);
     await expect(guest.message(fields)).rejects.toThrow('phase');
-    await expect(guest.message(['roster', nonce()], new ArrayBuffer(24577))).rejects.toThrow('roster');
+    await expect(guest.message(['roster', nonce()], new ArrayBuffer(maxRosterBytes + 1))).rejects.toThrow('roster');
     expect(await replica.read()).toBeUndefined();
     expect(sent).toEqual(['offer', 'proof']);
 });
 
 test('a concurrent removal after readback cancels receipt dispatch', async () => {
-    const { admin, pin, offer, commitment, device, replica, issue } = await invite();
+    const { admin, pin, offer, commitment, device, replica, issue, discoveryKey } = await invite();
     const original = admin.roster.list.members;
     let proof = '', confirmed = false;
     const guest = receiveAdmission({
@@ -164,7 +183,7 @@ test('a concurrent removal after readback cancels receipt dispatch', async () =>
             await beforeDispatch?.();
             confirmed = true;
         }
-    }, device, offer.adminKey, offer.role, commitment, () => replica);
+    }, device, offer.adminKey, offer.role, commitment, () => replica, discoveryKey);
     await guest.message(['offer', offer.networkId, '2', offer.previousDigest, offer.salt]);
     const { list, digest } = await issue(proof);
     await expect(guest.message(['roster', digest], new TextEncoder().encode(JSON.stringify(list)).buffer))

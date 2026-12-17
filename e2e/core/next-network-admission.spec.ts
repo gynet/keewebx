@@ -1,4 +1,4 @@
-import { expect, test, type BrowserContext } from '@playwright/test';
+import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import type { networkAdmission } from '../../extensions/device-sync/tests/revision-admission-fixture';
 import { relay } from './loopback-relay';
 import { startLoopbackStun } from './loopback-stun';
@@ -9,6 +9,31 @@ declare global {
 }
 
 const load = revisionFixture('admission');
+
+async function pair(source: Page, guest: Page, url: string) {
+    const pages = [source, guest];
+    const invitation = await source.evaluate(url => window.networkAdmission.start(url), url);
+    expect(invitation.length).toBeLessThanOrEqual(256);
+    await guest.evaluate(([url, text]) => window.networkAdmission.start(url, text), [url, invitation]);
+    const codes = await Promise.all(pages.map(async page => {
+        await page.waitForFunction(() => {
+            const { code, error } = window.networkAdmission.state;
+            return !!(code || error);
+        });
+        return page.evaluate(() => window.networkAdmission.state.code);
+    }));
+    expect(codes[0]).toMatch(/^[0-9A-F]{10}$/);
+    expect(codes[1]).toBe(codes[0]);
+    await source.evaluate(() => window.networkAdmission.accept());
+    await Promise.all(pages.map(async page => {
+        await page.waitForFunction(() => {
+            const { complete, error } = window.networkAdmission.state;
+            return !!(complete || error);
+        });
+        expect(await page.evaluate(() => window.networkAdmission.state.error)).toBe('');
+    }));
+    return invitation;
+}
 
 test('empty profiles join a network with one invitation and resume after losing the installation receipt',
     { tag: '@membership-transfer' }, async ({ browser, playwright }) => {
@@ -31,26 +56,7 @@ test('empty profiles join a network with one invitation and resume after losing 
             await Promise.all(pages.map(load));
             // Only the invitation crosses between profiles outside of WebRTC.
             const [source, guest] = pages;
-            const invitation = await source.evaluate(url => window.networkAdmission.start(url), url);
-            expect(invitation.length).toBeLessThanOrEqual(256);
-            await guest.evaluate(([url, text]) => window.networkAdmission.start(url, text), [url, invitation]);
-            const codes = await Promise.all(pages.map(async page => {
-                await page.waitForFunction(() => {
-                    const { code, error } = window.networkAdmission.state;
-                    return !!(code || error);
-                });
-                return page.evaluate(() => window.networkAdmission.state.code);
-            }));
-            expect(codes[0]).toMatch(/^[0-9A-F]{10}$/);
-            expect(codes[1]).toBe(codes[0]);
-            await source.evaluate(() => window.networkAdmission.accept());
-            await Promise.all(pages.map(async page => {
-                await page.waitForFunction(() => {
-                    const { complete, error } = window.networkAdmission.state;
-                    return !!(complete || error);
-                });
-                expect(await page.evaluate(() => window.networkAdmission.state.error)).toBe('');
-            }));
+            const invitation = await pair(source, guest, url);
             const resume = async (interrupt: boolean) => {
                 await Promise.all(pages.map(page => page.reload()));
                 return Promise.all(pages.map(page => page.evaluate(({ url, interrupt }) =>
@@ -94,7 +100,7 @@ test('unconfirmed, canceled and expired network attempts cannot authorize a writ
                 const elsewhere = browserAdmissions(other.db, local, allow);
                 const peer = { key: (await signer()).publicKey, secret: nonce() };
                 const stage = () => here.stage({
-                    kind: 'network-admission/1', local, peer, role: 'member', expiry: Date.now() + 50000,
+                    kind: 'network-admission/2', local, peer, role: 'member', expiry: Date.now() + 50000,
                     commitment: nonce()
                 });
                 const id = await stage();
@@ -149,7 +155,7 @@ test('roster and contact commit together and a damaged contact cannot be acknowl
                 const next = await signer();
                 const records = browserAdmissions(cache.db, local, allow);
                 const id = await records.stage({
-                    kind: 'network-admission/1', local, peer: { key: next.publicKey, secret: nonce() },
+                    kind: 'network-admission/2', local, peer: { key: next.publicKey, secret: nonce() },
                     role: 'member', expiry: Date.now() + 60000, commitment: nonce()
                 });
                 await records.confirm(id);
@@ -180,3 +186,149 @@ test('roster and contact commit together and a damaged contact cannot be acknowl
             rollback: 'late cancellation', noContact: true, generation: 1, damaged: 'admission contact readback'
         });
     });
+
+test('a member missing a join can learn it from a peer and reach the newcomer with both introducers offline',
+    { tag: '@membership-transfer' }, async ({ browser, playwright }) => {
+        test.setTimeout(160_000);
+        const discovery = relay();
+        const phone = test.info().project.metadata.webkitReceiver ? await playwright.webkit.launch() : undefined;
+        const contexts: BrowserContext[] = [];
+        let stun: Awaited<ReturnType<typeof startLoopbackStun>> | undefined;
+        try {
+            stun = await startLoopbackStun();
+            const url = stun.url;
+            // Use separate browser profiles. Each pairing starts with an empty guest.
+            for (const engine of [browser, phone ?? browser, browser, browser]) {
+                const context = await engine.newContext({ serviceWorkers: 'block',
+                    ...(engine === phone ? playwright.devices['iPhone 13'] : {}) });
+                contexts.push(context);
+                await discovery.install(context);
+            }
+            async function open(index: number) {
+                const page = await contexts[index].newPage();
+                await load(page);
+                return page;
+            }
+            const invite = async (index: number) => {
+                const a = await open(0), guest = await open(index);
+                await pair(a, guest, url);
+                const pages = [a, guest];
+                for (const page of pages) await page.reload();
+                const heads = await Promise.all(pages.map(page => page.evaluate(async url => {
+                    const result = await window.networkAdmission.finish(url, false);
+                    if (typeof result === 'string') throw Error('Unexpected interruption');
+                    return { count: result.count, digest: result.digest };
+                }, url)));
+                expect(heads[0].count).toBe(index + 1);
+                expect(heads[1]).toEqual(heads[0]);
+                for (const page of pages) {
+                    await page.evaluate(() => window.networkAdmission.retire());
+                    await page.close();
+                }
+                return heads[0].digest;
+            };
+            // Only these two pages are running. Resolve contacts exclusively
+            // from this profile. The numbers select members by joining epoch.
+            const update = async (from: number, to: number, digest: string, writes: number) => {
+                const source = await open(from), guest = await open(to);
+                const [a, b] = await Promise.all([
+                    source.evaluate(([url, id]) => window.networkAdmission.reconcile(url, id, 'offer'), [url, to + 1] as const),
+                    guest.evaluate(([url, id]) => window.networkAdmission.reconcile(url, id, 'request'), [url, from + 1] as const)
+                ]);
+                expect(a).toMatchObject({ digest, writes: 0 });
+                expect(b).toEqual({ ...a, writes });
+                await Promise.all([source.close(), guest.close()]);
+            };
+            await invite(1);
+            const three = await invite(2);
+            await update(0, 1, three, 1);
+            await update(1, 2, three, 0);
+            const four = await invite(3);
+            await update(0, 2, four, 1);
+            await update(2, 1, four, 1);
+            await update(1, 3, four, 0);
+            await update(3, 1, four, 0);
+            const admin = await open(0);
+            const removed = await admin.evaluate(url => window.networkAdmission.reconcile(url, 4, 'remove'), url);
+            expect(removed).toMatchObject({ epoch: 5, count: 3, writes: 1 });
+            await admin.close();
+            await update(0, 2, removed.digest, 1);
+            await update(2, 1, removed.digest, 1);
+            const b = await open(1);
+            await expect(b.evaluate(url => window.networkAdmission.reconcile(url, 4, 'offer'), url))
+                .rejects.toThrow('unknown peer');
+        } finally {
+            stun?.close();
+            await Promise.all(contexts.map(context => context.close()));
+            await phone?.close();
+        }
+    });
+
+test('damaged discovery keys and stale profiles fail before opening a transport', async ({ page }) => {
+    await load(page);
+    const result = await page.evaluate(async () => {
+        const { open, allow, failure, nonce, signer, openNetwork, networkStorage, proveNetworkMember } = window.revisionTest;
+        const { initialize, device, browserAdmissions, generateDiscoveryKeys, networkContact, reconcileMembers } =
+            window.networkAdmission;
+        await initialize({ empty: true });
+        const issuer = await open('issuer'), cache = await open(), otherTab = await open();
+        try {
+            const a = await signer(), b = await device(cache), c = await signer();
+            const pin = { networkId: nonce(), adminKey: a.publicKey };
+            const admin = await openNetwork(pin, a, networkStorage(issuer.db, pin.networkId), allow, 'create');
+            const records = browserAdmissions(cache.db, b.publicKey, allow);
+            const id = await records.stage({
+                kind: 'network-admission/2', local: b.publicKey, peer: { key: a.publicKey, secret: nonce() },
+                role: 'member', expiry: Date.now() + 60000, commitment: nonce()
+            });
+            await records.confirm(id);
+            const lease = await records.approved(id);
+            const { discovery } = lease;
+            if (!discovery) throw Error('Missing discovery keys');
+            const extra = await generateDiscoveryKeys();
+            const base = await admin.changeMembers([...admin.roster.list.members,
+                await proveNetworkMember(pin, b, 2, 'member', discovery.publicKey),
+                await proveNetworkMember(pin, c, 2, 'member', extra.publicKey)]);
+            const contact = { adminKey: a.publicKey, recipient: b.publicKey, secret: nonce(), discovery };
+            const guarded = networkStorage(cache.db, pin.networkId, { ...lease, contact });
+            const first = await openNetwork(pin, b, guarded, allow, { roster: base.list, digest: base.digest });
+            first.close();
+            const key = (await cache.keys()).find(k => Array.isArray(k) && k.includes('admission-contact'));
+            if (!key) throw Error('Missing contact');
+            const [original] = await cache.values(IDBKeyRange.only(key)) as (typeof contact)[];
+            await cache.edit(store => store.put({ ...original, discovery: {
+                ...discovery, privateKey: extra.privateKey
+            } }, key));
+            const broken = await failure(guarded.read());
+            await records.discard(id);
+            const current = await openNetwork(pin, b, networkStorage(cache.db, pin.networkId), allow);
+            let attempts = 0;
+            const connect = () => reconcileMembers(cache.db, current, {
+                identity: b, current: allow, signal: new AbortController().signal,
+                transport: { open() { attempts++; throw Error('Unexpected transport'); } },
+                network: { relays: ['wss://relay.example.org'], stun: [] }
+            }, c.publicKey, 'request');
+            const damaged = await failure(connect());
+            await cache.edit(store => store.put({ ...original, discovery: undefined }, key));
+            const missing = await failure(connect());
+            await cache.edit(store => store.put(original, key));
+            const resolved = await networkContact(cache.db, current, c.publicKey);
+            const restored = resolved.key === c.publicKey && resolved.secret !== contact.secret;
+            const changed = await admin.changeMembers(base.list.members.filter(m => m.deviceId !== c.publicKey));
+            const sibling = await openNetwork(pin, b, networkStorage(otherTab.db, pin.networkId), allow);
+            await sibling.acceptRoster(changed.list);
+            const stale = await failure(connect());
+            const removed = await failure(networkContact(otherTab.db, sibling, c.publicKey));
+            admin.close();
+            current.close();
+            sibling.close();
+            return { protectedKey: !original.discovery.privateKey.extractable,
+                broken, damaged, missing, restored, stale, removed, attempts };
+        } finally { issuer.db.close(); cache.db.close(); otherTab.db.close(); }
+    });
+    expect(result).toEqual({
+        protectedKey: true, broken: 'discovery key mismatch', damaged: 'discovery key mismatch',
+        missing: 'missing discovery key', restored: true, stale: 'network changed',
+        removed: 'unauthorized network peer', attempts: 0
+    });
+});

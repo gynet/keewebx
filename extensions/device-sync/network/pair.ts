@@ -5,7 +5,7 @@ import {
 import { pair, parseInvitation, type Network, type PairEvents, type PairTransport } from '@keewebx/p2p';
 import { browserAdmissions } from './pending';
 
-const prefix = 'kwxn1.';
+const prefix = 'kwxn2.';
 
 type Intent = { network: PrivateNetwork } | { invitation: string };
 
@@ -43,7 +43,7 @@ export async function pairForNetwork(db: IDBDatabase, transport: PairTransport, 
     const records = browserAdmissions(db, local, () => {
         check(events.current() && local === identity.publicKey, 'network pairing canceled');
     });
-    const scope = JSON.stringify(['kwx/network-pair/1', commitment, role]);
+    const scope = JSON.stringify(['kwx/network-pair/2', commitment, role]);
     return pair(transport, identity, scope, settings, invitation, {
         ...events,
         invite(text) {
@@ -57,7 +57,7 @@ export async function pairForNetwork(db: IDBDatabase, transport: PairTransport, 
                 check(!admin.roster.member(peer.key), 'already a network member');
             }
             check(events.current(), 'network pairing canceled');
-            staged = await records.stage({ kind: 'network-admission/1', local, peer, role, expiry, commitment, offer });
+            staged = await records.stage({ kind: 'network-admission/2', local, peer, role, expiry, commitment, offer });
         },
         complete() {
             const id = staged;

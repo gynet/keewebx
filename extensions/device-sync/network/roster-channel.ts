@@ -2,9 +2,10 @@ import { check, encode, hash, isDigest } from '@keewebx/crypto';
 import { maxRosterBytes, maxRosterChanges, type PrivateNetwork, type RosterUpdate } from '@keewebx/mesh';
 import { route, runExchange } from '@keewebx/p2p';
 import { pin, type MemberLink } from '../membership/link';
+import { networkContact } from './contacts';
 
-// Even a full 64-member list with all proofs fits in 24 KiB.
-const maxPayload = maxRosterChanges * maxRosterBytes;
+// Include the outer array and separators, in addition to each bounded list.
+const maxPayload = maxRosterChanges * (maxRosterBytes + 1) + 1;
 
 function checkpoint(fields: string[]) {
     const [, version, digest] = fields;
@@ -26,6 +27,18 @@ function unpack(fields: string[], bytes?: ArrayBuffer): RosterUpdate {
     check(Array.isArray(changes) && changes.length <= maxRosterChanges, 'roster changes');
     // The registry authenticates each list and checks continuity before committing.
     return { ...checkpoint(fields), changes };
+}
+
+/** Resolve the current contact for each attempt, including after a restart.
+ * Bind lookup to this exact roster until the channel takes over the guard. */
+export async function reconcileMembers(db: IDBDatabase, network: PrivateNetwork, options: Omit<MemberLink, 'peer'>,
+    device: string, direction: 'offer' | 'request') {
+    options.current();
+    const initial = network.roster;
+    const peer = await networkContact(db, network, device);
+    options.current();
+    check(network.roster === initial, 'network changed');
+    return refreshNetwork(network, { ...options, peer }, direction);
 }
 
 /** Refresh an existing admission without disclosing any catalog or vault.

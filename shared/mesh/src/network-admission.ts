@@ -29,7 +29,7 @@ export function admissionCommitment(offer: AdmissionOffer) {
     const { joined, role, previousDigest, salt } = offer;
     check(validEpoch(joined) && joined > 1 && isDigest(previousDigest) && isDigest(salt) &&
         (role === 'member' || role === 'storage-only'), 'invalid admission');
-    return hash(encode('kwx/network-admission/1', networkId, adminKey, joined, role, previousDigest, salt).buffer);
+    return hash(encode('kwx/network-admission/2', networkId, adminKey, joined, role, previousDigest, salt).buffer);
 }
 
 function matches(roster: NetworkRoster, offer: AdmissionOffer, device: string) {
@@ -55,16 +55,23 @@ export async function checkAdmission(network: PrivateNetwork, offer: AdmissionOf
     return roster;
 }
 
+export interface AdmissionProof {
+    readonly proof: string;
+    readonly discoveryKey: string;
+}
+
 export async function admitDevice(network: PrivateNetwork, offer: AdmissionOffer, device: string,
-    proof: string, current: () => void) {
+    { proof, discoveryKey }: AdmissionProof, current: () => void) {
     current();
-    check(validSignature(proof), 'admission proof');
+    check(validSignature(proof) && validKey(discoveryKey), 'admission proof');
     const expected = Object.freeze({ ...offer });
     const before = await checkAdmission(network, expected, device);
     current();
     check(network.roster === before, 'admission superseded');
-    const member = { deviceId: device, role: expected.role, joined: expected.joined, proof };
-    if (before.member(device)) {
+    const member = { deviceId: device, role: expected.role, joined: expected.joined, proof, discoveryKey };
+    const existing = before.member(device);
+    if (existing) {
+        check(existing.discoveryKey === discoveryKey, 'changed admission key');
         await verifyAdmissionProof(expected, member);
         await network.checkRoster(before.digest);
         current();
@@ -78,26 +85,29 @@ export async function admitDevice(network: PrivateNetwork, offer: AdmissionOffer
  * replace a newer roster, a local removal or any existing catalog data.
  */
 export async function requestAdmission(offer: AdmissionOffer, commitment: string, local: Identity,
-    store: NetworkStore, current: () => void) {
+    store: NetworkStore, current: () => void, discoveryKey: string) {
     current();
+    check(validKey(discoveryKey), 'admission discovery key');
     const expected = Object.freeze({ ...offer });
     const pin = pinNetwork(expected);
     check(local.publicKey !== pin.adminKey && await admissionCommitment(expected) === commitment,
         'admission commitment');
+    const sameAdmission = (head: NetworkRoster) => matches(head, expected, local.publicKey) &&
+        head.member(local.publicKey)?.discoveryKey === discoveryKey;
     const saved = await store.read();
     if (saved) {
         const known = await verifyRoster(pin, saved.state.roster);
-        check(matches(known, expected, local.publicKey), 'different local admission');
+        check(sameAdmission(known), 'different local admission');
     }
     current();
-    const { proof } = await proveNetworkMember(pin, local, expected.joined, expected.role);
+    const { proof } = await proveNetworkMember(pin, local, expected.joined, expected.role, discoveryKey);
     current();
     return {
-        proof,
+        proof, discoveryKey,
         async install(list: SignedRoster, digest: string) {
             current();
             const head = await verifyRoster(pin, list);
-            check(head.digest === digest && matches(head, expected, local.publicKey), 'admission mismatch');
+            check(head.digest === digest && sameAdmission(head), 'admission mismatch');
             current();
             if (!saved) {
                 const first = await openNetwork(pin, local, store, current, { roster: head.list, digest });

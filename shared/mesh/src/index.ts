@@ -40,3 +40,4 @@ export * from './network';
 export { maxRosterChanges, type RosterCheckpoint, type RosterUpdate } from './network-history';
 export * from './network-admission';
 export * from './network-admission-exchange';
+export { memberSecret } from './network-discovery';

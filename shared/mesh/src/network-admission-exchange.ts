@@ -24,10 +24,11 @@ export function offerAdmission(endpoint: Endpoint, network: PrivateNetwork, offe
             await endpoint.send(['offer', offer.networkId, String(offer.joined), offer.previousDigest, offer.salt]);
         },
         async message(fields: string[], bytes?: ArrayBuffer) {
-            check(!bytes && fields.length === 2, 'admission frame');
+            check(!bytes && fields.length === (phase === 'proof' ? 3 : 2), 'admission frame');
             if (phase === 'proof') {
                 check(fields[0] === 'proof', 'admission proof');
-                const head = await admitDevice(network, offer, peer, fields[1], endpoint.check);
+                const head = await admitDevice(network, offer, peer,
+                    { proof: fields[1], discoveryKey: fields[2] }, endpoint.check);
                 const data = new TextEncoder().encode(JSON.stringify(head.list));
                 check(data.byteLength <= maxRosterBytes, 'admission size');
                 digest = head.digest;
@@ -42,7 +43,8 @@ export function offerAdmission(endpoint: Endpoint, network: PrivateNetwork, offe
 }
 
 export function receiveAdmission(endpoint: Endpoint, local: Identity, adminKey: string,
-    role: NetworkMember['role'], commitment: string, storage: (pin: NetworkPin) => NetworkStore) {
+    role: NetworkMember['role'], commitment: string, storage: (pin: NetworkPin) => NetworkStore,
+    discoveryKey: string) {
     let phase: 'offer' | 'roster' | 'end' | 'done' = 'offer';
     let request: Awaited<ReturnType<typeof requestAdmission>>;
     let checkReceipt: () => Promise<void>;
@@ -56,9 +58,9 @@ export function receiveAdmission(endpoint: Endpoint, local: Identity, adminKey: 
                     'admission offer');
                 const pin = Object.freeze({ networkId, adminKey });
                 request = await requestAdmission({ ...pin, role, joined, previousDigest, salt },
-                    commitment, local, storage(pin), endpoint.check);
+                    commitment, local, storage(pin), endpoint.check, discoveryKey);
                 phase = 'roster';
-                return endpoint.send(['proof', request.proof]);
+                return endpoint.send(['proof', request.proof, request.discoveryKey]);
             }
             if (phase === 'roster') {
                 check(fields.length === 2 && isDigest(fields[1]) && bytes && bytes.byteLength > 0 &&

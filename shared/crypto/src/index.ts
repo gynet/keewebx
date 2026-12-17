@@ -1,16 +1,12 @@
-export function check(value: unknown, message: string): asserts value {
-    if (!value) throw Error(message);
-}
+import { check, decode, hex } from './bytes';
+export { check } from './bytes';
+export * from './discovery';
+
 export const isDigest = (value: unknown): value is string =>
     typeof value === 'string' && /^[0-9a-f]{64}$/.test(value);
-const hex = (bytes: ArrayBuffer) => Array.from(new Uint8Array(bytes), n => n.toString(16).padStart(2, '0')).join('');
 export const nonce = () => hex(crypto.getRandomValues(new Uint8Array(32)).buffer);
 export const hash = async (data: ArrayBuffer) => hex(await crypto.subtle.digest('SHA-256', data));
 export const encode = (...parts: unknown[]) => new TextEncoder().encode(JSON.stringify(['kwx/pair/1', ...parts]));
-function decode(value: string, length: number) {
-    check(value.length === length * 2 && /^[0-9a-f]+$/.test(value), 'encoding');
-    return Uint8Array.from(value.match(/../g)!, pair => parseInt(pair, 16));
-}
 const curve = { name: 'ECDSA', namedCurve: 'P-256' };
 const signing = { name: 'ECDSA', hash: 'SHA-256' };
 export interface Identity {

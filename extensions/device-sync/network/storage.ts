@@ -1,4 +1,4 @@
-import { check, isDigest } from '@keewebx/crypto';
+import { check, checkDiscoveryKeys, isDigest, type DiscoveryKeys } from '@keewebx/crypto';
 import { maxRosterChanges, shareKey, type NetworkState, type SignedRoster } from '@keewebx/mesh';
 import { watchFileTransaction } from 'storage/file-records';
 import { networkKey, updateContacts, verifyContact, type AdmissionContact } from './contacts';
@@ -72,10 +72,18 @@ export function networkStorage(db: IDBDatabase, networkId: string,
 
     return {
         anchor: () => [...key],
-        read: () => transaction('readonly', (saved, store, abort) => {
-            if (saved && admission?.contact) verifyContact(store, saved.state.roster, admission.contact, abort);
+        async read() {
+            let discovery: DiscoveryKeys | undefined;
+            const saved = await transaction('readonly', (row, store, abort) => {
+                if (row && admission?.contact) {
+                    verifyContact(store, row.state.roster, admission.contact, abort, keys => { discovery = keys; });
+                }
+                return row;
+            });
+            // Web Crypto may finish after IndexedDB has closed the transaction.
+            if (discovery) await checkDiscoveryKeys(discovery);
             return saved;
-        }),
+        },
 
         // Use the snapshot's transaction so another tab cannot rotate the grant
         // between this check and the read or write it protects.
