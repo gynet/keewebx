@@ -6,7 +6,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { generateIdentity, identity, nonce } from '@keewebx/crypto';
-import { expectRevisionReceipt, revisionNode, signRevision } from '@keewebx/sync/revision';
+import { expectRevisionReceipt, revisionNode, signRevision, type RevisionAccess } from '@keewebx/sync/revision';
 import { checkStore, initStore, openStore, StorageError, type StorageErrorCode } from '../src';
 import { storageError } from '../src/errors';
 import { connect, listMetadata, readRecord } from '../src/sqlite';
@@ -64,8 +64,9 @@ test('a node issues a verifiable receipt only for persisted bytes, recoverable a
     const signer = await device();
     const store = open();
     const writeGrant = nonce();
-    const node = revisionNode(store, signer, vault, (target, peer, action) =>
-        target === vault && peer === author.publicKey && action === 'write' ? writeGrant : undefined);
+    const writeOnly: RevisionAccess = (target, peer, action) =>
+        target === vault && peer === author.publicKey && action === 'write' ? writeGrant : undefined;
+    const node = revisionNode(store, signer, vault, writeOnly);
     const request = expectRevisionReceipt(signer.publicKey, snapshot.revision);
     expect(await request.accept(await node.put(author.publicKey, request.requestId, snapshot))).toBe(true);
     // The receiver verifies persisted bytes under the write grant without granting read access.
@@ -73,7 +74,13 @@ test('a node issues a verifiable receipt only for persisted bytes, recoverable a
     await expect(node.history(author.publicKey)).rejects.toThrow('access denied');
     store.close();
     await fails('closed', () => store.read(vault, id));
+    await fails('closed', () => node.stored(author.publicKey, nonce(), snapshot.revision));
     const reopened = open();
+    const restarted = revisionNode(reopened, signer, vault, writeOnly);
+    const retry = expectRevisionReceipt(signer.publicKey, snapshot.revision);
+    const receipt = await restarted.stored(author.publicKey, retry.requestId, snapshot.revision);
+    if (!receipt) throw Error('missing receipt after reopen');
+    expect(await retry.accept(receipt)).toBe(true);
     const first = await reopened.read(vault, id);
     expect(first).toEqual(snapshot);
     if (!first) throw Error('missing snapshot');

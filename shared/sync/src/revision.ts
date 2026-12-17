@@ -163,7 +163,7 @@ export interface RevisionReceipt {
     readonly signature: string;
 }
 
-function stored(requestId: string, { vaultId, revisionId, contentHash }: VaultRevision) {
+function receiptMessage(requestId: string, { vaultId, revisionId, contentHash }: VaultRevision) {
     return new TextEncoder().encode(JSON.stringify(['kwx/stored/1', requestId, vaultId, revisionId, contentHash]));
 }
 
@@ -173,7 +173,7 @@ function stored(requestId: string, { vaultId, revisionId, contentHash }: VaultRe
 export function expectRevisionReceipt(nodeKey: string, revision: VaultRevision) {
     const requestId = nonce();
     const { revisionId } = revision;
-    const data = stored(requestId, revision);
+    const data = receiptMessage(requestId, revision);
     let accepted = false;
     return {
         requestId,
@@ -206,35 +206,60 @@ export function revisionNode(store: RevisionStore, signer: Identity, vaultId: st
         return () => check(grant(vaultId, peer, action) === grantId, 'access denied');
     }
 
+    function pinWriteGrant(peer: string, requestId: string) {
+        const current = pinGrant(peer, 'write');
+        check(isDigest(requestId), 'request id');
+        return current;
+    }
+
     async function load(revisionId: string, current: () => void) {
         check(isDigest(revisionId), 'revision id');
         const snapshot = await store.read(vaultId, revisionId);
         current();
-        check(snapshot, 'missing revision');
+        if (snapshot === undefined) return undefined;
         const verified = await verifyRevisionSnapshot(vaultId, snapshot);
         check(verified.revision.revisionId === revisionId, 'wrong revision');
         return verified;
     }
 
+    // Both upload and recovery sign only the independently verified, durable copy.
+    async function confirmStored(requestId: string, revisionId: string, current: () => void) {
+        const snapshot = await load(revisionId, current);
+        current();
+        if (snapshot === undefined) return undefined;
+        const signature = await signer.sign(receiptMessage(requestId, snapshot.revision));
+        current();
+        return { requestId, revisionId, signature };
+    }
+
     return {
         async put(peer: string, requestId: string, snapshot: RevisionSnapshot): Promise<RevisionReceipt> {
-            const current = pinGrant(peer, 'write');
-            check(isDigest(requestId), 'request id');
+            const current = pinWriteGrant(peer, requestId);
             const verified = await verifyRevisionSnapshot(vaultId, snapshot);
             check(verified.revision.deviceId === peer, 'revision author');
             current();
             await store.putIfAbsent(verified, current);
             current();
-            const { revision } = await load(verified.revision.revisionId, current);
+            const receipt = await confirmStored(requestId, verified.revision.revisionId, current);
             current();
-            const signature = await signer.sign(stored(requestId, revision));
+            check(receipt, 'missing revision');
+            return receipt;
+        },
+        /** Recover a lost receipt using a fresh challenge from expectRevisionReceipt.
+         * Only the author with a write grant may probe. Only absence returns undefined.
+         */
+        async stored(peer: string, requestId: string, revision: VaultRevision): Promise<RevisionReceipt | undefined> {
+            const current = pinWriteGrant(peer, requestId);
+            const verified = await verifyRevision(vaultId, revision);
+            check(verified.deviceId === peer, 'revision author');
             current();
-            return { requestId, revisionId: revision.revisionId, signature };
+            return confirmStored(requestId, verified.revisionId, current);
         },
         async read(peer: string, revisionId: string) {
             const current = pinGrant(peer, 'read');
             const snapshot = await load(revisionId, current);
             current();
+            check(snapshot, 'missing revision');
             return snapshot;
         },
         async history(peer: string) {

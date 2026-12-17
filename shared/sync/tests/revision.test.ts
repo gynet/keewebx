@@ -173,6 +173,7 @@ test('a missing or malformed grant denies every operation before storage access'
     for (const invalid of [undefined, '', 'a'.repeat(63), 'A'.repeat(64), 'g'.repeat(64), 'a'.repeat(65)]) {
         const node = revisionNode(store, storage, vaultId, () => invalid);
         await expect(node.put(key, nonce(), data)).rejects.toThrow('access denied');
+        await expect(node.stored(key, nonce(), data.revision)).rejects.toThrow('access denied');
         await expect(node.read(key, data.revision.revisionId)).rejects.toThrow('access denied');
         await expect(node.history(key)).rejects.toThrow('access denied');
     }
@@ -234,12 +235,66 @@ for (const [index, stage] of receiptStages.entries()) {
 
         await expect(receiver.put(key, attempt().requestId, data)).rejects.toThrow('access denied');
         expect(reached).toEqual(receiptStages.slice(0, index + 1));
+        if (stage !== 'commit') {
+            reached.length = 0;
+            await expect(receiver.stored(key, attempt().requestId, data.revision)).rejects.toThrow('access denied');
+            expect(reached).toEqual(receiptStages.slice(1, index + 1));
+        }
         expect(commits()).toBe(1);
         const retry = attempt();
         expect(await retry.accept(await node.put(key, retry.requestId, data))).toBe(true);
         expect(commits()).toBe(1);
     });
 }
+
+test('receipt recovery authenticates the author, vault and write grant before any lookup', async () => {
+    const { alice, bob, storage, node, store, regrant, writers } = await setup();
+    const key = alice.publicKey;
+    const { revision, bytes } = await snapshot(alice, 1);
+    const foreign = await signRevision(alice, { ...revision, vaultId: nonce() }, bytes);
+    const signedByBob = await snapshot(bob, 1);
+    const forged = { ...revision, signature: signedByBob.revision.signature };
+    const readOnly = await snapshot(storage, 1);
+    store.read = async () => { throw Error('unexpected lookup'); };
+    await expect(node.stored(key, 'invalid', revision)).rejects.toThrow('request id');
+    await expect(node.stored(bob.publicKey, nonce(), revision)).rejects.toThrow('revision author');
+    await expect(node.stored(key, nonce(), foreign)).rejects.toThrow('revision header');
+    await expect(node.stored(key, nonce(), forged)).rejects.toThrow('signature');
+    await expect(node.stored(storage.publicKey, nonce(), readOnly.revision)).rejects.toThrow('access denied');
+    const pending = node.stored(key, nonce(), revision);
+    regrant(key);
+    await expect(pending).rejects.toThrow('access denied');
+
+    // Even a negative answer is restricted to the original grant.
+    store.read = async () => { writers.delete(key); return undefined; };
+    await expect(node.stored(key, nonce(), revision)).rejects.toThrow('access denied');
+});
+
+test('signed metadata recovers only the exact stored revision, with a fresh receipt and no writes', async () => {
+    const { alice, storage, node, open, store, commits } = await setup();
+    const key = alice.publicKey;
+    const data = await snapshot(alice, 1);
+    const attempt = () => expectRevisionReceipt(storage.publicKey, data.revision);
+    const lost = await node.put(key, attempt().requestId, data);
+    store.putIfAbsent = async () => { throw Error('unexpected write'); };
+    store.list = async () => { throw Error('unexpected history lookup'); };
+    const restarted = open();
+    const next = await snapshot(alice, 1, [data.revision.revisionId]);
+    expect(next.revision.contentHash).toBe(data.revision.contentHash);
+    expect(await restarted.stored(key, nonce(), next.revision)).toBeUndefined();
+    await expect(restarted.read(key, next.revision.revisionId)).rejects.toThrow('missing revision');
+
+    const challenge = attempt();
+    const signedAgain = await signRevision(alice, data.revision, data.bytes);
+    const receipt = await restarted.stored(key, challenge.requestId, signedAgain);
+    if (!receipt) throw Error('missing receipt');
+    expect(Object.keys(receipt).sort()).toEqual(['requestId', 'revisionId', 'signature']);
+    await expect(challenge.accept(lost)).rejects.toThrow('unexpected receipt');
+    await expect(challenge.accept({ ...lost, requestId: challenge.requestId })).rejects.toThrow('signature');
+    expect(await challenge.accept(receipt)).toBe(true);
+    expect(await challenge.accept(receipt)).toBe(false);
+    expect(commits()).toBe(1);
+});
 
 test('copies isolate queued uploads and retrieved snapshots from caller mutations', async () => {
     const { alice, node } = await setup();
@@ -271,10 +326,14 @@ test('corruption before upload or during persistence cannot produce a receipt or
     store.putIfAbsent = insert;
     await expect(open().read(key, id)).rejects.toThrow('digest');
     await expect(open().put(key, nonce(), good)).rejects.toThrow('digest');
+    await expect(open().stored(key, nonce(), good.revision)).rejects.toThrow('digest');
     expect(commits()).toBe(1);
+    records.set(id, { ...good, revision: { ...good.revision, signature: '0'.repeat(128) } });
+    await expect(open().stored(key, nonce(), good.revision)).rejects.toThrow('signature');
     records.set(id, { ...good, revision: { ...good.revision, timestamp: 99 } });
     await expect(open().history(key)).rejects.toThrow('revision id');
     await expect(open().read(key, id)).rejects.toThrow('revision id');
+    await expect(open().stored(key, nonce(), good.revision)).rejects.toThrow('revision id');
 });
 
 test('failed, missing and misdirected writes never acknowledge the requested revision', async () => {
@@ -289,6 +348,7 @@ test('failed, missing and misdirected writes never acknowledge the requested rev
     await expect(open().put(key, nonce(), next)).rejects.toThrow('missing revision');
     store.read = async () => previous;
     await expect(open().put(key, nonce(), next)).rejects.toThrow('wrong revision');
+    await expect(open().stored(key, nonce(), next.revision)).rejects.toThrow('wrong revision');
     expect((await open().history(key)).heads).toEqual([previous.revision.revisionId]);
 });
 
