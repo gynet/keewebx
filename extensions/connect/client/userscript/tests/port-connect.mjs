@@ -2159,29 +2159,47 @@ async function closedHelper(page, countBefore) {
     helper.signedReadyVerified = true;
     await sameApp();
 }
+// A held receipted reply triggers retries. Verify the same encrypted response
+// is replayed for one logical read, then deliver every copy after cancellation.
+async function cancelHeldFill(page, cancel, minimumReplies = 1) {
+    const reads = await fieldReads();
+    const before = await page.evaluate(() => window.credentialInputEvents);
+    await app.evaluate(() => { globalThis.__kwxNativeTest.holdFields = true; });
+    try {
+        await action(page, 'entry-0');
+        await expect.poll(() => app.evaluate(() => globalThis.__kwxNativeTest.heldFields.length))
+            .toBeGreaterThanOrEqual(minimumReplies);
+        await cancel();
+        const replies = await app.evaluate(() => {
+            const observed = globalThis.__kwxNativeTest;
+            const held = observed.heldFields.map(([value]) => value);
+            observed.releaseFields();
+            return held;
+        });
+        expect(replies.length).toBeGreaterThanOrEqual(minimumReplies);
+        expect(new Set(replies.map(stable)).size).toBe(1);
+        if (replies.length > 1) expect(replies[0].kwReceipt).toBe(1);
+        await page.waitForTimeout(350);
+        await emptyFields(page);
+        expect(await page.evaluate(() => window.credentialInputEvents)).toBe(before);
+        expect(await fieldReads()).toBe(reads + 1);
+    } finally { await app.evaluate(() => globalThis.__kwxNativeTest.releaseFields()); }
+}
 async function cancelPending(page, kind) {
     await clearFields(page);
     await lookup(page, ACCOUNTS[0]);
     const port = await physicalPort(page), count = helpers.size;
-    await app.evaluate(() => { globalThis.__kwxNativeTest.holdFields = true; });
-    try {
-        await action(page, 'entry-0');
-        await expect.poll(() => app.evaluate(() => globalThis.__kwxNativeTest.heldFields.length)).toBe(1);
-        const before = await page.evaluate(() => window.credentialInputEvents);
+    await cancelHeldFill(page, async () => {
         if (kind === 'close') await action(page, 'close');
         else if (kind === 'hidden') {
             await app.bringToFront();
             await expect.poll(() => page.evaluate(() => document.hidden)).toBe(true);
         } else await page.evaluate(() => { location.hash = 'changed-during-fill'; });
-        expect(await app.evaluate(() => globalThis.__kwxNativeTest.releaseFields())).toBe(1);
-        await page.waitForTimeout(350);
-        await emptyFields(page);
-        expect(await page.evaluate(() => window.credentialInputEvents)).toBe(before);
-        expect(await physicalPort(page)).toEqual(port);
-        expect(helpers.size).toBe(count);
-        await disposedPort(page, port);
-        await sameApp();
-    } finally { await app.evaluate(() => globalThis.__kwxNativeTest.releaseFields()); }
+    });
+    expect(await physicalPort(page)).toEqual(port);
+    expect(helpers.size).toBe(count);
+    await disposedPort(page, port);
+    await sameApp();
 }
 
 // These observers live beside the installer, in the extension's isolated world.
@@ -3064,16 +3082,10 @@ acceptance: try {
             await expect.poll(() => shadowValue(first, output, 'value')).toContain('"event":"relay-error"');
 
             await clearFields(first); await lookup(first, ACCOUNTS[0]);
-            await app.evaluate(() => { globalThis.__kwxNativeTest.holdFields = true; });
-            try {
-                await action(first, 'entry-0');
-                await expect.poll(() => app.evaluate(() => globalThis.__kwxNativeTest.heldFields.length)).toBe(1);
+            await cancelHeldFill(first, async () => {
                 await adapter(app, '__kwxPortAdapter.holdMailboxScan = true');
                 await action(first, 'close');
-                expect(await app.evaluate(() => globalThis.__kwxNativeTest.releaseFields())).toBe(1);
-                await first.waitForTimeout(350);
-                await emptyFields(first);
-            } finally { await app.evaluate(() => globalThis.__kwxNativeTest.releaseFields()); }
+            }, appBundle === bundle ? 2 : 1);
             try {
                 await expect.poll(async () => (await snapshot(app)).heldMailboxScans).toBeGreaterThan(0);
                 const helloCount = () => nativeWorker.evaluate(() => globalThis.audit.filter(item =>
