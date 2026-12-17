@@ -5,7 +5,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { generateIdentity, identity, nonce } from '@keewebx/crypto';
 import { revisionNode, signRevision, type RevisionReceipt, type RevisionSnapshot } from '../src/revision';
-import { revisionQueue, type QueuedRevision, type RevisionQueueStore, type RevisionUpload } from '../src/revision-queue';
+import {
+    revisionQueue, type QueuedRevision, type RevisionQueueKey, type RevisionQueueStore, type RevisionUpload
+} from '../src/revision-queue';
 
 const cleanup: (() => void)[] = [];
 afterEach(() => { while (cleanup.length) cleanup.pop()!(); });
@@ -74,6 +76,27 @@ async function setup() {
         }
     };
     return { open, local, grants, author, source, key, session, commits: () => commits };
+}
+
+/** Stop after the peer commits, leaving the sender waiting for its signed receipt. */
+async function holdReceipt(queue: ReturnType<typeof revisionQueue>, key: RevisionQueueKey, session: RevisionUpload) {
+    const entry = await queue.enqueue(key);
+    if (!entry) throw Error('Expected a new queue entry');
+    const committed = Promise.withResolvers<RevisionReceipt>();
+    const reply = Promise.withResolvers<RevisionReceipt>();
+    const result = queue.retry(entry, { ...session, async put(...args) {
+        committed.resolve(await session.put(...args));
+        return reply.promise;
+    } });
+    const receipt = await Promise.race([committed.promise, result]);
+    if (typeof receipt === 'boolean') throw Error('Retry finished before reaching the peer');
+    return {
+        entry,
+        release() {
+            reply.resolve(receipt);
+            return result;
+        }
+    };
 }
 
 test('only IDs survive SQLite reopen, interruptions and lost receipts retry with fresh challenges', async () => {
@@ -155,6 +178,44 @@ test('concurrent retries send once per key, keeping independent peer queues sepa
     expect(await queue.pending(key.vaultId, other)).toEqual([alternate]);
     await expect(queue.retry(alternate, { ...session, peer: other })).rejects.toThrow('signature');
     expect(await store.has(alternate)).toBe(true);
+});
+
+test('a new grant can send immediately and a late receipt cannot release its lock', async () => {
+    const { open, key, grants, session, commits } = await setup();
+    const { store } = sqlite();
+    const first = open(store);
+    const old = await holdReceipt(first, key, session);
+
+    // Another tab revokes the grant and clears its row without settling the upload.
+    grants.delete(key.peer);
+    expect(await store.remove(old.entry, () => {})).toBe(true);
+    grants.set(key.peer, nonce());
+    const second = open(store);
+    const current = await holdReceipt(second, key, session);
+    expect(current.entry.grantId).not.toBe(old.entry.grantId);
+    expect(await store.has(current.entry)).toBe(true);
+
+    await expect(old.release()).rejects.toThrow('access denied');
+    expect(await first.cancel(old.entry)).toBe(false);
+    expect(await first.retry(current.entry, session)).toBe(false);
+    expect(await second.pending(key.vaultId, key.peer)).toEqual([current.entry]);
+    expect(await current.release()).toBe(true);
+    expect(await first.pending(key.vaultId, key.peer)).toEqual([]);
+    expect(commits()).toBe(1);
+});
+
+test('a forged entry ID cannot bypass or cancel the active sender for the same grant', async () => {
+    const { open, key, session } = await setup();
+    const { store } = sqlite();
+    const { entry, release } = await holdReceipt(open(store), key, session);
+    const forged = { ...entry, entryId: nonce() };
+    const other = open({ ...store, async has() { throw Error('A duplicate reached storage'); } });
+    expect(await other.retry(forged, session)).toBe(false);
+    expect(await other.cancel(forged)).toBe(false);
+    expect(await other.cancel({ ...entry, grantId: nonce() })).toBe(false);
+    expect(await other.retry(entry, session)).toBe(false);
+    expect(await release()).toBe(true);
+    expect(await store.has(entry)).toBe(false);
 });
 
 test('cancel during delivery invalidates the receipt and stale handles cannot affect a requeue', async () => {

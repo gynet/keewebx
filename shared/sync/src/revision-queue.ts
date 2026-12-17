@@ -42,9 +42,12 @@ function detach({ vaultId, peer, revisionId, grantId, entryId }: QueuedRevision)
     return Object.freeze({ vaultId, peer, revisionId, grantId, entryId });
 }
 
-const keyOf = ({ vaultId, peer, revisionId }: RevisionQueueKey) => JSON.stringify([vaultId, peer, revisionId]);
-// One live sender per key in this runtime. A crash leaves no durable lock to clear.
-const sending = new Map<string, { entry: QueuedRevision; cancelled: boolean }>();
+// A stalled upload owns only its grant's slot. All entry IDs for that grant
+// compete for the same slot, but only the exact queued entry can cancel it.
+function sendKey({ vaultId, peer, revisionId, grantId }: QueuedRevision) {
+    return JSON.stringify([vaultId, peer, revisionId, grantId]);
+}
+const sending = new Map<string, { entryId: string; cancelled: boolean }>();
 
 /** The host supplies the current send grant ID, stable across restarts, unique per
  * grant (a fresh nonce) and absent while access is denied. Cancel before requeueing
@@ -76,10 +79,8 @@ export function revisionQueue(store: RevisionQueueStore, snapshots: Pick<Revisio
 
         async cancel(row: QueuedRevision) {
             const entry = detach(row);
-            const attempt = sending.get(keyOf(entry));
-            if (attempt?.entry.entryId === entry.entryId && attempt.entry.grantId === entry.grantId) {
-                attempt.cancelled = true;
-            }
+            const attempt = sending.get(sendKey(entry));
+            if (attempt?.entryId === entry.entryId) attempt.cancelled = true;
             return store.remove(entry, () => {});
         },
 
@@ -87,9 +88,9 @@ export function revisionQueue(store: RevisionQueueStore, snapshots: Pick<Revisio
         async retry(row: QueuedRevision, session: RevisionUpload): Promise<boolean> {
             const entry = detach(row);
             const { vaultId, peer, revisionId } = entry;
-            const key = keyOf(entry);
+            const key = sendKey(entry);
             if (sending.has(key)) return false;
-            const attempt = { entry, cancelled: false };
+            const attempt = { entryId: entry.entryId, cancelled: false };
             sending.set(key, attempt);
             const guard = () => {
                 authorize(entry);
