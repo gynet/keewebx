@@ -1,4 +1,5 @@
-import { clearUploads, vaultStateKey } from './records';
+import { clearUploads, discardLegacyVisibility, vaultStateKey } from './records';
+import { conflictCopies } from './revisions/conflict-copies';
 import { Storage } from 'storage';
 import { check, generateIdentity, identity, Identity, isDigest, nonce, hash, encode } from '@keewebx/crypto';
 import type { Pair } from '@keewebx/p2p/pairing';
@@ -21,7 +22,6 @@ export interface Peer extends Pair {
     pendingHead?: string;
     resolved?: { head: string; replaces: string };
 }
-interface LegacyRecord { visibleTo?: unknown }
 export interface VaultState {
     peers: Peer[];
     // Legacy visibleTo records granted name discovery only. Never migrate them
@@ -35,6 +35,13 @@ async function cacheDb() {
     const io = Storage.cache.io!;
     await new Promise<void>((resolve, reject) => io.initDb(err => err ? reject(err) : resolve()));
     return io.db!;
+}
+
+export async function openConflictCopies(fileId: string, vaultId: string, current: () => void) {
+    current();
+    const db = await cacheDb();
+    current();
+    return conflictCopies(db, fileId, vaultId, current);
 }
 
 async function transaction<T>(key: IDBValidKey, update?: (value: T, store: IDBObjectStore) => void,
@@ -89,7 +96,7 @@ export async function saved(id: string) {
 export async function update(id: string, edit: (record: VaultState, store: IDBObjectStore) => void, expected?: ArrayBuffer, next?: ArrayBuffer, validate?: () => void) {
     const key = vaultStateKey(id);
     await transaction<VaultState>(key, (record = { peers: [] }, store) => {
-        delete (record as VaultState & LegacyRecord).visibleTo;
+        discardLegacyVisibility(record);
         edit(record, store);
         if (next && expected) {
             record.previous = expected;
@@ -149,7 +156,7 @@ export async function withdraw(device: Device, scope: string, current: () => boo
                     cursor.update(record);
                 }
             } else if (record.peers.some(p => p.key === key) || record.copyGrants?.some(g => g.key === key)) {
-                delete (record as VaultState & LegacyRecord).visibleTo;
+                discardLegacyVisibility(record);
                 const id = (cursor.key as string[])[1];
                 for (const peer of record.peers) if (peer.key === key) clearUploads(store, id, peer);
                 record.peers = record.peers.filter(peer => peer.key !== key);

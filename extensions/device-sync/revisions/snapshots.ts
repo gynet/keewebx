@@ -3,17 +3,7 @@ import {
     verifyRevision, verifyRevisionSnapshot, type RevisionSnapshot, type RevisionStore, type VaultRevision
 } from '@keewebx/sync/revision';
 import { fileRecords } from 'storage/file-records';
-import { fileTransaction, listRecords, type Guard } from './transaction';
-
-function sameBytes(left: unknown, right: ArrayBuffer) {
-    if (!(left instanceof ArrayBuffer) || left.byteLength !== right.byteLength) return false;
-    const saved = new Uint8Array(left);
-    const expected = new Uint8Array(right);
-    for (let i = 0; i < saved.length; i++) {
-        if (saved[i] !== expected[i]) return false;
-    }
-    return true;
-}
+import { fileTransaction, listRecords, sameBytes, type Guard } from './transaction';
 
 /** One local file and one authorized vault per instance. Callers must pin
  * the session, file identity and grant in current(), including after a lock.

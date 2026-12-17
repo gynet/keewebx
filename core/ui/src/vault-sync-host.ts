@@ -126,7 +126,13 @@ function bindVault(model: AppModel, file: FileModel, access: VaultSyncAccess) {
         guard();
         return { bytes, head };
     }
-    return { guard, open, copy, publish, onVaultSaved, snapshot };
+    return { current, guard, open, copy, publish, onVaultSaved, snapshot };
+}
+
+// Reading an older encrypted copy never replaces current edits. It still
+// requires the same open database, credential generation and unlocked session.
+export function vaultReadGuard(model: AppModel, file: FileModel, access: VaultSyncAccess): Guard {
+    return bindVault(model, file, access).current;
 }
 
 // Catalog transfers have no authority to install a vault or write metadata.

@@ -5,10 +5,11 @@ import { getSessionAccess } from 'comp/app/session-access';
 import { check, hash } from '@keewebx/crypto';
 import { maxBytes } from '@keewebx/p2p/transport';
 import type { Snapshot, VaultHost } from '@keewebx/sync/exchange';
-import { canSyncVault, createVaultSyncHost, hasSavedVault, readSharedVault, reviewVaultMerge } from 'app/vault-sync-host';
+import { canSyncVault, createVaultSyncHost, hasSavedVault, readSharedVault, reviewVaultMerge, vaultReadGuard } from 'app/vault-sync-host';
 import { blocksVaultReplacement } from 'app/pending-drafts';
 import { hasManagementAccess } from './management';
-import { saved, state, update, type Peer, type VaultState } from './store';
+import { openConflictCopies, saved, state, update, type Peer, type VaultState } from './store';
+import { scope } from './enrollment';
 
 export function allowed(model: AppModel) {
     return window.isSecureContext && !!window.RTCPeerConnection && !!crypto.subtle &&
@@ -40,11 +41,12 @@ export function clean(model: AppModel, file: FileModel) {
     return hasSavedVersion(model, file) && !blocksVaultReplacement(file.id);
 }
 
-function grant({ key, secret, grantId, pendingHead }: Peer, resolving: boolean) {
+function grant({ key, secret, grantId, pendingHead, conflictBase }: Peer, resolving: boolean) {
     return ({ peers }: VaultState) => {
         const peer = peers.find(p => p.key === key && p.secret === secret);
         check(peer && peer.grantId === grantId && !peer.paused && !peer.removed &&
-            (!resolving || (peer.pending && pendingHead && peer.pendingHead === pendingHead)), 'pair changed');
+            (!resolving || (peer.pending && pendingHead && peer.pendingHead === pendingHead &&
+                peer.conflictBase === conflictBase)), 'pair changed');
         return peer;
     };
 }
@@ -63,6 +65,10 @@ export function readSharedCopy(model: AppModel, file: FileModel, current: () => 
     return readSharedVault(model, file, vaultAccess(model, file.id, current));
 }
 
+export function recoveryGuard(model: AppModel, file: FileModel, current: () => void) {
+    return vaultReadGuard(model, file, vaultAccess(model, file.id, current));
+}
+
 type DeviceVaultHost = VaultHost & {
     reviewFirstSync(): Promise<string>;
     keepLocal(expected: string): Promise<void>;
@@ -73,10 +79,11 @@ type DeviceVaultHost = VaultHost & {
 export function vaultHost(model: AppModel, file: FileModel, pair: Peer, current: () => void, resolving = false): DeviceVaultHost {
     const id = file.id, find = grant(pair, resolving);
     // A newer pending branch can arrive without changing the saved vault.
-    let observed: Pick<Peer, 'head' | 'pendingHead'> | undefined;
+    let observed: Pick<Peer, 'head' | 'pendingHead' | 'conflictBase'> | undefined;
     function forWrite(record: VaultState) {
         const peer = find(record);
-        check(observed && observed.head === peer.head && observed.pendingHead === peer.pendingHead, 'stale branch');
+        check(observed && observed.head === peer.head && observed.pendingHead === peer.pendingHead &&
+            observed.conflictBase === peer.conflictBase, 'stale branch');
         return peer;
     }
     const vault = createVaultSyncHost(model, file, {
@@ -102,7 +109,7 @@ export function vaultHost(model: AppModel, file: FileModel, pair: Peer, current:
         await activePeer();
         const { bytes, head } = await vault.getEncryptedSnapshot();
         const peer = await activePeer();
-        observed = { head: peer.head, pendingHead: peer.pendingHead };
+        observed = { head: peer.head, pendingHead: peer.pendingHead, conflictBase: peer.conflictBase };
         return { bytes, head, base: peer.head || '', pending: peer.pendingHead,
             replaces: peer.resolved?.head === head ? peer.resolved.replaces : undefined };
     }
@@ -113,16 +120,27 @@ export function vaultHost(model: AppModel, file: FileModel, pair: Peer, current:
         }, bytes, undefined, validate));
     }
     function stage(local: Snapshot, remote: { bytes: ArrayBuffer; head: string }, sharedBase: boolean) {
-        return change(local.head, (peer, record) => {
-            if (peer.pending && peer.pendingHead !== remote.head) record.previous = peer.pending;
-            peer.pending = remote.bytes;
-            peer.pendingHead = remote.head;
-            peer.conflictBase = sharedBase ? local.base : undefined;
+        return vault.updateMetadata(local.head, async (bytes, validate) => {
+            const vaultId = await scope(file);
+            const copies = await openConflictCopies(id, vaultId, validate);
+            await copies.stage({ bytes, head: local.head }, remote, (record, incoming) => {
+                const peer = forWrite(record);
+                check(!peer.scope || peer.scope === vaultId, 'wrong vault');
+                // Older installations may have a pending copy but no archive.
+                if (peer.pending && peer.pendingHead !== incoming.head) record.previous = peer.pending;
+                peer.pending = incoming.bytes;
+                peer.pendingHead = incoming.head;
+                peer.conflictBase = sharedBase ? local.base : undefined;
+                delete peer.resolved;
+            });
         });
     }
     async function install({ head, base }: Snapshot, bytes: ArrayBuffer): Promise<Snapshot> {
         const installed = await vault.applySnapshot(head, bytes);
-        if (observed) delete observed.pendingHead;
+        if (observed) {
+            delete observed.pendingHead;
+            delete observed.conflictBase;
+        }
         return { ...installed, base };
     }
     async function firstSync(expected?: string) {

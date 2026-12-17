@@ -38,6 +38,20 @@ mock.module('../store', () => ({
     deviceIdentity: mock(),
     state: async () => structuredClone(record),
     saved: async () => disk.slice(0),
+    async openConflictCopies(_id: string, _vaultId: string, guard: () => void) {
+        type Copies = Awaited<ReturnType<typeof import('../store').openConflictCopies>>;
+        const stage: Copies['stage'] = async (local, incoming, edit) => {
+            guard();
+            if (await hash(disk) !== local.head) throw Error('stale disk');
+            const staged = structuredClone(record);
+            edit(staged, structuredClone(incoming));
+            beforeCommit();
+            guard();
+            record = staged;
+            afterCommit();
+        };
+        return { stage };
+    },
     async update(_id: string, edit: (value: VaultState) => void, expected: ArrayBuffer, next?: ArrayBuffer, guard?: () => void) {
         const staged = structuredClone(record);
         if (await hash(disk) !== await hash(expected)) throw Error('stale disk');
@@ -53,7 +67,7 @@ mock.module('../store', () => ({
     }
 }));
 const { rememberManagementVaults } = await import('../management');
-const { allowed, canManageDevices, canPairDevice, clean, eligible, vaultHost, reviewPlan, readSharedCopy }:
+const { allowed, canManageDevices, canPairDevice, clean, eligible, vaultHost, reviewPlan, readSharedCopy, recoveryGuard }:
     typeof import('../host') = require('../host');
 const { listShared }: typeof import('../discovery') = require('../discovery');
 
@@ -439,7 +453,7 @@ async function fork(conflict: boolean) {
     disk = await file.db.save();
     const host = vaultHost(model, file, pair, current);
     const local = await host.read();
-    return { file, model, host, local, remote, credentials };
+    return { file, model, host, local, remote, credentials, current };
 }
 
 test('automatic merge returns only a verified encrypted snapshot and preserves both edits', async () => {
@@ -479,6 +493,39 @@ test('only the current local review can resolve a staged field conflict', async 
     await reviewer.install(current, merged);
     expect(record.peers[0].resolved?.replaces).toBe(await hash(remote));
     expect(file.db.getDefaultGroup().entries[0].fields.get('Title')).toBe('Phone edit');
+});
+
+test('losing the common base invalidates a prepared resolution of the same two heads', async () => {
+    const { file, model, host, local, remote, current } = await fork(true);
+    await host.reconcile(local, remote, true);
+    const peer = structuredClone(record.peers[0]);
+    const reviewer = vaultHost(model, file, peer, current, true);
+    const seen = await reviewer.read();
+    const plan = await reviewPlan(model, file, peer, seen, current, ['remote']);
+    const merged = await plan.apply();
+    delete record.peers[0].conflictBase;
+    await expect(reviewer.install(seen, merged)).rejects.toThrow();
+    expect(await hash(disk)).toBe(local.head);
+    expect(record.peers[0].pendingHead).toBe(await hash(remote));
+});
+
+test('conflict downloads respect session, file, credential and export policy changes', async () => {
+    const { file, model, settings, current, credentials } = await hostFixture();
+    const valid = recoveryGuard(model, file, current);
+    file.dirty = true;
+    valid(); // Downloading an older copy never installs it over a draft.
+    settings.canSaveTo = false;
+    expect(valid).toThrow('vault changed');
+    settings.canSaveTo = true;
+    const beforeLock = recoveryGuard(model, file, current);
+    access.epoch++;
+    expect(beforeLock).toThrow('vault changed');
+    const beforeReplacement = recoveryGuard(model, file, current);
+    file.db = await Kdbx.load(disk.slice(0), credentials);
+    expect(beforeReplacement).toThrow('vault changed');
+    const beforePassword = recoveryGuard(model, file, current);
+    await credentials.setPassword(ProtectedValue.fromString('changed'));
+    expect(beforePassword).toThrow('vault changed');
 });
 
 test('a reused file ID cannot disclose the encrypted bytes of another root', async () => {

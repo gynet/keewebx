@@ -6,6 +6,7 @@ import { type PairFailure, parseInvitation } from '@keewebx/p2p/pairing';
 import { invitationFileAccept } from 'app/database-file-accept';
 import { readCamera } from './camera';
 import { NetworkDiagnostics } from './network-diagnostics';
+import { ConflictHistory } from './conflict-history';
 import { ConnectionStatus, TurnSettings } from './turn-settings';
 import { readInvitation } from './invitation';
 import { useLinkedFileName } from 'app/database-details';
@@ -15,7 +16,7 @@ import type { AppModel } from 'models/app-model';
 import type { FileModel } from 'models/file-model';
 import { ReceiveVault } from 'app/extension-host/sync-contribution';
 import { t } from 'app/i18n';
-import { allowed, canManageDevices, canPairDevice, clean, eligible } from './host';
+import { allowed, canManageDevices, canPairDevice, clean, eligible, recoveryGuard } from './host';
 import { runtime } from './runtime';
 import { defaultNetwork, parseServices, serviceFields } from './services';
 import { devices, Device, state } from './store';
@@ -199,6 +200,16 @@ function SyncVault({ model, file, list }: Props & { list: Device[] }) {
     const report = useVaultReport(model, file);
     const { selected, synced, confirmed, ready, sharing } = report;
     const label = vaultDisplayName(model, file);
+    async function downloadPrevious() {
+        try {
+            const access = getSessionAccess(model), epoch = access.epoch;
+            const current = recoveryGuard(model, file, () => access.assertOpen(epoch));
+            const record = await state(file.id);
+            current();
+            if (!record.previous) throw Error('missing previous copy');
+            download(label + '-previous.kdbx', record.previous);
+        } catch { setError(true); }
+    }
     return <section class="device-sync__vault" aria-label={label}>
         <h3><Icon name="browser" size={18} />{label}</h3>
         {report.description && <small class="muted">{report.description}</small>}
@@ -227,12 +238,10 @@ function SyncVault({ model, file, list }: Props & { list: Device[] }) {
                     }} />}
             </Row>;
         })}
-        {report.previous && <button type="button" class="link" onClick={() => {
-            void state(file.id).then(record => {
-                if (record.previous && eligible(model, file)) download(label + '-previous.kdbx', record.previous);
-                else setError(true);
-            }).catch(() => setError(true));
-        }}>{t('Download previous encrypted copy')}</button>}
+        {report.previous && <button type="button" class="link" onClick={() => void downloadPrevious()}>
+            {t('Download previous encrypted copy')}
+        </button>}
+        <ConflictHistory model={model} file={file} revision={sync.receiptVersion(file)} />
         {(report.error || error) && <p role="alert">{t('Could not update sync data. Check browser storage and try again.')}</p>}
     </section>;
 }

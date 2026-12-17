@@ -44,7 +44,19 @@
 .device-sync button.link { padding: 3px 0; color: var(--kx-link, var(--kx-acc)); }
 .device-sync .cardlist__row { padding: 6px 0; }
 .device-sync .cardlist__row small { display: block; }
-
+.device-sync__copy {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 16px;
+    justify-content: space-between;
+    align-items: center;
+    border-top: 1px solid var(--kx-line);
+    padding-top: 10px;
+}
+.device-sync__copy small { display: block; margin-top: 3px; }
+.device-sync__copy .device-sync__actions { gap: 14px; }
+.device-sync__copy button.link { min-height: 44px; }
+.device-sync__copy button.device-sync__delete { color: var(--kx-error); }
 
 .device-sync small, .device-sync time { font-size: 13px; line-height: 1.5; }
 .device-sync time { font-variant-numeric: tabular-nums; }

@@ -10,6 +10,10 @@ import { relay } from './loopback-relay';
 import { startLoopbackStun } from './loopback-stun';
 import { mockLinkPicker } from './local-file-picker';
 
+declare global {
+    interface Window { syncIceCounts: number[] }
+}
+
 const button = (p: Page, name: string) => p.getByRole('button', { name, exact: true }).filter({ visible: true });
 const row = (p: Page, title: string) => p.locator('.entry-row').filter({ hasText: title });
 const checkbox = (p: Page, vault: string) => p.getByRole('checkbox', { name: new RegExp('Sync ' + vault + ' with') });
@@ -462,7 +466,7 @@ test('one pairing, explicit vault consent, interruption, conflict review and loc
             await server.install(context);
             await context.addInitScript(() => {
                 const counts: number[] = [];
-                Object.assign(window, { syncIceCounts: counts });
+                window.syncIceCounts = counts;
                 window.RTCPeerConnection = new Proxy(window.RTCPeerConnection, {
                     construct(target, args, newTarget) {
                         // Instrument the real constructor without dropping the room’s ICE safeguards.
@@ -519,15 +523,56 @@ test('one pairing, explicit vault consent, interruption, conflict review and loc
         await expect(row(b, 'Private map')).toHaveCount(0);
         await both(settings);
         await confirmed();
+        // Resolving the conflict must not destroy either original, or copy
+        // anything to the unrelated vault that is also unlocked here.
+        await both(p => expect(p.getByText('Conflict copies (2)', { exact: true })).toHaveCount(1));
+        const recovery = a.getByRole('region', { name: 'Personal', exact: true });
+        await recovery.getByText('Conflict copies (2)', { exact: true }).click();
+        const copies = recovery.getByRole('button', { name: 'Download KDBX', exact: true });
+        await expect(copies).toHaveCount(2);
+        const titles: string[] = [];
+        for (const copy of await copies.all()) {
+            const response = a.waitForEvent('download');
+            await copy.click();
+            const bytes = await readFile(await (await response).path());
+            const db = await kdbx.Kdbx.load(Uint8Array.from(bytes).buffer,
+                new kdbx.Credentials(kdbx.ProtectedValue.fromString(password)));
+            titles.push(...db.getDefaultGroup().entries.map(entry => String(entry.fields.get('Title'))));
+        }
+        expect(titles.sort()).toEqual(['Map A', 'Map B', 'Personal Transit', 'Personal Transit']);
+        await expect(a.getByRole('region', { name: 'Work', exact: true }).getByText(/Conflict copies/)).toHaveCount(0);
         await back();
         await both(p => activateVaultUtility(p, 'Lock'));
         await expect.poll(() => server.clients.size).toBe(0);
         expect([...server.addresses]).toEqual(['wss://relay.example.test/']);
         await both(async p => {
-            const counts = await p.evaluate(() => (window as Window & { syncIceCounts: number[] }).syncIceCounts);
+            const counts = await p.evaluate(() => window.syncIceCounts);
             expect(counts.length).toBeGreaterThan(0);
             expect(new Set(counts)).toEqual(new Set([0]));
         });
+        await expect(a.getByText(/Conflict copies/)).toHaveCount(0);
+        await a.reload();
+        await a.locator('.vault-row[data-vault="Personal"]').click();
+        await a.locator('#password').fill(password);
+        await a.locator('#unlock').click();
+        await expect(row(a, 'Map A')).toBeVisible();
+        await settings(a);
+        await a.getByLabel('Enable P2P sync').uncheck();
+        a.once('dialog', dialog => dialog.accept());
+        await button(a, 'Remove device').click();
+        await expect(button(a, 'Remove device')).toHaveCount(0);
+        await a.setViewportSize({ width: 320, height: 640 });
+        await recovery.getByText('Conflict copies (2)', { exact: true }).click();
+        await expect(copies.first()).toBeVisible();
+        expect(await recovery.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+        const remove = recovery.getByRole('button', { name: 'Delete copy', exact: true }).first();
+        a.once('dialog', dialog => dialog.dismiss());
+        await remove.click();
+        await expect(copies).toHaveCount(2);
+        a.once('dialog', dialog => dialog.accept());
+        await remove.click();
+        await expect(copies).toHaveCount(1);
+        await expect(recovery.getByText('Conflict copies (1)', { exact: true })).toBeVisible();
     } finally { await Promise.all(contexts.map(context => context.close())); }
 });
 

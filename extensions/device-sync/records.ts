@@ -1,7 +1,12 @@
 import { fileRecords } from 'storage/file-records';
-import type { Peer } from './store';
+import type { Peer, VaultState } from './store';
 
 export const vaultStateKey = (fileId: string) => ['device-sync', fileId];
+
+// Legacy discovery lists convey no right to read or sync a copy.
+export function discardLegacyVisibility(record: VaultState & { visibleTo?: unknown }) {
+    delete record.visibleTo;
+}
 
 export const revisionQueueRecords = (fileId: string, vaultId: string) =>
     fileRecords(fileId, 'revisions', vaultId, 'queue');

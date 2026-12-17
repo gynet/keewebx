@@ -457,3 +457,107 @@ test('another tab cannot use a withdrawn grant to reclaim a queue slot or acknow
         active: true, stopped: 'stale grant', remaining: [], sibling: true
     });
 });
+
+test('conflict copies survive supersession, reload and unpair, independently of transferable history', async ({ page }) => {
+    const expected = await page.evaluate(async () => {
+        const { open, file, vault, nonce, hash, vaultStateKey } = window.revisionTest;
+        const cache = await open();
+        await cache.save();
+        await cache.authorize([{ vaultId: vault, peer: nonce(), grantId: nonce() }]);
+        const { copies } = cache.stores();
+        const key = vaultStateKey(file);
+        const [state] = await cache.values(IDBKeyRange.only(key));
+        if (!state || typeof state !== 'object') throw Error('missing peer state');
+        await cache.edit(store => store.put({ ...state, visibleTo: [nonce()] }, key));
+        const here = Uint8Array.of(1).buffer;
+        const local = { head: await hash(here), bytes: here };
+        const heads = [local.head];
+        for (const n of [2, 3, 4, 2]) {
+            const bytes = Uint8Array.of(n).buffer;
+            const head = await hash(bytes);
+            heads.push(head);
+            const writing = copies.stage(local, { head, bytes }, (state, copy) => {
+                state.peers[0].pendingHead = copy.head;
+                state.peers[0].pending = copy.bytes;
+            });
+            new Uint8Array(bytes).fill(0);
+            await writing;
+        }
+        const [staged] = await cache.values(IDBKeyRange.only(key));
+        if (!staged || typeof staged !== 'object' || 'visibleTo' in staged || 'copyGrants' in staged) {
+            throw Error('legacy visibility');
+        }
+        await cache.edit(store => store.delete(key));
+        cache.db.close();
+        return [...new Set(heads)].sort();
+    });
+    await page.reload();
+    const result = await page.evaluate(async () => {
+        const { open, file, nonce, fileRecords } = window.revisionTest;
+        const cache = await open();
+        const { copies, snapshots } = cache.stores();
+        const entries = await copies.list();
+        const values: number[] = [];
+        for (const copy of entries) values.push(new Uint8Array(await copies.read(copy))[0]);
+        const other = await cache.stores(file, nonce()).copies.list();
+        const history = await cache.keys(fileRecords(file, 'revisions').range());
+        const signed = await snapshots.list(window.revisionTest.vault);
+        await cache.remove(file);
+        return { heads: entries.map(copy => copy.head).sort(), values: values.sort(), history, signed, other,
+            after: await cache.keys(fileRecords(file).range()) };
+    });
+    expect(result).toEqual({ heads: expected, values: [1, 2, 3, 4], history: [], signed: [], other: [], after: [] });
+});
+
+test('a failed conflict write rolls back both copies and the pending review', async ({ page }) => {
+    const result = await page.evaluate(async () => {
+        const { open, file, vault, failure, hash, allow, nonce, vaultStateKey, fileRecords } = window.revisionTest;
+        const cache = await open();
+        await cache.save();
+        await cache.authorize([{ vaultId: vault, peer: nonce(), grantId: nonce() }]);
+        const { copies } = cache.stores();
+        const here = Uint8Array.of(1).buffer, there = Uint8Array.of(2).buffer;
+        const local = { head: await hash(here), bytes: here }, incoming = { head: await hash(there), bytes: there };
+        const payload = fileRecords(file, 'conflicts', vault).key('payload', incoming.head);
+        await cache.edit(store => store.add(undefined, payload));
+        cache.db.onerror = event => event.preventDefault();
+        const before = await cache.values(IDBKeyRange.only(vaultStateKey(file)));
+        const failed = await failure(copies.stage(local, incoming, state => { state.peers[0].pendingHead = incoming.head; }));
+        const after = await cache.values(IDBKeyRange.only(vaultStateKey(file)));
+        const stale = await failure(copies.stage(incoming, local, allow));
+        const corrupt = await failure(copies.stage(local, { ...incoming, head: nonce() }, allow));
+        const records = await cache.keys(fileRecords(file).range());
+        return { before, after, failed, stale, corrupt, records, payload };
+    });
+    expect(result.failed).toBe('ConstraintError');
+    expect(result.stale).toBe('changed on disk');
+    expect(result.corrupt).toBe('conflict digest');
+    expect(result.after).toEqual(result.before);
+    expect(result.records).toEqual([result.payload]);
+});
+
+test('historical downloads reject corrupt bytes and stale deletion cannot erase a replacement', async ({ page }) => {
+    const result = await page.evaluate(async () => {
+        const { open, file, vault, hash, nonce, failure, allow, fileRecords } = window.revisionTest;
+        const cache = await open();
+        await cache.save();
+        await cache.authorize([{ vaultId: vault, peer: nonce(), grantId: nonce() }]);
+        const { copies } = cache.stores();
+        const here = Uint8Array.of(1).buffer, there = Uint8Array.of(2).buffer;
+        const local = { head: await hash(here), bytes: here }, incoming = { head: await hash(there), bytes: there };
+        await copies.stage(local, incoming, allow);
+        const old = (await copies.list()).find(copy => copy.head === incoming.head)!;
+        await copies.remove(old, allow);
+        await copies.stage(local, incoming, allow);
+        const stale = await failure(copies.remove(old, allow));
+        const fresh = (await copies.list()).find(copy => copy.head === incoming.head)!;
+        const denied = await failure(copies.remove(fresh, () => { throw Error('denied'); }));
+        const payload = fileRecords(file, 'conflicts', vault).key('payload', incoming.head);
+        await cache.edit(store => store.put(here, payload));
+        const corrupt = await failure(copies.read(fresh));
+        const duplicate = await failure(copies.stage(local, incoming, allow));
+        return { stale, denied, corrupt, duplicate, count: (await copies.list()).length };
+    });
+    expect(result).toEqual({ stale: 'stale conflict copy', denied: 'denied', corrupt: 'conflict digest',
+        duplicate: 'inconsistent conflict copy', count: 2 });
+});

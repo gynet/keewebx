@@ -3,6 +3,16 @@ import { watchFileTransaction } from 'storage/file-records';
 
 export type Guard = () => void;
 
+export function sameBytes(left: unknown, right: ArrayBuffer) {
+    if (!(left instanceof ArrayBuffer) || left.byteLength !== right.byteLength) return false;
+    const saved = new Uint8Array(left);
+    const expected = new Uint8Array(right);
+    for (let i = 0; i < saved.length; i++) {
+        if (saved[i] !== expected[i]) return false;
+    }
+    return true;
+}
+
 interface Operation<T> {
     store: IDBObjectStore;
     read<V>(request: IDBRequest<V>, next: (value: V) => void): void;

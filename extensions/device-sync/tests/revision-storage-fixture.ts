@@ -1,4 +1,4 @@
-import { generateIdentity, identity, nonce } from '@keewebx/crypto';
+import { generateIdentity, hash, identity, nonce } from '@keewebx/crypto';
 import { revisionGraph, revisionNode, signRevision } from '@keewebx/sync/revision';
 import { revisionQueue } from '@keewebx/sync/revision-queue';
 import { clearUploads, vaultStateKey } from '../records';
@@ -8,6 +8,7 @@ import { IoBrowserCache, type CacheCallback } from 'storage/io-browser-cache';
 import { Logger } from 'util/logger';
 import { browserRevisionQueue } from '../revisions/queue';
 import { browserSnapshots } from '../revisions/snapshots';
+import { conflictCopies } from '../revisions/conflict-copies';
 
 const file = 'synthetic-file';
 const vault = 'a'.repeat(64);
@@ -48,6 +49,7 @@ async function open() {
         remove: (id: string, hook?: (store: IDBObjectStore) => void) =>
             complete(done => cache.remove(id, done, undefined, hook)),
         stores: (id = file, vaultId = vault, current = allow) => ({
+            copies: conflictCopies(db, id, vaultId, current),
             snapshots: browserSnapshots(db, id, vaultId, current),
             queue: browserRevisionQueue(db, id, vaultId, current)
         }),
@@ -74,7 +76,7 @@ async function failure(operation: Promise<unknown>) {
 }
 
 export const revisionTest = {
-    open, snapshot, signer, file, vault, allow, failure, nonce, fileRecords, clearUploads, vaultStateKey,
+    open, snapshot, signer, file, vault, allow, failure, nonce, hash, fileRecords, clearUploads, vaultStateKey,
     revisionGraph, revisionNode, revisionQueue, signRevision
 };
 
