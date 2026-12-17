@@ -694,10 +694,10 @@ async function testChoicePreference() {
             preferenceRestored: false, captures, keyboardViewport: 'resized desktop viewport' };
     } finally { await page.close(); }
 }
-async function armDrop(page, kind, wireAction) {
+async function armDrop(page, kind, wireAction, { holdRetries = false } = {}) {
     const target = kind === 'reply' ? app : page, offset = (await snapshot(target)).packets.length;
     const beforeWindow = await windowTraffic();
-    await utility(target, `__kwxWebKit.dropWire(${JSON.stringify(kind)}, ${JSON.stringify(wireAction)})`);
+    await utility(target, `__kwxWebKit.dropWire(${JSON.stringify(kind)}, ${JSON.stringify(wireAction)}, ${holdRetries})`);
     return { target, offset, kind, wireAction, windowOffset: beforeWindow.requests.length,
         postAttempts: beforeWindow.postAttempts[wireAction] || 0, logicalRequests: beforeWindow.logicalRequests[wireAction] || 0 };
 }
@@ -849,17 +849,28 @@ async function cancelDroppedFill(page, account) {
     return bounded('Cancel receipt recovery', async remaining => {
         await clearFields(page); await lookup(page, account);
         const reads = await fieldReads(), port = await physicalPort(page), count = helpers.size;
-        const ticket = await armDrop(page, 'reply', 'kwx-get-entry-fields');
+        const ticket = await armDrop(page, 'reply', 'kwx-get-entry-fields', { holdRetries: true });
         const events = await page.evaluate(() => window.credentialInputEvents);
-        await action(page, 'entry-0');
-        await expect.poll(async () => (await snapshot(app)).packets.slice(ticket.offset)
-            .filter(item => item.direction === 'dropped').length, { timeout: remaining(), intervals: [25, 50, 100] }).toBe(1);
-        expect(await status(page)).toContain('Reading account details');
-        const dropped = await droppedPacket(ticket), id = dropped.data.value.packet.id;
-        await action(page, 'close');
+        // A retry can arrive before the test observes the first loss. Hold
+        // only that request's replays until the user has canceled the fill.
+        let id, attemptsAtClose, released;
         const attempts = async () => (await snapshot(page)).packets.filter(item => item.direction === 'sent'
             && item.data.value?.packet?.id === id).length;
-        const attemptsAtClose = await attempts();
+        try {
+            await action(page, 'entry-0');
+            await expect.poll(() => utility(app, '__kwxWebKit.snapshot().held'),
+                { timeout: remaining(), intervals: [25, 50, 100] }).toBeGreaterThan(0);
+            const dropped = await droppedPacket(ticket);
+            id = dropped.data.value.packet.id;
+            expect(validSignature(dropped.data.value)).toBe(true);
+            expect(await status(page)).toContain('Reading account details');
+            await action(page, 'close');
+            attemptsAtClose = await attempts();
+        } finally {
+            released = await utility(app, '__kwxWebKit.release()');
+        }
+        expect(released).toBeGreaterThan(0);
+        expect(attemptsAtClose).toBeGreaterThanOrEqual(2);
         await page.waitForTimeout(1700);
         expect(await attempts()).toBe(attemptsAtClose);
         await emptyFields(page);
@@ -1249,13 +1260,14 @@ function adapter(marker, appOrigin, blockHelperClose, allowMailbox) {
             for (const [port, data, rest] of pending) { record(port, 'sent', data); nativePost.call(port, data, ...rest); }
             return pending.length;
         },
-        dropWire: (kind, action) => {
+        dropWire: (kind, action, holdRetries) => {
             if (state.dropNext || !['request', 'reply'].includes(kind)
                 || !['kwx-get-entries', 'kwx-get-entry-fields'].includes(action)) throw new Error('Invalid or already armed one-shot wire drop');
-            state.dropNext = { kind, action };
+            state.dropNext = { kind, action, holdRetries };
         },
         hold: (operation = 'hello') => { state.holdOperation = operation; }, release: (dropFirst = false) => {
             state.holdOperation = null;
+            state.retryId = null;
             const pending = state.held.splice(0);
             const released = dropFirst ? pending.slice(1) : pending;
             for (const [port, data, rest] of released) { record(port, 'sent', data); nativePost.call(port, data, ...rest); }
@@ -1309,8 +1321,14 @@ function adapter(marker, appOrigin, blockHelperClose, allowMailbox) {
                 state.heldReady.push([this, data, rest]); record(this, 'held', data); return;
             }
             if (state.holdOperation && data.kind === 'reply' && data.value?.packet?.operation === state.holdOperation) { state.held.push([this, data, rest]); return; }
+            if (state.retryId && data.kind === 'reply' && data.value?.packet?.id === state.retryId) {
+                state.held.push([this, data, rest]);
+                record(this, 'held', data);
+                return;
+            }
             if (state.dropNext?.kind === data.kind && data.value?.packet?.operation === 'wire'
                 && data.value.packet.body?.action === state.dropNext.action) {
+                if (state.dropNext.holdRetries) state.retryId = data.value.packet.id;
                 state.dropNext = null;
                 record(this, 'dropped', data);
                 return;
