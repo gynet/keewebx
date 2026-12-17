@@ -34,10 +34,11 @@ test('after a lost storage receipt both profiles reload and confirm without rese
         const pages = await Promise.all(contexts.map(context => context.newPage()));
         await Promise.all(pages.map(load));
         const peers = await Promise.all(pages.map(page => page.evaluate(() => window.revisionTransfer.initialize())));
-        const proof = await pages[1].evaluate(owner => window.revisionTransfer.prove(owner), peers[0].key);
-        const list = await pages[0].evaluate(member => window.revisionTransfer.select(member), proof);
-        await pages[1].evaluate(({ owner, list }) => window.revisionTransfer.install(owner, list),
-            { owner: peers[0].key, list });
+        const enrollment = await pages[1].evaluate(owner => window.revisionTransfer.requestEnrollment(owner), peers[0].key);
+        expect(enrollment.proof.deviceId).toBe(peers[1].key);
+        const reply = await pages[0].evaluate(({ proof, request }) => window.revisionTransfer.select(proof, request), enrollment);
+        expect(reply.list.epoch).toBe(2);
+        await pages[1].evaluate(value => window.revisionTransfer.install(value), reply);
         const transfer = (first: boolean) => Promise.all(pages.map((page, i) =>
             page.evaluate(options => window.revisionTransfer.run(options), {
                 peer: peers[1 - i].key, secret: peers[0].secret, publish: i === 0, first, stun: stun.url,

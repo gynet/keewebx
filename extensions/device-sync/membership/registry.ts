@@ -1,6 +1,7 @@
-import { check, isDigest, nonce } from '@keewebx/crypto';
+import { check, isDigest, nonce, type Identity } from '@keewebx/crypto';
 import {
-    vaultMembership, type MembershipAction, type MembershipCheckpoint, type SignedMembership, type VerifiedMembership
+    approveEnrollment, beginEnrollment, vaultMembership,
+    type Enrollment, type MembershipAction, type MembershipCheckpoint, type SignedMembership, type VerifiedMembership
 } from '@keewebx/mesh';
 import { fileRecords } from 'storage/file-records';
 import { clearUploads, vaultStateKey, type StorageGrant } from '../records';
@@ -82,10 +83,7 @@ export function browserMembership(db: IDBDatabase, fileId: string, vaultId: stri
         return observe(signed);
     }
 
-    async function commit(expected: MembershipCheckpoint | null, input: SignedMembership) {
-        current();
-        const previous = expected && Object.freeze({ ...expected });
-        const verified = await vaultMembership(vaultId, ownerKey, previous).accept(input);
+    async function save(previous: MembershipCheckpoint | null, verified: VerifiedMembership) {
         const { checkpoint, list } = verified;
         const committed = await fileTransaction<MembershipCheckpoint>(db, fileId, 'readwrite', current, ({ store, read, finish }) => {
             read<Head | undefined>(store.get(headKey), saved => {
@@ -100,6 +98,38 @@ export function browserMembership(db: IDBDatabase, fileId: string, vaultId: stri
         });
         active = committed.digest;
         return committed;
+    }
+
+    // The owner starts at genesis. Replicas bootstrap via a fresh enrollment
+    // and can subsequently accept only updates linked to their local head.
+    async function commit(expected: MembershipCheckpoint | null, input: SignedMembership) {
+        current();
+        const previous = expected && Object.freeze({ ...expected });
+        const verified = await vaultMembership(vaultId, ownerKey, previous).accept(input);
+        return save(previous, verified);
+    }
+
+    function join(localKey: string) {
+        const challenge = beginEnrollment(vaultId, ownerKey, localKey, current);
+        return {
+            request: challenge.request,
+            async accept(reply: Enrollment) {
+                const verified = await challenge.accept(reply);
+                return save(null, verified);
+            }
+        };
+    }
+
+    // The authenticated channel supplies the recipient. Do not release an
+    // answer if another tab changed the owner's list while signing it.
+    async function approve(owner: Identity, recipient: string, request: string, expected: MembershipCheckpoint) {
+        const pinned = Object.freeze({ ...expected });
+        const membership = await load();
+        check(membership && same(pinned, membership.checkpoint), 'stale membership');
+        const reply = await approveEnrollment(owner, membership, recipient, request, current);
+        const latest = await head();
+        check(latest && same(pinned, latest.checkpoint), 'stale membership');
+        return reply;
     }
 
     // Only an explicit action on the owner's device can enable uploads.
@@ -136,7 +166,7 @@ export function browserMembership(db: IDBDatabase, fileId: string, vaultId: stri
     }
 
     return {
-        load, commit,
+        load, commit, join, approve,
         // Recheck the persisted digest before discovery and after signing a
         // response. A paused tab may have missed a newer membership list.
         policy(digest: string) {

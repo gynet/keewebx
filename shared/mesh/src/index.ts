@@ -30,3 +30,4 @@ export class Permissions {
 }
 
 export * from './membership';
+export * from './enrollment';

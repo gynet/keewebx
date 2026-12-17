@@ -1,5 +1,5 @@
 import { generateIdentity, identity, nonce } from '@keewebx/crypto';
-import { vaultMembership, type SignedMembership, type VaultMember } from '@keewebx/mesh';
+import { vaultMembership, type Enrollment, type VaultMember } from '@keewebx/mesh';
 import { trystero } from '@keewebx/p2p/browser';
 import type { PairTransport } from '@keewebx/p2p/transport';
 import { browserMembership } from '../membership/registry';
@@ -28,34 +28,46 @@ async function device(cache: Cache) {
 
 // The runner exchanges only public proofs and a signed list. Private keys
 // are never exported and remain in the originating profile on reload.
-async function prove(owner: string) {
+// Keep the fresh challenge in the receiving profile until its reply arrives.
+let accept: ((reply: Enrollment) => Promise<unknown>) | undefined;
+async function requestEnrollment(owner: string) {
     const cache = await open();
     try {
-        return await vaultMembership(vaultId, owner, null).prove(await device(cache));
-    } finally { cache.db.close(); }
+        const me = await device(cache);
+        const proof = await vaultMembership(vaultId, owner, null).prove(me);
+        const join = browserMembership(cache.db, file, vaultId, owner, allow).join(me.publicKey);
+        accept = async reply => {
+            try { await join.accept(reply); } finally { cache.db.close(); }
+        };
+        return { proof, request: join.request };
+    } catch (error) {
+        cache.db.close();
+        throw error;
+    }
 }
 
-async function select(node: Pick<VaultMember, 'deviceId' | 'proof'>) {
+async function select(node: Pick<VaultMember, 'deviceId' | 'proof'>, request: string) {
     const cache = await open();
     try {
         const me = await device(cache);
         const issuer = vaultMembership(vaultId, me.publicKey, null);
-        const { list } = await issuer.issue(me, [
-            { ...await issuer.prove(me), capabilities: ['submit'] },
-            { ...node, capabilities: ['storage-only'] }
+        const initial = await issuer.issue(me, [{ ...await issuer.prove(me), capabilities: ['submit'] }]);
+        const next = await issuer.issue(me, [
+            ...initial.list.members, { ...node, capabilities: ['storage-only'] }
         ]);
         const registry = browserMembership(cache.db, file, vaultId, me.publicKey, allow);
-        const checkpoint = await registry.commit(null, list);
+        const first = await registry.commit(null, initial.list);
+        const checkpoint = await registry.commit(first, next.list);
         await registry.select(me.publicKey, node.deviceId, checkpoint);
-        return list;
+        return await registry.approve(me, node.deviceId, request, checkpoint);
     } finally { cache.db.close(); }
 }
 
-async function install(owner: string, list: SignedMembership) {
-    const cache = await open();
-    try {
-        await browserMembership(cache.db, file, vaultId, owner, allow).commit(null, list);
-    } finally { cache.db.close(); }
+async function install(reply: Enrollment) {
+    const pending = accept;
+    if (!pending) throw Error('Missing challenge');
+    accept = undefined;
+    await pending(reply);
 }
 
 async function run({ peer, secret, publish, first, stun, payload }: {
@@ -151,5 +163,5 @@ async function readBack(id: string) {
     } finally { cache.db.close(); }
 }
 
-export const revisionTransfer = { initialize, prove, select, install, run, readBack };
+export const revisionTransfer = { initialize, requestEnrollment, select, install, run, readBack };
 Object.assign(window, { revisionTransfer });

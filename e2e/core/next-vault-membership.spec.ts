@@ -3,6 +3,46 @@ import { loadStorage } from './revision-fixture';
 
 test.beforeEach(async ({ page }) => loadStorage(page));
 
+test('enrollment respects revocation in another tab and never replaces a newer local list', async ({ page }) => {
+    const result = await page.evaluate(async () => {
+        const { open, vault, file, signer, vaultMembership, browserMembership, allow, failure } = window.revisionTest;
+        const a = await open(), b = await open();
+        await a.save();
+        await b.save('replica');
+        const me = await signer(), peer = await signer();
+        const owner = me.publicKey, device = peer.publicKey;
+        const issuer = vaultMembership(vault, owner, null);
+        const registry = browserMembership(a.db, file, vault, owner, allow);
+        const second = browserMembership(b.db, file, vault, owner, allow);
+        const replica = browserMembership(b.db, 'replica', vault, owner, allow);
+        const initial = await issuer.issue(me, [{ ...await issuer.prove(peer), capabilities: ['read'] }]);
+        const first = await registry.commit(null, initial.list);
+        const joining = replica.join(device);
+        const late = replica.join(device);
+        const reply = await registry.approve(me, device, joining.request, first);
+        const delayed = await registry.approve(me, device, late.request, first);
+        const installed = await joining.accept(reply);
+        const replay = await failure(joining.accept(reply));
+        const removed = await issuer.issue(me, []);
+        const interrupted = await failure(registry.approve({
+            publicKey: owner,
+            async sign(data) {
+                const signature = await me.sign(data);
+                await second.commit(first, removed.list);
+                return signature;
+            }
+        }, device, late.request, first));
+        const denied = await failure(registry.approve(me, device, late.request, removed.checkpoint));
+        await replica.commit(installed, removed.list);
+        const rollback = await failure(late.accept(delayed));
+        return { replay, interrupted, denied, rollback, members: (await replica.load())!.list.members.length };
+    });
+    expect(result).toEqual({
+        replay: 'enrollment reply', interrupted: 'stale membership', denied: 'unknown member',
+        rollback: 'stale membership', members: 0
+    });
+});
+
 test('rotating a signed list isolates destinations, invalidates old tabs and never grants uploads by itself', async ({ page }) => {
     const result = await page.evaluate(async () => {
         const { open, vault, file, signer, vaultMembership, browserMembership, allow, failure, signRevision, fileRecords } =
