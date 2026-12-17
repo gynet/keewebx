@@ -9,7 +9,7 @@ import { expect, type BrowserContext, type Page } from '@playwright/test';
 
 declare global {
     interface Window {
-        hasSelectedRelay?(): Promise<boolean>;
+        selectedTestPath?(): Promise<'direct' | 'relay' | undefined>;
     }
 }
 
@@ -101,15 +101,15 @@ export async function startLoopbackTurn(transport: 'udp' | 'tcp') {
     }
 }
 
-// Force the actual WebRTC implementation through coturn. A successful sync
-// with a host candidate would otherwise give a false positive on localhost.
-export async function requireTurn(context: BrowserContext) {
-    await context.addInitScript(() => {
+// Force relaying except in the permission-only case. Independently check
+// the native selected pair so a host candidate cannot pass a TURN test.
+export async function observeTestPaths(context: BrowserContext, forceRelay: boolean) {
+    await context.addInitScript(force => {
         const native = window.RTCPeerConnection;
         const peers = new Set<RTCPeerConnection>();
         window.RTCPeerConnection = class extends native {
             constructor(options?: RTCConfiguration) {
-                super({ ...options, iceTransportPolicy: 'relay' });
+                super(force ? { ...options, iceTransportPolicy: 'relay' } : options);
                 peers.add(this);
             }
             override close() {
@@ -117,21 +117,27 @@ export async function requireTurn(context: BrowserContext) {
                 super.close();
             }
         };
-        Object.defineProperty(window, 'hasSelectedRelay', { value: async () => {
+        Object.defineProperty(window, 'selectedTestPath', { value: async () => {
+            let direct = false;
             for (const pc of peers) {
-                if (pc.connectionState !== 'connected' || pc.getConfiguration().iceTransportPolicy !== 'relay') continue;
+                if (pc.connectionState !== 'connected') continue;
+                if (force && pc.getConfiguration().iceTransportPolicy !== 'relay') throw Error('Relay policy lost');
                 const stats = await pc.getStats();
                 for (const item of stats.values()) {
                     const pair = item.type === 'transport' ? stats.get(item.selectedCandidatePairId) :
                         item.type === 'candidate-pair' && item.selected ? item : undefined;
-                    if (pair && stats.get(pair.localCandidateId)?.candidateType === 'relay') return true;
+                    if (!pair) continue;
+                    const local = stats.get(pair.localCandidateId)?.candidateType;
+                    const remote = stats.get(pair.remoteCandidateId)?.candidateType;
+                    if (local === 'relay') return 'relay';
+                    if (local && remote && remote !== 'relay') direct = true;
                 }
             }
-            return false;
+            return direct ? 'direct' : undefined;
         } });
-    });
+    }, forceRelay);
 }
 
-export async function expectTurn(page: Page) {
-    await expect.poll(() => page.evaluate(() => window.hasSelectedRelay?.())).toBe(true);
+export async function expectTestPath(page: Page, expected: 'direct' | 'relay') {
+    await expect.poll(() => page.evaluate(() => window.selectedTestPath?.())).toBe(expected);
 }

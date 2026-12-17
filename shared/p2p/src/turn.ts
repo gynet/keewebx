@@ -35,13 +35,20 @@ export function normalizeTurnUrl(value: string) {
     return scheme + ':' + hostname + ':' + (port || (tls ? 5349 : 3478)) + '?transport=' + transport;
 }
 
+// The public expiry can be previewed without retaining the username or
+// accepting a credential. Only createTurnGrant authorizes a connection.
+export function turnExpiry(username: string): number | undefined {
+    if (typeof username !== 'string' || username.length > 128 ||
+        !/^[1-9][0-9]{9}(?::[a-zA-Z0-9._@+-]+)?$/.test(username)) return;
+    return Number(username.slice(0, 10)) * 1000;
+}
+
 function parse(input: TurnInput) {
     try {
         const { kind, url, username, credential } = input;
         check(kind === 'self-hosted' || kind === 'third-party', 'kind');
-        check(typeof username === 'string' && username.length <= 128 &&
-            /^[1-9][0-9]{9}(?::[a-zA-Z0-9._@+-]+)?$/.test(username), 'username');
-        const expiresAt = Number(username.slice(0, 10)) * 1000;
+        const expiresAt = turnExpiry(username);
+        check(expiresAt !== undefined, 'username');
 
         // coturn REST uses standard padded Base64 of a 20- or 32-byte MAC.
         // Reject obvious placeholders. Only the server can authenticate the MAC.

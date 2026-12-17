@@ -15,11 +15,14 @@ export function useConnectionStatus() {
     }, [rtcDiagnostics]);
 
     const path = {
-        idle: t('No active connection'), direct: t('Connected directly'), unknown: t('Unverified'),
+        idle: t('No active connection'), direct: t('Connected directly'), unknown: t('Checking the connection path. Transfer paused.'),
         mixed: t('Direct and TURN connections'),
         relay: status.relayAllowed ? t('Using TURN') : t('Relay blocked')
     };
-    return { status, path: path[status.route] };
+    const label = path[status.route];
+    // A verified relay can stay active while a second peer is still negotiating.
+    return { status, path: status.hasUnverifiedPath && status.route !== 'unknown'
+        ? t('{} · Transfers on unverified paths are paused.', label) : label };
 }
 
 function ConnectionDetails({ turnAllowed }: { turnAllowed: boolean }) {

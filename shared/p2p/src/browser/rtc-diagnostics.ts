@@ -7,6 +7,7 @@ export interface RtcSnapshot {
     readonly discovery: 'idle' | 'connecting' | 'online' | 'offline';
     readonly route: 'idle' | 'mixed' | RtcRoute['route'];
     readonly relayAllowed: boolean;
+    readonly hasUnverifiedPath: boolean;
     readonly local: Candidate;
     readonly remote: Candidate;
     readonly failure: Failure | null;
@@ -40,6 +41,7 @@ export function createRtcDiagnostics() {
             route: !pairs.length ? 'idle' : mixed ? 'mixed' : relayed.length ? 'relay' :
                 pairs.every(p => p.route === 'direct') ? 'direct' : 'unknown',
             relayAllowed,
+            hasUnverifiedPath: pairs.some(pair => pair.route === 'unknown'),
             local: common('local'), remote: common('remote'), failure
         };
         if (!cached || (Object.keys(next) as (keyof RtcSnapshot)[]).some(key => next[key] !== cached?.[key])) {

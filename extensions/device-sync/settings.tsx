@@ -6,7 +6,7 @@ import { type PairFailure, parseInvitation } from '@keewebx/p2p/pairing';
 import { invitationFileAccept } from 'app/database-file-accept';
 import { readCamera } from './camera';
 import { NetworkDiagnostics } from './network-diagnostics';
-import { TurnSettings, TurnStatus } from './turn-settings';
+import { ConnectionStatus, TurnSettings } from './turn-settings';
 import { readInvitation } from './invitation';
 import { useLinkedFileName } from 'app/database-details';
 import { linkedFilePermission, linkedFileStorage } from '@keewebx/linked-local-file/contract';
@@ -157,7 +157,7 @@ function Pairing({ model, onPaired }: { model: AppModel; onPaired(device: Device
     }
     return <div class="device-sync__pair">
         {!busy && <>
-            <small class="muted">{t('Only scan a code or open an invitation from your own device.')}</small>
+            <small class="muted">{t('Pairing alone shares no vaults. Keep both pages visible and use only invitations from your own devices.')}</small>
             <label>{t('Other device name (optional)')}
                 <input type="text" maxLength={50} value={name} onInput={e => setName(e.currentTarget.value)} />
             </label>
@@ -291,7 +291,7 @@ export function DeviceSyncSettings({ model, onManageLocalFile }: { model: AppMod
     const files = model.files.filter(file => file.active && !file.demo &&
         (eligible(model, file) || file.storage === 'webdav' || file.storage === linkedFileStorage));
     return <div class="device-sync">
-        <p class="muted">{t('Keep both pages visible. You can pair devices now and unlock vaults later to share or sync them.')}</p>
+        <p class="muted">{t('Devices connect directly by default and encrypt data in transit. You choose which vaults to sync.')}</p>
         <div class="cardlist">
             <label class="cardlist__row">
                 <span>{t('Enable P2P sync')}</span>
@@ -304,6 +304,31 @@ export function DeviceSyncSettings({ model, onManageLocalFile }: { model: AppMod
         </div>
         {sync.temporaryPause && <p role="alert">{t('Sync is paused only in this tab. Browser storage is blocked, so sync may resume on reload.')}</p>}
         {!enabled && list.length > 0 && <small class="muted">{t('P2P sync is paused. Your pairings are saved.')}</small>}
+        {enabled && <ConnectionStatus grant={grant} stop={stopTurn} />}
+        <details key="network" class="device-sync__network" onToggle={e => setNetworkOpen(e.currentTarget.open)}>
+            <summary>{t('Advanced settings')}<Icon name="chevron" /></summary>
+            <p><strong>{t('Discovery relays and STUN servers never receive your vault or master password.')}</strong></p>
+            <small class="muted">{t('Nostr relays exchange encrypted connection details. STUN helps devices connect directly. Both can see your IP address and connection times. A directly connected device may also see your IP address.')}</small>
+            {networkOpen && enabled && canPair && !draft && <TurnSettings grant={grant} session={getSessionAccess(model)}
+                allow={input => sync.allowTurn(input)} stop={stopTurn} />}
+            <p>{t('Devices need at least one Nostr relay in common. Leave STUN blank for local networks. A direct connection may not work on every network.')}</p>
+            <label>{t('Device discovery relays (wss://)')}<textarea rows={3} value={fields.relays}
+                onInput={e => setDraft({ ...fields, relays: e.currentTarget.value })} /></label>
+            <label>{t('STUN servers (stun:)')}<textarea rows={2} value={fields.stun}
+                onInput={e => setDraft({ ...fields, stun: e.currentTarget.value })} /></label>
+            <div class="device-sync__actions">
+                <button type="button" class="pill" disabled={!draft} onClick={() => configure(enabled, true)}>
+                    {t('Save connection settings')}
+                </button>
+                <button type="button" class="link" onClick={() => {
+                    setDraft(serviceFields(defaultNetwork()));
+                    setError(false);
+                }}>{t('Restore defaults')}</button>
+            </div>
+        </details>
+        <NetworkDiagnostics turnAllowed={!!grant} />
+        {draft && enabled && <small role="status">{t('Save your changes to use these settings for sync.')}</small>}
+        {error && <p role="alert">{t('Check the server addresses and browser storage.')}</p>}
         {canPair && list.length > 0 && <section class="device-sync__devices">
             <h3>{t('Paired devices')}{canManage && ' (' + list.length + ')'}</h3>
             {list.map(device => <div key={device.key} class="device-sync__peer">
@@ -331,31 +356,5 @@ export function DeviceSyncSettings({ model, onManageLocalFile }: { model: AppMod
         {canPair && !canManage && <small class="muted">{t('Unlock a vault to share it or manage previously paired devices.')}</small>}
         {!files.length && !canPair && <p>{t('Pairing is unavailable in this session.')}</p>}
         {files.map(file => file.storage ? <ExistingStorage key={file.id} model={model} file={file} onManageLocalFile={onManageLocalFile} /> : <SyncVault key={file.id} model={model} file={file} list={list} />)}
-        {enabled && grant && <TurnStatus grant={grant} stop={stopTurn} />}
-        <details key="network" class="device-sync__network" onToggle={e => setNetworkOpen(e.currentTarget.open)}>
-            <summary>{t('Advanced settings')}<Icon name="chevron" /></summary>
-            <p><strong>{t(enabled ? 'Discovery relays and STUN servers never receive your vault or master password.' :
-                'Relays and STUN servers never receive your vault or master password.')}</strong></p>
-            <small class="muted">{t('Relays exchange encrypted connection details. STUN helps devices connect directly. Both can see connection metadata.')}</small>
-            {networkOpen && enabled && canPair && !draft && <TurnSettings grant={grant} session={getSessionAccess(model)}
-                allow={input => sync.allowTurn(input)} stop={stopTurn} />}
-            <p>{t('Devices need at least one Nostr relay in common. Leave STUN blank for local networks. A direct connection may not work on every network.')}</p>
-            <label>{t('Device discovery relays (wss://)')}<textarea rows={3} value={fields.relays}
-                onInput={e => setDraft({ ...fields, relays: e.currentTarget.value })} /></label>
-            <label>{t('STUN servers (stun:)')}<textarea rows={2} value={fields.stun}
-                onInput={e => setDraft({ ...fields, stun: e.currentTarget.value })} /></label>
-            <div class="device-sync__actions">
-                <button type="button" class="pill" disabled={!draft} onClick={() => configure(enabled, true)}>
-                    {t('Save connection settings')}
-                </button>
-                <button type="button" class="link" onClick={() => {
-                    setDraft(serviceFields(defaultNetwork()));
-                    setError(false);
-                }}>{t('Restore defaults')}</button>
-            </div>
-        </details>
-        <NetworkDiagnostics turnAllowed={!!grant} />
-        {draft && enabled && <small role="status">{t('Save your changes to use these settings for sync.')}</small>}
-        {error && <p role="alert">{t('Check the server addresses and browser storage.')}</p>}
     </div>;
 }

@@ -198,12 +198,27 @@
     grid-template-columns: minmax(0, 1fr);
     gap: 8px;
 }
-.device-sync__turn-warning {
+.device-sync__turn-notice {
     display: grid;
     gap: 4px;
-    border-inline-start: 3px solid var(--kx-warn);
-    background: color-mix(in srgb, var(--kx-warn) 9%, transparent);
-    padding: 8px 12px;
+    line-height: 1.5;
+}
+.device-sync__encryption {
+    display: grid;
+    grid-template-columns: minmax(0, max-content) 44px;
+    align-items: center;
+}
+.device-sync__encryption button.link {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    padding: 0;
+}
+.device-sync__encryption [role=tooltip] {
+    grid-column: 1 / -1;
+    border-inline-start: 2px solid var(--kx-line);
+    padding-inline-start: 10px;
+    color: var(--kx-muted);
 }
 .device-sync__turn-fields [role=alert] { color: var(--kx-error); }
 .device-sync__turn-status { justify-content: space-between; font-variant-numeric: tabular-nums; }

@@ -5,7 +5,7 @@ import { test, expect, type BrowserContext, type Page, type WebSocketRoute } fro
 import * as kdbx from '../../core/db/lib';
 import { argon2 } from '../../core/db/test/test-support/argon2';
 import { activateVaultUtility } from './vault-utilities';
-import { startLoopbackTurn, requireTurn, expectTurn } from './loopback-turn';
+import { startLoopbackTurn, observeTestPaths, expectTestPath } from './loopback-turn';
 import { startLoopbackStun } from './loopback-stun';
 import { mockLinkPicker } from './local-file-picker';
 
@@ -192,6 +192,63 @@ async function storedValues(page: Page, values: string[]) {
     }, values);
 }
 
+for (const touch of [false, true]) {
+    test('TURN privacy and encryption help with ' + (touch ? 'touch at 320px' : 'mouse and keyboard'), async ({ browser, baseURL }) => {
+        const context = await browser.newContext({
+            baseURL, hasTouch: touch, viewport: { width: touch ? 320 : 1280, height: 720 }, serviceWorkers: 'block'
+        });
+        try {
+            const server = relay();
+            await server.install(context);
+            const p = await context.newPage();
+            await visitApp(p);
+            await configure(p, 'Phone', true);
+            await expect(p.getByText(/Pairing alone shares no vaults/)).toBeVisible();
+            const group = p.getByRole('group', { name: 'Connection mode for this tab' });
+            const custom = group.getByRole('radio', { name: 'Custom TURN' });
+            await expect(group.getByRole('radio', { name: 'Direct only' })).toBeChecked();
+            await custom.check();
+            const help = button(p, 'About the two layers of encryption');
+            const tooltip = group.getByRole('tooltip');
+            const apply = button(p, 'Apply and allow TURN in this tab');
+            const status = p.locator('.device-sync__turn-status');
+            await expect(group.getByText(/IP addresses, connection times and traffic volume/)).toBeVisible();
+            await expect(group.getByText(/bandwidth costs/)).toBeVisible();
+            await expect(tooltip).toBeHidden();
+            if (touch) await help.tap();
+            else await help.hover();
+            await expect(tooltip).toContainText('DTLS encryption');
+            await expect(help).toHaveAttribute('aria-expanded', 'true');
+            await expect(help).toHaveAccessibleDescription(/KDBX.*DTLS/);
+            expect(await group.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+            const tip = await tooltip.boundingBox();
+            const action = await apply.boundingBox();
+            expect(tip!.y + tip!.height).toBeLessThan(action!.y);
+            if (touch) {
+                await group.getByText(/bandwidth costs/).tap();
+                await expect(tooltip).toBeHidden();
+                await help.tap();
+                await expect(tooltip).toBeVisible();
+                await help.tap();
+            } else {
+                await p.mouse.move(1, 1);
+                await expect(tooltip).toBeHidden();
+                await group.getByRole('combobox').focus();
+                await p.keyboard.press('Tab');
+                await expect(help).toBeFocused();
+                await expect(tooltip).toBeVisible();
+                await p.keyboard.press('Escape');
+                await expect(help).toBeFocused();
+            }
+            await expect(tooltip).toBeHidden();
+            await expect(custom).toBeChecked();
+            await expect(status).toHaveCount(0);
+            await expect(group.getByRole('alert')).toHaveCount(0);
+            expect(server.addresses.size).toBe(0);
+        } finally { await context.close(); }
+    });
+}
+
 test('TURN needs explicit consent, forgets drafts and returns to direct only on stop or expiry', async ({ browser, baseURL }) => {
     const context = await browser.newContext({ baseURL, serviceWorkers: 'block' });
     try {
@@ -226,6 +283,7 @@ test('TURN needs explicit consent, forgets drafts and returns to direct only on 
                 await input.fill(value);
             }
             await expect(status).toHaveCount(0);
+            await expect(mode.getByText(/^Expires /)).toBeVisible();
             await button(p, 'Apply and allow TURN in this tab').click();
             await expect(status).toContainText('Custom TURN allowed until');
             await expect(status).toContainText('No active connection');
@@ -687,7 +745,7 @@ async function shareWithEmptyDevice(contexts: BrowserContext[], server: ReturnTy
     stun = '', turn?: Awaited<ReturnType<typeof startLoopbackTurn>>) {
     const [a, b] = await Promise.all(contexts.map(async (context, i) => {
         await server.install(context);
-        if (turn) await requireTurn(context);
+        if (turn) await observeTestPaths(context, !test.info().project.metadata.expectDirect);
         const p = await context.newPage();
         await visitApp(p);
         if (!i) await open(p, await vault('Travel'));
@@ -746,7 +804,9 @@ test('first sync includes owner changes made while the shared copy waits for unl
     const server = relay();
     const phone = test.info().project.metadata.webkitReceiver ? await playwright.webkit.launch() : undefined;
     const contexts: BrowserContext[] = [];
-    const transport = test.info().project.metadata.turnTransport;
+    const { turnTransport: transport, expectDirect, staticBuild } = test.info().project.metadata;
+    const expectedPath = expectDirect ? 'direct' : 'relay';
+    let unexpectedRequests = 0;
     let turn: Awaited<ReturnType<typeof startLoopbackTurn>> | undefined;
     let stun: Awaited<ReturnType<typeof startLoopbackStun>> | undefined;
     try {
@@ -757,6 +817,16 @@ test('first sync includes owner changes made while the shared copy waits for unl
             ...(phone ? playwright.devices['iPhone 13'] : {}),
             baseURL, serviceWorkers: 'block'
         }));
+        if (staticBuild) {
+            // Discovery uses the isolated WebSocket fixture. Static builds must
+            // finish the whole journey without an external HTTP or API call.
+            for (const context of contexts) context.on('request', request => {
+                const url = new URL(request.url());
+                if (url.protocol === 'http:' || url.protocol === 'https:') {
+                    if (url.origin !== baseURL || url.pathname.startsWith('/api/')) unexpectedRequests++;
+                }
+            });
+        }
         const { a, b, openShared, confirmed } = await shareWithEmptyDevice(contexts, server, stun?.url, turn);
         await openShared.click();
         await expect(b.locator('#password')).toBeVisible();
@@ -772,7 +842,7 @@ test('first sync includes owner changes made while the shared copy waits for unl
         await expect(row(a, 'Laptop tickets')).toBeVisible();
         await confirmed();
         if (turn) {
-            await Promise.all([a, b].map(expectTurn));
+            await Promise.all([a, b].map(p => expectTestPath(p, expectedPath)));
             await contexts[1].setOffline(true);
             await expect(b.locator('.vault-p2p summary')).toHaveText('P2P · Waiting for device');
             await edit(a, 'Laptop tickets', 'Weekend tickets');
@@ -780,22 +850,29 @@ test('first sync includes owner changes made while the shared copy waits for unl
             await contexts[1].setOffline(false);
             await expect(row(b, 'Weekend tickets')).toBeVisible({ timeout: 30000 });
             await confirmed();
-            await Promise.all([a, b].map(expectTurn));
+            await Promise.all([a, b].map(p => expectTestPath(p, expectedPath)));
         }
         await button(b, 'Browse vault').click();
         await expect(b.locator('.vault-p2p summary')).toBeVisible();
         if (turn) {
             await settings(a);
             const status = a.locator('.device-sync__turn-status');
-            await expect(status).toContainText('Using TURN');
+            await expect(a.locator('details.device-sync__network')).not.toHaveAttribute('open');
+            await expect(status).toContainText('Custom TURN allowed until');
+            await expect(status).toContainText(expectDirect ? 'Connected directly' : 'Using TURN');
+            if (expectDirect) await expect(status).not.toContainText('Using TURN');
             await button(a, 'Stop TURN').click();
             await expect(status).toHaveCount(0);
-            await expect.poll(() => a.evaluate(() => window.hasSelectedRelay?.())).toBe(false);
+            await expect.poll(() => a.evaluate(() => window.selectedTestPath?.())).not.toBe('relay');
         } else if (test.info().project.metadata.localHtml) {
             await settings(a);
             await a.getByText('Network diagnostics', { exact: true }).click();
             await expect(a.locator('.device-sync__diagnostics')).toContainText('Connected directly');
             await expect(a.locator('.device-sync__turn-status')).toHaveCount(0);
+        }
+        if (staticBuild) {
+            expect(unexpectedRequests).toBe(0);
+            expect([...server.addresses]).toEqual(['wss://relay.example.test/']);
         }
     } finally {
         stun?.close();

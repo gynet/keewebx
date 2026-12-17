@@ -1,6 +1,6 @@
 import { networkHost } from './hostname';
 import { checkTurn, type TurnGrant } from './turn';
-export { createTurnGrant, checkTurn, turnServer, type TurnGrant, type TurnInput, type TurnKind } from './turn';
+export { createTurnGrant, checkTurn, turnExpiry, turnServer, type TurnGrant, type TurnInput, type TurnKind } from './turn';
 
 /** One confidential, ordered, reliable channel. Callbacks run serially, after open returns.
  * Bindings identify the actual two endpoints of this channel, independently of signalling.

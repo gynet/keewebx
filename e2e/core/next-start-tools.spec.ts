@@ -32,18 +32,20 @@ for (const width of [320, 390, 1280]) test(`vault actions and direct utilities a
     await page.keyboard.press('Escape');
     await expect(dialog).toBeHidden();
     await side.getByRole('button', { name: 'Pair a device' }).click();
+    await expect(page.getByText(/Devices connect directly by default/)).toBeVisible();
+    await expect(page.getByLabel('Enable P2P sync')).not.toBeChecked();
     const network = page.locator('details.device-sync__network');
     const diagnostics = page.locator('details.device-sync__network-report summary');
     await expect(diagnostics).toBeVisible();
     await expect(diagnostics).toHaveText('Network diagnostics');
     await expect(network).toBeVisible();
     await expect(network.locator('summary')).toHaveText('Advanced settings');
-    await expect(network.getByText(/Relays exchange/)).toBeHidden();
+    await expect(network.getByText(/Nostr relays exchange/)).toBeHidden();
     await network.locator('summary').click();
-    await expect(network.locator('summary + p strong')).toHaveText('Relays and STUN servers never receive your vault or master password.');
-    await expect(network.getByText(/Relays exchange/)).toBeVisible();
+    await expect(network.locator('summary + p strong')).toHaveText('Discovery relays and STUN servers never receive your vault or master password.');
+    await expect(network.getByText(/Nostr relays exchange/)).toBeVisible();
     await expect(network.getByLabel('Device discovery relays (wss://)')).toBeVisible();
-    await expect(network.getByText(/Both can see connection metadata/)).toBeVisible();
+    await expect(network.getByText(/Both can see your IP address and connection times/)).toBeVisible();
     await expect(network.locator('textarea')).toHaveCount(2);
 });
 

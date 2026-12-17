@@ -345,7 +345,7 @@ test('diagnostics aggregate joined paths, scope discovery and expose only redact
     const standby = trystero.open(address, events, 'passive');
     try {
         expect(rtcDiagnostics.snapshot()).toEqual({ webrtc: true, discovery: 'connecting',
-            route: 'direct', local: 'host', remote: 'prflx', failure: null, relayAllowed: false });
+            route: 'direct', local: 'host', remote: 'prflx', failure: null, relayAllowed: false, hasUnverifiedPath: false });
         sockets.current = { url: 'wss://example.org/', readyState: 1 };
         latest.join();
         await Bun.sleep(0);
@@ -600,7 +600,12 @@ test('diagnostics distinguish concurrent direct and authorized TURN paths from p
         expect(rtcDiagnostics.snapshot().route).toBe('direct');
         const relayed = await joined(stats('relay', 'host'), {}, turn);
         try {
-            expect(rtcDiagnostics.snapshot()).toMatchObject({ route: 'mixed', relayAllowed: true });
+            expect(rtcDiagnostics.snapshot()).toMatchObject({ route: 'mixed', relayAllowed: true, hasUnverifiedPath: false });
+            const pending = await joined(new Map(), {}, turn);
+            try {
+                expect(rtcDiagnostics.snapshot()).toMatchObject({ route: 'mixed', relayAllowed: true, hasUnverifiedPath: true });
+            } finally { await pending.close(); }
+            expect(rtcDiagnostics.snapshot().hasUnverifiedPath).toBe(false);
         } finally { await relayed.close(); }
         expect(rtcDiagnostics.snapshot().route).toBe('direct');
     } finally { turn.revoke(); await direct.close(); }

@@ -26,10 +26,12 @@ credentials to each profile and restrict WebRTC to relay candidates. Tests
 check the selected ICE pair and the displayed path, edit a synthetic KDBX
 on both devices, verify convergence after an offline edit and stop TURN.
 
-Both browsers cover HTTP over UDP and TCP, plus local HTML with a direct path
-and with TURN over UDP. The local tests also check credential storage, expiry
-and locking. Discovery is simulated. Run with one worker in CI. No external
-TURN account is needed.
+Both browsers cover TURN over UDP and TCP on a static host. A separate test
+allows TURN and verifies that a working direct path stays direct. Local HTML
+runs over a direct path and TURN over UDP. These tests also check credential
+storage, expiry and locking. Full sync journeys check for unexpected external
+HTTP requests and API calls. Discovery is simulated. Run with one worker in
+CI. No external TURN account is needed.
 
 ## Structure
 
