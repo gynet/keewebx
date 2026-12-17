@@ -14,7 +14,3 @@
 }
 .vault-conflicts__row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; overflow-wrap: anywhere; }
 .vault-conflicts__row button { min-height: 36px; }
-.vault-conflict small { display: block; }
-.vault-conflict { min-width: 0; border: 1px solid var(--kx-line); margin: 12px 0; border-radius: var(--kx-radius-control); }
-.vault-conflict .cardlist__row { justify-content: start; cursor: pointer; }
-.vault-conflict .cardlist__row > span { overflow-wrap: anywhere; }

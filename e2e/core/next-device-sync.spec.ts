@@ -46,15 +46,21 @@ async function settings(p: Page) {
     await button(p, 'Device Sync').click();
     await expect(p.locator('.device-sync')).toBeVisible();
 }
-async function edit(p: Page, before: string, after: string, mobile = false) {
+async function edit(p: Page, before: string, after: string, mobile = false, passwordEdit?: string) {
     await row(p, before).click();
     await button(p, 'Edit').click();
     const editor = p.locator('.entry-editor');
     await editor.getByLabel('Title', { exact: true }).fill(after);
+    if (passwordEdit) await editor.getByLabel('Password', { exact: true }).fill(passwordEdit);
     await editor.getByRole('button', { name: 'Save', exact: true }).click();
     if (mobile) await button(p, 'Back').click();
     await expect(row(p, after)).toBeVisible();
     await expect(p.locator('#sync-state')).toHaveText(/Saved in browser|Up to date/);
+}
+
+async function showNameField(p: Page) {
+    const control = p.locator('.device-sync__options details');
+    if (!await control.evaluate((el: HTMLDetailsElement) => el.open)) await control.locator('summary').click();
 }
 
 async function configure(p: Page, name: string, fresh = false, stun = '') {
@@ -66,10 +72,15 @@ async function configure(p: Page, name: string, fresh = false, stun = '') {
     await inputs.last().fill(stun);
     await button(p, 'Save connection settings').click();
     await p.getByLabel('Enable P2P sync').check();
+    if (!name) {
+        await p.getByText('Advanced settings', { exact: true }).click();
+        return;
+    }
+    await showNameField(p);
     await p.getByLabel('Other device name').fill(name);
 }
 async function pair(a: Page, b: Page, beforeConfirm?: () => Promise<void>, viaFile = false) {
-    await button(a, 'Pair a device').click();
+    await button(a, 'Invite device Show QR code').click();
     const picker = b.locator('.device-sync input[type=file]').last();
     if (viaFile) {
         const download = a.waitForEvent('download');
@@ -113,14 +124,14 @@ test('enabling uses the displayed services and changing them releases the old re
         await stun.fill('');
         // No separate Save click before enabling. Pairing must never try the preset.
         await toggle.check();
-        await button(p, 'Pair a device').click();
+        await button(p, 'Invite device Show QR code').click();
         await expect.poll(() => [...server.addresses]).toEqual(['wss://custom.example.test/path']);
         await expect(report).toContainText('Connected');
         await expect(report).not.toContainText('example.test');
         await relays.fill('wss://next.example.test');
         await save.click();
         await expect.poll(() => server.clients.size).toBe(0);
-        await button(p, 'Pair a device').click();
+        await button(p, 'Invite device Show QR code').click();
         await expect.poll(() => [...server.clients.keys()].map(ws => ws.url())).toEqual(['wss://next.example.test/']);
         await relays.fill('ws://insecure.example.test');
         await toggle.uncheck();
@@ -134,7 +145,7 @@ test('enabling uses the displayed services and changing them releases the old re
         await save.click();
         await expect(toggle).not.toBeChecked();
         await toggle.check();
-        await button(p, 'Pair a device').click();
+        await button(p, 'Invite device Show QR code').click();
         await expect.poll(() => [...server.clients.keys()].map(ws => ws.url()).sort())
             .toEqual(initial[0].split('\n').map(url => new URL(url).href).sort());
         await toggle.uncheck();
@@ -356,7 +367,7 @@ test('a relay outage before the scan keeps the original QR reachable on the firs
                 }
             });
         });
-        await button(issuer, 'Pair a device').click();
+        await button(issuer, 'Invite device Show QR code').click();
         const image = await issuer.locator('.device-sync img').screenshot();
         await expect.poll(() => server.clients.size).toBe(1);
         await scanner.locator('.device-sync input[type=file]').last()
@@ -389,7 +400,7 @@ test('a lost offer recovers with bundled ICE on the same invitation and still re
             await configure(page, i ? 'Laptop' : 'Phone', true);
             return page;
         }));
-        await button(a, 'Pair a device').click();
+        await button(a, 'Invite device Show QR code').click();
         const image = a.locator('.device-sync img');
         const photo = await image.screenshot();
         const original = await image.getAttribute('src');
@@ -433,7 +444,7 @@ test('a new import cannot reveal or remove devices paired with a locked profile'
         const expectHidden = async () => {
             await settings(a);
             await expect(a.getByText('Unlock a vault to share it or manage previously paired devices.')).toBeVisible();
-            await expect(button(a, 'Pair a device')).toBeVisible();
+            await expect(button(a, 'Invite device Show QR code')).toBeVisible();
             await expect(button(a, 'Remove device')).toHaveCount(0);
             await expect(a.getByText('Private phone', { exact: true })).toHaveCount(0);
         };
@@ -506,7 +517,7 @@ test('one pairing, explicit vault consent, interruption, conflict review and loc
         await expect.poll(() => server.clients.size).toBe(0);
         await back();
         await both(p => expect(p.locator('.vault-p2p')).toHaveCount(0));
-        await Promise.all([edit(a, 'Personal Maps', 'Map A'), edit(b, 'Personal Maps', 'Map B')]);
+        await Promise.all([edit(a, 'Personal Maps', 'Map A', false, 'synthetic-local'), edit(b, 'Personal Maps', 'Map B', false, 'synthetic-peer')]);
         await edit(a, 'Work Maps', 'Private map');
         await both(settings);
         await enabled(true);
@@ -516,11 +527,37 @@ test('one pairing, explicit vault consent, interruption, conflict review and loc
         await expect(openVaults.filter({ hasText: 'Work' }).locator('.vault-p2p')).toHaveCount(0);
         await expect(openVaults.filter({ hasText: 'Personal' }).locator('.vault-p2p')).toHaveAttribute('data-status', 'review');
         await button(a, 'Review changes').click();
-        await a.getByText('This device', { exact: true }).click();
-        await button(a, 'Save and sync').click();
+        const review = a.getByRole('dialog', { name: 'Review changes in Personal' });
+        const title = review.getByRole('group', { name: /Personal Maps · Title/ });
+        const secret = review.getByRole('group', { name: /Personal Maps · Password/ });
+        const save = button(a, 'Save and sync');
+        await expect(save).toBeDisabled();
+        await expect(secret).not.toContainText('synthetic-');
+        await title.getByText('This device', { exact: true }).click();
+        await expect(review).toContainText('1 of 2 selected');
+        await expect(save).toBeDisabled();
+        await button(a, 'Show values').click();
+        await expect(secret).toContainText('synthetic-local');
+        await expect(secret).toContainText('synthetic-peer');
+        await a.evaluate(() => window.dispatchEvent(new Event('blur')));
+        await expect(secret).not.toContainText('synthetic-');
+        await secret.getByText('Phone', { exact: true }).click();
+        await expect(save).toBeEnabled();
+        await button(a, 'Cancel').click();
+        await expect(review).toHaveCount(0);
+        await button(a, 'Review changes').click();
+        await expect(review).toContainText('0 of 2 selected');
+        await expect(secret).not.toContainText('synthetic-');
+        await title.getByText('This device', { exact: true }).click();
+        await secret.getByText('Phone', { exact: true }).click();
+        await save.click();
         await expect(row(b, 'Map A')).toBeVisible({ timeout: 25000 });
         await expect(row(b, 'Work Maps')).toBeVisible();
         await expect(row(b, 'Private map')).toHaveCount(0);
+        await row(b, 'Map A').click();
+        await button(b, 'Edit').click();
+        await expect(b.locator('.entry-editor').getByLabel('Password', { exact: true })).toHaveValue('synthetic-peer');
+        await b.locator('.entry-editor').getByRole('button', { name: 'Cancel', exact: true }).click();
         await both(settings);
         await confirmed();
         // Resolving the conflict must not destroy either original, or copy
@@ -649,6 +686,8 @@ test('three profiles reconnect, protect an active draft and stop one sync on bot
         await expect(laptop.locator('.device-sync__network textarea').first()).toBeVisible();
         await expect(laptop.getByLabel('Other device name')).toBeHidden();
         await laptop.getByText('Pair another device', { exact: true }).click();
+        await expect(button(laptop, 'Invite device Show QR code')).toBeVisible();
+        await showNameField(laptop);
         await expect(laptop.getByLabel('Other device name')).toBeVisible();
         await laptop.getByLabel('Other device name').fill('Tablet');
         await pair(laptop, tablet);
@@ -1067,6 +1106,7 @@ test('empty device can open a shared vault and sync with its owner but cannot fo
         await configure(tablet, 'Phone', true);
         await settings(b);
         await b.getByText('Pair another device', { exact: true }).click();
+        await showNameField(b);
         await b.getByLabel('Other device name').fill('Tablet');
         await pair(b, tablet);
         await expect(button(b, 'Remove device')).toHaveCount(2);
@@ -1162,6 +1202,7 @@ test('either peer can share, and unrelated vaults with the same name stay separa
         const c = await fresh.newPage();
         await c.goto('/next.html');
         await configure(c, 'Laptop', true);
+        await showNameField(a);
         await a.getByLabel('Other device name').fill('Tablet');
         await pair(a, c, undefined, true);
         await expect(a.locator('.device-sync__peer')).toHaveCount(1);
@@ -1363,7 +1404,7 @@ test('mobile photo returns before visibility and a small QR survives camera down
         await camera.setInputFiles({ name: 'blank.png', mimeType: 'image/png', buffer: Buffer.from(blank, 'base64') });
         await expect(error).toContainText('No QR code found');
         expect(server.addresses.size).toBe(0);
-        await button(a, 'Pair a device').click();
+        await button(a, 'Invite device Show QR code').click();
         // Simulate a small, off-center, tilted pairing code in a 12 MP portrait photo.
         const photo = await a.locator('.device-sync img').evaluate(async (image: HTMLImageElement) => {
             await image.decode();
@@ -1403,11 +1444,13 @@ for (const mode of ['live camera', 'iOS Files']) {
             userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1'
         });
         try {
-            const [a, b] = await Promise.all([desktop, mobile].map(async (ctx, i) => {
+            const [a, b] = await Promise.all([desktop, mobile].map(async ctx => {
                 await server.install(ctx);
                 const p = await ctx.newPage();
                 await p.goto('/next.html');
-                await configure(p, i ? 'Laptop' : 'Phone', true);
+                await configure(p, '', true);
+                await expect(p.getByText('Private network', { exact: true })).toBeVisible();
+                await expect(p.getByLabel('Other device name')).toBeHidden();
                 return p;
             }));
             const capture = await b.evaluateHandle((deny) => {
@@ -1429,12 +1472,13 @@ for (const mode of ['live camera', 'iOS Files']) {
                 return { ctx, tracks };
             }, mode === 'iOS Files');
             const states = () => capture.evaluate(({ tracks }) => tracks.map(track => track.readyState));
-            const scan = button(b, 'Scan QR code');
+            const scan = button(b, 'Join network Scan QR code');
+            let started: number;
             expect(await states()).toEqual([]);
             await scan.click();
             if (mode === 'iOS Files') {
                 await expect(b.getByRole('alert')).toContainText('Camera unavailable');
-                await expect(button(b, 'Take a QR photo')).toBeVisible();
+                await expect(button(b, 'Join network Take a QR photo')).toBeVisible();
                 const choose = async () => {
                     const dialog = b.waitForEvent('filechooser');
                     await button(b, 'Choose QR photo or file').click();
@@ -1448,12 +1492,13 @@ for (const mode of ['live camera', 'iOS Files']) {
                 await (await choose()).setFiles({ name: 'expired.kwx-pair', mimeType: '', buffer: Buffer.from(expired) });
                 await expect(b.getByRole('alert')).toContainText('10-minute window');
                 expect(server.addresses.size).toBe(0);
-                await button(a, 'Pair a device').click();
+                await button(a, 'Invite device Show QR code').click();
                 await expect(a.locator('.device-sync__pair')).toContainText('10 minutes');
                 const download = a.waitForEvent('download');
                 await button(a, 'Download invitation').click();
                 const invitation = await download;
                 expect(invitation.suggestedFilename()).toBe('invite.kwx-pair');
+                started = Date.now();
                 await (await choose()).setFiles({ name: invitation.suggestedFilename(), mimeType: 'application/octet-stream',
                     buffer: await readFile(await invitation.path()) });
             } else {
@@ -1471,10 +1516,11 @@ for (const mode of ['live camera', 'iOS Files']) {
                 });
                 await expect.poll(states).toEqual(['ended', 'ended']);
                 expect(server.addresses.size).toBe(0);
-                await button(a, 'Pair a device').click();
+                await button(a, 'Invite device Show QR code').click();
                 const src = await a.locator('.device-sync img').getAttribute('src');
                 await scan.click();
                 await expect.poll(states).toEqual(['ended', 'ended', 'live']);
+                started = Date.now();
                 await capture.evaluate(async ({ ctx, tracks }, url) => {
                     const img = new Image();
                     img.src = url!;
@@ -1495,9 +1541,29 @@ for (const mode of ['live camera', 'iOS Files']) {
             const code = (p: Page) => p.locator('.device-sync__code');
             await expect(code(b)).toBeVisible({ timeout: 30000 });
             await expect(code(a)).toBeVisible({ timeout: 30000 });
+            const comparisonMs = Date.now() - started;
             expect(await code(a).textContent()).toBe(await code(b).textContent());
+            for (const p of [a, b]) await expect(p.locator('.device-sync__peer')).toHaveCount(0);
+            const approved = Date.now();
             await button(a, 'Codes match. Pair devices').click();
-            await expect(button(b, 'Remove device')).toBeVisible({ timeout: 15000 });
+            await Promise.all([a, b].map(async p => {
+                await expect(p.getByText(/^Paired with Device /)).toBeVisible({ timeout: 15000 });
+                await expect(p.locator('.device-sync__peer')).toHaveCount(1);
+                await expect(button(p, 'Remove device')).toBeVisible();
+                await expect(p.getByRole('checkbox', { name: /^(Share|Sync) / })).toHaveCount(0);
+            }));
+            test.info().annotations.push({ type: 'loopback', description:
+                `Invitation to codes ${comparisonMs} ms, approval to both paired ${Date.now() - approved} ms` });
+            if (mode === 'live camera') {
+                const add = button(b, 'Pair another device');
+                await add.click();
+                await scan.click();
+                await expect.poll(states).toEqual(['ended', 'ended', 'ended', 'live']);
+                await add.click();
+                await expect.poll(states).toEqual(['ended', 'ended', 'ended', 'ended']);
+                await expect(b.locator('.device-sync video')).toHaveCount(0);
+                await expect(add).toHaveAttribute('aria-expanded', 'false');
+            }
         } finally { await Promise.all([desktop.close(), mobile.close()]); }
     });
 }

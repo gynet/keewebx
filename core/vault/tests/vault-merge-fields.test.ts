@@ -1,7 +1,7 @@
 import { ValueType } from '../../db/lib/utils/var-dictionary';
 import { argon2 } from '../../db/test/test-support/argon2';
 import { test, expect } from 'bun:test';
-import { CryptoEngine, Kdbx, Credentials, ProtectedValue } from 'kdbxweb';
+import { CryptoEngine, Kdbx, KdbxBinaries, Credentials, ProtectedValue } from 'kdbxweb';
 import { mergePlan } from '../src/comp/app/vault-merge';
 
 async function fixture() {
@@ -40,6 +40,53 @@ for (const minor of [0, 1]) test('moving a parent to trash conflicts with nested
     expect(mergePlan(ancestor, left, right)).toBe('review');
     expect(mergePlan(ancestor, right, left)).toBe('review');
 });
+
+for (const minor of [0, 1]) {
+    for (const protectedBytes of [false, true]) {
+        const kind = protectedBytes ? 'protected' : 'plain';
+        test(`a disjoint edit preserves ${kind} attachments in current and historical KDBX 4.${minor} entries`, async () => {
+            const { base, open, edit } = await fixture();
+            base.header.versionMinor = minor;
+            const name = 'proof.bin';
+            async function attach(db: Kdbx, version: number) {
+                const bytes = Uint8Array.of(0, version, 255).buffer;
+                const binary = await db.createBinary(protectedBytes ? ProtectedValue.fromBinary(bytes) : bytes);
+                db.getDefaultGroup().entries[0].binaries.set(name, binary);
+            }
+            await attach(base, 1);
+            const original = await base.save();
+            const [notes, replaced] = await Promise.all([open(original), open(original)]);
+            edit(notes, 1, 'Notes', 'updated');
+            const entry = replaced.getDefaultGroup().entries[0];
+            entry.pushHistory();
+            await attach(replaced, 2);
+            entry.times.lastModTime = new Date(300000);
+            const left = await notes.save(), right = await replaced.save();
+            for (const [a, b] of [[left, right], [right, left]]) {
+                const here = await open(a);
+                const plan = mergePlan(await open(original), here, await open(b));
+                if (typeof plan === 'string') throw Error('expected a merge');
+                expect(plan.conflicts).toEqual([]);
+                plan.apply();
+                const result = await open(await here.save());
+                const [changed, other] = result.getDefaultGroup().entries;
+                expect((other.fields.get('Notes') as ProtectedValue).getText()).toBe('updated');
+                expect(changed.history).toHaveLength(1);
+                for (const [record, version] of [[changed, 2], [changed.history[0], 1]] as const) {
+                    const binary = record.binaries.get(name);
+                    if (!KdbxBinaries.isKdbxBinaryWithHash(binary)) throw Error('missing attachment');
+                    const value = binary.value;
+                    expect(value instanceof ProtectedValue).toBe(protectedBytes);
+                    const bytes = value instanceof ProtectedValue ? value.getBinary() : new Uint8Array(value);
+                    expect([...bytes]).toEqual([0, version, 255]);
+                }
+                expect(plan.verify(result)).toBe(true);
+                result.getDefaultGroup().entries[0].history[0].binaries.clear();
+                expect(plan.verify(result)).toBe(false);
+            }
+        });
+    }
+}
 
 test('disjoint KDBX changes survive merge, serialization and reopening', async () => {
     const { base, a, b, open, edit } = await fixture();

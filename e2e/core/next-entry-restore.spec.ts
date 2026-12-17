@@ -224,8 +224,8 @@ test.describe('New chosen-group entry restore', () => {
         });
     });
 
-    test('missing original and trashed original use an explicit root fallback; duplicate paths use exact UUID', async ({ page }) => {
-        for (const missing of [true, false]) {
+    for (const missing of [true, false]) {
+        test(`${missing ? 'missing' : 'trashed'} original uses an explicit root fallback and exact destination UUID`, async ({ page }) => {
             const source = await duplicateFixture(); const db = await decrypt(source.data);
             const entry = entries(db).find(e => e.uuid.id === source.ids.entry)!;
             if (missing) entry.previousParentGroup = undefined;
@@ -240,8 +240,8 @@ test.describe('New chosen-group entry restore', () => {
             await dialog(page).getByRole('button', { name: 'Restore', exact: true }).click();
             fidelity((await download(page)).db, source, missing ? source.ids.root : target.id);
             await activateVaultUtility(page, 'Lock'); await expect(page.locator('#password')).toBeVisible({ timeout });
-        }
-    });
+        });
+    }
 
     test('restore cancel and rejected discard preserve Notes; accepted discard never saves the draft', async ({ page }) => {
         const source = await fixture(); await open(page, source); await row(page).click();

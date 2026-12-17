@@ -764,11 +764,7 @@ class AppModel {
         // slot, even if the filename and KDBX root match. Reusing its ID can
         // turn an older export into a newly authorized write on other devices.
         if (params.fileData && !params.storage && !params.shareSource) {
-            let name = params.name;
-            for (let i = 2; this.fileInfos.getMatch(null, name, null) || this.files.getByName(name); i++) {
-                name = params.name + ' (' + i + ')';
-            }
-            this.openFileWithData({ ...params, name }, callback, null, params.fileData, true);
+            this.openFileWithData(params, callback, null, params.fileData, true);
             return;
         }
         const fileInfo: FileInfoModel | undefined = params.id
@@ -1032,9 +1028,16 @@ class AppModel {
         } else if (params.keyFilePath && !params.keyFileData && !fileInfo) {
             needLoadKeyFile = true;
         }
+        const importing = !fileInfo && params.fileData && !params.storage && !params.shareSource;
+        let name = params.name;
+        if (importing) {
+            for (let i = 2; this.fileInfos.getMatch(null, name, null) || this.files.getByName(name); i++) {
+                name = params.name + ' (' + i + ')';
+            }
+        }
         const file = new FileModel({
             id: fileInfo ? fileInfo.id : IdGenerator.uuid(),
-            name: params.name,
+            name,
             storage: params.storage,
             path: params.path,
             keyFileName: params.keyFileName,
@@ -1052,7 +1055,12 @@ class AppModel {
             }
             try { access.assertOpen(epoch); } catch (error) { file.close(); callback(error); return; }
             if (params.canOpen && !params.canOpen()) { file.close(); callback(new Error('Open canceled')); return; }
-            if (this.files.get(file.id)) {
+            // Compare the original name and decrypted root before adding a
+            // second editor. Never reuse an open vault's ID or its grants.
+            const duplicate = importing && this.files.some(other =>
+                other.active && !other.storage && other.name === params.name && other.uuid === file.uuid);
+            if (duplicate || this.files.get(file.id)) {
+                file.close();
                 return callback('Duplicate file id');
             }
             if (fileInfo && fileInfo.modified) {

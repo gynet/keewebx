@@ -5,10 +5,10 @@ import type { FileModel } from 'models/file-model';
 import type { FieldConflict } from 'comp/app/vault-merge';
 import { getSessionAccess } from 'comp/app/session-access';
 import { t } from './i18n';
+import { ConflictChoices, type ConflictSide } from 'ui-kit/conflict-choices';
 import { PromptDialog } from './prompt-dialog';
 import './vault-conflicts.css';
 
-type Choice = 'local' | 'remote';
 type ReviewPlan = { head: string; conflicts: FieldConflict[] } | { keepLocal(): Promise<void> };
 
 export interface VaultConflict {
@@ -17,9 +17,22 @@ export interface VaultConflict {
     device: string;
     ready(): boolean;
     load(): Promise<ReviewPlan>;
-    resolve(head: string, choices: Choice[]): Promise<void>;
+    resolve(head: string, choices: ConflictSide[]): Promise<void>;
     backup(): void;
     pause(): Promise<void>;
+}
+
+function comparison(conflict: FieldConflict, device: string) {
+    const read = (value: FieldConflict['local']) => () => typeof value === 'string' ? value : value?.getText();
+    const { local, remote, original, field } = conflict;
+    return {
+        title: conflict.title || t('Untitled'),
+        field,
+        sensitive: field !== 'Title' || [local, remote, original].some(value => typeof value === 'object'),
+        original: { label: t('Original'), read: read(original ?? t('Not set')) },
+        local: { label: t('This device'), timestamp: new Date(conflict.localTime).toLocaleString(), read: read(local) },
+        remote: { label: device, timestamp: new Date(conflict.remoteTime).toLocaleString(), read: read(remote) }
+    };
 }
 
 function Review({ model, issue, close }: {
@@ -29,8 +42,7 @@ function Review({ model, issue, close }: {
     const [plan, setPlan] = useState<ReviewPlan>();
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState(false);
-    const [choices, setChoices] = useState<Record<number, Choice>>({});
-    const [show, setShow] = useState<Record<number, boolean>>({});
+    const [choices, setChoices] = useState<Record<number, ConflictSide>>({});
     useEffect(() => {
         let active = true;
         const cancel = getSessionAccess(model).subscribeInvalidation(close);
@@ -51,7 +63,9 @@ function Review({ model, issue, close }: {
             }
             return;
         }
-        run(issue.resolve(plan.head, plan.conflicts.map((_, i) => choices[i])));
+        if (plan.conflicts.every((_, i) => choices[i])) {
+            run(issue.resolve(plan.head, plan.conflicts.map((_, i) => choices[i])));
+        }
     }
     const noHistory = plan && 'keepLocal' in plan;
     return <PromptDialog title={t('Review changes in {}', vaultDisplayName(model, file))} icon="sync-alt" cancel={close}
@@ -70,26 +84,13 @@ function Review({ model, issue, close }: {
         </> :
             !plan ? <p>{t('Checking changes…')}</p> : <>
                 <p>{t('Choose which value to keep. All other changes merge automatically.')}</p>
-                {plan.conflicts.map((c, i) => <fieldset key={i} class="vault-conflict">
-                    <legend>{c.title || t('Untitled')} · {c.field}</legend>
-                    {(['local', 'remote'] as const).map(side => {
-                        const value = c[side];
-                        const stamp = side === 'local' ? c.localTime : c.remoteTime;
-                        return <label class="cardlist__row" key={side}>
-                            <input type="radio" name={'conflict' + i} checked={choices[i] === side}
-                                onChange={() => setChoices({ ...choices, [i]: side })} />
-                            <span>
-                                <strong>{side === 'local' ? t('This device') : device}</strong>
-                                <small class="muted">{new Date(stamp).toLocaleString()}</small>
-                                <span>{value === undefined ? t('Removed') :
-                                    (c.field !== 'Title' || typeof value !== 'string') && !show[i] ? '••••••••' :
-                                    typeof value === 'string' ? value : value.getText()}</span>
-                            </span>
-                        </label>;
-                    })}
-                    {(c.field !== 'Title' || typeof c.local === 'object' || typeof c.remote === 'object') && <button type="button" class="link"
-                        onClick={() => setShow({ ...show, [i]: !show[i] })}>{t(show[i] ? 'Hide values' : 'Show values')}</button>}
-                </fieldset>)}
+                <ConflictChoices items={plan.conflicts.map(field => comparison(field, device))}
+                    choices={choices} select={(i, side) => setChoices(previous => ({ ...previous, [i]: side }))}
+                    disabled={busy}
+                    labels={{
+                        show: t('Show values'), hide: t('Hide values'), empty: t('Empty value'), removed: t('Removed'),
+                        progress: (chosen, total) => t('{} of {} selected', String(chosen), String(total))
+                    }} />
             </>}
     </PromptDialog>;
 }
@@ -98,9 +99,9 @@ export function VaultConflicts({ model, issues }: { model: AppModel; issues: Vau
     const [open, setOpen] = useState('');
     const current = issues.find(issue => issue.id === open);
     if (!issues.length) return null;
-    return <section class="vault-conflicts" role="status">
+    return <section class="vault-conflicts">
         {issues.map(issue => <div class="vault-conflicts__row" key={issue.id}>
-            <strong>{t('{} has conflicting changes', vaultDisplayName(model, issue.file))} · {issue.device}</strong>
+            <strong role="status">{t('{} has conflicting changes', vaultDisplayName(model, issue.file))} · {issue.device}</strong>
             {issue.ready() ? <button class="link" type="button" onClick={() => setOpen(issue.id)}>{t('Review changes')}</button> :
                 <span>{t('Finish editing to review changes.')}</span>}
         </div>)}

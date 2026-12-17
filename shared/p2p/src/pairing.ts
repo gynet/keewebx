@@ -62,7 +62,9 @@ export async function pair(transport: PairTransport, me: Identity, scope: string
         invite(text: string): void;
         current(): boolean;
         compare(code: string): void;
+        /** Persist the local pairing. The peer may still fail to save or acknowledge it. */
         paired(pair: Pair): Promise<void>;
+        /** Called only after local persistence and a verified receipt from the peer. */
         complete(): void;
         negotiating?(): void;
         retrying?(): void;
@@ -86,7 +88,7 @@ export async function pair(transport: PairTransport, me: Identity, scope: string
     let renewed = false, found = false;
     let watchdog: ReturnType<typeof setTimeout> | undefined;
     let key = '', remote = '', local = '', finished = false;
-    let saved = false, received = false, committing = false;
+    let localSaved = false, peerSaved = false, committing = false, draining = false;
     const timeout = setTimeout(() => fail('expired'), expiry - Date.now());
     function stop() {
         if (finished) return;
@@ -100,8 +102,7 @@ export async function pair(transport: PairTransport, me: Identity, scope: string
         if (finished) return;
         if (reason === 'timeout' && found && !connected) reason = 'peer';
         stop();
-        if (saved) events.complete();
-        else events.failed(Date.now() >= expiry ? 'expired' : reason);
+        events.failed(Date.now() >= expiry ? 'expired' : reason);
     }
     function watch(ms: number, action: () => void) {
         clearTimeout(watchdog);
@@ -149,10 +150,20 @@ export async function pair(transport: PairTransport, me: Identity, scope: string
         } catch { fail(reason); }
     }
     function complete() {
-        if (!finished && saved && received) {
-            stop();
-            events.complete();
-        }
+        if (finished || !localSaved || !peerSaved) return;
+        stop();
+        events.complete();
+    }
+    async function receipt() {
+        if (!localSaved || !peerSaved || finished || draining) return;
+        if (issuing) return complete();
+        // The scanner replies last. A send only queues the frame, so let the
+        // issuer verify it and leave first. Bound the wait for a lost leave
+        // event. Both signed storage receipts are already accounted for here.
+        await session.send(['saved']);
+        if (finished) return;
+        draining = true;
+        watch(2000, complete);
     }
     async function finish() {
         if (!remote || !local || committing || finished) return;
@@ -162,11 +173,11 @@ export async function pair(transport: PairTransport, me: Identity, scope: string
         current();
         check(!finished, 'closed');
         await events.paired({ key, secret: value });
-        saved = true;
-        // A send may resolve before the other browser dispatches the message.
-        // Wait until it has persisted the grant before tearing down this channel.
-        await session.send(['saved']);
-        complete();
+        current();
+        check(!finished, 'closed');
+        localSaved = true;
+        if (issuing) await session.send(['saved']);
+        await receipt();
     }
     const context = JSON.stringify([scope, version, expiry, issuer]);
     function open(mode?: DiscoveryMode) {
@@ -211,8 +222,9 @@ export async function pair(transport: PairTransport, me: Identity, scope: string
             },
             async message(fields, bytes) {
                 if (!bytes && remote && local && fields.length === 1 && fields[0] === 'saved') {
-                    received = true;
-                    complete();
+                    check(!peerSaved, 'duplicate receipt');
+                    peerSaved = true;
+                    await receipt();
                     return;
                 }
                 check(!bytes && key && !remote && fields.length === 2 && isDigest(fields[1]), 'pair');
@@ -224,7 +236,7 @@ export async function pair(transport: PairTransport, me: Identity, scope: string
                 }
                 await finish();
             },
-            closed: () => fail(connected && !key ? 'handshake' : 'interrupted')
+            closed: () => draining ? complete() : fail(connected && !key ? 'handshake' : 'interrupted')
         }, mode);
         return attempt;
     }
