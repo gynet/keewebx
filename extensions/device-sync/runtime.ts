@@ -11,7 +11,7 @@ import { offerId, ownerTag, type ShareSource } from '@keewebx/sync/catalog';
 import { replicate, retryDelay, type Replication } from '@keewebx/sync/replication';
 import { pair, type PairFailure, route } from '@keewebx/p2p/pairing';
 import { allowed, canManageDevices, canPairDevice, clean, eligible, ownsVault, vaultHost, reviewPlan } from './host';
-import { addDevice, Device, devices, removeDevice, deviceIdentity, Peer, grantSecret, state, stopGrant, update } from './store';
+import { addDevice, Device, devices, removeDevice, deviceIdentity, Peer, grantSecret, state, stopGrants, update } from './store';
 import type { ConnectionState } from './progress';
 import { rememberManagementVaults } from './management';
 import { readPreferences, savedNetwork } from './services';
@@ -232,7 +232,7 @@ class Runtime {
                 selected = enablePeer(record, store, grant);
             } else if (record.copyGrants?.some(g => g.key === device.key && g.sync && g.id === id)) {
                 const peer = record.peers.find(p => p.key === device.key && p.secret === grant.secret);
-                if (peer) stopGrant(store, peer, grant.scope, file.id);
+                if (peer) stopGrants(store, file.id, record, grant.scope, peer);
             }
             record.copyGrants = grants;
         });
@@ -260,7 +260,7 @@ class Runtime {
         check(installed.some(d => d.key === device.key && d.secret === device.secret), 'stale pairing');
         await update(file.id, (record, store) => {
             current();
-            check(!record.peers.length && !record.copyGrants?.length, 'existing selection');
+            check(!record.peers.length && !record.copyGrants?.length && !record.storageGrants?.length, 'existing selection');
             seedBase(enablePeer(record, store, grant), bytes, head);
         }, bytes, undefined, current);
         this.detachVault(file);
@@ -276,7 +276,7 @@ class Runtime {
             const vault = await scope(file);
             await update(file.id, (record, store) => {
                 check(current(), 'inactive');
-                for (const peer of record.peers) stopGrant(store, peer, vault, file.id);
+                stopGrants(store, file.id, record, vault);
                 delete record.copyGrants;
             });
         });
@@ -310,7 +310,7 @@ class Runtime {
                 } else if (existing) {
                     check(existing.secret === grant.secret, 'invalid device');
                     if ('peer' in target) check(existing.grantId === target.peer.grantId, 'stale grant');
-                    stopGrant(store, existing, grant.scope, file.id);
+                    stopGrants(store, file.id, record, grant.scope, existing);
                     record.copyGrants = record.copyGrants?.filter(g => g.key !== device.key || !g.sync);
                 }
             });

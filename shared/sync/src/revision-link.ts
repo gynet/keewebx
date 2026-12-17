@@ -1,7 +1,7 @@
 import { check, encode, hash, isDigest, type Identity } from '@keewebx/crypto';
 import { route, type Pair } from '@keewebx/p2p/pairing';
 import { connect, type Session } from '@keewebx/p2p/session';
-import { validateNetwork, type Network, type PairTransport } from '@keewebx/p2p/transport';
+import { ChannelInterrupted, validateNetwork, type Network, type PairTransport } from '@keewebx/p2p/transport';
 
 /** A pairing is only an address. A caller must separately authorize this
  * direction of storage access and abort the link on revocation or lock.
@@ -90,13 +90,13 @@ export async function runRevisionLink(options: ReturnType<typeof pinLink>, role:
             abort = () => fail(Error('revision link aborted'));
             function refresh() {
                 clearTimeout(timer);
-                timer = setTimeout(() => fail(Error('revision link timeout')), idleLimit);
+                timer = setTimeout(() => fail(new ChannelInterrupted('revision link timeout')), idleLimit);
             }
             let awaitingClose = false;
-            function send(fields: string[], bytes?: ArrayBuffer) {
+            function send(fields: string[], bytes?: ArrayBuffer, beforeDispatch?: () => Promise<void>) {
                 current();
                 check(session && !awaitingClose, 'not connected');
-                return session.send(fields, bytes);
+                return session.send(fields, bytes, beforeDispatch);
             }
             function finish() {
                 current();
@@ -132,7 +132,8 @@ export async function runRevisionLink(options: ReturnType<typeof pinLink>, role:
                 },
                 closed(error) {
                     if (stopped) return;
-                    if (error !== undefined || !awaitingClose) return fail(error ?? Error('revision link closed'));
+                    if (error !== undefined) return fail(error);
+                    if (!awaitingClose) return fail(new ChannelInterrupted('revision link closed'));
                     try { finish(); } catch (cause) { fail(cause); }
                 }
             });

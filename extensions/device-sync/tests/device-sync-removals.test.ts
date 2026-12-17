@@ -3,7 +3,7 @@ import { nonce } from '@keewebx/crypto';
 import type { Removal, VaultState } from '../store';
 
 mock.module('storage', () => ({ Storage: {} }));
-const { queueRemovals, removalId, inbox, stopGrant } = await import('../store');
+const { queueRemovals, removalId, inbox, stopGrants } = await import('../store');
 
 function notices(record?: VaultState) {
     const writes: { value: Removal; id: string[] }[] = [];
@@ -58,8 +58,9 @@ test('unchecking notifies only that peer once and keeps the merge baseline', () 
     const scope = nonce();
     const writes: string[][] = [];
     const store = { put(_: Removal, id: string[]) { writes.push(id); } } as unknown as IDBObjectStore;
-    stopGrant(store, peer, scope, 'local-id');
-    stopGrant(store, peer, scope, 'local-id');
+    const record = { peers: [peer] };
+    stopGrants(store, 'local-id', record, scope, peer);
+    stopGrants(store, 'local-id', record, scope, peer);
     expect(writes).toEqual([removalId(peer.key, scope)]);
     expect(peer.paused).toBe(true);
     expect(peer.base.byteLength).toBe(8);

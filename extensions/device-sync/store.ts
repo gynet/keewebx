@@ -1,4 +1,4 @@
-import { clearUploads, discardLegacyVisibility, vaultStateKey } from './records';
+import { discardLegacyVisibility, revokeUploads, vaultStateKey, type StorageGrant } from './records';
 import { conflictCopies } from './revisions/conflict-copies';
 import { Storage } from 'storage';
 import { check, generateIdentity, identity, Identity, isDigest, nonce, hash, encode } from '@keewebx/crypto';
@@ -24,6 +24,9 @@ export interface Peer extends Pair {
 }
 export interface VaultState {
     peers: Peer[];
+    // Explicit permission to send encrypted history. Pairing, catalog access
+    // and live two-way sync never create or imply a storage grant.
+    storageGrants?: StorageGrant[];
     // Legacy visibleTo records granted name discovery only. Never migrate them
     // into copy grants, even if both the pairing and root still match.
     // Older copy-only permissions must never silently enable two-way writes.
@@ -102,7 +105,7 @@ export async function update(id: string, edit: (record: VaultState, store: IDBOb
             record.previous = expected;
             store.put(next, id);
         }
-        if (!record.peers.length && !record.copyGrants?.length) store.delete(key);
+        if (!record.peers.length && !record.copyGrants?.length && !record.storageGrants?.length) store.delete(key);
         else store.put(record, key);
     }, expected && { id, bytes: expected, validate });
 }
@@ -148,20 +151,24 @@ export async function withdraw(device: Device, scope: string, current: () => boo
             const record: VaultState = cursor.value;
             if (scope) {
                 const grant = record.peers.find(peer => peer.key === key && peer.secret === secret);
-                if (grant && !grant.removed) {
+                const storage = record.storageGrants?.some(g => g.key === key && g.scope === scope);
+                if (storage || (grant && !grant.removed)) {
                     fileId = (cursor.key as string[])[1];
-                    clearUploads(store, fileId, grant);
-                    grant.paused = grant.removed = true;
-                    record.copyGrants = record.copyGrants?.filter(g => g.key !== key || !g.sync);
+                    revokeUploads(store, fileId, record, key, grant ? undefined : scope);
+                    if (grant) {
+                        grant.paused = grant.removed = true;
+                        record.copyGrants = record.copyGrants?.filter(g => g.key !== key || !g.sync);
+                    }
                     cursor.update(record);
                 }
-            } else if (record.peers.some(p => p.key === key) || record.copyGrants?.some(g => g.key === key)) {
+            } else if (record.peers.some(p => p.key === key) || record.copyGrants?.some(g => g.key === key) ||
+                record.storageGrants?.some(g => g.key === key)) {
                 discardLegacyVisibility(record);
                 const id = (cursor.key as string[])[1];
-                for (const peer of record.peers) if (peer.key === key) clearUploads(store, id, peer);
+                revokeUploads(store, id, record, key);
                 record.peers = record.peers.filter(peer => peer.key !== key);
                 record.copyGrants = record.copyGrants?.filter(grant => grant.key !== key);
-                if (record.peers.length || record.copyGrants?.length || record.previous) cursor.update(record);
+                if (record.peers.length || record.copyGrants?.length || record.storageGrants?.length || record.previous) cursor.update(record);
                 else cursor.delete();
             }
             cursor.continue();
@@ -207,12 +214,14 @@ function enqueue(store: IDBObjectStore, key: string, scope: string, address?: st
 }
 // Explicitly stopping a vault is bilateral. Suspending the app or disconnecting
 // the network never invokes this path. Keep the merge baseline for a later opt-in.
-export function stopGrant(store: IDBObjectStore, peer: Peer, scope: string, fileId: string) {
-    if (peer.paused) return;
-    clearUploads(store, fileId, peer);
-    peer.paused = true;
-    peer.scope = scope;
-    enqueue(store, peer.key, scope);
+export function stopGrants(store: IDBObjectStore, fileId: string, record: VaultState, scope: string, selected?: Peer) {
+    revokeUploads(store, fileId, record, selected?.key);
+    for (const peer of selected ? [selected] : record.peers) {
+        if (peer.paused) continue;
+        peer.paused = true;
+        peer.scope = scope;
+        enqueue(store, peer.key, scope);
+    }
 }
 export function queueRemovals(store: IDBObjectStore, id: string) {
     const request = store.get(vaultStateKey(id));

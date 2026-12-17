@@ -4,7 +4,9 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { generateIdentity, identity, nonce } from '@keewebx/crypto';
-import { revisionNode, signRevision, type RevisionReceipt, type RevisionSnapshot } from '../src/revision';
+import {
+    revisionNode, signRevision, verifyStoredReceipt, type RevisionReceipt, type RevisionSnapshot
+} from '../src/revision';
 import {
     revisionQueue, type QueuedRevision, type RevisionQueueKey, type RevisionQueueStore, type RevisionUpload
 } from '../src/revision-queue';
@@ -21,8 +23,27 @@ function sqlite(path = ':memory:') {
         vaultId TEXT, peer TEXT, revisionId TEXT, grantId TEXT NOT NULL, entryId TEXT NOT NULL,
         PRIMARY KEY(vaultId, peer, revisionId)
     ) WITHOUT ROWID`);
-    const match = 'WHERE vaultId=? AND peer=? AND revisionId=? AND grantId=? AND entryId=?';
-    const ids = (e: QueuedRevision) => [e.vaultId, e.peer, e.revisionId, e.grantId, e.entryId];
+    db.run(`CREATE TABLE IF NOT EXISTS receipts (
+        vaultId TEXT, peer TEXT, revisionId TEXT, grantId TEXT, requestId TEXT NOT NULL, signature TEXT NOT NULL,
+        PRIMARY KEY(vaultId, peer, revisionId, grantId)
+    ) WITHOUT ROWID`);
+    const proofMatch = 'WHERE vaultId=? AND peer=? AND revisionId=? AND grantId=?';
+    const match = proofMatch + ' AND entryId=?';
+    const proofIds = (e: QueuedRevision) => [e.vaultId, e.peer, e.revisionId, e.grantId];
+    const ids = (e: QueuedRevision) => [...proofIds(e), e.entryId];
+    const deleteEntry = (entry: QueuedRevision) => db.query('DELETE FROM outbox ' + match).run(...ids(entry)).changes === 1;
+    const proof = (entry: QueuedRevision) => db.query<RevisionReceipt, string[]>(
+        'SELECT requestId, revisionId, signature FROM receipts ' + proofMatch
+    ).get(...proofIds(entry));
+    const commitReceipt = db.transaction((entry: QueuedRevision, receipt: RevisionReceipt, guard: () => void) => {
+        if (!deleteEntry(entry)) return false;
+        if (receipt.revisionId !== entry.revisionId) throw Error('unexpected receipt');
+        db.query(`INSERT INTO receipts VALUES (?,?,?,?,?,?)
+            ON CONFLICT DO UPDATE SET requestId=excluded.requestId, signature=excluded.signature`)
+            .run(...proofIds(entry), receipt.requestId, receipt.signature);
+        guard();
+        return true;
+    });
     const store: RevisionQueueStore = {
         async insert(entry, guard) {
             guard();
@@ -34,10 +55,13 @@ function sqlite(path = ':memory:') {
         async has(entry) { return !!db.query('SELECT 1 FROM outbox ' + match).get(...ids(entry)); },
         async remove(entry, guard) {
             guard();
-            return db.query('DELETE FROM outbox ' + match).run(...ids(entry)).changes === 1;
+            return deleteEntry(entry);
+        },
+        async acknowledge(entry, receipt, guard) {
+            return commitReceipt(entry, receipt, guard);
         }
     };
-    return { store, close };
+    return { store, proof, close };
 }
 
 const device = () => generateIdentity().then(identity);
@@ -71,8 +95,9 @@ async function setup() {
     }, remote, vaultId, (_, sender) => sender === author.publicKey ? receiveGrant : undefined);
     const session: RevisionUpload = {
         peer,
-        async put(request, snapshot, guard) {
+        async publish(request, snapshot, guard, beforePayload) {
             guard();
+            await beforePayload();
             return node.put(author.publicKey, request, snapshot);
         }
     };
@@ -85,8 +110,8 @@ async function holdReceipt(queue: ReturnType<typeof revisionQueue>, key: Revisio
     if (!entry) throw Error('Expected a new queue entry');
     const committed = Promise.withResolvers<RevisionReceipt>();
     const reply = Promise.withResolvers<RevisionReceipt>();
-    const result = queue.retry(entry, { ...session, async put(...args) {
-        committed.resolve(await session.put(...args));
+    const result = queue.retry(entry, { ...session, async publish(...args) {
+        committed.resolve(await session.publish(...args));
         return reply.promise;
     } });
     const receipt = await Promise.race([committed.promise, result]);
@@ -100,7 +125,7 @@ async function holdReceipt(queue: ReturnType<typeof revisionQueue>, key: Revisio
     };
 }
 
-test('only IDs survive SQLite reopen, interruptions and lost receipts retry with fresh challenges', async () => {
+test('SQLite restores pending IDs and persists only a fresh verified receipt after retry', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'revision-queue-'));
     cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
     const path = join(dir, 'outbox.sqlite');
@@ -112,11 +137,11 @@ test('only IDs survive SQLite reopen, interruptions and lost receipts retry with
     input.revisionId = nonce();
     expect(await first.enqueue(key)).toBeUndefined();
     expect(Object.keys(entry).sort()).toEqual(['entryId', 'grantId', 'peer', 'revisionId', 'vaultId']);
-    await expect(first.retry(entry, { ...session, async put() { throw Error('offline'); } })).rejects.toThrow('offline');
+    await expect(first.retry(entry, { ...session, async publish() { throw Error('offline'); } })).rejects.toThrow('offline');
     expect(commits()).toBe(0);
     let lost!: RevisionReceipt;
-    await expect(first.retry(entry, { ...session, async put(...args) {
-        lost = await session.put(...args);
+    await expect(first.retry(entry, { ...session, async publish(...args) {
+        lost = await session.publish(...args);
         throw Error('disconnected');
     } })).rejects.toThrow('disconnected');
     expect(commits()).toBe(1);
@@ -127,18 +152,34 @@ test('only IDs survive SQLite reopen, interruptions and lost receipts retry with
     const pending = () => second.pending(key.vaultId, key.peer);
     const [restored] = await pending();
     expect(restored).toEqual(entry);
-    await expect(second.retry(restored, { ...session, async put(id) {
+    expect(reopened.proof(restored)).toBeNull();
+    await expect(second.retry(restored, { ...session, async publish(id) {
         expect(id).not.toBe(lost.requestId);
         return lost;
     } })).rejects.toThrow('unexpected receipt');
-    await expect(second.retry(restored, { ...session, async put(requestId) {
+    await expect(second.retry(restored, { ...session, async publish(requestId) {
         return { ...lost, requestId };
     } })).rejects.toThrow('signature');
     expect(await pending()).toEqual([entry]);
-    expect(await second.retry(restored, session)).toBe(true);
+    expect(reopened.proof(restored)).toBeNull();
+    let accepted!: RevisionReceipt;
+    expect(await second.retry(restored, { ...session, async publish(...args) {
+        accepted = await session.publish(...args);
+        return accepted;
+    } })).toBe(true);
     expect(commits()).toBe(1);
     reopened.close();
-    expect(await open(sqlite(path).store).pending(key.vaultId, key.peer)).toEqual([]);
+
+    const saved = sqlite(path);
+    expect(await open(saved.store).pending(key.vaultId, key.peer)).toEqual([]);
+    const proof = saved.proof(entry)!;
+    expect(proof).toEqual(accepted);
+    expect(proof.requestId).not.toBe(lost.requestId);
+    await verifyStoredReceipt(key.peer, source.revision, proof);
+    expect(saved.proof({ ...entry, vaultId: nonce() })).toBeNull();
+    expect(saved.proof({ ...entry, peer: source.revision.deviceId })).toBeNull();
+    expect(saved.proof({ ...entry, revisionId: nonce() })).toBeNull();
+    expect(saved.proof({ ...entry, grantId: nonce() })).toBeNull();
 });
 
 test('a rotated grant cannot admit a pending insert, and a foreign vault cannot supply retry data', async () => {
@@ -171,7 +212,7 @@ test('concurrent retries send once per key, keeping independent peer queues sepa
     const entry = (await queue.enqueue(key))!;
     const alternate = (await queue.enqueue({ ...key, peer: other }))!;
     let calls = 0;
-    const channel: RevisionUpload = { ...session, put(...args) { calls++; return session.put(...args); } };
+    const channel: RevisionUpload = { ...session, publish(...args) { calls++; return session.publish(...args); } };
     expect(await Promise.all([queue.retry(entry, channel), open(store).retry(entry, channel)])).toEqual([true, false]);
     expect(await queue.retry(entry, channel)).toBe(false);
     await expect(queue.retry(alternate, channel)).rejects.toThrow('wrong peer');
@@ -183,7 +224,7 @@ test('concurrent retries send once per key, keeping independent peer queues sepa
 
 test('a new grant can send immediately and a late receipt cannot release its lock', async () => {
     const { open, key, grants, session, commits } = await setup();
-    const { store } = sqlite();
+    const { store, proof } = sqlite();
     const first = open(store);
     const old = await holdReceipt(first, key, session);
 
@@ -200,7 +241,10 @@ test('a new grant can send immediately and a late receipt cannot release its loc
     expect(await first.cancel(old.entry)).toBe(false);
     expect(await first.retry(current.entry, session)).toBe(false);
     expect(await second.pending(key.vaultId, key.peer)).toEqual([current.entry]);
+    expect(proof(current.entry)).toBeNull();
     expect(await current.release()).toBe(true);
+    expect(proof(old.entry)).toBeNull();
+    expect(proof(current.entry)).not.toBeNull();
     expect(await first.pending(key.vaultId, key.peer)).toEqual([]);
     expect(commits()).toBe(1);
 });
@@ -221,16 +265,17 @@ test('a forged entry ID cannot bypass or cancel the active sender for the same g
 
 test('cancel during delivery invalidates the receipt and stale handles cannot affect a requeue', async () => {
     const { open, key, session } = await setup();
-    const { store } = sqlite();
+    const { store, proof } = sqlite();
     const queue = open(store);
     const old = (await queue.enqueue(key))!;
-    const result = await queue.retry(old, { ...session, async put(...args) {
-        const receipt = await session.put(...args);
+    const result = await queue.retry(old, { ...session, async publish(...args) {
+        const receipt = await session.publish(...args);
         expect(await queue.cancel(old)).toBe(true);
         expect((await queue.enqueue(key))!.entryId).not.toBe(old.entryId);
         return receipt;
     } });
     expect(result).toBe(false);
+    expect(proof(old)).toBeNull();
     expect(await queue.cancel(old)).toBe(false);
     expect(await queue.retry(old, session)).toBe(false);
     const [replacement] = await queue.pending(key.vaultId, key.peer);
@@ -239,18 +284,32 @@ test('cancel during delivery invalidates the receipt and stale handles cannot af
 
 test('an external replacement between receipt verification and deletion survives compare-and-delete', async () => {
     const { open, key, session } = await setup();
-    const { store } = sqlite();
+    const { store, proof } = sqlite();
     const queue = open(store);
     const old = (await queue.enqueue(key))!;
-    const remove = store.remove;
-    store.remove = async (row, guard) => {
-        await remove(row, () => {});
+    const acknowledge = store.acknowledge;
+    store.acknowledge = async (row, receipt, guard) => {
+        expect(await store.remove(row, () => {})).toBe(true);
         await queue.enqueue(key);
-        return remove(row, guard);
+        return acknowledge(row, receipt, guard);
     };
     expect(await queue.retry(old, session)).toBe(false);
     const [next] = await queue.pending(key.vaultId, key.peer);
     expect(next.entryId).not.toBe(old.entryId);
+    expect(proof(old)).toBeNull();
+});
+
+test('an external cancellation before payload dispatch prevents both upload and proof', async () => {
+    const { open, key, session, commits } = await setup();
+    const { store, proof } = sqlite();
+    const queue = open(store);
+    const entry = (await queue.enqueue(key))!;
+    await expect(queue.retry(entry, { ...session, async publish(...args) {
+        expect(await store.remove(entry, () => {})).toBe(true);
+        return session.publish(...args);
+    } })).rejects.toThrow('inactive upload');
+    expect(commits()).toBe(0);
+    expect(proof(entry)).toBeNull();
 });
 
 test('revocation, replacement grants and stale sessions block disclosure, including after restart', async () => {
@@ -258,7 +317,7 @@ test('revocation, replacement grants and stale sessions block disclosure, includ
     const { store } = sqlite();
     const queue = open(store);
     const entry = (await queue.enqueue(key))!;
-    const channel = { peer: key.peer, async put(): Promise<RevisionReceipt> { throw Error('unexpected send'); } };
+    const channel = { peer: key.peer, async publish(): Promise<RevisionReceipt> { throw Error('unexpected send'); } };
     grants.delete(key.peer);
     await expect(queue.enqueue(key)).rejects.toThrow('access denied');
     await expect(queue.retry(entry, channel)).rejects.toThrow('access denied');
@@ -273,27 +332,28 @@ test('revocation, replacement grants and stale sessions block disclosure, includ
     expect(await store.has(current)).toBe(true);
 });
 
-test('a delayed send or delete must still hold the original grant', async () => {
+test('revocation blocks a delayed send and rolls back both deletion and proof on acknowledgement', async () => {
     const { open, grants, key, session, commits } = await setup();
-    const { store } = sqlite();
+    const { store, proof } = sqlite();
     const queue = open(store);
     const entry = (await queue.enqueue(key))!;
-    await expect(queue.retry(entry, { ...session, async put(...args) {
+    await expect(queue.retry(entry, { ...session, async publish(...args) {
         grants.delete(key.peer);
-        return session.put(...args);
+        return session.publish(...args);
     } })).rejects.toThrow('access denied');
     expect(commits()).toBe(0);
     await queue.cancel(entry);
     grants.set(key.peer, nonce());
     const current = (await queue.enqueue(key))!;
-    const remove = store.remove;
-    store.remove = async (row, guard) => {
+    const acknowledge = store.acknowledge;
+    store.acknowledge = async (row, receipt, guard) => {
         grants.delete(key.peer);
-        return remove(row, guard);
+        return acknowledge(row, receipt, guard);
     };
     await expect(queue.retry(current, session)).rejects.toThrow('access denied');
     expect(commits()).toBe(1);
     expect(await store.has(current)).toBe(true);
+    expect(proof(current)).toBeNull();
 });
 
 test('every retry reads, authenticates and detaches the requested snapshot before handing it off', async () => {
@@ -314,7 +374,7 @@ test('every retry reads, authenticates and detaches the requested snapshot befor
     local.read = async () => ({ ...source, revision: foreign });
     await expect(queue.retry(other, session)).rejects.toThrow('wrong revision');
     local.read = async () => source;
-    await expect(queue.retry(entry, { ...session, async put(_, copy) {
+    await expect(queue.retry(entry, { ...session, async publish(_, copy) {
         expect(copy.revision).not.toBe(source.revision);
         new Uint8Array(copy.bytes).fill(0);
         throw Error('interrupted');

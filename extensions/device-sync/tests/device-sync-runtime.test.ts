@@ -54,9 +54,11 @@ mock.module('../store', () => ({
     devices: async () => [device], deviceIdentity: async () => identity,
     pendingRemovals: scan, clearRemoval: mock(), hasGrant: mock(), withdraw: mock(),
     removeDevice: mock(), addDevice: mock(),
-    stopGrant(_store: unknown, peer: Peer, scope: string) {
-        peer.paused = true;
-        pending.push({ key: peer.key, scope, token: nonce(), expires: Date.now() + 60000 });
+    stopGrants(_store: unknown, _id: string, record: VaultState, scope: string, selected?: Peer) {
+        for (const peer of selected ? [selected] : record.peers) {
+            peer.paused = true;
+            pending.push({ key: peer.key, scope, token: nonce(), expires: Date.now() + 60000 });
+        }
     },
     async update(id: string, edit: (record: VaultState) => void) {
         await holdWrite;

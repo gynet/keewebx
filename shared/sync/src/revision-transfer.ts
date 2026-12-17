@@ -12,6 +12,7 @@ interface Attempt {
     bytes: ArrayBuffer;
     sent: boolean;
     guard(): void;
+    beforePayload(): Promise<void>;
     resolve(receipt: RevisionReceipt): void;
     reject(error: unknown): void;
 }
@@ -23,13 +24,13 @@ function publisher(endpoint: RevisionEndpoint, peer: string) {
     let open = true;
     const upload: RevisionUpload = {
         get peer() { return open ? peer : undefined; },
-        async put(requestId, { revision, bytes }, guard) {
+        async publish(requestId, { revision, bytes }, guard, beforePayload) {
             check(!pending, 'busy');
             guard();
             const metadata = encodeRevision(revision);
             try {
                 return await new Promise<RevisionReceipt>((resolve, reject) => {
-                    pending = { requestId, revisionId: revision.revisionId, bytes, guard, sent: false, resolve, reject };
+                    pending = { requestId, revisionId: revision.revisionId, bytes, guard, beforePayload, sent: false, resolve, reject };
                     void endpoint.send(['offer', requestId], metadata).catch(reject);
                 });
             } finally {
@@ -49,7 +50,7 @@ function publisher(endpoint: RevisionEndpoint, peer: string) {
             if (op === 'send') {
                 check(fields.length === 3 && !attempt.sent, 'duplicate payload request');
                 attempt.sent = true;
-                await endpoint.send(['snapshot', requestId, revisionId], attempt.bytes);
+                await endpoint.send(['snapshot', requestId, revisionId], attempt.bytes, attempt.beforePayload);
             } else {
                 check(op === 'stored' && fields.length === 4, 'unexpected receipt');
                 attempt.resolve({ requestId, revisionId, signature });

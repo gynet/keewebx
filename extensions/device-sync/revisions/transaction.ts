@@ -13,7 +13,7 @@ export function sameBytes(left: unknown, right: ArrayBuffer) {
     return true;
 }
 
-interface Operation<T> {
+export interface Operation<T> {
     store: IDBObjectStore;
     read<V>(request: IDBRequest<V>, next: (value: V) => void): void;
     finish(value: T): void;

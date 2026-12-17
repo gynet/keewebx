@@ -1,7 +1,7 @@
 import { generateIdentity, hash, identity, nonce } from '@keewebx/crypto';
 import { revisionGraph, revisionNode, signRevision } from '@keewebx/sync/revision';
 import { revisionQueue } from '@keewebx/sync/revision-queue';
-import { clearUploads, vaultStateKey } from '../records';
+import { revokeUploads, vaultStateKey } from '../records';
 import type { QueuedRevision } from '@keewebx/sync/revision-queue';
 import { fileRecords } from 'storage/file-records';
 import { IoBrowserCache, type CacheCallback } from 'storage/io-browser-cache';
@@ -45,6 +45,10 @@ async function open() {
             const peers = entries.map(({ peer, vaultId, grantId }) => ({ key: peer, scope: vaultId, grantId }));
             return this.edit(store => store.put({ peers }, vaultStateKey(id)));
         },
+        authorizeStorage(entries: Pick<QueuedRevision, 'peer' | 'vaultId' | 'grantId'>[], id = file) {
+            const storageGrants = entries.map(({ peer, vaultId, grantId }) => ({ key: peer, scope: vaultId, grantId }));
+            return this.edit(store => store.put({ peers: [], storageGrants }, vaultStateKey(id)));
+        },
         save: (id = file) => complete(done => cache.save(id, new Uint8Array([1]).buffer, done)),
         remove: (id: string, hook?: (store: IDBObjectStore) => void) =>
             complete(done => cache.remove(id, done, undefined, hook)),
@@ -76,7 +80,7 @@ async function failure(operation: Promise<unknown>) {
 }
 
 export const revisionTest = {
-    open, snapshot, signer, file, vault, allow, failure, nonce, hash, fileRecords, clearUploads, vaultStateKey,
+    open, snapshot, signer, file, vault, allow, failure, nonce, hash, fileRecords, revokeUploads, vaultStateKey,
     revisionGraph, revisionNode, revisionQueue, signRevision
 };
 

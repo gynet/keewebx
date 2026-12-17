@@ -4,6 +4,7 @@ import { route } from '@keewebx/p2p/pairing';
 import type { ChannelEvents, PairTransport } from '@keewebx/p2p/transport';
 import { signRevision, type RevisionSnapshot, type RevisionStore } from '../src/revision';
 import { pinLink, runRevisionLink } from '../src/revision-link';
+import { revisionPublisher } from '../src/revision-publisher';
 import { revisionQueue, type QueuedRevision, type RevisionQueueStore } from '../src/revision-queue';
 import { receiveRevisions, uploadRevisions } from '../src/revision-transfer';
 
@@ -59,6 +60,7 @@ async function setup() {
         },
         async list() { return [...pending.values()]; },
         async has(row) { return pending.get(row.revisionId)?.entryId === row.entryId; },
+        async acknowledge(row, _, guard) { return this.remove(row, guard); },
         async remove(row, guard) {
             guard();
             return pending.get(row.revisionId)?.entryId === row.entryId && pending.delete(row.revisionId);
@@ -98,7 +100,7 @@ async function setup() {
         ]);
         return { result, rooms };
     }
-    return { transfer, enqueue, queue, pending, source, stored, store, grants, from, to };
+    return { transfer, enqueue, queue, pending, outbox, source, stored, store, grants, from, to };
 }
 
 test('one isolated, authenticated session flushes several revisions, preserving order', async () => {
@@ -202,6 +204,19 @@ test('changing the send grant before a payload request stops the upload', async 
     expect(f.pending.size).toBe(1);
 });
 
+test('removing the durable row in another tab stops payload delivery after an offer', async () => {
+    const f = await setup();
+    const id = await f.enqueue();
+    const frames: string[] = [];
+    const attempt = f.transfer(frame => {
+        if (frame[0] === 'data') frames.push(frame[3]);
+        if (frame[3] === 'send') f.pending.delete(id);
+    });
+    expect((await attempt.result).map(result => result.status)).toEqual(['rejected', 'rejected']);
+    expect(frames).toEqual(['offer', 'send']);
+    expect(f.stored.size).toBe(0);
+});
+
 test('revocation at the commit boundary blocks both persistence and acknowledgement', async () => {
     const f = await setup();
     await f.enqueue();
@@ -271,8 +286,8 @@ test('aborting before receipt verification cannot clear the pending row', async 
         retry(row, session) {
             attempt = queue.retry(row, {
                 get peer() { return session.peer; },
-                async put(...args) {
-                    const reply = await session.put(...args);
+                async publish(...args) {
+                    const reply = await session.publish(...args);
                     abort.abort();
                     return reply;
                 }
@@ -286,4 +301,189 @@ test('aborting before receipt verification cannot clear the pending row', async 
     await expect(attempt).rejects.toThrow('wrong peer');
     expect(f.stored.size).toBe(1);
     expect(f.pending.size).toBe(1);
+});
+
+// Drop the transport before its handshake without faking any successful upload.
+function unavailable(disconnected: () => void, error?: Error): PairTransport {
+    return {
+        open(_, events) {
+            queueMicrotask(() => {
+                disconnected();
+                events.closed(error);
+            });
+            return { async send() { throw Error('offline'); }, async close() {} };
+        }
+    };
+}
+
+test('publisher retries a dropped link and picks up saves made during the same batch', async () => {
+    const f = await setup();
+    const first = await f.enqueue();
+    let connections = 0;
+    const receivers: Promise<void>[] = [];
+    const waits: number[] = [];
+    const saves: Promise<string>[] = [];
+    const transport: PairTransport = {
+        open(room, events) {
+            if (++connections === 1) return unavailable(() => {}).open(room, events);
+            const wireLink = wire(frame => {
+                if (frame[3] === 'offer' && connections === 2) {
+                    const save = f.enqueue().then(id => {
+                        void publisher.wake();
+                        return id;
+                    });
+                    saves.push(save);
+                }
+            });
+            receivers.push(receiveRevisions({ ...f.to, transport: wireLink.transport }, f.store));
+            return wireLink.transport.open(room, events);
+        }
+    };
+    const publisher = revisionPublisher({ ...f.from, transport }, f.queue(), async ms => {
+        waits.push(ms);
+        expect(publisher.wake()).toBe(running);
+    });
+    const running = publisher.wake();
+    expect(publisher.wake()).toBe(running);
+    await running;
+    const [second] = await Promise.all(saves);
+    await Promise.all(receivers);
+    expect(waits).toHaveLength(1);
+    expect(waits[0]).toBeGreaterThanOrEqual(3000);
+    expect(connections).toBe(3);
+    expect([...f.stored.keys()]).toEqual([first, second]);
+    expect(f.pending.size).toBe(0);
+    await publisher.wake();
+    expect(connections).toBe(3);
+});
+
+test('exhaustion leaves the exact pending entry intact and does not loop', async () => {
+    const f = await setup();
+    const id = await f.enqueue();
+    const entry = f.pending.get(id);
+    let connections = 0;
+    const transport = unavailable(() => { connections++; });
+    const waits: number[] = [];
+    const publisher = revisionPublisher({ ...f.from, transport }, f.queue(), async delay => { waits.push(delay); });
+    await expect(publisher.wake()).rejects.toThrow('revision link closed');
+    expect(waits).toHaveLength(6);
+    expect(waits.at(-1)).toBeLessThan(62000);
+    expect(connections).toBe(7);
+    expect(f.pending.get(id)).toBe(entry);
+});
+
+test('grant rotation during backoff cannot reuse the old publisher', async () => {
+    const f = await setup();
+    await f.enqueue();
+    let connections = 0;
+    const transport = unavailable(() => { connections++; });
+    const publisher = revisionPublisher({ ...f.from, transport }, f.queue(), async () => { f.grants.send = nonce(); });
+    await expect(publisher.wake()).rejects.toThrow('access denied');
+    await expect(publisher.wake()).rejects.toThrow('access denied');
+    expect(connections).toBe(1);
+    expect(f.pending.size).toBe(1);
+});
+
+test('locking during a retry delay removes the timer immediately', async () => {
+    const f = await setup();
+    await f.enqueue();
+    const lock = new AbortController();
+    let connections = 0;
+    const transport = unavailable(() => { connections++; setTimeout(() => lock.abort(), 5); });
+    const publisher = revisionPublisher({ ...f.from, transport, signal: lock.signal }, f.queue());
+    await expect(publisher.wake()).rejects.toThrow('revision link aborted');
+    expect(connections).toBe(1);
+    expect(f.pending.size).toBe(1);
+}, 1500);
+
+test('a protocol error with a matching message cannot cause automatic retries', async () => {
+    const f = await setup();
+    await f.enqueue();
+    let connections = 0;
+    const transport = unavailable(() => { connections++; }, Error('revision link closed'));
+    const publisher = revisionPublisher({ ...f.from, transport }, f.queue(), async () => { throw Error('unexpected retry'); });
+    await expect(publisher.wake()).rejects.toThrow('revision link closed');
+    expect(connections).toBe(1);
+    expect(f.pending.size).toBe(1);
+});
+
+test('a second tab cancelling during signing stops the signed payload at dispatch', async () => {
+    const f = await setup();
+    const id = await f.enqueue();
+    const sign = f.from.identity.sign.bind(f.from.identity);
+    const frames: string[] = [];
+    let payloadRequested = false;
+    f.from.identity.sign = async message => {
+        const signature = await sign(message);
+        if (payloadRequested) f.pending.delete(id);
+        return signature;
+    };
+    const attempt = f.transfer(frame => {
+        if (frame[0] === 'data') frames.push(frame[3]);
+        if (frame[3] === 'send') payloadRequested = true;
+    });
+    expect((await attempt.result)[0].status).toBe('rejected');
+    expect(f.pending.size).toBe(0);
+    expect(frames).toEqual(['offer', 'send']);
+    expect(f.stored.size).toBe(0);
+});
+
+test('a new connection takes over a stalled read owned by a disconnected session', async () => {
+    const f = await setup();
+    const id = await f.enqueue();
+    const stalled = Promise.withResolvers<boolean>();
+    const has = f.outbox.has;
+    const receivers: Promise<PromiseSettledResult<void>[]>[] = [];
+    let attempts = 0;
+    const transport: PairTransport = {
+        open(room, events) {
+            const connection = wire().transport;
+            if (++attempts === 1) {
+                f.outbox.has = () => {
+                    f.outbox.has = has;
+                    events.closed();
+                    return stalled.promise;
+                };
+            }
+            receivers.push(Promise.allSettled([receiveRevisions({ ...f.to, transport: connection }, f.store)]));
+            return connection.open(room, events);
+        }
+    };
+    try {
+        const publisher = revisionPublisher({ ...f.from, transport }, f.queue(), async () => {});
+        await publisher.wake();
+        expect(attempts).toBe(2);
+        expect(f.pending.size).toBe(0);
+        expect([...f.stored.keys()]).toEqual([id]);
+        expect((await Promise.all(receivers)).flat().map(result => result.status)).toEqual(['rejected', 'fulfilled']);
+    } finally {
+        stalled.resolve(true);
+    }
+});
+
+test('a replacement queued while its predecessor is cancelled gets the next wakeup', async () => {
+    const f = await setup();
+    const revisionId = await f.enqueue();
+    const queue = f.queue();
+    const receivers: Promise<PromiseSettledResult<void>[]>[] = [];
+    let attempts = 0;
+    const transport: PairTransport = {
+        open(room, events) {
+            const number = ++attempts;
+            const connection = wire(frame => {
+                if (number !== 1 || frame[3] !== 'send') return;
+                const old = f.pending.get(revisionId)!;
+                f.pending.set(revisionId, { ...old, entryId: nonce() });
+                void publisher.wake();
+            }).transport;
+            receivers.push(Promise.allSettled([receiveRevisions({ ...f.to, transport: connection }, f.store)]));
+            return connection.open(room, events);
+        }
+    };
+    const publisher = revisionPublisher({ ...f.from, transport }, queue, async () => { throw Error('unexpected retry'); });
+    await publisher.wake();
+    expect(attempts).toBe(2);
+    expect(f.pending.size).toBe(0);
+    expect([...f.stored.keys()]).toEqual([revisionId]);
+    expect((await Promise.all(receivers)).flat().map(result => result.status)).toEqual(['rejected', 'fulfilled']);
 });

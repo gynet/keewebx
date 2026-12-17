@@ -1,18 +1,7 @@
-import { expect, test as base, type Page } from '@playwright/test';
-import { revisionFixture } from './revision-fixture';
-import type { revisionTest } from '../../extensions/device-sync/tests/revision-storage-fixture';
+import { expect, test, type Page } from '@playwright/test';
+import { loadStorage } from './revision-fixture';
 
-declare global {
-    interface Window { revisionTest: typeof revisionTest }
-}
-
-const loadFixture = revisionFixture('storage');
-const test = base.extend({
-    page: async ({ page }, use) => {
-        await loadFixture(page);
-        await use(page);
-    }
-});
+test.beforeEach(async ({ page }) => loadStorage(page));
 
 test('browser restart preserves the exact signed bytes and only the five queue IDs', async ({ playwright, browserName }, info) => {
     const profile = info.outputPath('revision-profile');
@@ -22,7 +11,7 @@ test('browser restart preserves the exact signed bytes and only the five queue I
         });
         try {
             const page = await context.newPage();
-            await loadFixture(page);
+            await loadStorage(page);
             return await work(page);
         } finally {
             await context.close();
@@ -39,7 +28,7 @@ test('browser restart preserves the exact signed bytes and only the five queue I
         await writing;
         const entry = { vaultId: vault, peer: (await signer()).publicKey, revisionId: revision.revisionId,
             grantId: nonce(), entryId: nonce() };
-        await cache.authorize([entry]);
+        await cache.authorizeStorage([entry]);
         const input = { ...entry, extra: 'must not persist' };
         const inserting = queue.insert(input, allow);
         input.grantId = nonce();
@@ -108,7 +97,7 @@ test('only one insertion wins and stale grants or attempts cannot remove the win
         const left = a.stores().queue, right = b.stores().queue;
         const peer = (await signer()).publicKey;
         const entry = { vaultId: vault, peer, revisionId: nonce(), grantId: nonce(), entryId: nonce() };
-        await a.authorize([entry]);
+        await a.authorizeStorage([entry]);
         const other = { ...entry, entryId: nonce() };
         const won = await Promise.all([left.insert(entry, allow), right.insert(other, allow)]);
         const winner = won[0] ? entry : other;
@@ -138,7 +127,7 @@ test('queue visibility and cancellation are scoped to the vault and peer', async
             entryId: nonce(), grantId: nonce() };
         const second = { ...first, peer: (await signer()).publicKey };
         const third = { ...first, vaultId: otherVault };
-        await cache.authorize([first, second, third]);
+        await cache.authorizeStorage([first, second, third]);
         const inserted = await Promise.all([
             queue.insert(first, allow), queue.insert(second, allow), otherQueue.insert(third, allow)
         ]);
@@ -177,20 +166,20 @@ test('lost, replayed and late receipts preserve pending work until a fresh commi
             peer === deviceId && action === 'write' ? receiveGrant : undefined);
         const peer = receiver.publicKey;
         const grant = nonce();
-        await cache.authorize([{ peer, vaultId: vault, grantId: grant }]);
+        await cache.authorizeStorage([{ peer, vaultId: vault, grantId: grant }]);
         const sender = revisionQueue(queue, snapshots, deviceId, () => grant);
         const target = { vaultId: vault, peer, revisionId };
         const first = await sender.enqueue(target);
         if (!first) throw Error('Initial enqueue failed');
         const receipts: Awaited<ReturnType<typeof node.put>>[] = [];
-        const lost = await failure(sender.retry(first, { peer, async put(id, value, guard) {
+        const lost = await failure(sender.retry(first, { peer, async publish(id, value, guard) {
             guard();
             receipts.push(await node.put(deviceId, id, value));
             throw Error('Lost response');
         } }));
         const pending = await sender.pending(vault, peer);
-        const replay = await failure(sender.retry(first, { peer, async put() { return receipts[0]; } }));
-        const late = await sender.retry(first, { peer, async put(id, value, guard) {
+        const replay = await failure(sender.retry(first, { peer, async publish() { return receipts[0]; } }));
+        const late = await sender.retry(first, { peer, async publish(id, value, guard) {
             guard();
             const receipt = await node.put(deviceId, id, value);
             if (!await tab.stores().queue.remove(first, allow) || !await sender.enqueue(target)) {
@@ -199,7 +188,7 @@ test('lost, replayed and late receipts preserve pending work until a fresh commi
             return receipt;
         } });
         const [replacement] = await sender.pending(vault, peer);
-        const upload = { peer, put: node.put.bind(node, deviceId) };
+        const upload = { peer, publish: node.put.bind(node, deviceId) };
         const acknowledged = await sender.retry(replacement, upload);
         const duplicate = await sender.retry(replacement, upload);
         return {
@@ -262,7 +251,7 @@ test('revocation and abort after request success roll back the entire transactio
         const data = await snapshot();
         const row = { vaultId: vault, peer: (await signer()).publicKey, revisionId: data.revision.revisionId,
             grantId: nonce(), entryId: nonce() };
-        await cache.authorize([row]);
+        await cache.authorizeStorage([row]);
         const add = IDBObjectStore.prototype.add;
         let revoked = false, aborted = false;
         const guard = () => { if (revoked) throw Error('Revoked after write'); };
@@ -337,7 +326,7 @@ test('corrupt bytes, signatures and mismatched queue keys cannot pass as duplica
         await cache.edit(store => store.delete(blob));
         rejected.push(await failure(snapshots.putIfAbsent(data, allow)));
         const row = { vaultId: vault, peer: (await signer()).publicKey, revisionId, grantId: nonce(), entryId: nonce() };
-        await cache.authorize([row]);
+        await cache.authorizeStorage([row]);
         await cache.edit(store => {
             store.put(data.bytes, blob);
             store.put({ ...data.revision, signature: '0'.repeat(128) }, metadata);
@@ -367,7 +356,7 @@ test('file removal is atomic, clears all vaults and cannot leave or recreate orp
         const other = nonce();
         const different = { ...row, vaultId: other };
         for (const id of [file, neighbor]) {
-            await cache.authorize([row, different], id);
+            await cache.authorizeStorage([row, different], id);
             const { snapshots, queue } = cache.stores(id);
             await snapshots.putIfAbsent(data, allow);
             await queue.insert(row, allow);
@@ -421,7 +410,7 @@ test('file removal is atomic, clears all vaults and cannot leave or recreate orp
 
 test('another tab cannot use a withdrawn grant to reclaim a queue slot or acknowledge its replacement', async ({ page }) => {
     const result = await page.evaluate(async () => {
-        const { open, signer, nonce, file, vault, allow, failure, vaultStateKey, clearUploads } = window.revisionTest;
+        const { open, signer, nonce, file, vault, allow, failure, vaultStateKey, revokeUploads } = window.revisionTest;
         const a = await open(), b = await open();
         await a.save();
         const left = a.stores().queue, right = b.stores().queue;
@@ -429,13 +418,13 @@ test('another tab cannot use a withdrawn grant to reclaim a queue slot or acknow
             grantId: nonce(), entryId: nonce() };
         const neighbor = { ...old, peer: (await signer()).publicKey, grantId: nonce() };
         const missing = await failure(left.insert(old, allow));
-        await a.authorize([old, neighbor]);
+        await a.authorizeStorage([old, neighbor]);
         await left.insert(old, allow);
         await left.insert(neighbor, allow);
         const replacement = { ...old, grantId: nonce(), entryId: nonce() };
         // A concurrent write ordered before the stale tab's insert must win,
         // even if the stale tab's in-memory lease still reports success.
-        const rotating = b.authorize([replacement, neighbor]);
+        const rotating = b.authorizeStorage([replacement, neighbor]);
         const stale = await failure(left.insert(old, allow));
         await rotating;
         const obsolete = await left.has(old);
@@ -444,9 +433,11 @@ test('another tab cannot use a withdrawn grant to reclaim a queue slot or acknow
         const active = await right.has(replacement);
         await b.edit(store => {
             const peer = { name: 'Phone', key: old.peer, scope: vault, grantId: replacement.grantId, secret: nonce() };
-            clearUploads(store, file, peer);
-            store.put({ peers: [{ ...peer, paused: true },
-                { key: neighbor.peer, scope: vault, grantId: neighbor.grantId }] }, vaultStateKey(file));
+            const record = { peers: [{ ...peer, paused: true }], storageGrants: [
+                { key: peer.key, scope: vault, grantId: peer.grantId },
+                { key: neighbor.peer, scope: vault, grantId: neighbor.grantId }] };
+            revokeUploads(store, file, record, peer.key);
+            store.put(record, vaultStateKey(file));
         });
         return { missing, stale, obsolete, inserted, late, active,
             stopped: await failure(left.insert(replacement, allow)),

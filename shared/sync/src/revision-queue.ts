@@ -15,21 +15,25 @@ export interface QueuedRevision extends RevisionQueueKey {
 }
 
 /** Persist just these five IDs. Insert once per (vaultId, peer, revisionId).
- * Both has and remove must match all five IDs. Mutations call guard immediately
+ * Every conditional operation must match all five IDs. Mutations call guard immediately
  * before atomic commit and resolve true only for a durable change.
  */
 export interface RevisionQueueStore {
     insert(entry: QueuedRevision, guard: () => void): Promise<boolean>;
     list(vaultId: string, peer: string): Promise<readonly QueuedRevision[]>;
     has(entry: QueuedRevision): Promise<boolean>;
+    /** Cancel without manufacturing evidence of delivery. */
     remove(entry: QueuedRevision, guard: () => void): Promise<boolean>;
+    /** Atomically commit verified proof and conditional deletion. */
+    acknowledge(entry: QueuedRevision, receipt: RevisionReceipt, guard: () => void): Promise<boolean>;
 }
 
 export interface RevisionUpload {
     /** Authenticated remote public key, unavailable when the session ends. */
     readonly peer: string | undefined;
-    /** Check guard again before dispatch if the transport buffers the upload. */
-    put(requestId: string, snapshot: RevisionSnapshot, guard: () => void): Promise<RevisionReceipt>;
+    /** Recheck durable authorization after signing and before payload dispatch. */
+    publish(requestId: string, snapshot: RevisionSnapshot, guard: () => void,
+        beforePayload: () => Promise<void>): Promise<RevisionReceipt>;
 }
 
 function checkTarget(vaultId: string, peer: string) {
@@ -47,7 +51,11 @@ function detach({ vaultId, peer, revisionId, grantId, entryId }: QueuedRevision)
 function sendKey({ vaultId, peer, revisionId, grantId }: QueuedRevision) {
     return JSON.stringify([vaultId, peer, revisionId, grantId]);
 }
-const sending = new Map<string, { entryId: string; cancelled: boolean }>();
+const sending = new Map<string, { entryId: string; cancelled: boolean; session: RevisionUpload }>();
+
+export class RevisionSuperseded extends Error {
+    constructor() { super('inactive upload'); }
+}
 
 /** The host supplies the current send grant ID, stable across restarts, unique per
  * grant (a fresh nonce) and absent while access is denied. Cancel before requeueing
@@ -89,13 +97,16 @@ export function revisionQueue(store: RevisionQueueStore, snapshots: Pick<Revisio
             const entry = detach(row);
             const { vaultId, peer, revisionId } = entry;
             const key = sendKey(entry);
-            if (sending.has(key)) return false;
-            const attempt = { entryId: entry.entryId, cancelled: false };
+            // A disconnect can leave a stale IndexedDB operation awaiting
+            // completion. Its old session no longer owns the send slot.
+            const busy = sending.get(key);
+            if (busy && !busy.cancelled && busy.session.peer === peer) return false;
+            const attempt = { entryId: entry.entryId, cancelled: false, session };
             sending.set(key, attempt);
             const guard = () => {
                 authorize(entry);
                 check(session.peer === peer, 'wrong peer');
-                check(!attempt.cancelled && sending.get(key) === attempt, 'inactive upload');
+                if (attempt.cancelled || sending.get(key) !== attempt) throw new RevisionSuperseded();
             };
             try {
                 guard();
@@ -109,13 +120,22 @@ export function revisionQueue(store: RevisionQueueStore, snapshots: Pick<Revisio
                 if (!await store.has(entry)) return false;
                 const receipt = expectRevisionReceipt(peer, revision);
                 guard();
-                const response = await session.put(receipt.requestId, snapshot, guard);
+                // A different tab can revoke access during negotiation, signing
+                // or route selection. Recheck the durable row before dispatch.
+                const beforePayload = async () => {
+                    guard();
+                    if (!await store.has(entry)) throw new RevisionSuperseded();
+                    guard();
+                };
+                const { requestId, revisionId: storedId, signature } =
+                    await session.publish(receipt.requestId, snapshot, guard, beforePayload);
                 if (attempt.cancelled) return false;
+                const response = Object.freeze({ requestId, revisionId: storedId, signature });
                 check(await receipt.accept(response), 'duplicate receipt');
                 guard();
-                return await store.remove(entry, guard);
+                return await store.acknowledge(entry, response, guard);
             } finally {
-                sending.delete(key);
+                if (sending.get(key) === attempt) sending.delete(key);
             }
         }
     };

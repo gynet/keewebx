@@ -3,13 +3,9 @@ import {
     verifyRevision, verifyRevisionSnapshot, type RevisionSnapshot, type RevisionStore, type VaultRevision
 } from '@keewebx/sync/revision';
 import { fileRecords } from 'storage/file-records';
-import { fileTransaction, listRecords, sameBytes, type Guard } from './transaction';
+import { fileTransaction, listRecords, sameBytes, type Guard, type Operation } from './transaction';
 
-/** One local file and one authorized vault per instance. Callers must pin
- * the session, file identity and grant in current(), including after a lock.
- * Only identical ciphertext is deduplicated. Metadata is signed separately.
- */
-export function browserSnapshots(db: IDBDatabase, fileId: string, vaultId: string, current: Guard): RevisionStore {
+export function snapshotRecords(fileId: string, vaultId: string) {
     check(isDigest(vaultId), 'vault id');
     const records = fileRecords(fileId, 'revisions', vaultId);
     const metadata = (revisionId: string) => records.key('metadata', revisionId);
@@ -22,6 +18,35 @@ export function browserSnapshots(db: IDBDatabase, fileId: string, vaultId: strin
         return row;
     }
 
+    // Run only with detached, verified input. The caller can append an outbox
+    // entry before the same transaction commits. Never replace existing bytes.
+    function append({ store, read }: Pick<Operation<unknown>, 'store' | 'read'>, { revision, bytes }: RevisionSnapshot,
+        next: (previous: VaultRevision | undefined) => void) {
+        check(revision.vaultId === vaultId, 'wrong vault');
+        const key = metadata(revision.revisionId);
+        const blob = payload(revision.contentHash);
+        const existing = store.openCursor(key);
+        read(store.get(blob), saved => {
+            const row = existing.result ? stored(existing.result) : undefined;
+            if (saved === undefined) {
+                check(!row, 'missing revision payload');
+                store.add(bytes, blob);
+            } else {
+                check(sameBytes(saved, bytes), 'inconsistent revision payload');
+            }
+            if (!row) store.add(revision, key);
+            next(row);
+        });
+    }
+    return { records, metadata, payload, stored, append };
+}
+
+/** One local file and one authorized vault per instance. Callers must pin
+ * the session, file identity and grant in current(), including after a lock.
+ * Only identical ciphertext is deduplicated. Metadata is signed separately.
+ */
+export function browserSnapshots(db: IDBDatabase, fileId: string, vaultId: string, current: Guard): RevisionStore {
+    const { records, metadata, payload, stored, append } = snapshotRecords(fileId, vaultId);
     async function readSnapshot(id: string, revisionId: string) {
         check(id === vaultId && isDigest(revisionId), 'wrong revision');
         const snapshot = await fileTransaction<RevisionSnapshot | undefined>(db, fileId, 'readonly', current,
@@ -42,27 +67,13 @@ export function browserSnapshots(db: IDBDatabase, fileId: string, vaultId: strin
         async putIfAbsent(input, authorized) {
             const guard = () => { current(); authorized(); };
             guard();
-            const { revision, bytes } = await verifyRevisionSnapshot(vaultId, input);
-            const key = metadata(revision.revisionId);
-            const blob = payload(revision.contentHash);
-            const original = await fileTransaction<VaultRevision | undefined>(db, fileId, 'readwrite', guard, ({ store, read, finish }) => {
-                const existing = store.openCursor(key);
-                read(store.get(blob), saved => {
-                    const row = existing.result ? stored(existing.result) : undefined;
-                    if (saved === undefined) {
-                        check(!row, 'missing revision payload');
-                        store.add(bytes, blob);
-                    } else {
-                        check(sameBytes(saved, bytes), 'inconsistent revision payload');
-                    }
-                    if (!row) store.add(revision, key);
-                    finish(row);
-                });
-            });
+            const snapshot = await verifyRevisionSnapshot(vaultId, input);
+            const original = await fileTransaction<VaultRevision | undefined>(db, fileId, 'readwrite', guard,
+                operation => append(operation, snapshot, operation.finish));
             // A duplicate may have a different signature. Authenticate the row we kept.
             if (original) {
                 guard();
-                check(original.contentHash === revision.contentHash, 'wrong revision payload');
+                check(original.contentHash === snapshot.revision.contentHash, 'wrong revision payload');
                 await verifyRevision(vaultId, original);
             }
             guard();

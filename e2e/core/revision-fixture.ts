@@ -1,6 +1,13 @@
 import type { Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { resolve } from 'node:path';
+import type { revisionTest } from '../../extensions/device-sync/tests/revision-storage-fixture';
+
+declare global {
+    interface Window { revisionTest: typeof revisionTest }
+}
+
+export const loadStorage = revisionFixture('storage');
 
 // Exercise the adapters without adding a test hook to the app.
 // Each context owns its synthetic origin, including IndexedDB.

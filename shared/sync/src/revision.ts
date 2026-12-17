@@ -167,6 +167,15 @@ function receiptMessage(requestId: string, { vaultId, revisionId, contentHash }:
     return new TextEncoder().encode(JSON.stringify(['kwx/stored/1', requestId, vaultId, revisionId, contentHash]));
 }
 
+/** Historical evidence for an already verified snapshot. Never use this to
+ * complete a live upload, which requires its own fresh challenge below.
+ */
+export async function verifyStoredReceipt(nodeKey: string, revision: VaultRevision, receipt: RevisionReceipt) {
+    const { requestId, revisionId, signature } = receipt;
+    check(isDigest(requestId) && revisionId === revision.revisionId, 'unexpected receipt');
+    await verify(nodeKey, receiptMessage(requestId, revision), signature);
+}
+
 /** One fresh challenge per attempt, bound to a pinned storage key and exact revision.
  * A receipt confirms storage only. It says nothing about decryptability or other peers.
  */

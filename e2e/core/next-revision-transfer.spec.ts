@@ -40,14 +40,14 @@ test('after a lost storage receipt both profiles reload and confirm without rese
                 payload: first && i === 0 ? original.toString('base64') : undefined
             })));
         const [sender, receiver] = await transfer(true);
-        expect(sender).toMatchObject({ sent: ['offer', 'snapshot'], pending: 1, size });
+        expect(sender).toMatchObject({ sent: ['offer', 'snapshot'], pending: 1, size, confirmed: false });
         expect(receiver).toMatchObject({
             sent: ['send', 'stored'], pending: 0, versions: 1, revision: sender.revision, size
         });
         expect(receiver.result).toBe('revision link aborted');
         await Promise.all(pages.map(page => page.reload()));
         const [retry, recovered] = await transfer(false);
-        expect(retry).toMatchObject({ sent: ['offer', 'end'], result: 1, pending: 0, revision: sender.revision });
+        expect(retry).toMatchObject({ attempts: 2, sent: ['offer', 'end'], pending: 0, revision: sender.revision, confirmed: true });
         expect(recovered).toMatchObject({ sent: ['stored'], versions: 1, revision: sender.revision, size });
         const encoded = await pages[1].evaluate(id => window.revisionTransfer.readBack(id), sender.revision);
         const bytes = Buffer.from(encoded, 'base64');
