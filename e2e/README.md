@@ -1,6 +1,6 @@
 # E2E Tests
 
-End-to-end tests using [Playwright](https://playwright.dev/).
+End-to-end tests using [Playwright](https://playwright.dev/) and Safari WebDriver.
 
 ## Run
 
@@ -9,6 +9,26 @@ bun run test:e2e          # Run all E2E tests (headless)
 bunx playwright test --ui # Interactive UI mode
 bunx playwright test --list  # List all discovered tests
 ```
+
+## iOS Simulator
+
+From **Actions → iOS Simulator → Run workflow**, select the ref, iPhone and
+iOS version. The workflow runs only on demand. It builds the selected source,
+runs the KDBX checks and serves the resulting app on loopback. Safari WebDriver
+targets a new Apple simulator by UDID and checks the Demo list, GitHub entry
+and lock screen. An unavailable runtime fails the run.
+
+Download `ios-safari-<attempt>` within seven days for the environment, PNGs
+and H.264 recording. The public build artifact expires after one day. Only
+use the bundled Demo and synthetic fixtures. Logs and recordings are public.
+
+To run on a Mac with Xcode, install a compatible iOS runtime and enable Safari
+Remote Automation with `safaridriver --enable`. From the repository root run
+`bun install --frozen-lockfile`, `bun run build`, then
+`MODEL='iPhone 16' IOS=latest bash e2e/ios/run.sh` with ports 4444 and 8085
+available. Use a clean `test-results/ios/` directory for each run. The script
+deletes only the simulator it created. This scenario covers Safari on the
+simulator. Hardware, network and installed extension behavior need separate tests.
 
 ## Device Sync over TURN
 

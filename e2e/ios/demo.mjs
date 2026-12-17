@@ -1,0 +1,51 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { Builder, By, until } from 'selenium-webdriver';
+
+const udid = process.argv[2];
+assert.match(udid, /^[0-9a-f-]{36}$/i);
+const driver = await new Builder().disableEnvironmentOverrides()
+    .usingServer('http://127.0.0.1:4444')
+    .withCapabilities({
+        browserName: 'Safari', platformName: 'iOS',
+        'safari:useSimulator': true, 'safari:deviceUDID': udid
+    }).build();
+
+async function visible(selector) {
+    const element = await driver.wait(until.elementLocated(By.css(selector)), 30000);
+    return driver.wait(until.elementIsVisible(element), 10000);
+}
+
+function capture(name) {
+    execFileSync('xcrun', ['simctl', 'io', udid, 'screenshot', `test-results/ios/${name}.png`]);
+    console.log(name);
+}
+
+try {
+    await driver.get('http://127.0.0.1:8085/next.html');
+    const info = await driver.executeScript('return [navigator.userAgent, innerWidth, innerHeight]');
+    console.log('Safari', info);
+    assert.match(info[0], /iPhone/);
+    assert.ok(info[1] > 0 && info[1] < 760, 'Expected the phone viewport');
+    const demo = await visible('#open-demo');
+    capture('01-start');
+    await demo.click();
+
+    const row = await visible('.entry-row[data-entry="GitHub"]');
+    await visible('.mobile-toolbar #lock');
+    capture('02-demo');
+    await row.click();
+    assert.equal(await (await visible('#entry-title')).getText(), 'GitHub');
+    assert.equal(await (await visible('[data-field="user"] .field__value')).getText(), 'demouser');
+    capture('03-entry');
+
+    await (await visible('.mobile-toolbar #lock')).click();
+    await visible('#open-demo');
+    assert.equal((await driver.findElements(By.css('.entry-row, #entry-title'))).length, 0);
+    capture('04-locked');
+} catch (error) {
+    try { capture('failure'); } catch (captureError) { console.error(captureError); }
+    throw error;
+} finally {
+    await driver.quit();
+}

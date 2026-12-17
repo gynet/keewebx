@@ -1,0 +1,75 @@
+name: iOS Simulator
+run-name: Safari on ${{ inputs.device }} (iOS ${{ inputs.ios }}) · ${{ github.ref_name }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      device:
+        description: iPhone model
+        type: choice
+        options: ['iPhone 16', 'iPhone 16 Pro Max', 'iPhone SE (3rd generation)']
+        default: 'iPhone 16'
+        required: true
+      ios:
+        description: Installed iOS runtime
+        type: choice
+        options: ['latest', '26', '18']
+        default: 'latest'
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@v2.2.0
+      - run: bun install --frozen-lockfile
+      - run: bun run build
+      - uses: ./.github/actions/check-kdbx
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ios-demo-build
+          path: dist/
+          if-no-files-found: error
+          retention-days: 1
+
+  safari:
+    needs: build
+    runs-on: macos-15
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@v2.2.0
+      - run: bun install --frozen-lockfile
+      - uses: actions/download-artifact@v8
+        with:
+          name: ios-demo-build
+          path: dist
+      - name: Run the local Demo in iOS Safari
+        timeout-minutes: 7
+        env:
+          MODEL: ${{ inputs.device }}
+          IOS: ${{ inputs.ios }}
+        run: bash e2e/ios/run.sh
+      - name: Upload simulator evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ios-safari-${{ github.run_attempt }}
+          path: test-results/ios/
+          if-no-files-found: error
+          retention-days: 7
