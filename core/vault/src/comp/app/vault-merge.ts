@@ -1,4 +1,4 @@
-import { Kdbx, KdbxEntry, KdbxGroup, ProtectedValue } from 'kdbxweb';
+import { Kdbx, KdbxBinaries, KdbxEntry, KdbxGroup, ProtectedValue } from 'kdbxweb';
 function check(ok: unknown, message: string): asserts ok { if (!ok) throw Error(message); }
 
 // Only compare in memory. Never persist or transmit a hash of a password or entry.
@@ -204,16 +204,27 @@ export function mergePlan(base: Kdbx | undefined, here: Kdbx, there: Kdbx, picks
     }
     collect(here.getDefaultGroup(), a);
     collect(there.getDefaultGroup(), b);
+    // Kdbx.merge() prunes binaries used only by versions it discarded.
+    // Restore the references for the history we actually keep before saving.
+    function restoreBinaries(entry: KdbxEntry) {
+        for (const binary of entry.binaries.values()) {
+            if (KdbxBinaries.isKdbxBinaryWithHash(binary) && !here.binaries.getValueByHash(binary.hash)) {
+                here.binaries.addWithHash(binary);
+            }
+        }
+    }
     function restore(group: KdbxGroup) {
         for (const [index, entry] of group.entries.entries()) {
             const replacement = merged.get(entry.uuid.id);
             if (replacement) {
                 replacement.parentGroup = group;
                 group.entries[index] = replacement;
-                continue;
+                restoreBinaries(replacement);
+            } else {
+                const saved = history.get(entry.uuid.id);
+                if (saved) entry.history = saved;
             }
-            const saved = history.get(entry.uuid.id);
-            if (saved) entry.history = saved;
+            (replacement ?? entry).history.forEach(restoreBinaries);
         }
         group.groups.forEach(restore);
     }
@@ -223,6 +234,7 @@ export function mergePlan(base: Kdbx | undefined, here: Kdbx, there: Kdbx, picks
             check(picks.length === conflicts.length && picks.every(p => p === 'local' || p === 'remote'), 'unresolved fields');
             here.merge(there);
             restore(here.getDefaultGroup());
+            here.cleanup({ binaries: true });
         },
         verify(merged: Kdbx) { return same(result, snapshot(merged)); }
     };
