@@ -1,6 +1,10 @@
 import { check, nonce, type Identity } from '@keewebx/crypto';
 import { followRoster, rosterUpdate, type RosterCheckpoint, type RosterUpdate } from './network-history';
 import {
+    attestRecovery, extendIndex, recoveryChallenge, verifyIndex,
+    type CheckpointIndex, type RecoveryReply, type RecoveryRequest
+} from './network-recovery';
+import {
     networkCatalog, publishShare, restoreCatalog, shareKey, stopShare,
     type NetworkState, type ShareEvent, type ShareKey, type SharedVault
 } from './network-catalog';
@@ -8,13 +12,7 @@ import {
     issueRoster, pinNetwork, proveNetworkMember, verifyRoster,
     type NetworkMember, type NetworkPin, type NetworkRoster, type SignedRoster
 } from './network-roster';
-
-export interface NetworkStore {
-    read(): Promise<{ generation: number; state: NetworkState; previous?: readonly SignedRoster[] } | undefined>;
-    /** Append superseded lists and replace the head in the same guarded transaction. */
-    save(expectedGeneration: number, state: NetworkState, guard: () => void,
-        superseded?: readonly SignedRoster[]): Promise<boolean>;
-}
+import type { NetworkStore, RosterChange } from './network-store';
 
 export type NetworkBootstrap = 'create' | { readonly roster: SignedRoster; readonly digest: string };
 
@@ -87,12 +85,17 @@ export async function openNetwork(input: NetworkPin, local: Identity, store: Net
         check(peer !== deviceId && roster.member(peer) && roster.digest === digest, 'unauthorized network peer');
     }
 
-    async function confirmRoster(expected: NetworkRoster, version: number) {
+    async function confirmRoster(expected: NetworkRoster, version: number, change?: RosterChange) {
         try {
             const saved = await store.read();
             check(saved && saved.generation === version, 'network changed');
             const readback = await verifyRoster(pin, saved.state.roster);
             check(readback.digest === expected.digest, 'network readback');
+            if (change?.kind === 'advance' && change.checkpoints) {
+                await verifyIndex(readback, saved.checkpoints, change.checkpoints);
+            } else if (change?.kind === 'recover') {
+                check(!saved.previous?.length && !saved.checkpoints, 'network history readback');
+            }
         } catch (error) {
             close();
             throw error;
@@ -102,12 +105,12 @@ export async function openNetwork(input: NetworkPin, local: Identity, store: Net
     // Signatures are checked before writing. Publish changes only after the store
     // confirms the commit. Concurrent writers must reopen after losing a CAS.
     async function commit(before: number, state: NetworkState, next: NetworkRoster,
-        superseded?: readonly SignedRoster[], session?: () => void) {
+        change?: RosterChange, session?: () => void) {
         current();
         check(generation === before, 'network changed');
         if (state === catalog.state) return;
         const updated = networkCatalog(next, state.shares, state.removed);
-        if (!await store.save(before, state, () => { current(); session?.(); }, superseded)) {
+        if (!await store.save(before, state, () => { current(); session?.(); }, change)) {
             close();
             throw Error('network changed');
         }
@@ -117,7 +120,7 @@ export async function openNetwork(input: NetworkPin, local: Identity, store: Net
             // Don't grant the new one until its signed contents are read back.
             checkingWrite = true;
             invalidate();
-            try { await confirmRoster(next, before + 1); }
+            try { await confirmRoster(next, before + 1, change); }
             finally { checkingWrite = false; }
         }
         // Storage has advanced even if the host locked while committing.
@@ -132,7 +135,15 @@ export async function openNetwork(input: NetworkPin, local: Identity, store: Net
 
     async function applyRoster(before: number, next: NetworkRoster,
         superseded: readonly SignedRoster[] = [roster.list], session?: () => void) {
-        if (next !== roster) await commit(before, { ...catalog.state, roster: next.list }, next, superseded, session);
+        if (next === roster) return;
+        let checkpoints: CheckpointIndex | undefined;
+        if (deviceId === pin.adminKey) {
+            const saved = await persisted(before);
+            session?.();
+            checkpoints = await extendIndex(local, roster, saved.checkpoints, superseded, next);
+        }
+        const change: RosterChange = { kind: 'advance', previous: superseded, checkpoints };
+        await commit(before, { ...catalog.state, roster: next.list }, next, change, session);
     }
 
     async function persisted(before: number) {
@@ -205,6 +216,42 @@ export async function openNetwork(input: NetworkPin, local: Identity, store: Net
             else await confirmRoster(head, before);
             connection(peer, head.digest);
             return head.digest;
+        },
+        /** A separate, explicitly opened channel to the pinned administrator.
+         * Never fall back to this path on a failed ordinary history check. */
+        beginRecovery(peer: string, session: () => void) {
+            connection(peer, roster.digest);
+            session();
+            check(peer === pin.adminKey, 'network administrator');
+            const before = generation;
+            const { request, verifyReply } = recoveryChallenge(roster, deviceId);
+            return Object.freeze({
+                request,
+                async install(reply: RecoveryReply) {
+                    session();
+                    const head = await verifyReply(reply);
+                    session();
+                    await commit(before, { ...catalog.state, roster: head.list }, head, { kind: 'recover' }, session);
+                    connection(peer, head.digest);
+                    return head.digest;
+                }
+            });
+        },
+        async recoveryFor(peer: string, { epoch, digest, challenge }: RecoveryRequest, session: () => void) {
+            connection(peer, roster.digest);
+            session();
+            check(deviceId === pin.adminKey, 'network administrator');
+            const before = generation;
+            const saved = await persisted(before);
+            const request = { epoch, digest, challenge };
+            const reply = await attestRecovery(local, roster, saved.checkpoints, peer, request, () => {
+                session();
+                admitted();
+                check(generation === before, 'network changed');
+            });
+            await persisted(before);
+            session();
+            return reply;
         },
         async catalogFor(peer: string, digest: string) {
             connection(peer, digest);

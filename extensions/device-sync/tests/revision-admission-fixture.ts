@@ -122,8 +122,29 @@ async function retire() {
     } finally { cache.db.close(); }
 }
 
-async function reconcile(stun: string, joined: number, action: 'offer' | 'request' | 'remove') {
+// Exercise real additions and removals without keeping the temporary profiles.
+async function advance(rounds: number) {
     const cache = await open();
+    try {
+        const pin = await savedPin(cache);
+        const admin = await openNetwork(pin, await device(cache), networkStorage(cache.db, pin.networkId), allow);
+        try {
+            const original = admin.roster.list.members;
+            for (let i = 0; i < rounds; i++) {
+                const proof = await revisionTest.proveNetworkMember(pin, await revisionTest.signer(), admin.roster.list.epoch + 1);
+                await admin.changeMembers([...original, proof]);
+                await admin.changeMembers(original);
+            }
+            return admin.roster.digest;
+        } finally { admin.close(); }
+    } finally { cache.db.close(); }
+}
+
+async function reconcile(stun: string, joined: number, action: 'offer' | 'request' | 'remove' | 'recover',
+    interrupt = false) {
+    const cache = await open();
+    const cancel = new AbortController();
+    const timer = setTimeout(() => cancel.abort(), 25000);
     try {
         const pin = await savedPin(cache);
         const identity = await device(cache);
@@ -138,17 +159,19 @@ async function reconcile(stun: string, joined: number, action: 'offer' | 'reques
                 await network.changeMembers(network.roster.list.members.filter(m => m.deviceId !== peer));
             } else {
                 await reconcileMembers(cache.db, network, {
-                    identity, transport: trystero, network: settings(stun), signal: AbortSignal.timeout(25000), current: allow
+                    identity, transport: interrupt ? dropReceipt(cancel, 'installed') : trystero,
+                    network: settings(stun), signal: cancel.signal, current: allow
                 }, peer, action);
             }
             const { list, digest } = network.roster;
-            return { epoch: list.epoch, count: list.members.length, writes: network.generation - before, digest };
+            return { epoch: list.epoch, count: list.members.length, writes: network.generation - before,
+                generation: network.generation, digest };
         } finally { network.close(); }
-    } finally { cache.db.close(); }
+    } finally { clearTimeout(timer); cache.db.close(); }
 }
 
 export const networkAdmission = {
-    retire, reconcile, generateDiscoveryKeys, networkContact, reconcileMembers,
+    retire, reconcile, advance, generateDiscoveryKeys, networkContact, reconcileMembers,
     start, state, finish, reconnect, browserAdmissions, initialize, device,
     accept() {
         if (!approval) throw Error('Not the inviter');

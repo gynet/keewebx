@@ -19,7 +19,7 @@ export interface Invitation {
 
 const names = {
     enroll: 'enrollment', revoke: 'revocation', refresh: 'refresh', introduce: 'introduction', roster: 'roster',
-    admit: 'network admission'
+    admit: 'network admission', recovery: 'roster recovery'
 };
 
 export function pin(options: MemberLink, purpose: keyof typeof names) {

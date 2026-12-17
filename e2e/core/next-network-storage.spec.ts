@@ -185,7 +185,7 @@ test('a late session abort rolls back every roster in a batch, including the pre
                 let writes = 0;
                 return store.save(generation, state, () => {
                     // Abort in the put success callback while rollback is still possible.
-                    if (history?.length && ++writes === 2) session.abort();
+                    if (history && ++writes === 2) session.abort();
                     current();
                 }, history);
             }
@@ -207,4 +207,51 @@ test('a late session abort rolls back every roster in a batch, including the pre
     });
     expect(result).toEqual({ error: 'session canceled', original: true, unchanged: true,
         correct: true, generation: 2, previous: [2, 3] });
+});
+
+test('a canceled recovery preserves the complete prior history until a fresh attestation commits', async ({ page }) => {
+    const result = await page.evaluate(async () => {
+        const { open, signer, nonce, networkStorage, openNetwork, allow, proveNetworkMember, failure } = window.revisionTest;
+        const admin = await signer(), guest = await signer();
+        const pin = { networkId: nonce(), adminKey: admin.publicKey };
+        const issuer = await open('authority'), cache = await open();
+        try {
+            const source = await openNetwork(pin, admin, networkStorage(issuer.db, pin.networkId), allow, 'create');
+            const base = await source.changeMembers([...source.roster.list.members, await proveNetworkMember(pin, guest, 2)]);
+            const db = networkStorage(cache.db, pin.networkId);
+            let canceled = false;
+            const target = await openNetwork(pin, guest, {
+                ...db,
+                save(generation, state, guard, change) {
+                    let writes = 0;
+                    return db.save(generation, state, () => {
+                        if (change?.kind === 'recover' && ++writes === 2) canceled = true;
+                        guard();
+                    }, change);
+                }
+            }, allow, { roster: base.list, digest: base.digest });
+            await target.acceptRoster((await source.changeMembers(base.list.members)).list);
+            const share = await target.publish(nonce(), nonce());
+            await target.setRemoved(share, true);
+            for (let i = 0; i < 17; i++) await source.changeMembers(base.list.members);
+            const before = await db.read();
+            const pending = target.beginRecovery(pin.adminKey, () => {
+                if (canceled) throw Error('canceled');
+            });
+            const reply = await source.recoveryFor(guest.publicKey, pending.request, allow);
+            const error = await failure(pending.install(reply));
+            const after = await db.read();
+            const resumed = await openNetwork(pin, guest, db, allow);
+            const attempt = resumed.beginRecovery(pin.adminKey, allow);
+            await attempt.install(await source.recoveryFor(guest.publicKey, attempt.request, allow));
+            const installed = await db.read();
+            return { error, unchanged: JSON.stringify(before) === JSON.stringify(after),
+                oldLists: after?.previous?.length, recovered: resumed.roster.digest === source.roster.digest,
+                noHistory: !installed?.previous && !installed?.checkpoints,
+                removed: installed?.state.removed.length, visible: resumed.shares.length };
+        } finally { issuer.db.close(); cache.db.close(); }
+    });
+    expect(result).toEqual({
+        error: 'canceled', unchanged: true, oldLists: 1, recovered: true, noHistory: true, removed: 1, visible: 0
+    });
 });

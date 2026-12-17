@@ -236,7 +236,7 @@ test('a member missing a join can learn it from a peer and reach the newcomer wi
                     guest.evaluate(([url, id]) => window.networkAdmission.reconcile(url, id, 'request'), [url, from + 1] as const)
                 ]);
                 expect(a).toMatchObject({ digest, writes: 0 });
-                expect(b).toEqual({ ...a, writes });
+                expect(b).toMatchObject({ epoch: a.epoch, count: a.count, digest, writes });
                 await Promise.all([source.close(), guest.close()]);
             };
             await invite(1);
@@ -257,6 +257,65 @@ test('a member missing a join can learn it from a peer and reach the newcomer wi
             const b = await open(1);
             await expect(b.evaluate(url => window.networkAdmission.reconcile(url, 4, 'offer'), url))
                 .rejects.toThrow('unknown peer');
+        } finally {
+            stun?.close();
+            await Promise.all(contexts.map(context => context.close()));
+            await phone?.close();
+        }
+    });
+
+test('a long absence requires the original administrator and a lost recovery receipt needs no second write',
+    { tag: '@membership-transfer' }, async ({ browser, playwright }) => {
+        test.setTimeout(130_000);
+        const discovery = relay();
+        const phone = test.info().project.metadata.webkitReceiver ? await playwright.webkit.launch() : undefined;
+        const contexts: BrowserContext[] = [];
+        let stun: Awaited<ReturnType<typeof startLoopbackStun>> | undefined;
+        try {
+            stun = await startLoopbackStun();
+            const url = stun.url;
+            for (const engine of [browser, phone ?? browser]) {
+                const context = await engine.newContext({ serviceWorkers: 'block',
+                    ...(engine === phone ? playwright.devices['iPhone 13'] : {}) });
+                contexts.push(context);
+                await discovery.install(context);
+            }
+            const pages = await Promise.all(contexts.map(context => context.newPage()));
+            const [admin, guest] = pages;
+            await Promise.all(pages.map(load));
+            await pair(admin, guest, url);
+            await Promise.all(pages.map(async page => {
+                await page.evaluate(url => window.networkAdmission.finish(url, false), url);
+                await page.evaluate(() => window.networkAdmission.retire());
+            }));
+            await guest.close();
+            const digest = await admin.evaluate(() => window.networkAdmission.advance(9));
+            await admin.close();
+            // Every attempt starts with new pages, no test-provided contact
+            // or checkpoint and no temporary invitation on either side.
+            const attempt = async (recover: boolean, interrupt = false) => Promise.all(contexts.map(async (context, i) => {
+                const page = await context.newPage();
+                try {
+                    await load(page);
+                    return await page.evaluate(async ({ url, i, recover, interrupt }) => {
+                        const action = recover ? 'recover' : i === 0 ? 'offer' : 'request';
+                        try { return await window.networkAdmission.reconcile(url, 2 - i, action, i === 1 && interrupt); }
+                        catch (error) { return (error as Error).message; }
+                    }, { url, i, recover, interrupt });
+                } finally { await page.close(); }
+            }));
+            expect(await attempt(false)).toEqual(['network history unavailable', 'roster link closed']);
+            expect(await attempt(true, true)).toEqual(['roster recovery link closed', 'roster recovery link aborted']);
+            const same = { digest, epoch: 20, count: 2, writes: 0 };
+            expect(await attempt(false)).toEqual([{ ...same, generation: 20 }, { ...same, generation: 2 }]);
+            const next = await contexts[0].newPage();
+            await load(next);
+            const later = await next.evaluate(() => window.networkAdmission.advance(9));
+            await next.close();
+            expect(await attempt(true)).toEqual([
+                { ...same, digest: later, epoch: 38, generation: 38 },
+                { ...same, digest: later, epoch: 38, generation: 3, writes: 1 }
+            ]);
         } finally {
             stun?.close();
             await Promise.all(contexts.map(context => context.close()));

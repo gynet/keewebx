@@ -1,14 +1,10 @@
 import { check, checkDiscoveryKeys, isDigest, type DiscoveryKeys } from '@keewebx/crypto';
-import { maxRosterChanges, shareKey, type NetworkState, type SignedRoster } from '@keewebx/mesh';
+import {
+    maxRosterChanges, nextNetworkRecord, shareKey, type NetworkState, type RosterChange, type StoredNetwork
+} from '@keewebx/mesh';
 import { watchFileTransaction } from 'storage/file-records';
 import { networkKey, updateContacts, verifyContact, type AdmissionContact } from './contacts';
 import type { Operation } from '../revisions/transaction';
-
-interface StoredNetwork {
-    generation: number;
-    state: NetworkState;
-    previous?: readonly SignedRoster[];
-}
 
 export function stagedKey(networkId: string, key: string) {
     check(isDigest(networkId) && typeof key === 'string', 'invalid staged key');
@@ -95,35 +91,25 @@ export function networkStorage(db: IDBDatabase, networkId: string,
             });
         },
 
-        async save(expectedGeneration: number, state: NetworkState, guard: () => void,
-            superseded: readonly SignedRoster[] = []): Promise<boolean> {
+        async save(expectedGeneration: number, state: NetworkState, guard: () => void, change?: RosterChange) {
             check(Number.isSafeInteger(expectedGeneration) && expectedGeneration >= 0 &&
                 expectedGeneration < Number.MAX_SAFE_INTEGER, 'invalid network generation');
             guard();
-            check(Array.isArray(superseded) && superseded.length <= maxRosterChanges, 'invalid network history');
-            const updates = structuredClone(superseded);
+            const transition = structuredClone(change);
             const snapshot = structuredClone({ roster: state.roster, shares: state.shares, removed: state.removed });
             validate(snapshot);
             return transaction('readwrite', (saved, store, abort) => {
                 if ((saved?.generation ?? 0) !== expectedGeneration) return false;
-                if (saved) {
-                    const start = saved.state.roster.epoch;
-                    check(snapshot.roster.epoch === start + updates.length &&
-                        updates.every((entry, index) => entry.networkId === networkId && entry.epoch === start + index),
-                        'invalid network history');
-                } else check(!updates.length, 'unexpected network history');
-                if (!saved || updates.length) {
+                const row = nextNetworkRecord(saved, snapshot, transition);
+                if (!saved || transition) {
                     updateContacts(store, saved?.state.roster, snapshot.roster, admission?.contact);
                 }
-                const history = [...(saved?.previous ?? []), ...updates].slice(-maxRosterChanges);
                 // Only an explicit local removal discards a staged download.
                 // A stop event must never delete a local copy.
                 const previous = new Set(saved?.state.removed);
                 for (const id of snapshot.removed) {
                     if (!previous.has(id)) store.delete(stagedKey(networkId, id));
                 }
-                const row: StoredNetwork = { generation: expectedGeneration + 1, state: snapshot };
-                if (history.length) row.previous = history;
                 const write = store.put(row, key);
                 // The write has succeeded but can still be rolled back in this callback.
                 write.onsuccess = () => {

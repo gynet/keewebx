@@ -1,6 +1,7 @@
 import { check, isDigest, type Identity } from '@keewebx/crypto';
 import { admitDevice, requestAdmission, type AdmissionOffer } from './network-admission';
-import type { NetworkStore, PrivateNetwork } from './network';
+import type { PrivateNetwork } from './network';
+import type { NetworkStore } from './network-store';
 import { maxRosterBytes, type NetworkMember, type NetworkPin } from './network-roster';
 
 interface Endpoint {

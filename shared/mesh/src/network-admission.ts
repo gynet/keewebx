@@ -1,5 +1,6 @@
 import { check, encode, hash, isDigest, nonce, type Identity } from '@keewebx/crypto';
-import { openNetwork, type NetworkStore, type PrivateNetwork } from './network';
+import { openNetwork, type PrivateNetwork } from './network';
+import type { NetworkStore } from './network-store';
 import { pinNetwork, proveNetworkMember, verifyAdmissionProof, verifyRoster,
     type NetworkMember, type NetworkPin,
     type NetworkRoster, type SignedRoster } from './network-roster';
