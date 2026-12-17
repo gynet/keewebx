@@ -106,7 +106,7 @@ async function inspect(pc: RTCPeerConnection, signal: AbortSignal, turnUrl?: str
 }
 
 export function observeRoute(pc: RTCPeerConnection, signal: AbortSignal,
-    publish: (route: RtcRoute, relayAllowed: boolean) => void, blocked: (reason: 'relay' | 'unverified') => void,
+    publish: (route: RtcRoute, relayAllowed: boolean) => void, blocked: (reason: 'relay' | 'unverified' | 'interrupted') => void,
     policy: RoutePolicy) {
     let generation = 0, requested = 0, applied = 0;
     let current = unknown;
@@ -122,11 +122,22 @@ export function observeRoute(pc: RTCPeerConnection, signal: AbortSignal,
     function reject() {
         blocked(current.route === 'relay' && !policy.turnUrl ? 'relay' : 'unverified');
     }
+    // The peer and its ICE transport can report loss in either order.
+    // Handle it before a route change can abort a send as merely unverified.
+    function checkTransport() {
+        if (signal.aborted) return false;
+        const states = [pc.connectionState, pc.iceConnectionState, pc.sctp?.transport?.iceTransport?.state];
+        if (states.some(state => state === 'disconnected' || state === 'failed' || state === 'closed')) {
+            blocked('interrupted');
+            return false;
+        }
+        return true;
+    }
     async function refresh() {
-        if (signal.aborted || !policy.isCurrent()) return;
+        if (!checkTransport() || !policy.isCurrent()) return;
         const epoch = generation, id = ++requested;
         const result = await inspect(pc, signal, policy.turnUrl).catch(() => unknown);
-        if (signal.aborted || epoch !== generation || !policy.isCurrent()) return;
+        if (epoch !== generation || !checkTransport() || !policy.isCurrent()) return;
         if (id > applied) {
             applied = id;
             current = result;
@@ -150,6 +161,7 @@ export function observeRoute(pc: RTCPeerConnection, signal: AbortSignal,
         if (!signal.aborted) timer = setTimeout(() => void refresh().then(schedule), sending ? 200 : 2000);
     }
     function changed() {
+        if (!checkTransport()) return;
         generation++;
         current = unknown;
         publish(current, false);

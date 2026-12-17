@@ -152,19 +152,16 @@ export const trystero: PairTransport = {
             if (abort.signal.aborted) return;
             path = observeRoute(connection, abort.signal, diagnostics.observe, reason => {
                 diagnostics.failed(reason);
-                void close(Error(turn ? 'verified route required' : 'direct route required'), true);
+                // Trystero 0.27 ignores data-only renegotiation on an open
+                // channel. Drop the binding so bounded retries authenticate
+                // a fresh session under the current grants.
+                const error = reason === 'interrupted' ? 'ICE interrupted' :
+                    turn ? 'verified route required' : 'direct route required';
+                void close(Error(error), true);
             }, { turnUrl: turn?.url, isCurrent: configurationCurrent });
+            if (abort.signal.aborted) return;
             local = binding(connection.localDescription);
             remote = binding(connection.remoteDescription);
-            // Trystero 0.27 ignores data-only renegotiation on an open
-            // channel. Invalidate this binding and let the bounded retry
-            // path re-check vault grants and authenticate a fresh session.
-            connection.addEventListener('iceconnectionstatechange', () => {
-                if (['disconnected', 'failed'].includes(connection.iceConnectionState)) {
-                    diagnostics.failed('interrupted');
-                    void close(Error('ICE interrupted'), true);
-                }
-            }, { signal: abort.signal });
             await events.connected(local, remote);
         }));
         action.onMessage((data, { peerId, metadata }) => enqueue(async () => {

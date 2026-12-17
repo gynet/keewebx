@@ -7,6 +7,8 @@ const address = { room: nonce(), secret: nonce(), relays: ['wss://example.org'],
 const description = () => ({ sdp: 'a=fingerprint:sha-256 ' + nonce().match(/../g)!.join(':') + '\r\n' });
 
 class TestPeer extends EventTarget {
+    connectionState?: RTCPeerConnectionState;
+    iceConnectionState?: RTCIceConnectionState;
     localDescription = description();
     remoteDescription = description();
     sctp = { transport: { iceTransport: new EventTarget() } };
@@ -308,33 +310,43 @@ test('incoming payloads are checked at admission and again before delivery', asy
     } finally { await channel.close(); }
 });
 
-test('ICE changes invalidate pending samples and abort a chunked send immediately', async () => {
-    const first = await joined();
+test('ICE changes invalidate pending samples', async () => {
+    const channel = await joined();
     try {
         let finish!: (report: RTCStatsReport) => void;
         latest.connection.getStats = () => new Promise(resolve => { finish = resolve; });
-        const pending = first.send(copy, payload);
+        const pending = channel.send(copy, payload);
         latest.connection.getStats = async () => stats('relay');
         latest.ice.dispatchEvent(new Event('selectedcandidatepairchange'));
         finish(stats());
         await expect(pending).rejects.toThrow('direct route');
         expect(latest.sent).toHaveLength(0);
-    } finally { await first.close(); }
+    } finally { await channel.close(); }
+});
 
-    const second = await joined();
+test.each(['selectedcandidatepairchange', 'iceconnectionstatechange'])('%s aborts a chunked send immediately', async event => {
+    const closed = mock(() => {});
+    const channel = await joined(stats(), { closed });
     try {
-        let signal: AbortSignal | undefined;
-        latest.action.send = async (_, options) => {
-            signal = options.signal;
-            return new Promise<void>((_, reject) => signal?.addEventListener('abort', () => reject(Error('aborted'))));
+        const started = Promise.withResolvers<AbortSignal>();
+        latest.action.send = async (_, { signal }) => {
+            if (!signal) throw Error('missing cancellation signal');
+            started.resolve(signal);
+            return new Promise<void>((_, reject) => signal.addEventListener('abort', () => reject(Error('aborted'))));
         };
-        const pending = second.send(copy, payload);
-        await Bun.sleep(0);
-        expect(signal?.aborted).toBe(false);
-        latest.ice.dispatchEvent(new Event('selectedcandidatepairchange'));
-        expect(signal?.aborted).toBe(true);
+        const pending = channel.send(copy, payload);
+        const signal = await started.promise;
+        expect(signal.aborted).toBe(false);
+        const disconnected = event === 'iceconnectionstatechange';
+        if (disconnected) latest.connection.iceConnectionState = 'disconnected';
+        (disconnected ? latest.connection : latest.ice).dispatchEvent(new Event(event));
+        expect(signal.aborted).toBe(true);
         await expect(pending).rejects.toThrow('aborted');
-    } finally { await second.close(); }
+        expect(closed).toHaveBeenCalledTimes(1);
+        expect(rtcDiagnostics.snapshot()).toMatchObject({
+            route: 'idle', failure: disconnected ? 'interrupted' : 'unverified'
+        });
+    } finally { await channel.close(); }
 });
 
 test('diagnostics aggregate joined paths, scope discovery and expose only redacted fields', async () => {
@@ -438,6 +450,70 @@ test('a disconnect drops the binding exactly once and leaves recovery to a new a
     await expect(channel.send(copy, payload)).rejects.toThrow();
     expect(latest.sent).toHaveLength(0);
     await channel.close();
+});
+
+test.each(['connectionstatechange', 'statechange'])('%s alone invalidates a disconnected idle channel', async event => {
+    for (const turn of [undefined, grant()]) {
+        const closed = mock(() => {});
+        const channel = await joined(turn ? stats('relay', 'relay') : stats(), { closed }, turn);
+        try {
+            const pc = latest.connection;
+            pc.iceConnectionState = 'connected';
+            const change = (state: 'disconnected' | 'connected') => {
+                if (event === 'connectionstatechange') {
+                    pc.connectionState = state;
+                    pc.dispatchEvent(new Event(event));
+                } else {
+                    Object.assign(latest.ice, { state }).dispatchEvent(new Event(event));
+                }
+            };
+            change('disconnected');
+            expect(closed).toHaveBeenCalledTimes(1);
+            expect(pc.closed).toHaveBeenCalledTimes(1);
+            expect(rtcDiagnostics.snapshot()).toMatchObject({ route: 'idle', failure: 'interrupted' });
+            change('connected');
+            await expect(channel.send(copy, payload)).rejects.toThrow('closed');
+            expect(latest.sent).toHaveLength(0);
+            expect(closed).toHaveBeenCalledTimes(1);
+        } finally { await channel.close(); turn?.revoke(); }
+    }
+});
+
+test('a disconnect before the queued join prevents the handshake', async () => {
+    const closed = mock(() => {});
+    const connected = mock(async () => {});
+    const channel = trystero.open(address, { ...events, connected, closed });
+    try {
+        latest.join();
+        latest.connection.connectionState = 'disconnected';
+        await Promise.resolve();
+        expect(connected).not.toHaveBeenCalled();
+        expect(closed).toHaveBeenCalledTimes(1);
+        expect(rtcDiagnostics.snapshot()).toMatchObject({ route: 'idle', failure: 'interrupted' });
+    } finally { await channel.close(); }
+});
+
+test('checking can recover but polling catches a silent transport failure', async () => {
+    jest.useFakeTimers();
+    const closed = mock(() => {});
+    const channel = trystero.open(address, { ...events, closed });
+    try {
+        latest.connection.getStats = async () => stats();
+        latest.join();
+        await Promise.resolve();
+        latest.connection.iceConnectionState = 'checking';
+        latest.connection.dispatchEvent(new Event('iceconnectionstatechange'));
+        expect(rtcDiagnostics.snapshot().route).toBe('unknown');
+        latest.connection.iceConnectionState = 'completed';
+        latest.connection.dispatchEvent(new Event('iceconnectionstatechange'));
+        await channel.send(copy, payload);
+        expect(latest.sent).toHaveLength(1);
+        expect(closed).not.toHaveBeenCalled();
+        Object.assign(latest.ice, { state: 'failed' });
+        jest.advanceTimersByTime(2000);
+        expect(closed).toHaveBeenCalledTimes(1);
+        expect(rtcDiagnostics.snapshot()).toMatchObject({ route: 'idle', failure: 'interrupted' });
+    } finally { await channel.close(); jest.useRealTimers(); }
 });
 
 test('a changed channel binding cannot authorize new writes', async () => {
