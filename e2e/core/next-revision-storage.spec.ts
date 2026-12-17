@@ -188,7 +188,9 @@ test('lost, replayed and late receipts preserve pending work until a fresh commi
         const { deviceId, revisionId } = data.revision;
         await snapshots.putIfAbsent(data, allow);
         const receiver = await signer();
-        const node = revisionNode(remote, receiver, vault, (_, peer, action) => peer === deviceId && action === 'write');
+        const receiveGrant = nonce();
+        const node = revisionNode(remote, receiver, vault, (_, peer, action) =>
+            peer === deviceId && action === 'write' ? receiveGrant : undefined);
         const peer = receiver.publicKey;
         const grant = nonce();
         const sender = revisionQueue(queue, snapshots, deviceId, () => grant);
@@ -243,7 +245,7 @@ test('vault, session and author checks prevent unauthorized reads and writes', a
         const row = { vaultId: vault, revisionId: data.revision.revisionId, peer, grantId: nonce(), entryId: nonce() };
         const deny = () => { throw Error('Revoked'); };
         const locked = cache.stores(file, vault, deny);
-        const node = revisionNode(snapshots, await signer(), vault, (_, key) => key === peer);
+        const node = revisionNode(snapshots, await signer(), vault, (_, key) => key === peer ? row.grantId : undefined);
         const failures = [
             await failure(node.put(peer, nonce(), data)),
             await failure(node.put(data.revision.deviceId, nonce(), data)),

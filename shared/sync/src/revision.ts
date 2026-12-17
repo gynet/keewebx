@@ -187,18 +187,29 @@ export function expectRevisionReceipt(nodeKey: string, revision: VaultRevision) 
     };
 }
 
-export type RevisionAccess = (vaultId: string, peer: string, action: 'read' | 'write') => boolean;
+type RevisionAction = 'read' | 'write';
+
+/** Return the current grant ID or undefined for denied access. Generate a fresh
+ * nonce for every grant, including when restoring access to the same peer.
+ */
+export type RevisionAccess = (vaultId: string, peer: string, action: RevisionAction) => string | undefined;
 
 /** Supply the peer key from the authenticated session. Only direct authors may publish.
  * Revocation blocks further access without invalidating previously admitted history.
  */
-export function revisionNode(store: RevisionStore, signer: Identity, vaultId: string, allowed: RevisionAccess) {
+export function revisionNode(store: RevisionStore, signer: Identity, vaultId: string, grant: RevisionAccess) {
     check(isDigest(vaultId), 'vault id');
-    const guard = (peer: string, action: 'read' | 'write') => check(allowed(vaultId, peer, action) === true, 'access denied');
 
-    async function load(revisionId: string) {
+    function pinGrant(peer: string, action: RevisionAction) {
+        const grantId = grant(vaultId, peer, action);
+        check(isDigest(grantId), 'access denied');
+        return () => check(grant(vaultId, peer, action) === grantId, 'access denied');
+    }
+
+    async function load(revisionId: string, current: () => void) {
         check(isDigest(revisionId), 'revision id');
         const snapshot = await store.read(vaultId, revisionId);
+        current();
         check(snapshot, 'missing revision');
         const verified = await verifyRevisionSnapshot(vaultId, snapshot);
         check(verified.revision.revisionId === revisionId, 'wrong revision');
@@ -207,30 +218,31 @@ export function revisionNode(store: RevisionStore, signer: Identity, vaultId: st
 
     return {
         async put(peer: string, requestId: string, snapshot: RevisionSnapshot): Promise<RevisionReceipt> {
-            const current = () => guard(peer, 'write');
-            current();
+            const current = pinGrant(peer, 'write');
             check(isDigest(requestId), 'request id');
             const verified = await verifyRevisionSnapshot(vaultId, snapshot);
             check(verified.revision.deviceId === peer, 'revision author');
             current();
             await store.putIfAbsent(verified, current);
             current();
-            const { revision } = await load(verified.revision.revisionId);
+            const { revision } = await load(verified.revision.revisionId, current);
             current();
             const signature = await signer.sign(stored(requestId, revision));
             current();
             return { requestId, revisionId: revision.revisionId, signature };
         },
         async read(peer: string, revisionId: string) {
-            guard(peer, 'read');
-            const snapshot = await load(revisionId);
-            guard(peer, 'read');
+            const current = pinGrant(peer, 'read');
+            const snapshot = await load(revisionId, current);
+            current();
             return snapshot;
         },
         async history(peer: string) {
-            guard(peer, 'read');
-            const graph = await revisionGraph(vaultId, await store.list(vaultId));
-            guard(peer, 'read');
+            const current = pinGrant(peer, 'read');
+            const revisions = await store.list(vaultId);
+            current();
+            const graph = await revisionGraph(vaultId, revisions);
+            current();
             return graph;
         }
     };

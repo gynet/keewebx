@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { generateIdentity, hash, identity, nonce, type Identity } from '@keewebx/crypto';
 import {
     expectRevisionReceipt, revisionGraph, revisionNode, signRevision, verifyRevision,
-    type RevisionSnapshot, type RevisionStore, type VaultRevision
+    type RevisionAccess, type RevisionSnapshot, type RevisionStore, type VaultRevision
 } from '../src/revision';
 
 const vaultId = nonce();
@@ -17,7 +17,17 @@ async function snapshot(author: Identity, n: number, parents: string[] = [], tim
 // A fresh node can reopen the same storage. No graph or receipt cache survives a restart.
 async function setup() {
     const [alice, bob, storage] = await Promise.all([device(), device(), device()]);
-    const writers = new Set([alice.publicKey, bob.publicKey]);
+    const writers = new Map([[alice.publicKey, nonce()], [bob.publicKey, nonce()]]);
+    const storageRead = nonce();
+    const grant: RevisionAccess = (vault, peer, action) => {
+        if (vault !== vaultId) return undefined;
+        if (peer === storage.publicKey && action === 'read') return storageRead;
+        return writers.get(peer);
+    };
+    function regrant(peer: string) {
+        writers.delete(peer);
+        writers.set(peer, nonce());
+    }
     const records = new Map<string, RevisionSnapshot>();
     let commits = 0;
     const store: RevisionStore = {
@@ -31,9 +41,8 @@ async function setup() {
         async read(_, id) { return records.get(id); },
         async list() { return [...records.values()].map(r => r.revision); }
     };
-    const open = () => revisionNode(store, storage, vaultId, (vault, peer, action) =>
-        vault === vaultId && (writers.has(peer) || (peer === storage.publicKey && action === 'read')));
-    return { alice, bob, storage, writers, store, records, open, node: open(), commits: () => commits };
+    const open = () => revisionNode(store, storage, vaultId, grant);
+    return { alice, bob, storage, writers, grant, regrant, store, records, open, node: open(), commits: () => commits };
 }
 
 test('canonical signed metadata binds the ordered set of parents and exact ciphertext', async () => {
@@ -125,6 +134,8 @@ test('grants bind the authenticated uploader, author and vault, including after 
     await expect(node.put(key, nonce(), { ...data, revision: forged })).rejects.toThrow('signature');
     expect(commits()).toBe(0);
     await node.put(key, nonce(), data);
+    expect(await node.read(storage.publicKey, data.revision.revisionId)).toEqual(data);
+    expect((await node.history(storage.publicKey)).heads).toEqual([data.revision.revisionId]);
     writers.delete(key);
     const restarted = open();
     await expect(restarted.put(key, nonce(), data)).rejects.toThrow('access');
@@ -145,13 +156,90 @@ test('revocation during asynchronous storage blocks commit and disclosure', asyn
     };
     await expect(node.put(key, nonce(), data)).rejects.toThrow('access');
     expect(commits()).toBe(0);
-    writers.add(key);
+    writers.set(key, nonce());
     store.putIfAbsent = insert;
     await node.put(key, nonce(), data);
     const read = store.read;
     store.read = async (vault, id) => { writers.delete(key); return read(vault, id); };
     await expect(node.read(key, data.revision.revisionId)).rejects.toThrow('access');
 });
+
+test('a missing or malformed grant denies every operation before storage access', async () => {
+    const { alice, storage } = await setup();
+    const key = alice.publicKey;
+    const data = await snapshot(alice, 1);
+    const unexpected = async (): Promise<never> => { throw Error('unexpected storage access'); };
+    const store = { putIfAbsent: unexpected, read: unexpected, list: unexpected };
+    for (const invalid of [undefined, '', 'a'.repeat(63), 'A'.repeat(64), 'g'.repeat(64), 'a'.repeat(65)]) {
+        const node = revisionNode(store, storage, vaultId, () => invalid);
+        await expect(node.put(key, nonce(), data)).rejects.toThrow('access denied');
+        await expect(node.read(key, data.revision.revisionId)).rejects.toThrow('access denied');
+        await expect(node.history(key)).rejects.toThrow('access denied');
+    }
+});
+
+test('a new grant cannot resume an upload during verification or disclose a pending read or history', async () => {
+    const { alice, node, regrant, commits } = await setup();
+    const key = alice.publicKey;
+    const data = await snapshot(alice, 1);
+    const id = data.revision.revisionId;
+    const upload = node.put(key, nonce(), data);
+    regrant(key);
+    await expect(upload).rejects.toThrow('access denied');
+    expect(commits()).toBe(0);
+
+    await node.put(key, nonce(), data);
+    const pending = Promise.allSettled([node.read(key, id), node.history(key)]);
+    // Let both in-memory reads resolve and start asynchronous signature checks.
+    await Promise.resolve();
+    regrant(key);
+    for (const result of await pending) {
+        expect(result).toEqual({ status: 'rejected', reason: Error('access denied') });
+    }
+    expect(await node.read(key, id)).toEqual(data);
+    expect((await node.history(key)).heads).toEqual([id]);
+});
+
+const receiptStages = ['commit', 'readback', 'signing'] as const;
+for (const [index, stage] of receiptStages.entries()) {
+    test(`regrant during ${stage} preserves the committed revision but withholds the old receipt`, async () => {
+        const { alice, storage, store, node, grant, regrant, commits } = await setup();
+        const key = alice.publicKey;
+        const data = await snapshot(alice, 1);
+        const attempt = () => expectRevisionReceipt(storage.publicKey, data.revision);
+        const reached: string[] = [];
+        function complete(step: typeof receiptStages[number]) {
+            reached.push(step);
+            if (stage === step) regrant(key);
+        }
+        const receiver = revisionNode({
+            ...store,
+            async putIfAbsent(value, guard) {
+                await store.putIfAbsent(value, guard);
+                complete('commit');
+            },
+            async read(vault, id) {
+                const saved = await store.read(vault, id);
+                complete('readback');
+                return saved;
+            }
+        }, {
+            publicKey: storage.publicKey,
+            async sign(message) {
+                const signature = await storage.sign(message);
+                complete('signing');
+                return signature;
+            }
+        }, vaultId, grant);
+
+        await expect(receiver.put(key, attempt().requestId, data)).rejects.toThrow('access denied');
+        expect(reached).toEqual(receiptStages.slice(0, index + 1));
+        expect(commits()).toBe(1);
+        const retry = attempt();
+        expect(await retry.accept(await node.put(key, retry.requestId, data))).toBe(true);
+        expect(commits()).toBe(1);
+    });
+}
 
 test('copies isolate queued uploads and retrieved snapshots from caller mutations', async () => {
     const { alice, node } = await setup();

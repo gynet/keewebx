@@ -63,9 +63,14 @@ test('a node issues a verifiable receipt only for persisted bytes, recoverable a
     const { author, snapshot, vault, id } = await fixture();
     const signer = await device();
     const store = open();
-    const node = revisionNode(store, signer, vault, (_, peer) => peer === author.publicKey);
+    const writeGrant = nonce();
+    const node = revisionNode(store, signer, vault, (target, peer, action) =>
+        target === vault && peer === author.publicKey && action === 'write' ? writeGrant : undefined);
     const request = expectRevisionReceipt(signer.publicKey, snapshot.revision);
     expect(await request.accept(await node.put(author.publicKey, request.requestId, snapshot))).toBe(true);
+    // The receiver verifies persisted bytes under the write grant without granting read access.
+    await expect(node.read(author.publicKey, id)).rejects.toThrow('access denied');
+    await expect(node.history(author.publicKey)).rejects.toThrow('access denied');
     store.close();
     await fails('closed', () => store.read(vault, id));
     const reopened = open();
@@ -78,6 +83,27 @@ test('a node issues a verifiable receipt only for persisted bytes, recoverable a
     expect(await reopened.list(vault)).toEqual([snapshot.revision]);
     expect(await reopened.list(nonce())).toEqual([]);
     expect(await checkStore(directory)).toEqual({ revisions: 1, bytes: snapshot.bytes.byteLength });
+});
+
+test('a replacement grant cannot commit an earlier upload in the SQLite transaction', async () => {
+    const { author, snapshot, vault, id } = await fixture();
+    const signer = await device();
+    const store = open();
+    const observer = open();
+    let writeGrant = nonce();
+    const node = revisionNode({
+        ...store,
+        putIfAbsent(value, guard) {
+            return store.putIfAbsent(value, () => {
+                writeGrant = nonce();
+                guard();
+            });
+        }
+    }, signer, vault, (target, peer, action) =>
+        target === vault && peer === author.publicKey && action === 'write' ? writeGrant : undefined);
+    await fails('access-denied', () => node.put(author.publicKey, nonce(), snapshot));
+    expect(await observer.read(vault, id)).toBeUndefined();
+    expect(await observer.list(vault)).toEqual([]);
 });
 
 test('concurrent handles preserve the first signature, deduplicate retries and keep both forks', async () => {

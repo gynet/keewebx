@@ -56,6 +56,7 @@ async function setup() {
 
     let commits = 0;
     const received = new Map<string, RevisionSnapshot>();
+    const receiveGrant = nonce();
     const node = revisionNode({
         async putIfAbsent(snapshot, guard) {
             const id = snapshot.revision.revisionId;
@@ -67,7 +68,7 @@ async function setup() {
         },
         async read(_, id) { return received.get(id); },
         async list() { return [...received.values()].map(item => item.revision); }
-    }, remote, vaultId, (_, sender) => sender === author.publicKey);
+    }, remote, vaultId, (_, sender) => sender === author.publicKey ? receiveGrant : undefined);
     const session: RevisionUpload = {
         peer,
         async put(request, snapshot, guard) {
