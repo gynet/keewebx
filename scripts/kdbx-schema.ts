@@ -14,8 +14,7 @@ export function prepareSchema(dir: string): string {
         localPath: process.env.KDBX_XML_SCHEMA,
         cachePath: process.env.KDBX_XML_SCHEMA_CACHE,
         download: () => execFileSync('curl', [
-            '-fsSL', '--proto', '=https', '--retry', '2', '--max-time', '25',
-            '--header', 'Accept: application/xml, text/xml', url
+            '-fsSL', '--proto', '=https', '--retry', '2', '--max-time', '25', url
         ])
     });
     // Older libxml2 rejects the Unicode escape in TColor. Spell the same '#' literally.
