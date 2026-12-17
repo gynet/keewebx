@@ -3,6 +3,7 @@ import { test, expect, type BrowserContext, type Page, type WebSocketRoute } fro
 import * as kdbx from '../../core/db/lib';
 import { argon2 } from '../../core/db/test/test-support/argon2';
 import { activateVaultUtility } from './vault-utilities';
+import { startLoopbackTurn, requireTurn, expectTurn } from './loopback-turn';
 import { startLoopbackStun } from './loopback-stun';
 import { mockLinkPicker } from './local-file-picker';
 
@@ -168,6 +169,12 @@ test('TURN needs explicit consent, forgets drafts and returns to direct only on 
         const url = 'turns:127.0.0.1:443?transport=tcp';
         const credential = Buffer.from(Array.from({ length: 20 }, (_, i) => i)).toString('base64');
         await expect(direct).toBeChecked();
+        // Applying a TURN grant must never use an old discovery service while
+        // the user is editing its replacement.
+        await p.locator('.device-sync textarea').first().fill('wss://relay.example.test/next');
+        await expect(mode).toHaveCount(0);
+        await button(p, 'Save connection settings').click();
+        await expect(direct).toBeChecked();
         for (const kind of ['self-hosted', 'third-party']) {
             const expiry = await p.evaluate(() => Math.floor(Date.now() / 1000) + 120);
             const username = expiry + ':turn-fixture';
@@ -314,6 +321,51 @@ test('a lost offer recovers with bundled ICE on the same invitation and still re
     } finally { await Promise.all(contexts.map(context => context.close())); }
 });
 
+test('a new import cannot reveal or remove devices paired with a locked profile', async ({ browser, baseURL }) => {
+    test.setTimeout(90000);
+    const server = relay();
+    const contexts = await Promise.all([0, 1].map(() => browser.newContext({ baseURL, serviceWorkers: 'block' })));
+    try {
+        const [a, b] = await Promise.all(contexts.map(async (context, i) => {
+            await server.install(context);
+            const page = await context.newPage();
+            await page.goto('/next.html');
+            if (!i) await open(page, await vault('Original'));
+            await configure(page, i ? 'Laptop' : 'Private phone', !!i);
+            return page;
+        }));
+        await pair(a, b);
+        const name = a.locator('.device-sync__peer').getByText('Private phone', { exact: true });
+        await expect(name).toBeVisible();
+        await button(a, 'Back to vault').click();
+        await activateVaultUtility(a, 'Lock');
+        await open(a, await vault('Unrelated'));
+        const expectHidden = async () => {
+            await settings(a);
+            await expect(a.getByText('Unlock a vault to share it or manage previously paired devices.')).toBeVisible();
+            await expect(button(a, 'Pair a device')).toBeVisible();
+            await expect(button(a, 'Remove device')).toHaveCount(0);
+            await expect(a.getByText('Private phone', { exact: true })).toHaveCount(0);
+        };
+        await expectHidden();
+        await a.reload();
+        const unlock = async (vaultName: string) => {
+            await a.locator('[data-vault="' + vaultName + '"]').click();
+            await a.locator('#password').fill(password);
+            await a.locator('#unlock').click();
+            await expect(row(a, vaultName + ' Maps')).toBeVisible();
+        };
+        await unlock('Unrelated');
+        await expectHidden();
+        await button(a, 'Back to vault').click();
+        await activateVaultUtility(a, 'Lock');
+        await unlock('Original');
+        await settings(a);
+        await expect(name).toBeVisible();
+        await expect(button(a, 'Remove device')).toBeVisible();
+    } finally { await Promise.all(contexts.map(context => context.close())); }
+});
+
 test('one pairing, explicit vault consent, interruption, conflict review and locking', async ({ browser, baseURL }) => {
     test.setTimeout(120000);
     const [personal, work] = await Promise.all([vault('Personal'), vault('Work')]);
@@ -326,8 +378,9 @@ test('one pairing, explicit vault consent, interruption, conflict review and loc
                 const counts: number[] = [];
                 Object.assign(window, { syncIceCounts: counts });
                 window.RTCPeerConnection = new Proxy(window.RTCPeerConnection, {
-                    construct(target, args) {
-                        const connection = new target(...args);
+                    construct(target, args, newTarget) {
+                        // Instrument the real constructor without dropping the room’s ICE safeguards.
+                        const connection = Reflect.construct(target, args, newTarget);
                         counts.push(connection.getConfiguration().iceServers?.length ?? 0);
                         return connection;
                     }
@@ -589,13 +642,16 @@ test('P2P and a linked file are exclusive per vault without losing the pairing',
     } finally { await Promise.all(contexts.map(context => context.close())); }
 });
 
-async function shareWithEmptyDevice(contexts: BrowserContext[], server: ReturnType<typeof relay>, stun = '') {
+async function shareWithEmptyDevice(contexts: BrowserContext[], server: ReturnType<typeof relay>,
+    stun = '', turn?: Awaited<ReturnType<typeof startLoopbackTurn>>) {
     const [a, b] = await Promise.all(contexts.map(async (context, i) => {
         await server.install(context);
+        if (turn) await requireTurn(context);
         const p = await context.newPage();
         await p.goto('/next.html');
         if (!i) await open(p, await vault('Travel'));
         await configure(p, i ? 'Laptop' : 'Phone', !!i, stun);
+        await turn?.enable(p);
         return p;
     }));
     await b.emulateMedia({ colorScheme: 'dark' });
@@ -644,15 +700,18 @@ test('first sync includes owner changes made while the shared copy waits for unl
     const server = relay();
     const phone = test.info().project.metadata.webkitReceiver ? await playwright.webkit.launch() : undefined;
     const contexts: BrowserContext[] = [];
+    const transport = test.info().project.metadata.turnTransport;
+    let turn: Awaited<ReturnType<typeof startLoopbackTurn>> | undefined;
     let stun: Awaited<ReturnType<typeof startLoopbackStun>> | undefined;
     try {
+        if (transport) turn = await startLoopbackTurn(transport);
         if (phone) stun = await startLoopbackStun();
         contexts.push(await browser.newContext({ baseURL, serviceWorkers: 'block' }));
         contexts.push(await (phone ?? browser).newContext({
             ...(phone ? playwright.devices['iPhone 13'] : {}),
             baseURL, serviceWorkers: 'block'
         }));
-        const { a, b, openShared, confirmed } = await shareWithEmptyDevice(contexts, server, stun?.url);
+        const { a, b, openShared, confirmed } = await shareWithEmptyDevice(contexts, server, stun?.url, turn);
         await openShared.click();
         await expect(b.locator('#password')).toBeVisible();
         // The recipient has the encrypted copy but has not opened it yet.
@@ -666,12 +725,26 @@ test('first sync includes owner changes made while the shared copy waits for unl
         await expect(row(a, 'Phone maps')).toBeVisible({ timeout: 30000 });
         await expect(row(a, 'Laptop tickets')).toBeVisible();
         await confirmed();
+        if (turn) {
+            await Promise.all([a, b].map(expectTurn));
+            await contexts[1].setOffline(true);
+            await expect(b.locator('.vault-p2p summary')).toHaveText('P2P · Waiting for device');
+            await edit(a, 'Laptop tickets', 'Weekend tickets');
+            await expect(row(b, 'Laptop tickets')).toBeVisible();
+            await contexts[1].setOffline(false);
+            await expect(row(b, 'Weekend tickets')).toBeVisible({ timeout: 30000 });
+            await confirmed();
+            await Promise.all([a, b].map(expectTurn));
+        }
         await button(b, 'Browse vault').click();
         await expect(b.locator('.vault-p2p summary')).toBeVisible();
     } finally {
         stun?.close();
-        await Promise.all(contexts.map(context => context.close()));
-        await phone?.close();
+        try {
+            await Promise.all(contexts.map(context => context.close()));
+        } finally {
+            await Promise.all([phone?.close(), turn?.close()]);
+        }
     }
 });
 

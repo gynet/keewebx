@@ -114,6 +114,37 @@ jobs:
         working-directory: extensions/connect/client
         run: bunx tsc --noEmit
 
+  e2e-device-sync-turn:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@v2.2.0
+      - run: bun install --frozen-lockfile
+      - run: bun run build
+        env:
+          KEEWEBX_NEW_EXTENSION: '1'
+      - run: bunx playwright install chromium firefox --with-deps
+      - name: Extract coturn without installing a system service
+        run: |
+          packages="$RUNNER_TEMP/turn-packages"
+          mkdir -p "$packages/partial"
+          sudo apt-get update
+          sudo apt-get -o Dir::Cache::archives="$packages" install -y --download-only --no-install-recommends coturn
+          for package in "$packages"/*.deb; do
+            dpkg-deb -x "$package" "$RUNNER_TEMP/coturn"
+          done
+      - name: Require a selected relay before and after reconnect
+        run: |
+          export PATH="$RUNNER_TEMP/coturn/usr/bin:$PATH"
+          export LD_LIBRARY_PATH="$RUNNER_TEMP/coturn/usr/lib/$(dpkg-architecture -qDEB_HOST_MULTIARCH)"
+          bunx playwright test -c e2e/sync-turn.playwright.config.ts
+
   e2e-theme-directory:
     runs-on: ubuntu-24.04
     timeout-minutes: 15

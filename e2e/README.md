@@ -10,6 +10,23 @@ bunx playwright test --ui # Interactive UI mode
 bunx playwright test --list  # List all discovered tests
 ```
 
+## Device Sync over TURN
+
+With `turnserver` from coturn on your PATH and Playwright's Chromium and Firefox
+installed, run the following from the repository root.
+
+```bash
+KEEWEBX_NEW_EXTENSION=1 bun run build
+bunx playwright test -c e2e/sync-turn.playwright.config.ts
+```
+
+Each test starts a temporary loopback-only coturn instance and issues separate
+short-lived credentials for two browser profiles. Discovery is simulated. WebRTC
+is restricted to relay candidates. The tests check the selected ICE pair, edit a
+synthetic KDBX on each side, take one profile offline, then verify that the next
+change arrives and both profiles confirm the same version. Run the four UDP and
+TCP cases serially. No external TURN account is needed.
+
 ## Structure
 
 ```
