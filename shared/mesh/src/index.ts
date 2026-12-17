@@ -32,3 +32,4 @@ export class Permissions {
 export * from './membership';
 export * from './enrollment';
 export * from './enrollment-exchange';
+export * from './revocation';

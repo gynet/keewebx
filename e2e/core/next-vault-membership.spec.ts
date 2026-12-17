@@ -3,6 +3,67 @@ import { loadStorage } from './revision-fixture';
 
 test.beforeEach(async ({ page }) => loadStorage(page));
 
+test('offline removals persist, survive retries and cannot undo a subsequent explicit grant', async ({ page }) => {
+    const result = await page.evaluate(async () => {
+        const { open, vault, file, signer, vaultMembership, browserMembership, allow, failure } = window.revisionTest;
+        const cache = await open();
+        await cache.save();
+        await cache.save('replica');
+        const me = await signer(), member = await signer();
+        const owner = me.publicKey, peer = member.publicKey;
+        const issuer = vaultMembership(vault, owner, null);
+        const local = browserMembership(cache.db, file, vault, owner, allow);
+        const replica = browserMembership(cache.db, 'replica', vault, owner, allow);
+        const grant = { ...await issuer.prove(member), capabilities: ['storage-only'] as const };
+        const initial = await issuer.issue(me, [grant]);
+        const first = await local.commit(null, initial.list);
+        const join = replica.join(peer);
+        await join.accept(await local.approve(me, peer, join.request, first));
+        const late = replica.join(peer);
+        const delayed = await local.approve(me, peer, late.request, first);
+        const removed = await local.revoke(me, peer, first);
+        const notice = (await local.revocations.pending(peer))!;
+        const stale = replica.policy(first.digest);
+        const denied = await failure(replica.revocations.apply(owner, notice));
+        await stale.current();
+        await replica.revocations.apply(peer, notice);
+        const oldTab = await failure(stale.current());
+        const rollback = await failure(late.accept(delayed));
+        const genesis = await failure(replica.commit(null, initial.list));
+        const saveAgain = await replica.revocations.apply(peer, notice);
+        const fresh = vaultMembership(vault, owner, removed);
+        const reissued = await fresh.issue(me, [grant]);
+        const next = await local.commit(removed, reissued.list);
+        const alreadyCanceled = !await local.revocations.pending(peer);
+        const again = replica.join(peer);
+        await again.accept(await local.approve(me, peer, again.request, next));
+        const tooLate = await failure(replica.revocations.apply(peer, notice));
+        const recovered = (await replica.load())?.checkpoint.epoch;
+        await local.revoke(me, peer, next);
+        const oldAck = await local.revocations.acknowledge(notice);
+        const newest = await local.revocations.pending(peer);
+        // A device may completely miss an intervening short-lived grant.
+        // Its local record must still advance and reject the older notice.
+        await replica.revocations.apply(peer, newest!);
+        const active = (await local.load())!.checkpoint;
+        const temporary = await vaultMembership(vault, owner, active).issue(me, [grant]);
+        const transient = await local.commit(active, temporary.list);
+        await local.revoke(me, peer, transient);
+        const last = (await local.revocations.pending(peer))!;
+        const advanced = await replica.revocations.apply(peer, last);
+        const obsolete = await failure(replica.revocations.apply(peer, newest!));
+        return {
+            denied, oldTab, rollback, genesis, retry: saveAgain.epoch, alreadyCanceled, tooLate,
+            recovered, oldAck, pending: newest?.epoch, advanced: advanced.epoch, obsolete
+        };
+    });
+    expect(result).toEqual({
+        denied: 'revocation target', oldTab: 'stale membership', rollback: 'membership revoked',
+        genesis: 'membership revoked', retry: 2, alreadyCanceled: true, tooLate: 'stale revocation',
+        recovered: 3, oldAck: false, pending: 4, advanced: 6, obsolete: 'stale revocation'
+    });
+});
+
 test('a repeated enrollment cannot acknowledge a corrupt list under an intact checkpoint', async ({ page }) => {
     const result = await page.evaluate(async () => {
         const { open, vault, file, signer, vaultMembership, browserMembership, allow, failure, fileRecords } =
@@ -241,19 +302,24 @@ test('a failed rotation rolls back both the checkpoint and the destination queue
             }
             return request;
         };
-        let aborted: string;
+        let aborted: string, noticeAborted: string;
         try {
             aborted = await failure(registry.commit(checkpoint, removed.list));
+            noticeAborted = await failure(registry.revoke(me, node.publicKey, checkpoint));
         } finally {
             IDBObjectStore.prototype.put = put;
         }
         const unchanged = (await registry.load())?.checkpoint.digest === checkpoint.digest;
         const stillSelected = (await registry.selected(owner, node.publicKey))?.grantId === row.grantId;
         const pending = await queue.has(row);
+        const orphaned = !!await registry.revocations.pending(node.publicKey);
         await registry.commit(checkpoint, removed.list);
-        return { aborted, unchanged, stillSelected, pending, after: await queue.has(row) };
+        return { aborted, noticeAborted, unchanged, stillSelected, pending, orphaned, after: await queue.has(row) };
     });
-    expect(result).toEqual({ aborted: 'AbortError', unchanged: true, stillSelected: true, pending: true, after: false });
+    expect(result).toEqual({
+        aborted: 'AbortError', noticeAborted: 'AbortError', unchanged: true, stillSelected: true,
+        pending: true, orphaned: false, after: false
+    });
 });
 
 test('five identities keep separate roles for two local copies, even with identical file contents', async ({ page }) => {

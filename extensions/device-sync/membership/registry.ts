@@ -1,9 +1,9 @@
 import { check, isDigest, nonce, type Identity } from '@keewebx/crypto';
 import {
-    approveEnrollment, beginEnrollment, vaultMembership,
+    approveEnrollment, beginEnrollment, removeMember, vaultMembership, type Revocation,
     type Enrollment, type MembershipAction, type MembershipCheckpoint, type SignedMembership, type VerifiedMembership
 } from '@keewebx/mesh';
-import { fileRecords } from 'storage/file-records';
+import { revocationRecords, revocationStore } from './revocations';
 import { clearUploads, vaultStateKey, type StorageGrant } from '../records';
 import { fileTransaction, type Guard, type Operation } from '../revisions/transaction';
 import type { VaultState } from '../store';
@@ -49,7 +49,8 @@ function rotate(store: IDBObjectStore, fileId: string, state: VaultState, previo
  */
 export function browserMembership(db: IDBDatabase, fileId: string, vaultId: string, ownerKey: string, current: Guard) {
     // One local file cannot be silently rebound to a different network.
-    const headKey = fileRecords(fileId, 'membership').key('head');
+    const records = revocationRecords(fileId);
+    const headKey = records.head;
     const stateKey = vaultStateKey(fileId);
     let active: string | undefined;
     function observe(verified: VerifiedMembership): VerifiedMembership {
@@ -83,14 +84,37 @@ export function browserMembership(db: IDBDatabase, fileId: string, vaultId: stri
         return observe(signed);
     }
 
-    async function save(previous: MembershipCheckpoint | null, verified: VerifiedMembership) {
+    const revocations = revocationStore(db, fileId, vaultId, ownerKey, current, load, () => { active = undefined; });
+
+    async function save(previous: MembershipCheckpoint | null, verified: VerifiedMembership,
+        change?: { removed: Revocation } | { joining: string }) {
         const { checkpoint, list } = verified;
         const committed = await fileTransaction<MembershipCheckpoint>(db, fileId, 'readwrite', current, ({ store, read, finish }) => {
+            const withdrawn = store.get(records.withdrawn);
             read<Head | undefined>(store.get(headKey), saved => {
-                if (saved && same(saved.checkpoint, checkpoint)) return finish(checkpoint);
+                const blocked: Revocation | undefined = withdrawn.result;
+                if (blocked) {
+                    check(!saved && change && 'joining' in change && blocked.deviceId === change.joining &&
+                        blocked.ownerKey === ownerKey && blocked.vaultId === vaultId &&
+                        checkpoint.epoch > blocked.epoch, 'membership revoked');
+                    store.delete(records.withdrawn);
+                }
+                if (saved && same(saved.checkpoint, checkpoint)) {
+                    // An equal list does not prove this particular removal
+                    // was queued. Only the winning transaction may report it.
+                    check(!change || !('removed' in change), 'stale membership');
+                    return finish(checkpoint);
+                }
                 check(previous ? saved && same(previous, saved.checkpoint) : saved === undefined, 'stale membership');
                 read<VaultState | undefined>(store.get(stateKey), state => {
                     if (state) rotate(store, fileId, state, previous, verified);
+                    if (change && 'removed' in change) {
+                        store.put(change.removed, records.pending(change.removed.deviceId));
+                    }
+                    const known = new Set(saved?.list.members.map(member => member.deviceId));
+                    for (const member of list.members) {
+                        if (!known.has(member.deviceId)) store.delete(records.pending(member.deviceId));
+                    }
                     store.put({ checkpoint, list }, headKey);
                     finish(checkpoint);
                 });
@@ -109,13 +133,21 @@ export function browserMembership(db: IDBDatabase, fileId: string, vaultId: stri
         return save(previous, verified);
     }
 
+    async function revoke(owner: Identity, peer: string, expected: MembershipCheckpoint) {
+        const pinned = Object.freeze({ ...expected });
+        const membership = await load();
+        check(membership && same(pinned, membership.checkpoint), 'stale membership');
+        const { next, notice } = await removeMember(owner, membership, peer);
+        return save(pinned, next, { removed: notice });
+    }
+
     function join(localKey: string) {
         const challenge = beginEnrollment(vaultId, ownerKey, localKey, current);
         return {
             request: challenge.request,
             async accept(reply: Enrollment) {
                 const verified = await challenge.accept(reply);
-                const committed = await save(null, verified);
+                const committed = await save(null, verified, { joining: localKey });
                 // A retry can find the same checkpoint already on disk. Verify
                 // the signed list too before acknowledging durable membership.
                 const stored = await load();
@@ -171,7 +203,7 @@ export function browserMembership(db: IDBDatabase, fileId: string, vaultId: stri
     }
 
     return {
-        load, commit, join, approve,
+        load, commit, join, approve, revoke, revocations,
         // Recheck the persisted digest before discovery and after signing a
         // response. A paused tab may have missed a newer membership list.
         policy(digest: string) {
