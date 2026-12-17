@@ -1,4 +1,4 @@
-import { discardLegacyVisibility, revokeUploads, vaultStateKey, type StorageGrant } from './records';
+import { deviceKey, discardLegacyVisibility, revokeUploads, vaultStateKey, type StorageGrant } from './records';
 import { conflictCopies } from './revisions/conflict-copies';
 import { Storage } from 'storage';
 import { check, generateIdentity, identity, Identity, isDigest, nonce, hash, encode } from '@keewebx/crypto';
@@ -78,7 +78,7 @@ async function transaction<T>(key: IDBValidKey, update?: (value: T, store: IDBOb
 let activeIdentity: Promise<Identity> | undefined;
 export function deviceIdentity() {
     if (!activeIdentity) activeIdentity = (async () => {
-        const key = ['device-sync-key'];
+        const key = deviceKey();
         if (!await transaction<CryptoKeyPair>(key)) {
             const keys = await generateIdentity();
             await transaction<CryptoKeyPair>(key, (existing, store) => { if (!existing) store.add(keys, key); });

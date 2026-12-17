@@ -1,0 +1,62 @@
+import { check, encode, hash, isDigest } from '@keewebx/crypto';
+import {
+    admissionCommitment, checkAdmission, offerAdmission, openNetwork, receiveAdmission,
+    type NetworkPin
+} from '@keewebx/mesh';
+import { checkInvitationExpiry, route, runExchange } from '@keewebx/p2p';
+import { pin, type MemberLink } from '../membership/link';
+import { browserAdmissions } from './pending';
+import { networkStorage } from './storage';
+
+/** Retry the original approval, never a new admission based on a stored pair.
+ * No local file, vault session or shared catalog is required on either side.
+ */
+export async function finishAdmission(db: IDBDatabase, options: Omit<MemberLink, 'peer'>, id: string) {
+    const lease = await browserAdmissions(db, options.identity.publicKey, options.current).approved(id);
+    const { pending } = lease;
+    const link = pin({ ...options, peer: pending.peer }, 'admit');
+    const { identity, peer, signal, transport, name } = link;
+    const { commitment, role, expiry } = pending;
+    const offer = pending.offer && Object.freeze({ ...pending.offer });
+    check(pending.kind === 'network-admission/1' && pending.local === identity.publicKey &&
+        (role === 'member' || role === 'storage-only') && isDigest(commitment) && Number.isSafeInteger(expiry),
+        'invalid pending admission');
+    const current = () => {
+        link.check();
+        checkInvitationExpiry(expiry);
+    };
+    current();
+    if (offer) {
+        check(offer.role === role && offer.adminKey === identity.publicKey &&
+            await admissionCommitment(offer) === commitment, 'admission issuer');
+    }
+    const [owner, recipient] = offer ? [identity.publicKey, peer] : [peer, identity.publicKey];
+    const scope = await hash(encode('kwx/network-join/1', commitment, role, expiry, owner, recipient).buffer);
+    const secret = await hash(encode('admission-room', scope, link.secret).buffer);
+    const room = await route(secret, link.network, 'admit');
+    const contact = {
+        adminKey: owner, recipient, secret: await hash(encode('kwx/admission-contact/1', scope, link.secret).buffer)
+    };
+    const storage = (id: string) => networkStorage(db, id, { ...lease, contact });
+    const admin = offer && await openNetwork(offer, identity, storage(offer.networkId), current);
+    let joined: NetworkPin | undefined;
+    const beforeDispatch = async () => {
+        current();
+        if (admin && offer) await checkAdmission(admin, offer, peer);
+        else await lease.active();
+        current();
+    };
+    try {
+        await runExchange({ name, identity, peer, room, scope, signal, transport, check: current, beforeDispatch }, endpoint => {
+            if (offer && admin) return offerAdmission(endpoint, admin, offer, peer);
+            return receiveAdmission(endpoint, identity, peer, role, commitment, pin => {
+                joined = pin;
+                return storage(pin.networkId);
+            });
+        });
+        await beforeDispatch();
+        if (offer) return { networkId: offer.networkId, adminKey: offer.adminKey };
+        check(joined, 'missing admission');
+        return joined;
+    } finally { admin?.close(); }
+}

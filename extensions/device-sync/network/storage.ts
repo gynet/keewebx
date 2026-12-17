@@ -1,6 +1,7 @@
 import { check, isDigest } from '@keewebx/crypto';
 import { maxRosterChanges, shareKey, type NetworkState, type SignedRoster } from '@keewebx/mesh';
 import { watchFileTransaction } from 'storage/file-records';
+import { networkKey, updateContacts, verifyContact, type AdmissionContact } from './contacts';
 import type { Operation } from '../revisions/transaction';
 
 interface StoredNetwork {
@@ -9,21 +10,20 @@ interface StoredNetwork {
     previous?: readonly SignedRoster[];
 }
 
-const namespace = 'device-sync-network';
-
 export function stagedKey(networkId: string, key: string) {
     check(isDigest(networkId) && typeof key === 'string', 'invalid staged key');
     const [originalOwner, shareId] = key.split('/', 2);
     check(shareKey({ originalOwner, shareId }) === key, 'invalid staged key');
-    return [namespace, networkId, 'initial', key];
+    return [...networkKey(networkId), 'initial', key];
 }
 
 /** The registry verifies signatures. This generation protects local edits,
  * including catalog changes that leave the roster epoch unchanged. */
-export function networkStorage(db: IDBDatabase, networkId: string) {
+export function networkStorage(db: IDBDatabase, networkId: string,
+    admission?: { readonly anchor: string[]; verify(value: unknown): void; readonly contact?: AdmissionContact }) {
     check(isDigest(networkId), 'network id');
     // Outside both the file cleanup range and the legacy pairing cursor.
-    const key = [namespace, networkId];
+    const key = networkKey(networkId);
 
     function validate(state: NetworkState) {
         check(state?.roster?.networkId === networkId && Array.isArray(state.shares) &&
@@ -51,6 +51,14 @@ export function networkStorage(db: IDBDatabase, networkId: string) {
             const store = tx.objectStore('files');
             let result: T;
             const abort = watchFileTransaction(tx, () => resolve(result), reject);
+            // When enrolling, check the pairing receipt in the same transaction
+            // as the roster. A cancellation in another tab must win if it committed first.
+            if (admission) {
+                const receipt = store.get(admission.anchor);
+                receipt.onsuccess = () => {
+                    try { admission.verify(receipt.result); } catch (error) { abort(error); }
+                };
+            }
             // A stored undefined is corruption, not an absent record.
             const request = store.openCursor(key);
             request.onsuccess = () => {
@@ -64,7 +72,10 @@ export function networkStorage(db: IDBDatabase, networkId: string) {
 
     return {
         anchor: () => [...key],
-        read: () => transaction('readonly', saved => saved),
+        read: () => transaction('readonly', (saved, store, abort) => {
+            if (saved && admission?.contact) verifyContact(store, saved.state.roster, admission.contact, abort);
+            return saved;
+        }),
 
         // Use the snapshot's transaction so another tab cannot rotate the grant
         // between this check and the read or write it protects.
@@ -93,6 +104,9 @@ export function networkStorage(db: IDBDatabase, networkId: string) {
                         updates.every((entry, index) => entry.networkId === networkId && entry.epoch === start + index),
                         'invalid network history');
                 } else check(!updates.length, 'unexpected network history');
+                if (!saved || updates.length) {
+                    updateContacts(store, saved?.state.roster, snapshot.roster, admission?.contact);
+                }
                 const history = [...(saved?.previous ?? []), ...updates].slice(-maxRosterChanges);
                 // Only an explicit local removal discards a staged download.
                 // A stop event must never delete a local copy.

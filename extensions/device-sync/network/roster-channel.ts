@@ -1,10 +1,10 @@
 import { check, encode, hash, isDigest } from '@keewebx/crypto';
-import { maxRosterChanges, type PrivateNetwork, type RosterUpdate } from '@keewebx/mesh';
+import { maxRosterBytes, maxRosterChanges, type PrivateNetwork, type RosterUpdate } from '@keewebx/mesh';
 import { route, runExchange } from '@keewebx/p2p';
 import { pin, type MemberLink } from '../membership/link';
 
 // Even a full 64-member list with all proofs fits in 24 KiB.
-const maxPayload = maxRosterChanges * 24 * 1024;
+const maxPayload = maxRosterChanges * maxRosterBytes;
 
 function checkpoint(fields: string[]) {
     const [, version, digest] = fields;

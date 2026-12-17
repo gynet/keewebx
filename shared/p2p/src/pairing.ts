@@ -19,7 +19,7 @@ const directMs = 25000;
 const bundledMs = 45000;
 export type PairFailure = 'relay' | 'peer' | 'timeout' | 'expired' | 'handshake' | 'interrupted';
 
-function checkExpiry(expiry: number) {
+export function checkInvitationExpiry(expiry: number) {
     const remaining = expiry - Date.now();
     check(remaining > 0 && remaining <= invitationLifetimeMs, 'expired');
 }
@@ -37,12 +37,12 @@ export function parseInvitation(text: string) {
     const [version, expiry, secret, issuer] = parsed;
     check(version === 'kwx2' && isDigest(secret) && isDigest(issuer), 'invitation');
     check(Number.isSafeInteger(expiry), 'invitation');
-    checkExpiry(expiry);
+    checkInvitationExpiry(expiry);
     return { version, expiry, secret, issuer };
 }
 
 type Purpose = 'pair' | 'pair-retry' | 'sync' | 'catalog' | 'notice' | 'revision' | 'enroll' | 'revoke' |
-    'refresh' | 'introduce' | 'presence' | 'roster';
+    'refresh' | 'introduce' | 'presence' | 'roster' | 'admit';
 
 export async function route(secret: string, network: Network, purpose: Purpose) {
     check(isDigest(secret), 'secret');
@@ -60,25 +60,27 @@ export async function route(secret: string, network: Network, purpose: Purpose) 
     return { ...config, room, secret: password };
 }
 
+export interface PairEvents {
+    invite(text: string): void;
+    current(): boolean;
+    compare(code: string): void;
+    /** Persist the local pairing. The peer may still fail to save or acknowledge it. */
+    paired(pair: Pair): Promise<void>;
+    /** Called only after local persistence and a verified receipt from the peer. */
+    complete(): void;
+    negotiating?(): void;
+    retrying?(): void;
+    failed(reason?: PairFailure): void;
+}
+
 export async function pair(transport: PairTransport, me: Identity, scope: string, network: Network,
-    invitation: string | undefined, events: {
-        invite(text: string): void;
-        current(): boolean;
-        compare(code: string): void;
-        /** Persist the local pairing. The peer may still fail to save or acknowledge it. */
-        paired(pair: Pair): Promise<void>;
-        /** Called only after local persistence and a verified receipt from the peer. */
-        complete(): void;
-        negotiating?(): void;
-        retrying?(): void;
-        failed(reason?: PairFailure): void;
-    }) {
+    invitation: string | undefined, events: PairEvents) {
     const issuing = invitation === undefined;
     const text = invitation ?? await newInvitation(me);
     const { version, expiry, secret, issuer } = parseInvitation(text);
     function current() {
         check(events.current(), 'expired');
-        checkExpiry(expiry);
+        checkInvitationExpiry(expiry);
     }
     current();
     // Use a separate room so an unanswered offer cannot swallow the new negotiation.

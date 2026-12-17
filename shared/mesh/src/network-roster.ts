@@ -1,6 +1,9 @@
 import { check, hash, isDigest, verify, type Identity } from '@keewebx/crypto';
 import { fields, items, maxMembers, validEpoch, validKey, validSignature } from './validation';
 
+// Includes all 64 member proofs and maximum-length epoch numbers.
+export const maxRosterBytes = 24 * 1024;
+
 export interface NetworkPin {
     readonly networkId: string;
     readonly adminKey: string;
@@ -87,8 +90,12 @@ function checkContinuity(list: Omit<SignedRoster, 'signature'>, previous: Networ
     }
 }
 
+export function verifyAdmissionProof(pin: NetworkPin, member: NetworkMember) {
+    return verify(member.deviceId, admission(pin, member), member.proof);
+}
+
 function verifyAdmissions(list: Omit<SignedRoster, 'signature'>) {
-    return Promise.all(list.members.map(m => verify(m.deviceId, admission(list, m), m.proof)));
+    return Promise.all(list.members.map(member => verifyAdmissionProof(list, member)));
 }
 
 async function verified(list: SignedRoster, message: Uint8Array<ArrayBuffer>): Promise<NetworkRoster> {

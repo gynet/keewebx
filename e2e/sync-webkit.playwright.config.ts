@@ -6,7 +6,7 @@ export default defineConfig({
     ...core,
     projects: [{
         name: 'firefox-to-mobile-webkit',
-        testMatch: ['**/next-device-sync.spec.ts', '**/next-revision-transfer.spec.ts'],
+        testMatch: ['**/next-device-sync.spec.ts', '**/next-revision-transfer.spec.ts', '**/next-network-admission.spec.ts'],
         grep: /@first-sync|@membership-transfer/,
         metadata: { webkitReceiver: true },
         use: {

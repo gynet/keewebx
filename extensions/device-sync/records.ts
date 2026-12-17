@@ -1,6 +1,7 @@
 import { fileRecords } from 'storage/file-records';
 import type { VaultState } from './store';
 
+export const deviceKey = () => ['device-sync-key'];
 export const vaultStateKey = (fileId: string) => ['device-sync', fileId];
 
 // Legacy discovery lists convey no right to read or sync a copy.

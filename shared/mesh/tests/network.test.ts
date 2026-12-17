@@ -1,24 +1,8 @@
 import { expect, test } from 'bun:test';
-import { generateIdentity, identity, nonce, type Identity } from '@keewebx/crypto';
+import { nonce, type Identity } from '@keewebx/crypto';
 import { maxRosterChanges, openNetwork, proveNetworkMember, type NetworkRoster, type NetworkStore, type ShareEvent } from '../src';
 import { issueRoster } from '../src/network-roster';
-
-const signer = async () => identity(await generateIdentity());
-const allow = () => {};
-function memory() {
-    let saved: Awaited<ReturnType<NetworkStore['read']>>;
-    const store: NetworkStore = {
-        async read() { return structuredClone(saved); },
-        async save(generation, state, guard, superseded = []) {
-            guard();
-            if ((saved?.generation ?? 0) !== generation) return false;
-            const previous = [...(saved?.previous ?? []), ...superseded].slice(-maxRosterChanges);
-            saved = structuredClone({ generation: generation + 1, state, previous });
-            return true;
-        }
-    };
-    return store;
-}
+import { allow, memory, signer } from './network-fixture';
 
 async function group() {
     const [a, b, c, d, storage] = await Promise.all(Array.from({ length: 5 }, signer));

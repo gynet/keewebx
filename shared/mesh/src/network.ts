@@ -160,11 +160,17 @@ export async function openNetwork(input: NetworkPin, local: Identity, store: Net
             admitted();
             return catalog.events.filter((event): event is SharedVault => event.kind === 'shared' && catalog.visible(event));
         },
-        async changeMembers(members: readonly NetworkMember[]) {
+        async checkRoster(digest: string) {
+            admitted();
+            check(roster.digest === digest, 'network changed');
+            await persisted(generation);
+        },
+        async changeMembers(members: readonly NetworkMember[], session?: () => void) {
+            session?.();
             admitted();
             const before = generation;
             const next = await issueRoster(pin, local, roster, members);
-            await applyRoster(before, next);
+            await applyRoster(before, next, [roster.list], session);
             return next;
         },
         /** Relaying a signed update requires no signing authority. Gaps fail closed. */

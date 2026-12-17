@@ -1,4 +1,5 @@
 import { generateIdentity, identity, nonce } from '@keewebx/crypto';
+import { deviceKey } from '../records';
 import { vaultMembership } from '@keewebx/mesh';
 import { deliverRemoval, receiveRemoval } from '../membership/removal-channel';
 import { inviteMember, joinVault, offerRefresh, receiveRefresh } from '../membership/channel';
@@ -13,7 +14,7 @@ import { browserRevisionPublisher, receiveBrowserRevisions } from '../revisions/
 import { revisionTest } from './revision-storage-fixture';
 
 const { file, vault: vaultId, open, signRevision, allow } = revisionTest;
-const testKey = 'synthetic-key';
+const testKey = deviceKey();
 
 async function initialize({ empty = false } = {}) {
     const cache = await open();

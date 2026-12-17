@@ -11,7 +11,7 @@ export const loadStorage = revisionFixture('storage');
 
 // Exercise the adapters without adding a test hook to the app.
 // Each context owns its synthetic origin, including IndexedDB.
-export function revisionFixture(name: 'storage' | 'transfer') {
+export function revisionFixture(name: 'storage' | 'transfer' | 'admission') {
     const origin = 'http://127.0.0.1';
     let bundle: string;
     return async (page: Page) => {
