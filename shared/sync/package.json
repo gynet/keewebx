@@ -10,6 +10,7 @@
     "./exchange": "./src/exchange.ts",
     "./replication": "./src/replication.ts",
     "./revision": "./src/revision.ts",
+    "./revision-fetch": "./src/revision-fetch.ts",
     "./revision-transfer": "./src/revision-transfer.ts",
     "./revision-publisher": "./src/revision-publisher.ts",
     "./revision-queue": "./src/revision-queue.ts"

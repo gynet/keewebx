@@ -19,9 +19,10 @@ export interface Operation<T> {
     finish(value: T): void;
 }
 
+// Anchor writes to the existing primary file or network record.
 // Keep the transaction alive through IndexedDB requests only. Await crypto
 // outside the transaction to avoid an early auto-commit between requests.
-export function fileTransaction<T>(db: IDBDatabase, fileId: string, mode: 'readonly' | 'readwrite',
+export function fileTransaction<T>(db: IDBDatabase, anchor: string | string[], mode: 'readonly' | 'readwrite',
     current: Guard, work: (operation: Operation<T>) => void): Promise<T> {
     return new Promise((resolve, reject) => {
         current();
@@ -55,14 +56,14 @@ export function fileTransaction<T>(db: IDBDatabase, fileId: string, mode: 'reado
                 return;
             }
             // Queue a final lease check behind the writes, before commit.
-            read(store.getKey(fileId), key => {
-                check(key === fileId, 'file no longer stored');
+            read(store.getKey(anchor), key => {
+                check(key !== undefined && indexedDB.cmp(key, anchor) === 0, 'file no longer stored');
                 finished = true;
             });
         }
         // A removal committed before us must never recreate orphaned history.
-        read(store.getKey(fileId), key => {
-            check(key === fileId, 'file no longer stored');
+        read(store.getKey(anchor), key => {
+            check(key !== undefined && indexedDB.cmp(key, anchor) === 0, 'file no longer stored');
             work({ store, read, finish });
         });
     });

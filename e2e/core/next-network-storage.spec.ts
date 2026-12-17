@@ -1,0 +1,168 @@
+import { expect, test } from '@playwright/test';
+import type { NetworkState } from '../../shared/mesh/src';
+import { loadStorage } from './revision-fixture';
+
+test.beforeEach(async ({ page }) => loadStorage(page));
+
+// The storage adapter treats signatures as opaque. The admission test below
+// creates a real signed roster and catalog through the network API.
+const state: NetworkState = {
+    roster: {
+        networkId: 'a'.repeat(64), adminKey: '04' + 'b'.repeat(128), version: 1, epoch: 1,
+        previousDigest: null, members: [], signature: 'c'.repeat(128)
+    },
+    shares: [], removed: []
+};
+
+test('one writer per network generation without an open or saved vault', async ({ page }) => {
+    const result = await page.evaluate(async state => {
+        const { open, networkStorage, allow, nonce } = window.revisionTest;
+        const a = await open(), b = await open();
+        const id = state.roster.networkId;
+        const left = networkStorage(a.db, id), right = networkStorage(b.db, id);
+        const empty = await left.read();
+        const first = await Promise.all([left.save(0, state, allow), right.save(0, state, allow)]);
+        const before = await right.read();
+        const second = await Promise.all([left.save(1, state, allow), right.save(1, state, allow)]);
+        const stale = await right.save(0, state, allow);
+        a.db.close();
+        b.db.close();
+        const cache = await open();
+        const after = await networkStorage(cache.db, id).read();
+        const unrelated = await networkStorage(cache.db, nonce()).read();
+        return { empty, first, before, second, stale, after, unrelated, keys: await cache.keys() };
+    }, state);
+    expect(result.empty).toBeUndefined();
+    expect(result.unrelated).toBeUndefined();
+    expect(result.first.sort()).toEqual([false, true]);
+    expect(result.before).toEqual({ generation: 1, state });
+    expect(result.second.sort()).toEqual([false, true]);
+    expect(result.stale).toBe(false);
+    expect(result.after).toEqual({ generation: 2, state });
+    expect(result.keys).toEqual([['device-sync-network', state.roster.networkId]]);
+});
+
+test('detached network writes roll back on a late guard failure and survive file cleanup', async ({ page }) => {
+    const result = await page.evaluate(async state => {
+        const { open, networkStorage, allow, failure, vaultStateKey } = window.revisionTest;
+        const cache = await open();
+        const id = state.roster.networkId, storage = networkStorage(cache.db, id);
+        await cache.save(id);
+        await cache.edit(store => store.put({ peers: [] }, vaultStateKey(id)));
+        const input = { ...state, removed: new Array<string>(), label: 'must not persist' };
+        const pending = storage.save(0, input, allow);
+        input.removed.push('changed');
+        await pending;
+        let checks = 0;
+        const error = await failure(storage.save(1, state, () => {
+            if (++checks === 2) throw Error('locked');
+        }));
+        const peers = await cache.values(IDBKeyRange.only(vaultStateKey(id)));
+        await cache.remove(id);
+        return { error, peers, saved: await storage.read(), keys: await cache.keys() };
+    }, state);
+    expect(result).toEqual({
+        error: 'locked', peers: [{ peers: [] }], saved: { generation: 1, state },
+        keys: [['device-sync-network', state.roster.networkId]]
+    });
+});
+
+test('invalid generations and foreign or corrupt rows never become a fresh network', async ({ page }) => {
+    const result = await page.evaluate(async state => {
+        const { open, networkStorage, allow, failure, nonce } = window.revisionTest;
+        const cache = await open();
+        const id = state.roster.networkId, storage = networkStorage(cache.db, id);
+        const key = ['device-sync-network', id];
+        const foreign = { ...state, roster: { ...state.roster, networkId: nonce() } };
+        const wrong = await failure(storage.save(0, foreign, allow));
+        const bad = [];
+        for (const generation of [-1, 1.5, Number.MAX_SAFE_INTEGER]) {
+            bad.push(await failure(storage.save(generation, state, allow)));
+        }
+        const invalid = [];
+        for (const row of [undefined, { generation: 0, state }, { generation: 1, state: foreign }]) {
+            await cache.edit(store => store.put(row, key));
+            invalid.push(await failure(storage.read()), await failure(storage.save(0, state, allow)));
+        }
+        return { wrong, bad, invalid, foreign, rows: await cache.values(IDBKeyRange.only(key)) };
+    }, state);
+    expect(result.wrong).toBe('invalid network state');
+    expect(result.bad).toEqual(Array(3).fill('invalid network generation'));
+    expect(result.invalid).toEqual([...Array(4).fill('invalid network generation'), ...Array(2).fill('invalid network state')]);
+    expect(result.rows).toEqual([{ generation: 1, state: result.foreign }]);
+});
+
+test('a local removal and staged deletion commit together, only once and within the same network', async ({ page }) => {
+    const result = await page.evaluate(async () => {
+        const { networkGroup, networkStorage, nonce, allow, failure } = window.revisionTest;
+        const { network, cache, publish, admin, replica, sources, digest } = await networkGroup();
+        const { share } = await publish(Uint8Array.of(1, 2).buffer);
+        const id = share.originalOwner + '/' + share.shareId;
+        const key = ['device-sync-network', share.networkId, 'initial', id];
+        const other = ['device-sync-network', nonce(), 'initial', id];
+        await cache.edit(store => {
+            store.put('staged', key);
+            store.put('unrelated', other);
+        });
+        const storage = networkStorage(cache.db, share.networkId);
+        const saved = await storage.read();
+        if (!saved) throw Error('missing network');
+        const next = { ...saved.state, removed: [id] };
+        const invalid = await failure(storage.save(saved.generation, { ...next, removed: [id + '/extra'] }, allow));
+        const stale = await storage.save(saved.generation - 1, next, allow);
+        let checks = 0;
+        const error = await failure(storage.save(saved.generation, next, () => {
+            if (++checks === 2) throw Error('locked');
+        }));
+        const read = () => cache.values(IDBKeyRange.only(key));
+        const rolledBack = await read();
+        await network.setRemoved(share, true);
+        const removed = await read();
+        await cache.edit(store => store.put('new copy', key));
+        const repeated = await storage.save(network.generation, next, allow);
+        const retained = await read();
+        const reopened = await replica();
+        await reopened.network.receive(sources[0], digest, await admin.stop(share));
+        return {
+            invalid, stale, error, rolledBack, removed, repeated, retained,
+            afterStop: await read(), other: await cache.values(IDBKeyRange.only(other))
+        };
+    });
+    expect(result).toEqual({
+        invalid: 'invalid local removal', stale: false, error: 'locked', rolledBack: ['staged'], removed: [],
+        repeated: true, retained: ['new copy'], afterStop: ['new copy'], other: ['unrelated']
+    });
+});
+
+test('same-transaction admission rejects missing and stale catalog grants, even at the same roster epoch', async ({ page }) => {
+    const result = await page.evaluate(async () => {
+        const { open, file, fileTransaction, openNetwork, networkStorage, browserSnapshots,
+            signer, snapshot, allow, nonce, vault, failure } = window.revisionTest;
+        const a = await open(), b = await open();
+        await a.save();
+        const admin = await signer();
+        const pin = { networkId: nonce(), adminKey: admin.publicKey };
+        const storage = networkStorage(a.db, pin.networkId);
+        const snapshots = (generation: number) =>
+            browserSnapshots(a.db, file, vault, allow, storage.admit.bind(storage, generation));
+        const missing = await failure(snapshots(0).list(vault));
+        const network = await openNetwork(pin, admin, networkStorage(b.db, pin.networkId), allow, 'create');
+        const data = await snapshot();
+        const share = await network.publish(vault, data.revision.revisionId);
+        const stale = snapshots(network.generation);
+        const before = network.generation;
+        await network.stop(share);
+        const denied = await failure(stale.putIfAbsent(data, allow));
+        const blocked = await failure(stale.list(vault));
+        const rollback = await failure(fileTransaction(a.db, file, 'readwrite', allow, operation => {
+            operation.store.put('uncommitted', file);
+            storage.admit(before, operation, () => operation.finish(true));
+        }));
+        const [original] = await a.values(IDBKeyRange.only(file));
+        const rows = await snapshots(network.generation).list(vault);
+        return { missing, denied, blocked, rollback, original: original instanceof ArrayBuffer, count: rows.length,
+            epoch: network.roster.list.epoch };
+    });
+    const stale = 'stale network generation';
+    expect(result).toEqual({ missing: stale, denied: stale, blocked: stale, rollback: stale, original: true, count: 0, epoch: 1 });
+});

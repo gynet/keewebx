@@ -1,5 +1,8 @@
+import { networkStorage } from '../network/storage';
+import { fileTransaction } from '../revisions/transaction';
+import { networkReplicas } from '../network/replicas';
 import { generateIdentity, hash, identity, nonce } from '@keewebx/crypto';
-import { approveEnrollment, vaultMembership } from '@keewebx/mesh';
+import { approveEnrollment, openNetwork, proveNetworkMember, vaultMembership } from '@keewebx/mesh';
 import { browserIntroductions } from '../membership/introductions';
 import { browserMembership } from '../membership/registry';
 import { revisionGraph, revisionNode, signRevision } from '@keewebx/sync/revision';
@@ -34,9 +37,9 @@ function request<T>(req: IDBRequest<T>) {
     });
 }
 
-async function open() {
+async function open(cacheName = 'revision-tests') {
     const cache = new IoBrowserCache({
-        cacheName: 'revision-tests', logger: new Logger('test', undefined, Logger.Level.Off)
+        cacheName, logger: new Logger('test', undefined, Logger.Level.Off)
     });
     await complete(done => cache.initDb(done));
     const db = cache.db;
@@ -82,8 +85,35 @@ async function failure(operation: Promise<unknown>) {
     throw Error('Expected the operation to fail');
 }
 
+// Independent browser stores. Only the device identities and the enrolled
+// roster are provisioned here. Tests provide the remote snapshot responses.
+async function networkGroup() {
+    const [owner, local, first, second, third] = await Promise.all(Array.from({ length: 5 }, signer));
+    const pin = { networkId: nonce(), adminKey: owner.publicKey };
+    const adminDb = await open('network-admin');
+    const admin = await openNetwork(pin, owner, networkStorage(adminDb.db, pin.networkId), allow, 'create');
+    const proofs = await Promise.all([local, first, second, third].map(peer => proveNetworkMember(pin, peer, 2)));
+    const { list: roster, digest } = await admin.changeMembers([...admin.roster.list.members, ...proofs]);
+    async function replica(join = false) {
+        const cache = await open('network-receiver');
+        const store = networkStorage(cache.db, pin.networkId);
+        const network = await openNetwork(pin, local, store, allow, join ? { roster, digest } : undefined);
+        return { cache, network };
+    }
+    const { cache, network } = await replica(true);
+    const sources = [first.publicKey, second.publicKey, third.publicKey];
+    async function publish(bytes: ArrayBuffer) {
+        const revision = await signRevision(owner, { vaultId: nonce(), parents: [], timestamp: 1 }, bytes);
+        const share = await admin.publish(revision.vaultId, revision.revisionId);
+        await network.receive(sources[0], digest, share);
+        return { revision, share };
+    }
+    return { network, cache, admin, replica, digest, sources, publish };
+}
+
 export const revisionTest = {
     open, snapshot, signer, file, vault, allow, failure, nonce, hash, fileRecords, revokeUploads, vaultStateKey,
+    networkStorage, fileTransaction, networkReplicas, openNetwork, proveNetworkMember, networkGroup,
     revisionGraph, revisionNode, revisionQueue, signRevision, vaultMembership, approveEnrollment, browserMembership, browserIntroductions, browserSnapshots
 };
 

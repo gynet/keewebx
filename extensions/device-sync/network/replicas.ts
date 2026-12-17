@@ -1,0 +1,100 @@
+import { check } from '@keewebx/crypto';
+import { shareKey, type PrivateNetwork, type ShareKey, type SharedVault } from '@keewebx/mesh';
+import { verifyRevisionSnapshot, type RevisionSnapshot, type RevisionStore, type VaultRevision } from '@keewebx/sync/revision';
+import { revisionFetcher } from '@keewebx/sync/revision-fetch';
+import { fileTransaction, type Guard, type Operation } from '../revisions/transaction';
+import { networkStorage, stagedKey } from './storage';
+
+type Lease = ReturnType<PrivateNetwork['transfer']>;
+
+// Only the owner's signed starting point is eligible here. Later commits need
+// separate author and ancestry admission before they can enter the revision DAG.
+function initial(share: SharedVault, revision: VaultRevision) {
+    check(revision.vaultId === share.vaultId && revision.revisionId === share.initialRevisionId &&
+        revision.deviceId === share.originalOwner && revision.parents.length === 0, 'wrong initial revision');
+}
+
+/** A recipient may have no local files. Keep the encrypted starting point
+ * outside the file list until the user opens it with their own credentials. */
+function staging(db: IDBDatabase, network: PrivateNetwork, lease: Lease) {
+    const { share, guard } = lease;
+    const { networkId, vaultId, initialRevisionId } = share;
+    const control = networkStorage(db, networkId);
+    const key = stagedKey(networkId, shareKey(share));
+
+    function transaction<T>(mode: 'readonly' | 'readwrite', current: Guard, work: (op: Operation<T>) => void) {
+        return fileTransaction<T>(db, control.anchor(), mode, current,
+            op => control.admit(network.generation, op, () => work(op)));
+    }
+
+    async function read(id: string, revisionId: string) {
+        check(id === vaultId && revisionId === initialRevisionId, 'wrong initial revision');
+        const entry = await transaction<RevisionSnapshot | undefined>('readonly', guard, ({ store, read, finish }) =>
+            read(store.get(key), finish));
+        if (entry === undefined) return;
+        const verified = await verifyRevisionSnapshot(vaultId, entry);
+        initial(share, verified.revision);
+        guard();
+        return verified;
+    }
+
+    return {
+        read,
+        async putIfAbsent(input, authorized) {
+            const current = () => { guard(); authorized(); };
+            current();
+            const snapshot = await verifyRevisionSnapshot(vaultId, input);
+            initial(share, snapshot.revision);
+            await transaction<void>('readwrite', current, ({ store, read, finish }) =>
+                read(store.getKey(key), existing => {
+                    if (existing === undefined) store.add(snapshot, key);
+                    finish();
+                }));
+        },
+        async list(id) {
+            const stored = await read(id, initialRevisionId);
+            return stored ? [stored.revision] : [];
+        }
+    } satisfies RevisionStore;
+}
+
+type Request = (peer: string, share: SharedVault, rosterDigest: string,
+    signal: AbortSignal) => Promise<RevisionSnapshot | undefined>;
+
+/** One pool per network. The transport supplies authenticated endpoint keys
+ * and must recheck the roster digest when resolving a connection. */
+export function networkReplicas(db: IDBDatabase, network: PrivateNetwork, request: Request) {
+    const active = new Map<string, ReturnType<typeof create>>();
+
+    function create(lease: Lease) {
+        const { share, signal, guard, grantId, digest } = lease;
+        const store = staging(db, network, lease);
+        const fetcher = revisionFetcher({
+            vaultId: share.vaultId, signal, store,
+            grant() { guard(); return grantId; },
+            fetch(peer, revisionId) {
+                lease.peer(peer, digest);
+                check(revisionId === share.initialRevisionId, 'wrong initial revision');
+                return request(peer, share, digest, signal);
+            }
+        });
+        signal.addEventListener('abort', () => active.delete(shareKey(share)), { once: true });
+        return {
+            announce(peer: string, peerDigest: string, revision: VaultRevision) {
+                lease.peer(peer, peerDigest);
+                initial(share, revision);
+                return fetcher.announce(revision, peer);
+            },
+            read() { return store.read(share.vaultId, share.initialRevisionId); }
+        };
+    }
+
+    return (key: ShareKey) => {
+        const id = shareKey(key);
+        const existing = active.get(id);
+        if (existing) return existing;
+        const replica = create(network.transfer(key));
+        active.set(id, replica);
+        return replica;
+    };
+}
