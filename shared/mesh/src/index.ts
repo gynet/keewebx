@@ -28,3 +28,5 @@ export class Permissions {
         this.grants.clear();
     }
 }
+
+export * from './membership';
