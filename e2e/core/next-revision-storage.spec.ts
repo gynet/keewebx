@@ -1,0 +1,433 @@
+import { expect, test as base, type Page } from '@playwright/test';
+import { execFileSync } from 'node:child_process';
+import { resolve } from 'node:path';
+import type { revisionTest } from '../../extensions/device-sync/tests/revision-storage-fixture';
+
+declare global {
+    interface Window { revisionTest: typeof revisionTest }
+}
+
+// Exercise the storage adapters without adding a test hook to the app.
+// Each browser context owns its entire synthetic origin, including IndexedDB.
+const origin = 'http://127.0.0.1';
+let bundle: string;
+const test = base.extend({
+    page: async ({ page }, use) => {
+        await loadFixture(page);
+        await use(page);
+    }
+});
+
+test.beforeAll(() => {
+    bundle = execFileSync('bun', ['build', 'extensions/device-sync/tests/revision-storage-fixture.ts',
+        '--target=browser', '--format=iife'], { cwd: resolve(__dirname, '../..'), encoding: 'utf8' });
+});
+
+async function loadFixture(page: Page) {
+    await page.route(origin + '/**', route => {
+        if (route.request().url() === origin + '/fixture.js') {
+            return route.fulfill({ contentType: 'application/javascript', body: bundle });
+        }
+        return route.fulfill({ contentType: 'text/html', body: '<script src="/fixture.js"></script>' });
+    });
+    await page.goto(origin);
+}
+
+test('browser restart preserves the exact signed bytes and only the five queue IDs', async ({ playwright, browserName }, info) => {
+    const profile = info.outputPath('revision-profile');
+    async function run<T>(work: (page: Page) => Promise<T>) {
+        const context = await playwright[browserName].launchPersistentContext(profile, {
+            ...info.project.use.launchOptions, headless: true
+        });
+        try {
+            const page = await context.newPage();
+            await loadFixture(page);
+            return await work(page);
+        } finally {
+            await context.close();
+        }
+    }
+    const expected = await run(page => page.evaluate(async () => {
+        const { open, snapshot, signer, nonce, vault, allow } = window.revisionTest;
+        const cache = await open();
+        await cache.save();
+        const { snapshots, queue } = cache.stores();
+        const { revision, bytes } = await snapshot(new Uint8Array([0, 128, 255, 0, 42]).buffer);
+        const writing = snapshots.putIfAbsent({ revision, bytes }, allow);
+        new Uint8Array(bytes).fill(1);
+        await writing;
+        const entry = { vaultId: vault, peer: (await signer()).publicKey, revisionId: revision.revisionId,
+            grantId: nonce(), entryId: nonce() };
+        const input = { ...entry, extra: 'must not persist' };
+        const inserting = queue.insert(input, allow);
+        input.grantId = nonce();
+        if (!await inserting) throw Error('New entry was not inserted');
+        cache.db.close();
+        return { revision, entry };
+    }));
+    const actual = await run(page => page.evaluate(async entry => {
+        const { open, file, fileRecords, vault } = window.revisionTest;
+        const cache = await open();
+        const { snapshots, queue } = cache.stores();
+        const first = await snapshots.read(vault, entry.revisionId);
+        if (!first) throw Error('Missing persisted snapshot');
+        new Uint8Array(first.bytes).fill(2);
+        const second = await snapshots.read(vault, entry.revisionId);
+        if (!second) throw Error('Missing snapshot after read');
+        return {
+            revision: second.revision, bytes: [...new Uint8Array(second.bytes)],
+            pending: await queue.list(vault, entry.peer), present: await queue.has(entry),
+            stored: await cache.values(fileRecords(file, 'revisions', vault).range('queue'))
+        };
+    }, expected.entry));
+    expect(actual).toStrictEqual({
+        revision: expected.revision, bytes: [0, 128, 255, 0, 42],
+        pending: [expected.entry], present: true, stored: [expected.entry]
+    });
+});
+
+test('two connections retain concurrent heads and deduplicate only identical ciphertext', async ({ page }) => {
+    const result = await page.evaluate(async () => {
+        const { open, snapshot, vault, file, fileRecords, allow, revisionGraph } = window.revisionTest;
+        const a = await open(), b = await open();
+        await a.save();
+        const left = a.stores().snapshots, right = b.stores().snapshots;
+        const parent = await snapshot();
+        const parentId = parent.revision.revisionId;
+        const child = await snapshot(parent.bytes.slice(0), [parentId]);
+        const fork = await snapshot(undefined, [parentId]);
+        const heads = [child.revision.revisionId, fork.revision.revisionId].sort();
+        await Promise.all([left.putIfAbsent(child, allow), right.putIfAbsent(child, allow), right.putIfAbsent(fork, allow)]);
+        const before = await revisionGraph(vault, await left.list(vault));
+        await right.putIfAbsent(parent, allow);
+        const after = await revisionGraph(vault, await left.list(vault));
+        const records = fileRecords(file, 'revisions', vault);
+        return {
+            parentId, heads, missing: before.missing, pending: before.pending, initial: before.heads,
+            restored: after.heads, remaining: after.pending, relation: after.compare(heads[0], heads[1]),
+            count: after.revisions.length, payloads: (await a.keys(records.range('payload'))).length
+        };
+    });
+    expect(result.missing).toEqual([result.parentId]);
+    expect(result.pending).toEqual(result.heads);
+    expect(result.initial).toEqual([]);
+    expect(result.restored).toEqual(result.heads);
+    expect(result.remaining).toEqual([]);
+    expect(result.relation).toBe('fork');
+    expect(result.count).toBe(3);
+    expect(result.payloads).toBe(2);
+});
+
+test('only one insertion wins and stale grants or attempts cannot remove the winner', async ({ page }) => {
+    const result = await page.evaluate(async () => {
+        const { open, signer, nonce, vault, allow } = window.revisionTest;
+        const a = await open(), b = await open();
+        await a.save();
+        const left = a.stores().queue, right = b.stores().queue;
+        const peer = (await signer()).publicKey;
+        const entry = { vaultId: vault, peer, revisionId: nonce(), grantId: nonce(), entryId: nonce() };
+        const other = { ...entry, entryId: nonce() };
+        const won = await Promise.all([left.insert(entry, allow), right.insert(other, allow)]);
+        const winner = won[0] ? entry : other;
+        const stale = [won[0] ? other : entry, { ...winner, grantId: nonce() }];
+        const mistakes = [];
+        for (const row of stale) mistakes.push(await right.has(row), await right.remove(row, allow));
+        const rows = await left.list(vault, peer);
+        const removed = await Promise.all([left.remove(winner, allow), right.remove(winner, allow)]);
+        return { won, winner, mistakes, rows, removed, remaining: await right.list(vault, peer) };
+    });
+    expect(result.won.sort()).toEqual([false, true]);
+    expect(result.mistakes).toEqual([false, false, false, false]);
+    expect(result.rows).toEqual([result.winner]);
+    expect(result.removed.sort()).toEqual([false, true]);
+    expect(result.remaining).toEqual([]);
+});
+
+test('queue visibility and cancellation are scoped to the vault and peer', async ({ page }) => {
+    const result = await page.evaluate(async () => {
+        const { open, signer, nonce, vault, file, allow, failure } = window.revisionTest;
+        const cache = await open();
+        await cache.save();
+        const { queue } = cache.stores();
+        const otherVault = nonce();
+        const otherQueue = cache.stores(file, otherVault).queue;
+        const first = { vaultId: vault, peer: (await signer()).publicKey, revisionId: nonce(),
+            entryId: nonce(), grantId: nonce() };
+        const second = { ...first, peer: (await signer()).publicKey };
+        const third = { ...first, vaultId: otherVault };
+        const inserted = await Promise.all([
+            queue.insert(first, allow), queue.insert(second, allow), otherQueue.insert(third, allow)
+        ]);
+        const refused = await failure(queue.remove(first, () => { throw Error('Grant expired'); }));
+        const pending = await queue.list(vault, first.peer);
+        const removed = await queue.remove(first, allow);
+        return {
+            first, second, third, inserted, refused, pending, removed,
+            after: await queue.list(vault, first.peer), neighbor: await queue.list(vault, second.peer),
+            other: await otherQueue.list(otherVault, third.peer)
+        };
+    });
+    expect(result.inserted).toEqual([true, true, true]);
+    expect(result.refused).toBe('Grant expired');
+    expect(result.pending).toEqual([result.first]);
+    expect(result.removed).toBe(true);
+    expect(result.after).toEqual([]);
+    expect(result.neighbor).toEqual([result.second]);
+    expect(result.other).toEqual([result.third]);
+});
+
+test('lost, replayed and late receipts preserve pending work until a fresh commit is confirmed', async ({ page }) => {
+    const result = await page.evaluate(async () => {
+        const { open, snapshot, signer, nonce, vault, allow, revisionNode, revisionQueue, failure } = window.revisionTest;
+        const cache = await open(), tab = await open();
+        await cache.save();
+        await cache.save('receiver');
+        const { snapshots, queue } = cache.stores();
+        const remote = cache.stores('receiver').snapshots;
+        const data = await snapshot();
+        const { deviceId, revisionId } = data.revision;
+        await snapshots.putIfAbsent(data, allow);
+        const receiver = await signer();
+        const node = revisionNode(remote, receiver, vault, (_, peer, action) => peer === deviceId && action === 'write');
+        const peer = receiver.publicKey;
+        const grant = nonce();
+        const sender = revisionQueue(queue, snapshots, deviceId, () => grant);
+        const target = { vaultId: vault, peer, revisionId };
+        const first = await sender.enqueue(target);
+        if (!first) throw Error('Initial enqueue failed');
+        const receipts: Awaited<ReturnType<typeof node.put>>[] = [];
+        const lost = await failure(sender.retry(first, { peer, async put(id, value, guard) {
+            guard();
+            receipts.push(await node.put(deviceId, id, value));
+            throw Error('Lost response');
+        } }));
+        const pending = await sender.pending(vault, peer);
+        const replay = await failure(sender.retry(first, { peer, async put() { return receipts[0]; } }));
+        const late = await sender.retry(first, { peer, async put(id, value, guard) {
+            guard();
+            const receipt = await node.put(deviceId, id, value);
+            if (!await tab.stores().queue.remove(first, allow) || !await sender.enqueue(target)) {
+                throw Error('Requeue failed');
+            }
+            return receipt;
+        } });
+        const [replacement] = await sender.pending(vault, peer);
+        const upload = { peer, put: node.put.bind(node, deviceId) };
+        const acknowledged = await sender.retry(replacement, upload);
+        const duplicate = await sender.retry(replacement, upload);
+        return {
+            lost, pending, first, replay, late, replaced: replacement.entryId !== first.entryId, acknowledged, duplicate,
+            remaining: await sender.pending(vault, peer), committed: await remote.list(vault), original: data.revision
+        };
+    });
+    expect(result.lost).toBe('Lost response');
+    expect(result.pending).toEqual([result.first]);
+    expect(result.replay).toBe('unexpected receipt');
+    expect(result.late).toBe(false);
+    expect(result.replaced).toBe(true);
+    expect(result.acknowledged).toBe(true);
+    expect(result.duplicate).toBe(false);
+    expect(result.remaining).toEqual([]);
+    expect(result.committed).toEqual([result.original]);
+});
+
+test('vault, session and author checks prevent unauthorized reads and writes', async ({ page }) => {
+    const errors = await page.evaluate(async () => {
+        const { open, snapshot, signer, vault, file, allow, failure, nonce, revisionNode, fileRecords } = window.revisionTest;
+        const cache = await open();
+        await cache.save();
+        const data = await snapshot();
+        const other = nonce();
+        const { snapshots, queue } = cache.stores();
+        const peer = (await signer()).publicKey;
+        const row = { vaultId: vault, revisionId: data.revision.revisionId, peer, grantId: nonce(), entryId: nonce() };
+        const deny = () => { throw Error('Revoked'); };
+        const locked = cache.stores(file, vault, deny);
+        const node = revisionNode(snapshots, await signer(), vault, (_, key) => key === peer);
+        const failures = [
+            await failure(node.put(peer, nonce(), data)),
+            await failure(node.put(data.revision.deviceId, nonce(), data)),
+            await failure(snapshots.putIfAbsent(data, deny)),
+            await failure(queue.insert(row, deny)),
+            await failure(cache.stores(file, other).snapshots.putIfAbsent(data, allow)),
+            await failure(snapshots.read(other, row.revisionId)),
+            await failure(queue.insert({ ...row, vaultId: other }, allow)),
+            await failure(queue.insert({ ...row, grantId: '' }, allow)),
+            await failure(queue.list(vault, 'invalid')),
+            await failure(locked.snapshots.list(vault)),
+            await failure(locked.queue.list(vault, peer))
+        ];
+        return { failures, written: await cache.keys(fileRecords(file).range()) };
+    });
+    expect(errors.failures).toEqual([
+        'revision author', 'access denied', 'Revoked', 'Revoked', 'revision header',
+        'wrong revision', 'queue target', 'queue entry', 'queue target', 'Revoked', 'Revoked'
+    ]);
+    expect(errors.written).toEqual([]);
+});
+
+test('revocation and abort after request success roll back the entire transaction', async ({ page }) => {
+    const result = await page.evaluate(async () => {
+        const { open, snapshot, signer, vault, file, nonce, allow, failure, fileRecords } = window.revisionTest;
+        const cache = await open();
+        await cache.save();
+        const { snapshots, queue } = cache.stores();
+        const data = await snapshot();
+        const row = { vaultId: vault, peer: (await signer()).publicKey, revisionId: data.revision.revisionId,
+            grantId: nonce(), entryId: nonce() };
+        const add = IDBObjectStore.prototype.add;
+        let revoked = false, aborted = false;
+        const guard = () => { if (revoked) throw Error('Revoked after write'); };
+        let abort = false;
+        IDBObjectStore.prototype.add = function (...args) {
+            const request = add.apply(this, args);
+            const tx = this.transaction;
+            if (tx.db === cache.db) request.addEventListener('success', () => {
+                if (abort) {
+                    aborted = true;
+                    tx.abort();
+                } else {
+                    revoked = true;
+                }
+            });
+            return request;
+        };
+        try {
+            const snapshotError = await failure(snapshots.putIfAbsent(data, guard));
+            revoked = false;
+            const queueError = await failure(queue.insert(row, guard));
+            abort = true;
+            const abortedError = await failure(snapshots.putIfAbsent(data, allow));
+            return { snapshotError, queueError, abortedError, aborted, written: await cache.keys(fileRecords(file).range()) };
+        } finally {
+            IDBObjectStore.prototype.add = add;
+        }
+    });
+    expect(result).toEqual({
+        snapshotError: 'Revoked after write', queueError: 'Revoked after write',
+        abortedError: 'AbortError', aborted: true, written: []
+    });
+});
+
+test('a failed payload insert cannot commit metadata even if the database cancels error events', async ({ page }) => {
+    const result = await page.evaluate(async () => {
+        const { open, snapshot, file, vault, allow, failure, fileRecords } = window.revisionTest;
+        const cache = await open();
+        await cache.save();
+        const { snapshots } = cache.stores();
+        const data = await snapshot();
+        const records = fileRecords(file, 'revisions', vault);
+        const payload = records.key('payload', data.revision.contentHash);
+        // A present undefined value reads like a missing key but rejects add().
+        await cache.edit(store => store.add(undefined, payload));
+        cache.db.onerror = event => event.preventDefault();
+        const reason = await failure(snapshots.putIfAbsent(data, allow));
+        return { reason, payload, keys: await cache.keys(records.range()), metadata: await snapshots.list(vault) };
+    });
+    expect(result.reason).toBe('ConstraintError');
+    expect(result.keys).toEqual([result.payload]);
+    expect(result.metadata).toEqual([]);
+});
+
+test('corrupt bytes, signatures and mismatched queue keys cannot pass as duplicates', async ({ page }) => {
+    const errors = await page.evaluate(async () => {
+        const { open, snapshot, signer, file, vault, nonce, allow, failure, fileRecords } = window.revisionTest;
+        const cache = await open();
+        await cache.save();
+        const { snapshots, queue } = cache.stores();
+        const data = await snapshot();
+        const { revisionId, contentHash } = data.revision;
+        const records = fileRecords(file, 'revisions', vault);
+        const blob = records.key('payload', contentHash);
+        const metadata = records.key('metadata', revisionId);
+        const damaged = data.bytes.slice(0);
+        new Uint8Array(damaged)[0] ^= 1;
+        const rejected = [await failure(snapshots.putIfAbsent({ ...data, bytes: damaged }, allow))];
+        await snapshots.putIfAbsent(data, allow);
+        await cache.edit(store => store.put(damaged, blob));
+        rejected.push(await failure(snapshots.read(vault, revisionId)), await failure(snapshots.putIfAbsent(data, allow)));
+        await cache.edit(store => store.delete(blob));
+        rejected.push(await failure(snapshots.putIfAbsent(data, allow)));
+        const row = { vaultId: vault, peer: (await signer()).publicKey, revisionId, grantId: nonce(), entryId: nonce() };
+        await cache.edit(store => {
+            store.put(data.bytes, blob);
+            store.put({ ...data.revision, signature: '0'.repeat(128) }, metadata);
+            store.put({ ...row, revisionId: nonce() }, records.key('queue', row.peer, revisionId));
+        });
+        rejected.push(await failure(snapshots.list(vault)), await failure(snapshots.putIfAbsent(data, allow)),
+            await failure(queue.list(vault, row.peer)), await failure(queue.insert(row, allow)),
+            await failure(queue.remove(row, allow)));
+        return rejected;
+    });
+    expect(errors).toEqual([
+        'snapshot digest', 'snapshot digest', 'inconsistent revision payload', 'missing revision payload',
+        'signature', 'signature', 'wrong queue key', 'wrong queue key', 'wrong queue key'
+    ]);
+});
+
+test('file removal is atomic, clears all vaults and cannot leave or recreate orphaned history', async ({ page }) => {
+    const result = await page.evaluate(async () => {
+        const { open, snapshot, signer, file, vault, nonce, allow, failure, fileRecords } = window.revisionTest;
+        const cache = await open(), tab = await open();
+        const neighbor = file + '-copy';
+        await cache.save();
+        await cache.save(neighbor);
+        const data = await snapshot();
+        const row = { vaultId: vault, peer: (await signer()).publicKey, revisionId: data.revision.revisionId,
+            grantId: nonce(), entryId: nonce() };
+        for (const id of [file, neighbor]) {
+            const { snapshots, queue } = cache.stores(id);
+            await snapshots.putIfAbsent(data, allow);
+            await queue.insert(row, allow);
+        }
+        const other = nonce();
+        await cache.stores(file, other).queue.insert({ ...row, vaultId: other }, allow);
+        await cache.edit(store => {
+            store.put(true, ['device-sync', file]);
+            store.put(true, ['device-sync', neighbor]);
+            store.put(true, ['device-sync-key']);
+        });
+        const before = await cache.keys();
+        const thrown = await failure(cache.remove(file, store => {
+            store.delete(['device-sync', file]);
+            throw Error('Hook failed');
+        }));
+        const afterThrow = await cache.keys();
+        cache.db.onerror = event => event.preventDefault();
+        const conflict = await failure(cache.remove(file, store => {
+            store.delete(['device-sync', file]);
+            store.add(true, neighbor);
+        }));
+        const afterConflict = await cache.keys();
+        const aborted = await failure(cache.remove(file, store => {
+            store.delete(['device-sync', file]).onsuccess = () => store.transaction.abort();
+        }));
+        const afterAbort = await cache.keys();
+        const stale = tab.stores();
+        const removing = cache.remove(file);
+        const inserting = failure(stale.queue.insert(row, allow));
+        await removing;
+        const staleQueue = await inserting;
+        const staleSnapshot = await failure(stale.snapshots.putIfAbsent(data, allow));
+        const copy = tab.stores(neighbor);
+        return {
+            before, thrown, afterThrow, conflict, afterConflict, aborted, afterAbort, staleQueue, staleSnapshot,
+            remaining: await tab.keys(), files: await tab.keys(fileRecords(file).range()),
+            copy: (await copy.snapshots.read(vault, row.revisionId))?.revision,
+            original: data.revision, queued: await copy.queue.has(row), neighbor
+        };
+    });
+    expect(result.thrown).toBe('Hook failed');
+    expect(result.afterThrow).toEqual(result.before);
+    expect(result.conflict).toBe('ConstraintError');
+    expect(result.afterConflict).toEqual(result.before);
+    expect(result.aborted).toBe('AbortError');
+    expect(result.afterAbort).toEqual(result.before);
+    expect(result.staleQueue).toBe('file no longer stored');
+    expect(result.staleSnapshot).toBe('file no longer stored');
+    expect(result.files).toEqual([]);
+    expect(result.remaining).toEqual([result.neighbor, ['device-sync', result.neighbor], ['device-sync-key'],
+        ...result.before.filter(key => Array.isArray(key) && key[0] === 'file-data' && key[1] === result.neighbor)]);
+    expect(result.copy).toEqual(result.original);
+    expect(result.queued).toBe(true);
+});

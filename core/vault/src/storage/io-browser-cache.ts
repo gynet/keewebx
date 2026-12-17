@@ -1,5 +1,6 @@
 import { Logger } from 'util/logger';
 import { storageKey } from 'comp/settings/storage-namespace';
+import { fileRecords, watchFileTransaction } from './file-records';
 
 const idb: IDBFactory | undefined =
     typeof window !== 'undefined'
@@ -68,7 +69,7 @@ class IoBrowserCache {
     }
 
     /** A request may succeed and still roll back. Only the transaction commits bytes. */
-    private write(id: string, operation: (store: IDBObjectStore) => IDBRequest, callback?: CacheCallback, canWrite?: () => boolean): void {
+    private write(id: string, operation: (store: IDBObjectStore) => void, callback?: CacheCallback, canWrite?: () => boolean): void {
         let completed = false;
         const finish = (error?: unknown) => {
             if (completed) return;
@@ -82,12 +83,13 @@ class IoBrowserCache {
                 // Recheck at transaction creation, after any asynchronous database open.
                 if (canWrite && !canWrite()) return finish();
                 const tx = this.db!.transaction(['files'], 'readwrite', { durability: 'strict' });
-                let failure: unknown;
-                tx.oncomplete = () => finish(failure);
-                tx.onabort = () => finish(tx.error || failure || new Error('Cache transaction aborted'));
-                tx.onerror = () => { failure = tx.error || failure || new Error('Cache transaction failed'); };
-                const request = operation(tx.objectStore('files'));
-                request.onerror = () => { failure = request.error || new Error('Cache request failed'); };
+                const abort = watchFileTransaction(tx, () => finish(), finish);
+                try {
+                    operation(tx.objectStore('files'));
+                } catch (error) {
+                    // A removal hook may have already queued writes in this transaction.
+                    abort(error);
+                }
             } catch (error) { finish(error); }
         });
     }
@@ -125,7 +127,8 @@ class IoBrowserCache {
             beforeDelete?.(store);
             // Removing a vault also removes its pair grants and encrypted recovery copies.
             store.delete(['device-sync', id]);
-            return store.delete(id);
+            store.delete(fileRecords(id).range());
+            store.delete(id);
         }, callback, canRemove);
     }
 }
