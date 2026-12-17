@@ -43,6 +43,27 @@ try {
     await visible('#open-demo');
     assert.equal((await driver.findElements(By.css('.entry-row, #entry-title'))).length, 0);
     capture('04-locked');
+
+    // Inspect the two entry points without creating an invitation, contacting
+    // a relay, requesting camera access or recording a pairing secret.
+    const pairing = By.xpath("//button[normalize-space(.)='Pair a device']");
+    await (await driver.wait(until.elementLocated(pairing), 10000)).click();
+    const toggle = await visible('.device-sync__toggle input');
+    assert.equal(await toggle.isSelected(), false);
+    assert.match(await (await visible('.device-sync__toggle')).getText(), /Private network/);
+    await toggle.click();
+    await visible('.device-sync__choices button');
+    const actions = await driver.findElements(By.css('.device-sync__choices button strong'));
+    assert.deepEqual(await Promise.all(actions.map(action => action.getText())), ['Invite device', 'Join network']);
+    assert.equal(await driver.executeScript(`
+        const panel = document.querySelector('.device-sync');
+        return panel.scrollWidth <= panel.clientWidth &&
+            !panel.querySelector('details[open], .device-sync__peer, img, video:not([hidden])');
+    `), true);
+    capture('05-private-network');
+    await toggle.click();
+    await driver.wait(until.stalenessOf(actions[0]), 10000);
+    assert.equal(await toggle.isSelected(), false);
 } catch (error) {
     try { capture('failure'); } catch (captureError) { console.error(captureError); }
     throw error;

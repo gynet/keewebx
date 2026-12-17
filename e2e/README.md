@@ -15,8 +15,10 @@ bunx playwright test --list  # List all discovered tests
 From **Actions → iOS Simulator → Run workflow**, select the ref, iPhone and
 iOS version. The workflow runs only on demand. It builds the selected source,
 runs the KDBX checks and serves the resulting app on loopback. Safari WebDriver
-targets a new Apple simulator by UDID and checks the Demo list, GitHub entry
-and lock screen. An unavailable runtime fails the run.
+targets a new Apple simulator by UDID and checks the Demo list, GitHub entry,
+lock screen and Device Sync controls. It checks that the private network is
+off by default and that enabling it shows both ways to pair. It stops before
+creating an invitation or opening the camera. An unavailable runtime fails the run.
 
 Download `ios-safari-<attempt>` within seven days for the environment, PNGs
 and H.264 recording. The public build artifact expires after one day. Only
