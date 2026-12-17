@@ -167,6 +167,34 @@ for (const i of [0, 1]) test('device ' + i + ' resolves once after interrupted r
     expect(h.data[0].head).toBe(h.data[1].head);
 });
 
+test('independent Keep Local choices return to review without overwriting either device', async () => {
+    for (const values of [[1, 2], [2, 1]]) {
+        const h = await harness(...values);
+        h.data[0].base = h.data[1].base = '';
+        h.data[0].replaces = h.data[1].head;
+        h.data[1].replaces = h.data[0].head;
+        await h.start(); await h.drain();
+        expect(h.writes).toEqual([]);
+        expect(h.confirmations).toEqual([]);
+        expect(h.completed).toEqual(['review', 'review']);
+        expect(h.staged).toEqual([false, false]);
+    }
+});
+
+test('a legacy peer cannot claim a final result over competing decisions', async () => {
+    const h = await harness(1, 2);
+    h.data[0].replaces = h.data[1].head;
+    h.data[1].replaces = h.data[0].head;
+    await h.start();
+    await h.step();
+    await h.step();
+    expect(h.queue[0].fields[0]).toBe('review');
+    h.queue[0].fields[0] = 'result';
+    await expect(h.step()).rejects.toThrow('competing resolutions');
+    expect(h.writes).toEqual([]);
+    expect(h.confirmations).toEqual([]);
+});
+
 test('a resolution never replaces a newer edit made by the other device', async () => {
     const h = await harness(1, 2);
     await h.start(); await h.drain();

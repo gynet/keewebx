@@ -51,6 +51,11 @@ export function exchange(first: boolean, host: VaultHost, guard: Guard, send: Se
         await host.confirm(local);
         guard('announce');
     }
+    async function requestReview(head: string) {
+        phase = 'finished';
+        await emit('review', true, head);
+        done('review');
+    }
     return {
         async start() {
             if (!first) return;
@@ -73,9 +78,18 @@ export function exchange(first: boolean, host: VaultHost, guard: Guard, send: Se
                 local = await read();
                 phase = 'result';
                 // Only omit bytes for equality or a proven one-sided change.
-                await emit('reply', head !== local.head && (!base || local.head !== base || local.base !== base));
+                const competing = local.replaces === head && replaces === local.head;
+                await emit('reply', head !== local.head && (competing || !base || local.head !== base || local.base !== base));
             } else if (phase === 'reply' && op === 'reply') {
                 phase = 'receipt';
+                // Both users independently chose to keep their own snapshot.
+                // Public key ordering elects the initiator, never the winner.
+                if (head !== local.head && local.replaces === head && replaces === local.head) {
+                    check(bytes, 'missing branch');
+                    guard('apply');
+                    await host.stage(local, bytes, sharedBase);
+                    return requestReview(head);
+                }
                 if (head !== local.head && pending === local.head && local.pending === head) {
                     // Older clients could stage two equivalent re-saves before their first
                     // receipt. Retry only verified equality, never resolve a fork by age.
@@ -98,11 +112,7 @@ export function exchange(first: boolean, host: VaultHost, guard: Guard, send: Se
                         local = await install(bytes, head);
                     } else {
                         const next = await host.reconcile(local, bytes, sharedBase);
-                        if (!next) {
-                            phase = 'finished';
-                            await emit('review', true, head);
-                            return done('review');
-                        }
+                        if (!next) return requestReview(head);
                         check(next.bytes.byteLength && next.bytes.byteLength <= maxBytes &&
                             await hash(next.bytes) === next.head, 'invalid merge result');
                         local = next;
@@ -122,6 +132,7 @@ export function exchange(first: boolean, host: VaultHost, guard: Guard, send: Se
                     return done('review');
                 }
                 if (head !== local.head) {
+                    check(local.replaces !== head || replaces !== local.head, 'competing resolutions');
                     check(bytes, 'missing result');
                     local = await install(bytes, head);
                 }
