@@ -13,7 +13,8 @@ declare global {
 
 const load = revisionFixture('transfer');
 
-test('after a lost storage receipt both profiles reload and confirm without resending the file', async ({ browser }) => {
+test('after a lost storage receipt both profiles reload and confirm without resending the file',
+    { tag: '@membership-transfer' }, async ({ browser, playwright }) => {
     kdbx.CryptoEngine.setArgon2Impl(argon2);
     const credentials = () => new kdbx.Credentials(kdbx.ProtectedValue.fromString('transfer test only'));
     const db = kdbx.Kdbx.create(credentials(), 'Storage test');
@@ -23,11 +24,18 @@ test('after a lost storage receipt both profiles reload and confirm without rese
     const original = Buffer.from(await db.save());
     const size = original.length;
     const discovery = relay();
-    const stun = await startLoopbackStun();
+    const phone = test.info().project.metadata.webkitReceiver ? await playwright.webkit.launch() : undefined;
+    let stun: Awaited<ReturnType<typeof startLoopbackStun>> | undefined;
     const contexts: BrowserContext[] = [];
     try {
+        stun = await startLoopbackStun();
+        const stunUrl = stun.url;
         for (let i = 0; i < 2; i++) {
-            const context = await browser.newContext({ serviceWorkers: 'block' });
+            const receiver = i === 1 && phone;
+            const context = await (receiver || browser).newContext({
+                ...(receiver ? playwright.devices['iPhone 13'] : {}),
+                serviceWorkers: 'block'
+            });
             contexts.push(context);
             await discovery.install(context);
         }
@@ -35,7 +43,7 @@ test('after a lost storage receipt both profiles reload and confirm without rese
         await Promise.all(pages.map(load));
         const peers = await Promise.all(pages.map(page => page.evaluate(() => window.revisionTransfer.initialize())));
         const connection = (i: number) => ({
-            peer: peers[1 - i].key, secret: peers[0].secret, publish: i === 0, stun: stun.url
+            peer: peers[1 - i].key, secret: peers[0].secret, publish: i === 0, stun: stunUrl
         });
         const enroll = (interrupt: boolean) => Promise.all(pages.map((page, i) =>
             page.evaluate(options => window.revisionTransfer.enroll(options), { ...connection(i), interrupt })));
@@ -73,7 +81,8 @@ test('after a lost storage receipt both profiles reload and confirm without rese
         expect(saved.fields.get('Title')).toBe('Multi-chunk transfer');
         expect(saved.binaries.has('proof.bin')).toBe(true);
     } finally {
-        stun.close();
+        stun?.close();
         await Promise.all(contexts.map(context => context.close()));
+        await phone?.close();
     }
 });
