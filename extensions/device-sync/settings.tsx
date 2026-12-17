@@ -31,7 +31,7 @@ function pairingError(reason?: PairFailure, turnAllowed = false) {
     if (reason === 'interrupted') return t('Pairing was interrupted. Keep both pages visible and try again.');
     if (turnAllowed && reason === 'timeout') return t('No device answered. Check that both devices use a common discovery relay and the same TURN type and URL.');
     if (turnAllowed && reason === 'peer') return t('Device found, but the connection failed. Check the temporary TURN credentials and network settings on both devices.');
-    if (reason === 'peer') return t('The devices found each other but could not connect directly. Try the same Wi-Fi network or check the STUN settings, then create a new invitation.');
+    if (reason === 'peer') return t('The devices found each other but could not connect directly. Try the same Wi-Fi network or open Advanced settings on both devices.');
     if (reason === 'timeout') return t('Pairing timed out. Keep both pages visible, check that both devices use a common relay and try a new invitation.');
     return t('Pairing failed. Check your connection settings and try a new invitation.');
 }
@@ -331,12 +331,14 @@ export function DeviceSyncSettings({ model, onManageLocalFile }: { model: AppMod
         {canPair && !canManage && <small class="muted">{t('Unlock a vault to share it or manage previously paired devices.')}</small>}
         {!files.length && !canPair && <p>{t('Pairing is unavailable in this session.')}</p>}
         {files.map(file => file.storage ? <ExistingStorage key={file.id} model={model} file={file} onManageLocalFile={onManageLocalFile} /> : <SyncVault key={file.id} model={model} file={file} list={list} />)}
-        {enabled && <TurnStatus grant={grant} stop={stopTurn} />}
+        {enabled && grant && <TurnStatus grant={grant} stop={stopTurn} />}
         <details key="network" class="device-sync__network" onToggle={e => setNetworkOpen(e.currentTarget.open)}>
-            <summary>{t('How devices connect')}<Icon name="chevron" /></summary>
+            <summary>{t('Advanced settings')}<Icon name="chevron" /></summary>
             <p><strong>{t(enabled ? 'Discovery relays and STUN servers never receive your vault or master password.' :
                 'Relays and STUN servers never receive your vault or master password.')}</strong></p>
             <small class="muted">{t('Relays exchange encrypted connection details. STUN helps devices connect directly. Both can see connection metadata.')}</small>
+            {networkOpen && enabled && canPair && !draft && <TurnSettings grant={grant} session={getSessionAccess(model)}
+                allow={input => sync.allowTurn(input)} stop={stopTurn} />}
             <p>{t('Devices need at least one Nostr relay in common. Leave STUN blank for local networks. A direct connection may not work on every network.')}</p>
             <label>{t('Device discovery relays (wss://)')}<textarea rows={3} value={fields.relays}
                 onInput={e => setDraft({ ...fields, relays: e.currentTarget.value })} /></label>
@@ -351,8 +353,6 @@ export function DeviceSyncSettings({ model, onManageLocalFile }: { model: AppMod
                     setError(false);
                 }}>{t('Restore defaults')}</button>
             </div>
-            {networkOpen && enabled && canPair && !draft && <TurnSettings grant={grant} session={getSessionAccess(model)}
-                allow={input => sync.allowTurn(input)} stop={stopTurn} />}
         </details>
         <NetworkDiagnostics turnAllowed={!!grant} />
         {draft && enabled && <small role="status">{t('Save your changes to use these settings for sync.')}</small>}

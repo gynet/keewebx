@@ -10,7 +10,7 @@
     padding-top: 14px;
 }
 .device-sync label:not(.cardlist__row) { display: grid; gap: 6px; min-width: 0; }
-.device-sync input:not([type=checkbox], [type=radio]), .device-sync textarea {
+.device-sync input:not([type=checkbox], [type=radio]), .device-sync textarea, .device-sync__turn select {
     min-width: 0;
     width: 100%;
     max-width: 100%;
@@ -22,7 +22,7 @@
 .device-sync details > * + * { margin-top: 12px; }
 .device-sync__actions { display: flex; align-items: end; flex-wrap: wrap; gap: 10px; }
 .device-sync__code { font-size: 1.4rem; letter-spacing: .12em; font-family: monospace; }
-.device-sync input:is([type=text], [type=password]), .device-sync textarea {
+.device-sync input:is([type=text], [type=password]), .device-sync textarea, .device-sync__turn select {
     border: 1px solid var(--kx-line);
     background: var(--kx-bg);
     color: var(--kx-text);
@@ -207,7 +207,8 @@
 }
 .device-sync__turn-fields [role=alert] { color: var(--kx-error); }
 .device-sync__turn-status { justify-content: space-between; font-variant-numeric: tabular-nums; }
-.device-sync__turn-status small { flex: 1 1 180px; }
+.device-sync__turn-status small { display: grid; gap: 2px; flex: 1 1 180px; }
+.device-sync__turn select { width: 100%; min-height: 44px; }
 .device-sync :is(.device-sync__turn, .device-sync__turn-status) button { min-height: 44px; }
 
 .device-sync-notice {

@@ -545,6 +545,33 @@ test('both TURN grant kinds add one server and allow direct or fully identified 
     } finally { off(); }
 });
 
+test('a selected local TURN URL must agree with the grant when the browser reports one', async () => {
+    const turn = grant();
+    try {
+        const report = stats('relay', 'host');
+        const local = report.get('local')!;
+        local.url = 'turn:PRIVATE.invalid?transport=udp';
+        const channel = await joined(report, {}, turn);
+        try {
+            await channel.send(copy, payload);
+            expect(latest.sent).toHaveLength(1);
+        } finally { await channel.close(); }
+        for (const url of ['turn:other.invalid:3478?transport=udp', 'turn:private.invalid:3478?transport=tcp',
+            'turn:private.invalid:3480?transport=udp', 'invalid']) {
+            local.url = url;
+            const blocked = await joined(report, {}, turn);
+            try {
+                Object.assign(latest.ice, {
+                    getSelectedCandidatePair: () => ({ local: { type: 'relay' }, remote: { type: 'host' } })
+                });
+                await expect(blocked.send(copy, payload)).rejects.toThrow('verified route');
+                expect(latest.sent).toHaveLength(0);
+                expect(rtcDiagnostics.snapshot()).toMatchObject({ relayAllowed: false, failure: 'unverified' });
+            } finally { await blocked.close(); }
+        }
+    } finally { turn.revoke(); }
+});
+
 test('consent does not authorize partial, missing or contradictory candidate pairs', async () => {
     const turn = grant();
     try {
@@ -564,6 +591,19 @@ test('consent does not authorize partial, missing or contradictory candidate pai
         expect(latest.sent).toHaveLength(0);
         await channel.close();
     } finally { turn.revoke(); }
+});
+
+test('diagnostics distinguish concurrent direct and authorized TURN paths from permission alone', async () => {
+    const turn = grant();
+    const direct = await joined(stats('host', 'host'), {}, turn);
+    try {
+        expect(rtcDiagnostics.snapshot().route).toBe('direct');
+        const relayed = await joined(stats('relay', 'host'), {}, turn);
+        try {
+            expect(rtcDiagnostics.snapshot()).toMatchObject({ route: 'mixed', relayAllowed: true });
+        } finally { await relayed.close(); }
+        expect(rtcDiagnostics.snapshot().route).toBe('direct');
+    } finally { turn.revoke(); await direct.close(); }
 });
 
 test('a grant cannot authorize another room and mixed relay diagnostics stay conservative', async () => {

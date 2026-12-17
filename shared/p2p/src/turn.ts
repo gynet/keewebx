@@ -22,7 +22,7 @@ export interface TurnGrant {
 const maxLifetime = 24 * 60 * 60 * 1000;
 const secrets = new WeakMap<TurnGrant, Pick<TurnInput, 'username' | 'credential'>>();
 
-function normalizeUrl(value: string) {
+export function normalizeTurnUrl(value: string) {
     check(typeof value === 'string' && value.length <= 300 && /^[!-~]+$/.test(value), 'URL');
     const match = /^(turns?):(\[[0-9a-f:.]+\]|[a-z0-9.-]+)(?::([1-9][0-9]{0,4}))?\?transport=(udp|tcp)$/.exec(value.toLowerCase());
     check(match, 'URL');
@@ -49,7 +49,7 @@ function parse(input: TurnInput) {
         const mac = atob(credential);
         check((mac.length === 20 || mac.length === 32) && btoa(mac) === credential &&
             new Set(mac).size >= 12, 'credential');
-        return { kind, url: normalizeUrl(url), expiresAt, username, credential };
+        return { kind, url: normalizeTurnUrl(url), expiresAt, username, credential };
     } catch {
         // Native parser errors can contain the original input.
         throw Error('invalid TURN settings');

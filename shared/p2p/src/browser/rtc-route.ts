@@ -1,3 +1,5 @@
+import { normalizeTurnUrl } from '../turn';
+
 export type Candidate = RTCIceCandidateType | 'unknown';
 export interface RtcRoute {
     route: 'unknown' | 'direct' | 'relay';
@@ -6,7 +8,7 @@ export interface RtcRoute {
 }
 
 interface RoutePolicy {
-    readonly allowRelay: boolean;
+    readonly turnUrl?: string;
     isCurrent(): boolean;
 }
 
@@ -25,7 +27,7 @@ const unknown = pair();
 
 // A Trystero connection carries a single data transport. Never guess from
 // candidate priority, nomination, byte counts or the first successful check.
-function selectedRoute(stats: RTCStatsReport, live?: RtcRoute): RtcRoute | undefined {
+function selectedRoute(stats: RTCStatsReport, turnUrl?: string, live?: RtcRoute): RtcRoute | undefined {
     const selected = new Set<string>();
     stats.forEach(stat => {
         if (stat.type === 'transport' && stat.selectedCandidatePairId) selected.add(stat.selectedCandidatePairId);
@@ -41,6 +43,14 @@ function selectedRoute(stats: RTCStatsReport, live?: RtcRoute): RtcRoute | undef
     // selected pair. Require independent confirmation from the live transport.
     if (entry.state !== 'succeeded' && !(entry.state === 'in-progress' && live && live.route !== 'unknown')) return unknown;
     const local = stats.get(entry.localCandidateId), remote = stats.get(entry.remoteCandidateId);
+    // Only the local candidate can identify the server this browser used.
+    // Firefox can omit its URL. A reported URL must agree with the grant,
+    // even when the live transport independently confirms a relay.
+    if (turnUrl && local?.type === 'local-candidate' && local.candidateType === 'relay' && local.url) {
+        try {
+            if (normalizeTurnUrl(local.url) !== turnUrl) return unknown;
+        } catch { return unknown; }
+    }
     return pair(local?.type === 'local-candidate' && local.candidateType,
         remote?.type === 'remote-candidate' && remote.candidateType);
 }
@@ -64,7 +74,7 @@ function connected(pc: RTCPeerConnection) {
 
 // Bound a stalled stats request, including during teardown. Only the two
 // candidate types may leave this function, never stats, SDP or browser errors.
-async function inspect(pc: RTCPeerConnection, signal: AbortSignal): Promise<RtcRoute> {
+async function inspect(pc: RTCPeerConnection, signal: AbortSignal, turnUrl?: string): Promise<RtcRoute> {
     if (!connected(pc) || signal.aborted) return unknown;
     let cancel!: () => void;
     const timeout = new Promise<undefined>(resolve => { cancel = () => resolve(undefined); });
@@ -81,7 +91,7 @@ async function inspect(pc: RTCPeerConnection, signal: AbortSignal): Promise<RtcR
     if (!connected(pc) || signal.aborted) return unknown;
     const live = liveRoute(pc);
     if (live === null) return unknown;
-    const stats = report && selectedRoute(report, live);
+    const stats = report && selectedRoute(report, turnUrl, live);
     if (!stats || !live) return stats ?? live ?? unknown;
     if (stats.route === 'relay' || live.route === 'relay') {
         // Preserve evidence of a relay, but never authorize a partial pair or
@@ -104,18 +114,18 @@ export function observeRoute(pc: RTCPeerConnection, signal: AbortSignal,
     let timer: ReturnType<typeof setTimeout>;
 
     function relayAllowed() {
-        return policy.allowRelay && current.route === 'relay' && current.local !== 'unknown' && current.remote !== 'unknown';
+        return !!policy.turnUrl && current.route === 'relay' && current.local !== 'unknown' && current.remote !== 'unknown';
     }
     function allowed() {
         return current.route === 'direct' || relayAllowed();
     }
     function reject() {
-        blocked(current.route === 'relay' && !policy.allowRelay ? 'relay' : 'unverified');
+        blocked(current.route === 'relay' && !policy.turnUrl ? 'relay' : 'unverified');
     }
     async function refresh() {
         if (signal.aborted || !policy.isCurrent()) return;
         const epoch = generation, id = ++requested;
-        const result = await inspect(pc, signal).catch(() => unknown);
+        const result = await inspect(pc, signal, policy.turnUrl).catch(() => unknown);
         if (signal.aborted || epoch !== generation || !policy.isCurrent()) return;
         if (id > applied) {
             applied = id;
@@ -129,7 +139,7 @@ export function observeRoute(pc: RTCPeerConnection, signal: AbortSignal,
         await refresh();
         if (signal.aborted || epoch !== generation || !connected(pc) || !policy.isCurrent() || !allowed()) {
             if (!signal.aborted) reject();
-            throw Error(policy.allowRelay ? 'verified route required' : 'direct route required');
+            throw Error(policy.turnUrl ? 'verified route required' : 'direct route required');
         }
         // Start the operation in the same turn as the final policy check.
         return use();

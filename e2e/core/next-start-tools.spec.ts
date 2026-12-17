@@ -32,11 +32,12 @@ for (const width of [320, 390, 1280]) test(`vault actions and direct utilities a
     await page.keyboard.press('Escape');
     await expect(dialog).toBeHidden();
     await side.getByRole('button', { name: 'Pair a device' }).click();
-    const panels = page.locator('details.device-sync__network');
-    const network = panels.filter({ has: page.getByText('How devices connect', { exact: true }) });
-    await expect(panels.filter({ has: page.getByText('Network diagnostics', { exact: true }) })).toBeVisible();
+    const network = page.locator('details.device-sync__network');
+    const diagnostics = page.locator('details.device-sync__network-report summary');
+    await expect(diagnostics).toBeVisible();
+    await expect(diagnostics).toHaveText('Network diagnostics');
     await expect(network).toBeVisible();
-    await expect(network.locator('summary')).toHaveText('How devices connect');
+    await expect(network.locator('summary')).toHaveText('Advanced settings');
     await expect(network.getByText(/Relays exchange/)).toBeHidden();
     await network.locator('summary').click();
     await expect(network.locator('summary + p strong')).toHaveText('Relays and STUN servers never receive your vault or master password.');

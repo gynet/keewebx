@@ -5,7 +5,7 @@ type Failure = 'discovery' | 'ice' | 'relay' | 'unverified' | 'interrupted';
 export interface RtcSnapshot {
     readonly webrtc: boolean;
     readonly discovery: 'idle' | 'connecting' | 'online' | 'offline';
-    readonly route: 'idle' | RtcRoute['route'];
+    readonly route: 'idle' | 'mixed' | RtcRoute['route'];
     readonly relayAllowed: boolean;
     readonly local: Candidate;
     readonly remote: Candidate;
@@ -29,15 +29,17 @@ export function createRtcDiagnostics() {
         const active = [...channels];
         const pairs = active.flatMap(channel => channel.pair ?? []);
         const relayed = pairs.filter(pair => pair.route === 'relay');
+        const relayAllowed = relayed.length > 0 && relayed.every(pair => pair.relayAllowed);
+        const mixed = relayAllowed && pairs.some(pair => pair.route === 'direct');
         const common = (side: 'local' | 'remote') =>
             pairs.length && pairs.every(p => p[side] === pairs[0][side]) ? pairs[0][side] : 'unknown';
         const next: RtcSnapshot = {
             webrtc: typeof RTCPeerConnection === 'function',
             discovery: !active.length ? 'idle' : active.every(c => c.online()) ? 'online' :
                 failure === 'discovery' ? 'offline' : 'connecting',
-            route: !pairs.length ? 'idle' : relayed.length ? 'relay' :
+            route: !pairs.length ? 'idle' : mixed ? 'mixed' : relayed.length ? 'relay' :
                 pairs.every(p => p.route === 'direct') ? 'direct' : 'unknown',
-            relayAllowed: relayed.length > 0 && relayed.every(pair => pair.relayAllowed),
+            relayAllowed,
             local: common('local'), remote: common('remote'), failure
         };
         if (!cached || (Object.keys(next) as (keyof RtcSnapshot)[]).some(key => next[key] !== cached?.[key])) {

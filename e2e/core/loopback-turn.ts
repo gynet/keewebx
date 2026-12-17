@@ -87,7 +87,7 @@ export async function startLoopbackTurn(transport: 'udp' | 'tcp') {
                 const username = Math.floor(Date.now() / 1000 + 300) + ':' + randomBytes(12).toString('hex');
                 const password = createHmac('sha1', secret).update(username).digest('base64');
                 const mode = page.getByRole('group', { name: 'Connection mode for this tab' });
-                await mode.getByRole('radio', { name: 'Allow self-hosted TURN' }).check();
+                await mode.getByRole('radio', { name: 'Custom TURN' }).check();
                 await mode.getByLabel('TURN URL', { exact: true }).fill('turn:' + host + ':' + port + '?transport=' + transport);
                 await mode.getByLabel('TURN username', { exact: true }).fill(username);
                 await mode.getByLabel('Temporary TURN password', { exact: true }).fill(password);

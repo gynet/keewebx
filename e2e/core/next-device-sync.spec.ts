@@ -1,3 +1,5 @@
+import { pathToFileURL } from 'node:url';
+import { resolve } from 'node:path';
 import { readFile } from 'node:fs/promises';
 import { test, expect, type BrowserContext, type Page, type WebSocketRoute } from '@playwright/test';
 import * as kdbx from '../../core/db/lib';
@@ -48,6 +50,15 @@ async function vault(name: string) {
     }
     return { name: name + '.kdbx', mimeType: 'application/octet-stream', buffer: Buffer.from(await db.save()) };
 }
+async function visitApp(page: Page) {
+    if (!test.info().project.metadata.localHtml) {
+        await page.goto('/next.html');
+        return;
+    }
+    await page.goto(pathToFileURL(resolve(__dirname, '../../dist/next.html')).href);
+    expect(new URL(page.url()).protocol).toBe('file:');
+    await expect(page.locator('html')).toHaveAttribute('data-local-html', 'true');
+}
 async function open(page: Page, file: Awaited<ReturnType<typeof vault>>) {
     await page.locator('#open-file-input').setInputFiles(file);
     await page.locator('#password').fill(password);
@@ -73,7 +84,7 @@ async function edit(p: Page, before: string, after: string, mobile = false) {
 async function configure(p: Page, name: string, fresh = false, stun = '') {
     if (fresh) await button(p, 'Pair a device').click();
     else await settings(p);
-    await p.getByText('How devices connect', { exact: true }).click();
+    await p.getByText('Advanced settings', { exact: true }).click();
     const inputs = p.locator('.device-sync textarea');
     await inputs.first().fill('wss://relay.example.test');
     await inputs.last().fill(stun);
@@ -111,7 +122,7 @@ test('enabling uses the displayed services and changing them releases the old re
         await p.goto('/next.html');
         await open(p, await vault('Travel'));
         await settings(p);
-        await p.getByText('How devices connect', { exact: true }).click();
+        await p.getByText('Advanced settings', { exact: true }).click();
         const relays = p.locator('.device-sync textarea').first();
         const stun = p.locator('.device-sync textarea').last();
         const toggle = p.getByLabel('Enable P2P sync');
@@ -155,13 +166,39 @@ test('enabling uses the displayed services and changing them releases the old re
     } finally { await context.close(); }
 });
 
+// Playwright's storageState omits file: origins. Inspect this page's actual
+// storage and return only booleans, keeping the stored data out of reports.
+async function storedValues(page: Page, values: string[]) {
+    return page.evaluate(async needles => {
+        const data: unknown[] = [Object.entries(localStorage), Object.entries(sessionStorage)];
+        function result<T>(req: IDBRequest<T>) {
+            return new Promise<T>((resolve, reject) => {
+                req.onsuccess = () => resolve(req.result);
+                req.onerror = () => reject(req.error);
+            });
+        }
+        for (const { name } of await indexedDB.databases()) {
+            if (name === undefined) continue;
+            const db = await result(indexedDB.open(name));
+            try {
+                for (const key of Array.from(db.objectStoreNames)) {
+                    const store = db.transaction(key, 'readonly').objectStore(key);
+                    data.push(name, key, await Promise.all([result(store.getAllKeys()), result(store.getAll())]));
+                }
+            } finally { db.close(); }
+        }
+        const json = JSON.stringify(data);
+        return needles.map(value => json.includes(value));
+    }, values);
+}
+
 test('TURN needs explicit consent, forgets drafts and returns to direct only on stop or expiry', async ({ browser, baseURL }) => {
     const context = await browser.newContext({ baseURL, serviceWorkers: 'block' });
     try {
         await relay().install(context);
         const p = await context.newPage();
         await p.clock.install();
-        await p.goto('/next.html');
+        await visitApp(p);
         await configure(p, 'Phone', true);
         const mode = p.getByRole('group', { name: 'Connection mode for this tab' });
         const direct = mode.getByRole('radio', { name: 'Direct only' });
@@ -178,7 +215,10 @@ test('TURN needs explicit consent, forgets drafts and returns to direct only on 
         for (const kind of ['self-hosted', 'third-party']) {
             const expiry = await p.evaluate(() => Math.floor(Date.now() / 1000) + 120);
             const username = expiry + ':turn-fixture';
-            await mode.getByRole('radio', { name: 'Allow ' + kind + ' TURN' }).check();
+            await mode.getByRole('radio', { name: 'Custom TURN' }).check();
+            await mode.getByRole('combobox', { name: 'TURN provider', exact: true }).selectOption(kind);
+            await expect(mode).toContainText(kind === 'self-hosted' ? 'bandwidth costs' : 'provider’s quota');
+            await expect(mode).toContainText('Copied credentials');
             const fields = [['TURN URL', url], ['TURN username', username], ['Temporary TURN password', credential]] as const;
             for (const [label, value] of fields) {
                 const input = mode.getByLabel(label, { exact: true });
@@ -187,15 +227,16 @@ test('TURN needs explicit consent, forgets drafts and returns to direct only on 
             }
             await expect(status).toHaveCount(0);
             await button(p, 'Apply and allow TURN in this tab').click();
-            await expect(status).toContainText(kind === 'self-hosted' ? 'Self-hosted TURN allowed until' : 'Third-party TURN allowed until');
+            await expect(status).toContainText('Custom TURN allowed until');
+            await expect(status).toContainText('No active connection');
+            await expect(status).not.toContainText('Using TURN');
 
             // Inspect storage while permission is live, before any cleanup can mask a write.
-            const stored = JSON.stringify([
-                await context.storageState({ indexedDB: true }),
-                await p.evaluate(() => Object.entries(sessionStorage))
+            const [discovery, ...stored] = await storedValues(p, [
+                'wss://relay.example.test/next', ...fields.map(([, value]) => value)
             ]);
-            expect(stored.includes('wss://relay.example.test'), 'saved discovery settings missing').toBe(true);
-            for (const [label, value] of fields) expect(stored.includes(value), label + ' persisted').toBe(false);
+            expect(discovery, 'saved discovery settings missing').toBe(true);
+            fields.forEach(([label], i) => expect(stored[i], label + ' persisted').toBe(false));
             await button(p, 'Change TURN settings').click();
             for (const [label] of fields) await expect(mode.getByLabel(label, { exact: true })).toHaveValue('');
             await mode.getByLabel('TURN URL', { exact: true }).fill('invalid');
@@ -218,12 +259,12 @@ test('locking a vault revokes the tab’s TURN permission before unlocking again
     try {
         await relay().install(context);
         const p = await context.newPage();
-        await p.goto('/next.html');
+        await visitApp(p);
         await open(p, await vault('Travel'));
         await configure(p, 'Phone');
         const mode = p.getByRole('group', { name: 'Connection mode for this tab' });
         const status = p.locator('.device-sync__turn-status');
-        await mode.getByRole('radio', { name: 'Allow self-hosted TURN' }).check();
+        await mode.getByRole('radio', { name: 'Custom TURN' }).check();
         await mode.getByLabel('TURN URL', { exact: true }).fill('turn:127.0.0.1:3478?transport=udp');
         await mode.getByLabel('TURN username', { exact: true }).fill(Math.floor(Date.now() / 1000 + 300) + ':test');
         await mode.getByLabel('Temporary TURN password', { exact: true }).fill(Buffer.from('synthetic-test-value').toString('base64'));
@@ -237,7 +278,7 @@ test('locking a vault revokes the tab’s TURN permission before unlocking again
         await settings(p);
         await expect(p.getByLabel('Enable P2P sync')).toBeChecked();
         await expect(status).toHaveCount(0);
-        await p.getByText('How devices connect', { exact: true }).click();
+        await p.getByText('Advanced settings', { exact: true }).click();
         await expect(mode.getByRole('radio', { name: 'Direct only' })).toBeChecked();
     } finally { await context.close(); }
 });
@@ -648,12 +689,17 @@ async function shareWithEmptyDevice(contexts: BrowserContext[], server: ReturnTy
         await server.install(context);
         if (turn) await requireTurn(context);
         const p = await context.newPage();
-        await p.goto('/next.html');
+        await visitApp(p);
         if (!i) await open(p, await vault('Travel'));
-        await configure(p, i ? 'Laptop' : 'Phone', !!i, stun);
-        await turn?.enable(p);
         return p;
     }));
+    // Firefox needs focus to edit a textarea. Finish each device's setup
+    // before giving the other page focus, even when both load concurrently.
+    for (const p of [a, b]) {
+        await p.bringToFront();
+        await configure(p, p === b ? 'Laptop' : 'Phone', p === b, stun);
+        await turn?.enable(p);
+    }
     await b.emulateMedia({ colorScheme: 'dark' });
     // Preserve mobile WebKit's viewport, which excludes the browser controls.
     if (b.viewportSize()?.width !== 390) await b.setViewportSize({ width: 390, height: 844 });
@@ -738,6 +784,19 @@ test('first sync includes owner changes made while the shared copy waits for unl
         }
         await button(b, 'Browse vault').click();
         await expect(b.locator('.vault-p2p summary')).toBeVisible();
+        if (turn) {
+            await settings(a);
+            const status = a.locator('.device-sync__turn-status');
+            await expect(status).toContainText('Using TURN');
+            await button(a, 'Stop TURN').click();
+            await expect(status).toHaveCount(0);
+            await expect.poll(() => a.evaluate(() => window.hasSelectedRelay?.())).toBe(false);
+        } else if (test.info().project.metadata.localHtml) {
+            await settings(a);
+            await a.getByText('Network diagnostics', { exact: true }).click();
+            await expect(a.locator('.device-sync__diagnostics')).toContainText('Connected directly');
+            await expect(a.locator('.device-sync__turn-status')).toHaveCount(0);
+        }
     } finally {
         stun?.close();
         try {

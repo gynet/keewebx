@@ -20,12 +20,16 @@ KEEWEBX_NEW_EXTENSION=1 bun run build
 bunx playwright test -c e2e/sync-turn.playwright.config.ts
 ```
 
-Each test starts a temporary loopback-only coturn instance and issues separate
-short-lived credentials for two browser profiles. Discovery is simulated. WebRTC
-is restricted to relay candidates. The tests check the selected ICE pair, edit a
-synthetic KDBX on each side, take one profile offline, then verify that the next
-change arrives and both profiles confirm the same version. Run the four UDP and
-TCP cases serially. No external TURN account is needed.
+The suite runs the built app over HTTP and opens the same HTML directly via
+`file://`. Relay tests start a loopback-only coturn server, issue short-lived
+credentials to each profile and restrict WebRTC to relay candidates. Tests
+check the selected ICE pair and the displayed path, edit a synthetic KDBX
+on both devices, verify convergence after an offline edit and stop TURN.
+
+Both browsers cover HTTP over UDP and TCP, plus local HTML with a direct path
+and with TURN over UDP. The local tests also check credential storage, expiry
+and locking. Discovery is simulated. Run with one worker in CI. No external
+TURN account is needed.
 
 ## Structure
 

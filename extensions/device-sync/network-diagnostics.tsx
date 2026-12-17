@@ -4,7 +4,7 @@ import { t } from 'app/i18n';
 
 declare function require(module: '@keewebx/p2p/browser'): typeof import('@keewebx/p2p/browser');
 
-function ConnectionDetails({ turnAllowed }: { turnAllowed: boolean }) {
+export function useConnectionStatus() {
     const { rtcDiagnostics } = require('@keewebx/p2p/browser');
     const [status, setStatus] = useState(rtcDiagnostics.snapshot);
     useEffect(() => {
@@ -14,12 +14,18 @@ function ConnectionDetails({ turnAllowed }: { turnAllowed: boolean }) {
         return stop;
     }, [rtcDiagnostics]);
 
+    const path = {
+        idle: t('No active connection'), direct: t('Connected directly'), unknown: t('Unverified'),
+        mixed: t('Direct and TURN connections'),
+        relay: status.relayAllowed ? t('Using TURN') : t('Relay blocked')
+    };
+    return { status, path: path[status.route] };
+}
+
+function ConnectionDetails({ turnAllowed }: { turnAllowed: boolean }) {
+    const { status, path } = useConnectionStatus();
     const discovery = {
         idle: t('Idle'), connecting: t('Connecting…'), online: t('Connected'), offline: t('Unreachable')
-    };
-    const path = {
-        idle: t('No active connection'), direct: t('Direct'), unknown: t('Unverified'),
-        relay: status.relayAllowed ? t('TURN relay') : t('Relay blocked')
     };
     const failures = {
         discovery: t('Discovery failed. Check the relay addresses on both devices.'),
@@ -34,7 +40,7 @@ function ConnectionDetails({ turnAllowed }: { turnAllowed: boolean }) {
         <dl class="device-sync__diagnostics">
             <dt>WebRTC</dt><dd>{status.webrtc ? t('Available') : t('Unavailable')}</dd>
             <dt>{t('Device discovery')}</dt><dd>{discovery[status.discovery]}</dd>
-            <dt>{t('Connection path')}</dt><dd>{path[status.route]}</dd>
+            <dt>{t('Connection path')}</dt><dd>{path}</dd>
             {status.route !== 'idle' && <>
                 <dt>{t('Local ICE candidate')}</dt><dd>{status.local === 'unknown' ? t('Unknown') : status.local}</dd>
                 <dt>{t('Remote ICE candidate')}</dt><dd>{status.remote === 'unknown' ? t('Unknown') : status.remote}</dd>

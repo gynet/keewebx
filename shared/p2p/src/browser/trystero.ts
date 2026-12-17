@@ -153,7 +153,7 @@ export const trystero: PairTransport = {
             path = observeRoute(connection, abort.signal, diagnostics.observe, reason => {
                 diagnostics.failed(reason);
                 void close(Error(turn ? 'verified route required' : 'direct route required'), true);
-            }, { allowRelay: !!turn, isCurrent: configurationCurrent });
+            }, { turnUrl: turn?.url, isCurrent: configurationCurrent });
             local = binding(connection.localDescription);
             remote = binding(connection.remoteDescription);
             // Trystero 0.27 ignores data-only renegotiation on an open

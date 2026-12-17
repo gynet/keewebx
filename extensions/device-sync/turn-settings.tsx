@@ -2,6 +2,7 @@ import { useCallback, useId, useLayoutEffect, useRef, useState } from 'preact/ho
 import type { TurnGrant, TurnInput, TurnKind } from '@keewebx/p2p/transport';
 import type { SessionAccess } from 'comp/app/session-access';
 import { currentLocale, t } from 'app/i18n';
+import { useConnectionStatus } from './network-diagnostics';
 
 interface TurnControls {
     grant: Pick<TurnGrant, 'kind' | 'signal' | 'expiresAt'> | undefined;
@@ -10,13 +11,14 @@ interface TurnControls {
     stop(): void;
 }
 
-export function TurnStatus({ grant, stop }: Pick<TurnControls, 'grant' | 'stop'>) {
-    if (!grant) return null;
+export function TurnStatus({ grant, stop }: { grant: NonNullable<TurnControls['grant']>; stop(): void }) {
+    const { path } = useConnectionStatus();
     const expiry = new Date(grant.expiresAt).toLocaleString(currentLocale());
     return <div class="device-sync__turn-status">
-        <small role="status">{grant.kind === 'self-hosted'
-            ? t('Self-hosted TURN allowed until {}', expiry)
-            : t('Third-party TURN allowed until {}', expiry)}</small>
+        <small role="status">
+            <strong>{path}</strong>
+            {t('Custom TURN allowed until {}', expiry)}
+        </small>
         <button type="button" class="link" onClick={stop}>{t('Stop TURN')}</button>
     </div>;
 }
@@ -69,9 +71,9 @@ function TurnFields({ session, signal, kind, allow, dismiss }: DraftProps) {
     return <div class="device-sync__turn-fields" onInput={() => setError(false)}>
         <small class="device-sync__turn-warning" id={id}>
             <strong>{kind === 'third-party'
-                ? t('A third party can see your IP addresses, traffic volume and timing. Charges may apply.')
-                : t('Your TURN operator can see IP addresses, traffic volume and timing.')}</strong>
-            {t('TURN forwards encrypted traffic. It never receives your master password.')}
+                ? t('Traffic counts toward your TURN provider’s quota. Charges may apply.')
+                : t('You cover the bandwidth costs for your TURN server.')}</strong>
+            {t('The operator can see IP addresses, traffic volume and timing. WebRTC encrypts the connection. Your KDBX file stays encrypted.')}
         </small>
         <small>{t('Choose the same TURN type and URL on both devices. You specify the type. KeeWebX cannot verify the operator.')}</small>
         <label>{t('TURN URL')}
@@ -89,6 +91,7 @@ function TurnFields({ session, signal, kind, allow, dismiss }: DraftProps) {
         </label>
         <small class="muted" id={id + '-secret'}>{t('Use the generated password. Never enter the server’s shared secret.')}</small>
         <small id={id + '-scope'}>{t('This applies to all device connections in this tab. KeeWebX does not save the TURN URL or credentials.')}</small>
+        <small>{t('Stopping TURN only stops this tab. Copied credentials can still work until the server revokes them or they expire.')}</small>
         {signal && <small>{t('Your current permission stays active until you apply changes, stop TURN or it expires.')}</small>}
         <button type="button" class="pill pill--primary" aria-describedby={id + ' ' + id + '-scope'} onClick={apply}>
             {t('Apply and allow TURN in this tab')}
@@ -100,7 +103,7 @@ function TurnFields({ session, signal, kind, allow, dismiss }: DraftProps) {
 export function TurnSettings({ grant, session, allow, stop }: TurnControls) {
     const name = useId();
     const [draft, setDraft] = useState<TurnKind>();
-    const selected = draft ?? grant?.kind ?? 'direct';
+    const custom = !!draft || !!grant;
     const dismiss = useCallback(() => setDraft(undefined), []);
     function direct() {
         dismiss();
@@ -109,14 +112,19 @@ export function TurnSettings({ grant, session, allow, stop }: TurnControls) {
     return <fieldset class="device-sync__turn">
         <legend>{t('Connection mode for this tab')}</legend>
         <div class="device-sync__turn-options">
-            <label><input type="radio" name={name} value="direct" autoComplete="off" checked={selected === 'direct'}
+            <label><input type="radio" name={name} value="direct" autoComplete="off" checked={!custom}
                 onChange={direct} />{t('Direct only')}</label>
-            <label><input type="radio" name={name} value="self-hosted" autoComplete="off" checked={selected === 'self-hosted'}
-                onChange={() => setDraft('self-hosted')} />{t('Allow self-hosted TURN')}</label>
-            <label><input type="radio" name={name} value="third-party" autoComplete="off" checked={selected === 'third-party'}
-                onChange={() => setDraft('third-party')} />{t('Allow third-party TURN')}</label>
+            <label><input type="radio" name={name} value="custom" autoComplete="off" checked={custom}
+                onChange={() => setDraft('self-hosted')} />{t('Custom TURN')}</label>
         </div>
-        {draft ? <TurnFields key={draft} session={session} signal={grant?.signal} kind={draft} allow={allow} dismiss={dismiss} /> :
-            grant && <button type="button" class="link" onClick={() => setDraft(grant.kind)}>{t('Change TURN settings')}</button>}
+        {draft ? <>
+            <label>{t('TURN provider')}
+                <select value={draft} onChange={e => setDraft(e.currentTarget.value === 'self-hosted' ? 'self-hosted' : 'third-party')}>
+                    <option value="self-hosted">{t('Self-hosted')}</option>
+                    <option value="third-party">{t('Third-party provider')}</option>
+                </select>
+            </label>
+            <TurnFields key={draft} session={session} signal={grant?.signal} kind={draft} allow={allow} dismiss={dismiss} />
+        </> : grant && <button type="button" class="link" onClick={() => setDraft(grant.kind)}>{t('Change TURN settings')}</button>}
     </fieldset>;
 }
