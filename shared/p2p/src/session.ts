@@ -25,7 +25,6 @@ export function connect(transport: PairTransport, route: Route, me: Identity, sc
     let sent = 0, received = 0, established = false, closed = false;
     const guard = () => { check(!closed, 'closed'); events.check(); };
     channel = transport.open(route, {
-        checkCurrent: guard,
         negotiating: events.negotiating && (() => {
             if (!closed && !local) events.negotiating?.();
         }),

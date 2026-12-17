@@ -48,6 +48,9 @@ function selectedRoute(stats: RTCStatsReport, live?: RtcRoute): RtcRoute | undef
 function liveRoute(pc: RTCPeerConnection) {
     try {
         const selected = pc.sctp?.transport?.iceTransport?.getSelectedCandidatePair?.();
+        // Missing API means stats are our only source. An explicit null
+        // contradicts any previously selected pair still visible in stats.
+        if (selected === null) return null;
         if (selected) return pair(selected.local?.type, selected.remote?.type);
     } catch { /* Some engines expose only stats. */ }
 }
@@ -77,6 +80,7 @@ async function inspect(pc: RTCPeerConnection, signal: AbortSignal): Promise<RtcR
     }
     if (!connected(pc) || signal.aborted) return unknown;
     const live = liveRoute(pc);
+    if (live === null) return unknown;
     const stats = report && selectedRoute(report, live);
     if (!stats || !live) return stats ?? live ?? unknown;
     if (stats.route === 'relay' || live.route === 'relay') {

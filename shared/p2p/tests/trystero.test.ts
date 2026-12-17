@@ -11,6 +11,8 @@ class TestPeer extends EventTarget {
     remoteDescription = description();
     sctp = { transport: { iceTransport: new EventTarget() } };
     closed = mock(() => {});
+    write = mock(() => {});
+    createDataChannel() { return { send: this.write }; }
     constructor(private config: RTCConfiguration = {}) { super(); }
     getConfiguration() { return this.config; }
     setConfiguration(config: RTCConfiguration) { this.config = config; }
@@ -61,6 +63,18 @@ mock.module('trystero', () => ({
 }));
 const { trystero, rtcDiagnostics } = await import('../src/browser/trystero');
 
+test('a constructor wrapper that bypasses the room guards cannot leave an active offer', () => {
+    let unguarded: TestPeer | undefined;
+    const wrapper = new Proxy(TestPeer, {
+        construct(target, args) { return unguarded = new target(...args); }
+    });
+    Object.defineProperty(globalThis, 'RTCPeerConnection', { configurable: true, value: wrapper });
+    expect(() => trystero.open(address, {
+        async connected() {}, async message() {}, closed() {}
+    })).toThrow('unverified peer implementation');
+    expect(unguarded?.closed).toHaveBeenCalledTimes(1);
+});
+
 test('only pre-join relay and peer failures reach pairing, including when join and error are queued together', async () => {
     const log: string[] = [];
     const events: ChannelEvents = {
@@ -110,6 +124,22 @@ test('wait for the configured relay to recover and ignore late failures after ca
         await Promise.resolve();
         expect(errors).toEqual(['relay']);
     } finally { await channel.close(); sockets = {}; jest.useRealTimers(); }
+});
+
+test('repeated discovery failures cannot keep postponing an offline diagnosis', async () => {
+    jest.useFakeTimers();
+    const unreachable = mock(() => {});
+    const channel = trystero.open(address, { ...events, unreachable });
+    try {
+        for (let i = 0; i < 5; i++) {
+            latest.fail('relay-failed');
+            jest.advanceTimersByTime(1000);
+            await Promise.resolve();
+        }
+        expect(unreachable).toHaveBeenCalledTimes(1);
+        expect(unreachable).toHaveBeenCalledWith('relay');
+        expect(rtcDiagnostics.snapshot().failure).toBe('discovery');
+    } finally { await channel.close(); jest.useRealTimers(); }
 });
 
 test('a local offer is not evidence of discovery, and a remote description survives a pending relay warning', async () => {
@@ -396,34 +426,81 @@ test('the room cannot replace the bound connection while a direct route check is
     } finally { await channel.close(); }
 });
 
-test('a transient disconnect tries ICE once and never reuses another channel binding', async () => {
-    const current = mock(() => {});
-    const channel = await joined(stats(), { checkCurrent: current });
-    let attempts = 0;
-    const pc = Object.assign(latest.connection, {
-        iceConnectionState: 'disconnected', signalingState: 'stable', restartIce() { attempts++; }
-    });
+test('a disconnect drops the binding exactly once and leaves recovery to a new authenticated session', async () => {
+    const closed = mock(() => {});
+    const channel = await joined(stats(), { closed });
+    const pc = Object.assign(latest.connection, { iceConnectionState: 'disconnected' });
     for (let i = 0; i < 2; i++) pc.dispatchEvent(new Event('iceconnectionstatechange'));
-    expect(attempts).toBe(1);
-    expect(current).toHaveBeenCalledTimes(1);
+    expect(closed).toHaveBeenCalledTimes(1);
+    expect(pc.closed).toHaveBeenCalledTimes(1);
+    expect(rtcDiagnostics.snapshot().failure).toBe('interrupted');
     pc.iceConnectionState = 'connected';
-    pc.remoteDescription = description();
     await expect(channel.send(copy, payload)).rejects.toThrow();
     expect(latest.sent).toHaveLength(0);
     await channel.close();
 });
 
-test('a revoked grant closes the channel before ICE can be restarted', async () => {
-    const closed = mock(() => {});
-    const channel = await joined(stats(), { checkCurrent() { throw Error('revoked'); }, closed });
-    const restartIce = mock(() => {});
-    const pc = Object.assign(latest.connection, {
-        iceConnectionState: 'disconnected', signalingState: 'stable', restartIce
-    });
-    pc.dispatchEvent(new Event('iceconnectionstatechange'));
-    expect(restartIce).not.toHaveBeenCalled();
-    expect(closed).toHaveBeenCalledTimes(1);
+test('a changed channel binding cannot authorize new writes', async () => {
+    const channel = await joined();
+    latest.connection.remoteDescription = description();
+    await expect(channel.send(copy, payload)).rejects.toThrow();
+    expect(latest.sent).toHaveLength(0);
     await channel.close();
+});
+
+test('failed offers close once and room teardown drains every remaining peer', async () => {
+    for (const turn of [undefined, grant()]) {
+        const channel = trystero.open({ ...address, turn }, events);
+        try {
+            const { rtcPolyfill: Peer, rtcConfig } = latest.config;
+            for (let i = 0; i < 3; i++) {
+                const pc = Object.assign(new Peer(rtcConfig), { iceConnectionState: 'failed' });
+                pc.dispatchEvent(new Event('iceconnectionstatechange'));
+                expect(pc.closed).toHaveBeenCalledTimes(1);
+                pc.close();
+                expect(pc.closed).toHaveBeenCalledTimes(1);
+            }
+            await channel.close();
+            expect(latest.connection.closed).toHaveBeenCalledTimes(1);
+        } finally { turn?.revoke(); await channel.close(); }
+    }
+});
+
+test('an explicit lack of a selected pair overrides stale stats for direct and TURN paths', async () => {
+    for (const turn of [undefined, grant()]) {
+        try {
+            const message = mock(async () => {});
+            for (const operation of ['admission', 'send', 'delivery']) {
+                const channel = await joined(turn ? stats('relay', 'relay') : stats(), { message }, turn);
+                Object.assign(latest.ice, { getSelectedCandidatePair: () => null });
+                if (operation === 'send') await expect(channel.send(copy, payload)).rejects.toThrow();
+                if (operation === 'admission') expect(await latest.receive({ byteLength: 3, metadata: copy })).toBe(false);
+                if (operation === 'delivery') latest.message(payload, copy);
+                await Bun.sleep(0);
+                expect(latest.sent).toHaveLength(0);
+                expect(message).not.toHaveBeenCalled();
+                await channel.close();
+            }
+        } finally { turn?.revoke(); }
+    }
+});
+
+test('both locally and remotely created channels reject the next chunk after wall-clock expiry', async () => {
+    for (const incoming of [false, true]) {
+        const turn = grant();
+        const channel = await joined(stats('relay', 'relay'), {}, turn);
+        const pc = latest.connection;
+        const data = incoming ? { send: pc.write } : pc.createDataChannel();
+        if (incoming) pc.dispatchEvent(Object.assign(new Event('datachannel'), { channel: data }));
+        data.send();
+        expect(pc.write).toHaveBeenCalledTimes(1);
+        const clock = jest.spyOn(Date, 'now').mockReturnValue(turn.expiresAt);
+        try {
+            expect(() => data.send()).toThrow('inactive TURN grant');
+            expect(pc.write).toHaveBeenCalledTimes(1);
+            expect(pc.closed).toHaveBeenCalledTimes(1);
+        } finally { clock.mockRestore(); turn.revoke(); await channel.close(); }
+    }
 });
 
 function grant(kind: TurnKind = 'self-hosted', url = 'turn:private.invalid:3478?transport=udp') {
@@ -501,6 +578,24 @@ test('a grant cannot authorize another room and mixed relay diagnostics stay con
         turn.revoke();
         expect(rtcDiagnostics.snapshot()).toMatchObject({ route: 'idle', relayAllowed: false });
     } finally { turn.revoke(); await first.close(); await other.close(); }
+});
+
+test('a room accepts only the configured STUN addresses without credentials', async () => {
+    const channel = trystero.open(address, events);
+    const { connection, config } = latest;
+    try {
+        connection.setConfiguration({ iceServers: [{ urls: [address.stun[0]], username: '', credential: '' }] });
+        for (const server of [
+            { urls: 'stun:other.invalid' },
+            { urls: [address.stun[0], 'stun:other.invalid'] },
+            { urls: address.stun[0], username: 'unexpected' },
+            { urls: address.stun[0], credential: 'unexpected' }
+        ]) {
+            expect(() => connection.setConfiguration({ iceServers: [server] })).toThrow();
+            expect(() => new config.rtcPolyfill({ iceServers: [server] })).toThrow();
+        }
+        expect(connection.closed).not.toHaveBeenCalled();
+    } finally { await channel.close(); }
 });
 
 test('a missing, substituted or extra TURN endpoint or stale credentials block even a direct pair', async () => {

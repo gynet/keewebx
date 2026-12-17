@@ -1,3 +1,4 @@
+import { networkHost } from './hostname';
 import { checkTurn, type TurnGrant } from './turn';
 export { createTurnGrant, checkTurn, turnServer, type TurnGrant, type TurnInput, type TurnKind } from './turn';
 
@@ -21,8 +22,6 @@ export interface Route extends Network {
     secret: string;
 }
 export interface ChannelEvents {
-    // Recheck the original session before attempting ICE recovery.
-    checkCurrent?(): void;
     negotiating?(): void;
     unreachable?(reason: 'relay' | 'peer'): void;
     connected(localBinding: string, remoteBinding: string): Promise<void>;
@@ -40,7 +39,9 @@ export function validateNetwork(network: Network): Network {
         !network.relays.length || network.relays.length > 8 || network.stun.length > 8) throw Error('network');
     for (const item of network.relays) {
         if (typeof item !== 'string' || !/^wss:\/\//i.test(item) || /[\s\\?#@]/.test(item)) throw Error('relay');
+        const authority = /^wss:\/\/(\[[a-f0-9:.]+\]|[a-z0-9.-]+)(?::[1-9][0-9]{0,4})?(?:\/|$)/i.exec(item);
         const url = new URL(item);
+        if (!authority || networkHost(authority[1]) !== url.hostname) throw Error('relay');
         if (item.length > 512 || url.protocol !== 'wss:' || url.username || url.password || url.search || url.hash) {
             throw Error('relay');
         }
@@ -48,8 +49,8 @@ export function validateNetwork(network: Network): Network {
     for (const item of network.stun) {
         if (typeof item !== 'string') throw Error('stun');
         const match = /^stun:([a-z0-9.-]+)(?::([1-9][0-9]{0,4}))?$/i.exec(item);
-        if (!match || match[1].length > 253 || Number(match[2]) > 65535 ||
-            match[1].split('.').some(label => !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(label))) throw Error('stun');
+        if (!match || Number(match[2]) > 65535) throw Error('stun');
+        networkHost(match[1]);
     }
     if (network.turn !== undefined) checkTurn(network.turn);
     return network;

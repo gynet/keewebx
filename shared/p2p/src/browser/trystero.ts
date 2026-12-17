@@ -1,7 +1,8 @@
 import { getRelaySockets, joinRoom } from 'trystero';
 import { check, isDigest } from '@keewebx/crypto';
-import { maxBytes, type Network, type PairTransport, turnServer, validateNetwork } from '../transport';
+import { maxBytes, type PairTransport, validateNetwork } from '../transport';
 import { createRtcDiagnostics } from './rtc-diagnostics';
+import { createRoomIce } from './rtc-config';
 import { observeRoute } from './rtc-route';
 
 const monitor = createRtcDiagnostics();
@@ -23,77 +24,6 @@ function binding(description: RTCSessionDescription | null) {
     return fingerprint;
 }
 
-// Trystero merges multiple ICE options and may have outstanding offers that
-// aren't visible in room.getPeers(). Own the constructor and peers per room.
-function createRoomIce(network: Network, signal: AbortSignal, notify?: () => void) {
-    check(typeof RTCPeerConnection === 'function', 'WebRTC unavailable');
-    const { turn } = network;
-    const peers = new Set<RTCPeerConnection>();
-    const iceServers: RTCIceServer[] = network.stun.map(urls => ({ urls }));
-    if (turn) iceServers.push(turnServer(turn));
-
-    function verify(config: RTCConfiguration) {
-        check(!signal.aborted && network.turn === turn, 'ICE policy changed');
-        // Re-read the live grant even for direct traffic in a TURN-enabled room.
-        const expected = turn && turnServer(turn);
-        let found = false;
-        for (const server of config.iceServers ?? []) {
-            for (const url of [server.urls].flat()) {
-                if (/^stun:/i.test(url)) continue;
-                check(!found && expected && url === expected.urls && server.username === expected.username &&
-                    server.credential === expected.credential, 'unexpected ICE server');
-                found = true;
-            }
-        }
-        check(!expected || found, 'missing ICE server');
-    }
-
-    let reported = false;
-    class RoomPeer extends RTCPeerConnection {
-        constructor(config: RTCConfiguration = {}) {
-            verify(config);
-            super(config);
-            try {
-                verify(this.getConfiguration());
-            } catch {
-                super.close();
-                throw Error('unverified ICE configuration');
-            }
-            peers.add(this);
-            // A local offer alone doesn't establish that a peer is present.
-            if (notify) this.addEventListener('signalingstatechange', () => {
-                if (!reported && this.remoteDescription) {
-                    reported = true;
-                    notify();
-                }
-            }, { signal });
-        }
-        override setConfiguration(config: RTCConfiguration = {}) {
-            verify(config);
-            super.setConfiguration(config);
-        }
-        override close() {
-            peers.delete(this);
-            super.close();
-        }
-    }
-    return {
-        turn,
-        rtcConfig: { iceServers },
-        rtcPolyfill: RoomPeer,
-        checkPeer(pc?: RTCPeerConnection) {
-            if (pc) check(peers.has(pc), 'unexpected peer connection');
-            verify(pc ? pc.getConfiguration() : { iceServers });
-        },
-        stop() {
-            for (const pc of peers) {
-                try { pc.close(); } catch { /* Keep tearing down the other offers and the room. */ }
-            }
-            peers.clear();
-        }
-    };
-}
-
 // Keep all vendor types, peer IDs, ICE configuration and SDP inside this adapter.
 export const trystero: PairTransport = {
     open(route, events, mode) {
@@ -113,7 +43,7 @@ export const trystero: PairTransport = {
             if (!target) events.negotiating?.();
         })));
         const { turn, rtcPolyfill, rtcConfig } = ice;
-        const room = joinRoom({
+        const join = () => joinRoom({
             appId: 'keewebx-pair-v1',
             password: route.secret,
             // Keep the relay candidate with its offer or answer. Sending it
@@ -124,6 +54,14 @@ export const trystero: PairTransport = {
             relayConfig: { urls: route.relays },
             rtcConfig
         }, route.room);
+        let room: ReturnType<typeof join>;
+        try {
+            room = join();
+        } catch (error) {
+            abort.abort();
+            ice.stop();
+            throw error;
+        }
         const action = room.makeAction('sync');
         const relays = new Set(route.relays.map(url => new URL(url).href));
         const online = () => Object.values(getRelaySockets()).some(socket =>
@@ -163,7 +101,7 @@ export const trystero: PairTransport = {
             } finally {
                 try { await room.leave(); } finally {
                     turn?.signal.removeEventListener('abort', invalidate);
-                    if (turn) ice.stop();
+                    ice.stop();
                 }
             }
         }
@@ -176,11 +114,11 @@ export const trystero: PairTransport = {
         room.onError(({ code }) => {
             if (target || abort.signal.aborted) return;
             if (code === 'relay-failed') {
-                if (negotiating) return;
-                // Trystero retries failed sockets itself. Don't abandon a working
-                // room on a transient startup error, or count another app's socket.
-                clearTimeout(relayCheck);
+                // Measure from the first failure. Repeated socket errors must
+                // not postpone the diagnosis until the full pairing timeout.
+                if (negotiating || relayCheck !== undefined) return;
                 relayCheck = setTimeout(() => enqueue(async () => {
+                    relayCheck = undefined;
                     if (!target && !negotiating && !online()) {
                         diagnostics.failed('discovery');
                         events.unreachable?.('relay');
@@ -218,17 +156,14 @@ export const trystero: PairTransport = {
             }, { allowRelay: !!turn, isCurrent: configurationCurrent });
             local = binding(connection.localDescription);
             remote = binding(connection.remoteDescription);
-            // One ICE restart during the transport's disconnect grace period.
-            // Further failures use a fresh, authenticated session with backoff.
-            let attempted = false;
+            // Trystero 0.27 ignores data-only renegotiation on an open
+            // channel. Invalidate this binding and let the bounded retry
+            // path re-check vault grants and authenticate a fresh session.
             connection.addEventListener('iceconnectionstatechange', () => {
-                if (abort.signal.aborted || attempted || connection.iceConnectionState !== 'disconnected') return;
-                attempted = true;
-                try {
-                    events.checkCurrent?.();
-                    check(currentPeer() && connection.signalingState === 'stable', 'channel changed');
-                    connection.restartIce();
-                } catch { void close(Error('ICE interrupted')); }
+                if (['disconnected', 'failed'].includes(connection.iceConnectionState)) {
+                    diagnostics.failed('interrupted');
+                    void close(Error('ICE interrupted'), true);
+                }
             }, { signal: abort.signal });
             await events.connected(local, remote);
         }));

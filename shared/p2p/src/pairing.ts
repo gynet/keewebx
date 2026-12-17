@@ -14,8 +14,9 @@ const issuerTag = (secret: string, expiry: number, key: string) =>
 const invitationLifetimeMs = 10 * 60 * 1000;
 const discoveryMs = 12000;
 const directMs = 25000;
-// With bundled candidates either end can spend up to 15 seconds gathering ICE.
-const retryMs = 45000;
+// TURN includes candidates with the initial offer as well as the retry.
+// Each endpoint may spend up to 15 seconds gathering before it can signal.
+const bundledMs = 45000;
 export type PairFailure = 'relay' | 'peer' | 'timeout' | 'expired' | 'handshake' | 'interrupted';
 
 function checkExpiry(expiry: number) {
@@ -129,7 +130,7 @@ export async function pair(transport: PairTransport, me: Identity, scope: string
             }
             retried = true;
             events.retrying?.();
-            watch(retryMs + (issuing ? directMs : 0), () => fail('timeout'));
+            watch(bundledMs + (issuing ? directMs : 0), () => fail('timeout'));
             const leaving = session.close();
             if (listener && !listenerFailed && reason === 'peer') {
                 // The scanner may already be negotiating with our passive listener.
@@ -178,7 +179,7 @@ export async function pair(transport: PairTransport, me: Identity, scope: string
                 events.negotiating?.();
                 // Allow ICE a full attempt even when discovery was slow.
                 if (!mode && !retried) watch(directMs, () => void retry('peer'));
-                else if (issuing) watch(retryMs, () => fail('peer'));
+                else if (issuing) watch(bundledMs, () => fail('peer'));
             },
             unreachable(reason) {
                 if (attempt === listener) {
@@ -234,7 +235,7 @@ export async function pair(transport: PairTransport, me: Identity, scope: string
             // Listen without announcing until the scanner starts its one retry.
             listener = open('passive');
             events.invite(text);
-        } else watch(discoveryMs, () => void retry('timeout'));
+        } else watch(network.turn ? bundledMs : discoveryMs, () => void retry('timeout'));
     } catch (e) { stop(); throw e; }
     async function accept() {
         try {

@@ -2,7 +2,7 @@ import { test, expect, spyOn, jest, afterEach } from 'bun:test';
 import { nonce } from '@keewebx/crypto';
 import { pair, route, type Pair, type PairFailure } from '../src/pairing';
 import { connect, type Session } from '../src/session';
-import { validateNetwork, type PairTransport, type ChannelEvents } from '../src/transport';
+import { createTurnGrant, validateNetwork, type Network, type PairTransport, type ChannelEvents } from '../src/transport';
 import { link, me, network } from './link';
 
 afterEach(() => { jest.useRealTimers(); });
@@ -49,7 +49,7 @@ test('pairing, vault sync, catalog and notices have independent rooms and secret
     expect(await route(secret, network, 'catalog')).toEqual(c);
 });
 
-async function pendingPairing() {
+async function pendingPairing(config: Network = network) {
     const wire = link();
     const keys = await Promise.all([me(), me()]);
     let invite = '';
@@ -57,7 +57,7 @@ async function pendingPairing() {
     const active = [true, true], retries: number[] = [], reasons: (PairFailure | undefined)[] = [];
     const jobs = [];
     for (const [i, key] of keys.entries()) {
-        jobs.push(await pair(wire.transport, key, 'device', network, i ? invite : undefined, {
+        jobs.push(await pair(wire.transport, key, 'device', config, i ? invite : undefined, {
             invite(text) { expect(i).toBe(0); invite = text; },
             current: () => active[i],
             compare(code) { codes[i] = code; },
@@ -182,6 +182,27 @@ test('a second failed renewal stops both issuer subscriptions and reports the re
         expect(retries).toEqual([]);
         expect(reasons).toEqual(['relay']);
     } finally { jobs.forEach(job => job.stop()); }
+});
+
+test('a bundled TURN offer can finish gathering before the scanner starts its one retry', async () => {
+    jest.useFakeTimers();
+    const turn = createTurnGrant({
+        kind: 'self-hosted', url: 'turn:example.org?transport=udp',
+        username: String(Math.floor(Date.now() / 1000) + 180), credential: btoa('synthetic-test-value')
+    });
+    const { jobs, retries, reasons } = await pendingPairing({ ...network, turn });
+    try {
+        jest.advanceTimersByTime(30000);
+        expect(retries).toEqual([]);
+        jest.advanceTimersByTime(15000);
+        await settle();
+        expect(retries).toEqual([1]);
+        jest.advanceTimersByTime(45000);
+        expect(reasons).toEqual(['timeout']);
+    } finally {
+        jobs.forEach(job => job.stop());
+        turn.revoke();
+    }
 });
 
 test('late discovery allows time for ICE and a silent retry retains the direct connection diagnosis', async () => {

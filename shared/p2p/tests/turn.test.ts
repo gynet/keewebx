@@ -63,11 +63,14 @@ test('accepts short-lived coturn REST HMACs and keeps both fields out of seriali
         expect(Object.isFrozen(grant)).toBe(true);
         const server = turnServer(grant);
         expect(server.username === username && server.credential === credential).toBe(true);
-        const json = JSON.stringify({ grant, iceServers: [server] });
-        expect(json.includes(username) || json.includes(credential)).toBe(false);
-        server.credential = '';
-        expect(turnServer(grant).credential === credential).toBe(true);
+        for (const value of [server, [server], { iceServers: [server] }, { grant, iceServers: [server] }, { ...server }]) {
+            const json = JSON.stringify(value);
+            expect(json.includes(username) || json.includes(credential)).toBe(false);
+        }
+        expect(Object.keys(server)).toEqual(['urls']);
+        expect(Reflect.set(server, 'credential', '')).toBe(false);
         grant.revoke();
+        expect(() => server.credential).toThrow('inactive TURN grant');
     }
 });
 

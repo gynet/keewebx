@@ -1,4 +1,5 @@
 import { check } from '@keewebx/crypto';
+import { networkHost } from './hostname';
 
 export type TurnKind = 'self-hosted' | 'third-party';
 
@@ -30,13 +31,7 @@ function normalizeUrl(value: string) {
     check(!tls || transport === 'tcp', 'transport');
     check(!port || Number(port) <= 65535, 'port');
 
-    // Use the URL parser for IPv6 compression. Reject its alternate IPv4 spellings
-    // (short, integer, octal or hexadecimal) instead of silently changing hosts.
-    const hostname = new URL('https://' + host).hostname;
-    if (!host.startsWith('[')) {
-        check(hostname === host && host.length <= 253 && host.split('.').every(label =>
-            /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label)), 'host');
-    }
+    const hostname = networkHost(host);
     return scheme + ':' + hostname + ':' + (port || (tls ? 5349 : 3478)) + '?transport=' + transport;
 }
 
@@ -98,9 +93,12 @@ export function checkTurn(grant: TurnGrant): void {
     active(grant);
 }
 
-/** Pass directly to the local ICE configuration. Keep secrets out of JSON. */
-export function turnServer(grant: TurnGrant) {
-    const secret = active(grant);
-    const server = { urls: grant.url, ...secret };
-    return Object.defineProperty(server, 'toJSON', { value: () => ({ urls: server.urls }) });
+// Web IDL dictionaries read named properties, including non-enumerable ones.
+// Avoid exposing credentials to JSON, object spread or a stale configuration.
+export function turnServer(grant: TurnGrant): RTCIceServer {
+    checkTurn(grant);
+    return Object.defineProperties({ urls: grant.url }, {
+        username: { get: () => active(grant).username },
+        credential: { get: () => active(grant).credential }
+    });
 }
