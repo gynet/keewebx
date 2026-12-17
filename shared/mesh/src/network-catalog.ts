@@ -1,4 +1,5 @@
 import { check, hash, isDigest, nonce, verify, type Identity } from '@keewebx/crypto';
+import { catalogDigest, maxShares } from './network-catalog-index';
 import type { NetworkPin, NetworkRoster, SignedRoster } from './network-roster';
 import { fields, items, validEpoch, validKey, validSignature } from './validation';
 
@@ -31,9 +32,6 @@ export interface NetworkState {
     readonly shares: readonly ShareEvent[];
     readonly removed: readonly string[];
 }
-
-// Bound verification and storage. Never make room by dropping a stop record.
-const maxShares = 1024;
 
 export function shareKey({ originalOwner, shareId }: ShareKey) {
     check(validKey(originalOwner) && isDigest(shareId), 'share identity');
@@ -104,6 +102,17 @@ export function networkCatalog(roster: NetworkRoster, shares: readonly ShareEven
     const available = new Set(events.filter(e => e.kind === 'shared').map(shareKey));
     const state: NetworkState = Object.freeze({ roster: roster.list, shares, removed });
 
+    // The index contains only active tenures. Signatures are randomized and
+    // local visibility is private, so neither affects the comparison.
+    async function summarize() {
+        const entries = await Promise.all(events.map(async event => Object.freeze([
+            shareKey(event), event.kind === 'stopped' ? null : await hash(message(roster.list, event).buffer)
+        ] as const)));
+        const index = Object.freeze(entries);
+        return Object.freeze({ digest: await catalogDigest(roster.digest, index), index, events });
+    }
+    let summary: ReturnType<typeof summarize> | undefined;
+
     function active(key: ShareKey) {
         const event = indexed.get(shareKey(key));
         check(event?.kind === 'shared' && current(roster, event), 'share inactive');
@@ -112,33 +121,57 @@ export function networkCatalog(roster: NetworkRoster, shares: readonly ShareEven
 
     return Object.freeze({
         state, events, active,
+        // Compare against already verified records, including suspended
+        // owners and private removals that are absent from the wire digest.
+        checkReadback(saved: NetworkState) {
+            const records = items(saved.shares, maxShares);
+            const removals = items(saved.removed, maxShares);
+            check(records.length === shares.length && removals.length === removed.length &&
+                removals.every((id, i) => removed[i] === id), 'catalog readback');
+            records.forEach((item, i) => {
+                const row = copy(roster.list, item);
+                check(row.signature === shares[i].signature &&
+                    JSON.stringify(payload(roster.list, row)) === JSON.stringify(payload(roster.list, shares[i])),
+                    'catalog readback');
+            });
+        },
         available(id: string) { return available.has(id) && !hidden.has(id); },
         visible(key: ShareKey) { return !hidden.has(shareKey(active(key))); },
-        digest() {
-            // Neither randomized signatures nor local removals affect convergence.
-            return hash(new TextEncoder().encode(JSON.stringify([
-                'kwx/network-catalog/1', roster.digest, events.map(event => payload(roster.list, event))
-            ])).buffer);
-        },
-        async merge(input: ShareEvent) {
-            const event = copy(roster.list, input);
-            check(current(roster, event), 'share owner');
-            const key = shareKey(event);
-            const prior = indexed.get(key);
-            await verify(event.originalOwner, message(roster.list, event), event.signature);
-            if (prior) {
+        summary() { return summary ??= summarize(); },
+        async merge(input: readonly ShareEvent[], guard: () => void) {
+            // Detach the entire batch before the first asynchronous verification.
+            const batch = items(input, maxShares).map(item => copy(roster.list, item));
+            const next = new Map(indexed);
+            const seen = new Set<string>();
+            let changed = false;
+            for (const event of batch) {
+                guard();
+                check(current(roster, event), 'share owner');
+                const key = shareKey(event);
+                check(!seen.has(key), 'duplicate share');
+                seen.add(key);
+                const prior = indexed.get(key);
+                await verify(event.originalOwner, message(roster.list, event), event.signature);
+                if (!prior) {
+                    check(next.size < maxShares, 'network catalog full');
+                    next.set(key, event);
+                    changed = true;
+                    continue;
+                }
                 check(event.joined === prior.joined, 'share tenure');
-                if (prior.kind === 'stopped') return state;
+                if (prior.kind === 'stopped') continue;
                 if (event.kind === 'shared') {
                     check(prior.vaultId === event.vaultId && prior.initialRevisionId === event.initialRevisionId,
                         'share fork');
-                    return state;
+                    continue;
                 }
+                next.set(key, event);
+                changed = true;
             }
-            check(prior || shares.length < maxShares, 'network catalog full');
-            const next = prior ? shares.map(item => item === prior ? event : item) : [...shares, event];
-            return Object.freeze({ roster: roster.list, shares: Object.freeze(next),
-                removed: Object.freeze(removed.filter(id => id !== key)) });
+            guard();
+            if (!changed) return state;
+            return Object.freeze({ roster: roster.list, shares: Object.freeze([...next.values()]),
+                removed: Object.freeze(removed.filter(id => next.get(id)?.kind === 'shared')) });
         },
         local(key: ShareKey, remove: boolean) {
             const id = shareKey(active(key));

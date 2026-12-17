@@ -2,6 +2,7 @@ import { check, nonce, type Identity } from '@keewebx/crypto';
 import { openNetwork, type PrivateNetwork } from '@keewebx/mesh';
 import type { Network, PairTransport } from '@keewebx/p2p';
 import { finishAdmission } from './admission-channel';
+import { reconcileCatalog } from './catalog-channel';
 import { pairForNetwork, type NetworkPairEvents, type NetworkPairIntent } from './pair';
 import { browserAdmissions } from './pending';
 import { reconcileMembers } from './roster-channel';
@@ -140,6 +141,10 @@ export function networkSession(db: IDBDatabase, options: SessionOptions) {
         reconcile: (device: string, action: 'offer' | 'request' | 'recover') => exclusive(async () => {
             check(registry, 'network not open');
             return reconcileMembers(db, registry, link, device, action);
+        }),
+        catalog: (device: string) => exclusive(async () => {
+            check(registry, 'network not open');
+            return reconcileCatalog(db, registry, link, device);
         })
     });
 }

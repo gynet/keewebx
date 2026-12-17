@@ -1,4 +1,5 @@
 import { check, generateDiscoveryKeys, generateIdentity, type Identity } from '@keewebx/crypto';
+import type { PairTransport } from '@keewebx/p2p';
 import { deviceKey } from '../records';
 import { networkContact } from '../network/contacts';
 import { networkSession } from '../network/host';
@@ -13,10 +14,10 @@ const { initialize, device, trystero, dropReceipt } = revisionTransfer;
 const state = { code: '', complete: false, error: '' };
 let approval: (() => Promise<void>) | undefined;
 
-function manage(db: IDBDatabase, identity: Identity, stun: string, interrupt = false) {
+function manage(db: IDBDatabase, identity: Identity, stun: string, interrupt = false, transport = trystero) {
     const cancel = new AbortController();
     const host = networkSession(db, {
-        identity, allowed: () => true, transport: interrupt ? dropReceipt(cancel, 'installed') : trystero,
+        identity, allowed: () => true, transport: interrupt ? dropReceipt(cancel, 'installed') : transport,
         network: { relays: ['wss://relay.example.org'], stun: [stun] }
     });
     cancel.signal.addEventListener('abort', host.close);
@@ -139,6 +140,53 @@ async function reconcile(stun: string, joined: number, action: 'offer' | 'reques
     } finally { host.close(); cache.db.close(); }
 }
 
+// Count only control frames and record counts. No access to application files.
+async function catalog(stun: string, joined: number, action: 'publish' | 'replace' | 'exchange' | 'interrupt') {
+    const cache = await open();
+    const frames: string[] = [];
+    let rooms = 0, sent = 0;
+    const cancel = new AbortController();
+    const transport: PairTransport = {
+        open(route, events, mode) {
+            rooms++;
+            const channel = trystero.open(route, events, mode);
+            return {
+                close: () => channel.close(),
+                async send(frame, bytes, beforeDispatch) {
+                    if (frame[0] === 'data') {
+                        frames.push(frame[3]);
+                        if (frame[3] === 'events') sent += JSON.parse(new TextDecoder().decode(bytes)).length;
+                        if (action === 'interrupt' && frame[3] === 'confirmed') return cancel.abort();
+                    }
+                    return channel.send(frame, bytes, beforeDispatch);
+                }
+            };
+        }
+    };
+    const host = manage(cache.db, await device(cache), stun, false, transport);
+    cancel.signal.addEventListener('abort', host.close);
+    try {
+        const network = await host.open();
+        check(network, 'missing network');
+        const before = network.generation;
+        if (action === 'publish') {
+            await network.publish(revisionTest.nonce(), revisionTest.nonce());
+            await network.publish(revisionTest.nonce(), revisionTest.nonce());
+        } else if (action === 'replace') {
+            const share = network.shares.find(item => item.originalOwner === network.deviceId);
+            check(share, 'missing share');
+            await network.stop(share);
+            await network.publish(share.vaultId, share.initialRevisionId);
+        } else {
+            const peer = network.roster.list.members.find(member => member.joined === joined);
+            check(peer, 'missing peer');
+            await host.catalog(peer.deviceId);
+        }
+        return { frames, sent, rooms, writes: network.generation - before,
+            ids: network.shares.map(item => item.shareId), owners: network.shares.map(item => item.originalOwner) };
+    } finally { host.close(); cache.db.close(); }
+}
+
 // A real browser database with no relay traffic. Count discovery listeners
 // to distinguish opening an existing profile from issuing an invitation.
 async function localProfile(existing = false) {
@@ -166,7 +214,7 @@ async function localProfile(existing = false) {
 }
 
 export const networkAdmission = {
-    localProfile, bindProfile, readProfile, generateIdentity,
+    catalog, localProfile, bindProfile, readProfile, generateIdentity,
     retire, reconcile, advance, generateDiscoveryKeys, networkContact, reconcileMembers,
     start, state, finish, reconnect, browserAdmissions, initialize, device, networkSession, profileKey, deviceKey,
     accept() {

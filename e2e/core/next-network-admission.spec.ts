@@ -264,6 +264,73 @@ test('a member missing a join can learn it from a peer and reach the newcomer wi
         }
     });
 
+test('one channel reconciles two catalogs, including stops and a lost confirmation after restart',
+    { tag: '@membership-transfer' }, async ({ browser, playwright }) => {
+        test.setTimeout(150_000);
+        const announcements: string[] = [];
+        const discovery = relay(payload => { announcements.push(payload); return false; });
+        const phone = test.info().project.metadata.webkitReceiver ? await playwright.webkit.launch() : undefined;
+        const contexts: BrowserContext[] = [];
+        const stun = await startLoopbackStun();
+        try {
+            const url = stun.url;
+            for (const engine of [browser, phone ?? browser, browser]) {
+                const context = await engine.newContext({ serviceWorkers: 'block',
+                    ...(engine === phone ? playwright.devices['iPhone 13'] : {}) });
+                contexts.push(context);
+                await discovery.install(context);
+            }
+            const pages = await Promise.all(contexts.map(async context => {
+                const page = await context.newPage();
+                await load(page);
+                return page;
+            }));
+            const [admin, owner, later] = pages;
+            async function invite(guest: Page) {
+                await pair(admin, guest, url);
+                await Promise.all([admin, guest].map(async page => {
+                    await page.reload();
+                    await page.evaluate(url => window.networkAdmission.finish(url, false), url);
+                    await page.evaluate(() => window.networkAdmission.retire());
+                    await page.reload();
+                }));
+            }
+            type Action = Parameters<typeof networkAdmission.catalog>[2];
+            function run(page: Page, joined: number, action: Action = 'exchange') {
+                return page.evaluate(args => window.networkAdmission.catalog(...args), [url, joined, action] as const);
+            }
+            await invite(owner);
+            const first = await run(owner, 1, 'publish');
+            const lost = await Promise.allSettled([run(admin, 2, 'interrupt'), run(owner, 1)]);
+            expect(lost.map(result => result.status)).toEqual(['rejected', 'rejected']);
+            await Promise.all([admin.reload(), owner.reload()]);
+            for (const result of await Promise.all([run(admin, 2), run(owner, 1)])) {
+                expect(result).toMatchObject({ ids: first.ids, writes: 0, rooms: 1, sent: 0 });
+                expect(result.frames.filter(op => op !== 'end')).toEqual(['roster', 'head', 'confirmed']);
+            }
+            const [published, replacement] = await Promise.all([run(admin, 2, 'publish'), run(owner, 1, 'replace')]);
+            const [a, b] = await Promise.all([run(admin, 2), run(owner, 1)]);
+            expect(a).toMatchObject({ sent: 2, rooms: 1, writes: 1 });
+            expect(b).toMatchObject({ sent: 2, rooms: 1, writes: 1, ids: a.ids });
+            expect(a.ids).toHaveLength(4);
+            expect(a.ids).toEqual(expect.arrayContaining(replacement.ids));
+            expect(a.ids).not.toContain(first.ids[0]);
+            await owner.close();
+            await invite(later);
+            const [forwarder, newcomer] = await Promise.all([run(admin, 3), run(later, 1)]);
+            expect(forwarder).toMatchObject({ sent: 5, writes: 0, rooms: 1 });
+            expect(newcomer).toMatchObject({ sent: 0, ids: a.ids, owners: a.owners, writes: 1, rooms: 1 });
+            expect(newcomer.owners.filter(owner => owner === first.owners[0])).toHaveLength(2);
+            for (const id of [...published.ids, ...a.ids, ...a.owners]) {
+                expect(announcements.join('')).not.toContain(id);
+            }
+        } finally {
+            stun.close();
+            await Promise.all(contexts.map(context => context.close()));
+            await phone?.close();
+        }
+    });
+
 test('a long absence requires the original administrator and a lost recovery receipt needs no second write',
     { tag: '@membership-transfer' }, async ({ browser, playwright }) => {
         test.setTimeout(130_000);

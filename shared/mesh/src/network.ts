@@ -1,4 +1,4 @@
-import { check, nonce, type Identity } from '@keewebx/crypto';
+import { check, isDigest, nonce, type Identity } from '@keewebx/crypto';
 import { followRoster, rosterUpdate, type RosterCheckpoint, type RosterUpdate } from './network-history';
 import {
     attestRecovery, extendIndex, recoveryChallenge, verifyIndex,
@@ -15,6 +15,12 @@ import {
 import type { NetworkStore, RosterChange } from './network-store';
 
 export type NetworkBootstrap = 'create' | { readonly roster: SignedRoster; readonly digest: string };
+
+interface CommitOptions {
+    change?: RosterChange;
+    session?: () => void;
+    expectedDigest?: string;
+}
 
 async function initialize(pin: NetworkPin, local: Identity, store: NetworkStore, guard: () => void,
     bootstrap?: NetworkBootstrap) {
@@ -85,12 +91,13 @@ export async function openNetwork(input: NetworkPin, local: Identity, store: Net
         check(peer !== deviceId && roster.member(peer) && roster.digest === digest, 'unauthorized network peer');
     }
 
-    async function confirmRoster(expected: NetworkRoster, version: number, change?: RosterChange) {
+    async function confirmWrite(expected: NetworkRoster, version: number, snapshot: typeof catalog, change?: RosterChange) {
         try {
             const saved = await store.read();
             check(saved && saved.generation === version, 'network changed');
             const readback = await verifyRoster(pin, saved.state.roster);
             check(readback.digest === expected.digest, 'network readback');
+            snapshot.checkReadback(saved.state);
             if (change?.kind === 'advance' && change.checkpoints) {
                 await verifyIndex(readback, saved.checkpoints, change.checkpoints);
             } else if (change?.kind === 'recover') {
@@ -105,11 +112,16 @@ export async function openNetwork(input: NetworkPin, local: Identity, store: Net
     // Signatures are checked before writing. Publish changes only after the store
     // confirms the commit. Concurrent writers must reopen after losing a CAS.
     async function commit(before: number, state: NetworkState, next: NetworkRoster,
-        change?: RosterChange, session?: () => void) {
+        { change, session, expectedDigest }: CommitOptions = {}) {
         current();
         check(generation === before, 'network changed');
+        const updated = state === catalog.state ? catalog : networkCatalog(next, state.shares, state.removed);
+        if (expectedDigest !== undefined) {
+            check((await updated.summary()).digest === expectedDigest, 'catalog mismatch');
+            await persisted(before);
+            session?.();
+        }
         if (state === catalog.state) return;
-        const updated = networkCatalog(next, state.shares, state.removed);
         let committed: boolean;
         try {
             committed = await store.save(before, state, () => { current(); session?.(); }, change);
@@ -124,14 +136,12 @@ export async function openNetwork(input: NetworkPin, local: Identity, store: Net
             throw Error('network changed');
         }
         const changed = next !== roster;
-        if (changed) {
-            // Once storage advances, the old admission can no longer be used.
-            // Don't grant the new one until its signed contents are read back.
-            checkingWrite = true;
-            invalidate();
-            try { await confirmRoster(next, before + 1, change); }
-            finally { checkingWrite = false; }
-        }
+        // Do not expose new permissions or acknowledge a delta until the
+        // exact catalog and the roster have both been read back.
+        checkingWrite = true;
+        if (changed) invalidate();
+        try { await confirmWrite(next, before + 1, updated, change); }
+        finally { checkingWrite = false; }
         // Storage has advanced even if the host locked while committing.
         try { current(); } catch (error) { close(); throw error; }
         generation++;
@@ -152,7 +162,7 @@ export async function openNetwork(input: NetworkPin, local: Identity, store: Net
             checkpoints = await extendIndex(local, roster, saved.checkpoints, superseded, next);
         }
         const change: RosterChange = { kind: 'advance', previous: superseded, checkpoints };
-        await commit(before, { ...catalog.state, roster: next.list }, next, change, session);
+        await commit(before, { ...catalog.state, roster: next.list }, next, { change, session });
     }
 
     async function persisted(before: number) {
@@ -169,7 +179,7 @@ export async function openNetwork(input: NetworkPin, local: Identity, store: Net
     }
 
     async function merge(before: number, event: ShareEvent) {
-        const state = await catalog.merge(event);
+        const state = await catalog.merge([event], current);
         await commit(before, state, roster);
     }
 
@@ -224,7 +234,7 @@ export async function openNetwork(input: NetworkPin, local: Identity, store: Net
             const { head, previous } = await followRoster(deviceId, peer, roster, update);
             session?.();
             if (previous.length) await applyRoster(before, head, previous, session);
-            else await confirmRoster(head, before);
+            else await confirmWrite(head, before, catalog);
             connection(peer, head.digest);
             return head.digest;
         },
@@ -242,7 +252,7 @@ export async function openNetwork(input: NetworkPin, local: Identity, store: Net
                     session();
                     const head = await verifyReply(reply);
                     session();
-                    await commit(before, { ...catalog.state, roster: head.list }, head, { kind: 'recover' }, session);
+                    await commit(before, { ...catalog.state, roster: head.list }, head, { change: { kind: 'recover' }, session });
                     connection(peer, head.digest);
                     return head.digest;
                 }
@@ -267,9 +277,18 @@ export async function openNetwork(input: NetworkPin, local: Identity, store: Net
         async catalogFor(peer: string, digest: string) {
             connection(peer, digest);
             const before = generation;
-            const summary = await catalog.digest();
+            const summary = await catalog.summary();
             await persisted(before);
-            return { digest: summary, events: catalog.events };
+            return summary;
+        },
+        async receiveCatalog(peer: string, digest: string, events: readonly ShareEvent[], expected: string,
+            session: () => void) {
+            connection(peer, digest);
+            check(isDigest(expected), 'catalog digest');
+            session();
+            const before = generation;
+            const state = await catalog.merge(events, () => { current(); session(); });
+            await commit(before, state, roster, { session, expectedDigest: expected });
         },
         async receive(peer: string, digest: string, event: ShareEvent) {
             connection(peer, digest);

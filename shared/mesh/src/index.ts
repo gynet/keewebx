@@ -37,6 +37,7 @@ export * from './introduction';
 export { maxRosterBytes, proveNetworkMember, type NetworkMember, type NetworkPin, type NetworkRoster, type SignedRoster } from './network-roster';
 export { shareKey, type NetworkState, type ShareEvent, type ShareKey, type SharedVault, type StoppedShare } from './network-catalog';
 export * from './network';
+export { exchangeCatalog } from './network-catalog-exchange';
 export * from './network-store';
 export { maxRosterChanges, type RosterCheckpoint, type RosterUpdate } from './network-history';
 export { maxCheckpoints, type RecoveryRequest, type RecoveryReply } from './network-recovery';
