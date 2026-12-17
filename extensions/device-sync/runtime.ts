@@ -11,7 +11,8 @@ import { offerId, ownerTag, type ShareSource } from '@keewebx/sync/catalog';
 import { replicate, retryDelay, type Replication } from '@keewebx/sync/replication';
 import { pair, type PairFailure, route } from '@keewebx/p2p/pairing';
 import { allowed, canManageDevices, canPairDevice, clean, eligible, ownsVault, vaultHost, reviewPlan } from './host';
-import { addDevice, Device, devices, removeDevice, deviceIdentity, Peer, grantSecret, state, stopGrants, update } from './store';
+import { addDevice, cacheDb, Device, devices, removeDevice, deviceIdentity, Peer, grantSecret, state, stopGrants, update } from './store';
+import type { networkSession } from './network/host';
 import type { ConnectionState } from './progress';
 import { rememberManagementVaults } from './management';
 import { readPreferences, savedNetwork } from './services';
@@ -20,6 +21,7 @@ import { scope, enablePeer, seedBase, sourceDevice, syncGrant } from './enrollme
 
 // Loading the app offline or viewing a paused vault must not initialize WebRTC.
 declare function require(module: '@keewebx/p2p/browser'): typeof import('@keewebx/p2p/browser');
+declare function require(module: './network/host'): typeof import('./network/host');
 const browserTransport: PairTransport = {
     open: (...args) => require('@keewebx/p2p/browser').trystero.open(...args)
 };
@@ -41,6 +43,8 @@ const preferences = () => readPreferences(() => localStorage.getItem(preference)
 class Runtime {
     private current = preferences();
     private cancelPairing?: () => void;
+    private networkManagement?: ReturnType<typeof networkSession>;
+    private managementRequest = 0;
     private pauseNotSaved = false;
     get temporaryPause() { return this.pauseNotSaved; }
     get config() { return this.current; }
@@ -148,6 +152,20 @@ class Runtime {
         return !this.stopped && this.config.enabled && !document.hidden && navigator.onLine !== false &&
             eligible(this.model, file);
     }
+    async manageNetwork() {
+        const generation = this.generation;
+        const request = ++this.managementRequest;
+        const allowed = () => generation === this.generation && request === this.managementRequest &&
+            this.config.enabled && !this.stopped &&
+            !document.hidden && navigator.onLine !== false && canManageDevices(this.model);
+        this.networkManagement?.close();
+        check(allowed(), 'network management unavailable');
+        const [db, identity] = await Promise.all([cacheDb(), deviceIdentity()]);
+        check(allowed(), 'network management unavailable');
+        return this.networkManagement = require('./network/host').networkSession(db, {
+            identity, allowed, transport: this.transport, network: this.config.network
+        });
+    }
     // A grant belongs to one vault. Changing that vault's storage must not
     // tear down authenticated sessions or clear receipts for its siblings.
     private detachVault(file: FileModel) {
@@ -179,6 +197,8 @@ class Runtime {
     }
     private reset(resetNotices = true) {
         this.generation++;
+        this.networkManagement?.close();
+        this.networkManagement = undefined;
         this.catalogEpoch++;
         this.permissions.suspend();
         this.cancelPairing?.();

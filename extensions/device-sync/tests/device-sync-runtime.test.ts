@@ -21,10 +21,17 @@ const guards = new Map<string, ReplicationOptions['guard']>();
 const rooms = new Set<symbol>();
 const pending: Removal[] = [];
 let holdWrite: Promise<void> | undefined;
+let invalidate: (() => void) | undefined;
 
 mock.module('app/vault-sync-host', () => ({ vaultRoot: (file: FileModel) => file.id }));
 mock.module('comp/app/session-access', () => ({
-    getSessionAccess: () => ({ state: 'open', subscribeInvalidation: () => () => {} })
+    getSessionAccess: () => ({
+        state: 'open',
+        subscribeInvalidation(listener: () => void) {
+            invalidate = listener;
+            return () => { invalidate = undefined; };
+        }
+    })
 }));
 mock.module('../host', () => ({
     allowed, canManageDevices: allowed, canPairDevice: allowed, eligible: allowed, clean: allowed,
@@ -48,6 +55,7 @@ mock.module('@keewebx/p2p/browser', () => ({
 }));
 const scan = mock(async () => [...pending]);
 mock.module('../store', () => ({
+    cacheDb: async () => ({}),
     state: async (id: string) => structuredClone(records.get(id)),
     grantSecret: async (scope: string) => scope, removalId: mock(),
     inbox: async (_device: Device, recipient: string) => recipient,
@@ -102,6 +110,44 @@ beforeEach(async () => {
 afterEach(() => {
     expect(rooms.size).toBe(0);
     expect(settings.listenerCount('change')).toBe(0);
+});
+
+test('management is local until requested and expires on lock, replacement or storage policy change', async () => {
+    const sync = profile();
+    const detach = sync.attach();
+    try {
+        await waitForRooms(1);
+        const first = await sync.manageNetwork();
+        const next = await sync.manageNetwork();
+        expect(first.signal.aborted).toBe(true);
+        await expect(first.open()).rejects.toThrow('network session closed');
+        expect(next.signal.aborted).toBe(false);
+        expect(rooms.size).toBe(1);
+        invalidate!();
+        expect(next.signal.aborted).toBe(true);
+        const current = await sync.manageNetwork();
+        settings.disableOfflineStorage = true;
+        settings.emit('change');
+        expect(current.signal.aborted).toBe(true);
+        await expect(sync.manageNetwork()).rejects.toThrow('management unavailable');
+    } finally { detach(); }
+});
+
+test('a superseded or detached management request cannot open a session after an asynchronous read', async () => {
+    const sync = profile();
+    const detach = sync.attach();
+    try {
+        const superseded = sync.manageNetwork();
+        const latest = sync.manageNetwork();
+        await expect(superseded).rejects.toThrow('management unavailable');
+        const active = await latest;
+        expect(active.signal.aborted).toBe(false);
+        const pending = sync.manageNetwork();
+        sync.refresh();
+        await expect(pending).rejects.toThrow('management unavailable');
+        expect(active.signal.aborted).toBe(true);
+    } finally { detach(); }
+    await expect(sync.manageNetwork()).rejects.toThrow('management unavailable');
 });
 
 test('withdrawal suspends the selected vault before persistence and wakes idle notice delivery', async () => {

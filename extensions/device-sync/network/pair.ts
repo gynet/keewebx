@@ -7,7 +7,8 @@ import { browserAdmissions } from './pending';
 
 const prefix = 'kwxn2.';
 
-type Intent = { network: PrivateNetwork } | { invitation: string };
+export type NetworkPairIntent = { network: PrivateNetwork } | { invitation: string };
+export type NetworkPairEvents = Omit<PairEvents, 'paired' | 'complete'> & { complete(id: string): void };
 
 export function parseNetworkInvitation(text: string) {
     const end = prefix.length + 64;
@@ -24,8 +25,7 @@ export function parseNetworkInvitation(text: string) {
  * receipts have arrived can the host use its ID to finish admission.
  */
 export async function pairForNetwork(db: IDBDatabase, transport: PairTransport, identity: Identity,
-    settings: Network, intent: Intent, role: NetworkMember['role'],
-    events: Omit<PairEvents, 'paired' | 'complete'> & { complete(id: string): void }) {
+    settings: Network, intent: NetworkPairIntent, role: NetworkMember['role'], events: NetworkPairEvents) {
     check(role === 'member' || role === 'storage-only', 'admission role');
     const local = identity.publicKey;
     const admin = 'network' in intent ? intent.network : undefined;

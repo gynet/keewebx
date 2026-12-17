@@ -110,7 +110,16 @@ export async function openNetwork(input: NetworkPin, local: Identity, store: Net
         check(generation === before, 'network changed');
         if (state === catalog.state) return;
         const updated = networkCatalog(next, state.shares, state.removed);
-        if (!await store.save(before, state, () => { current(); session?.(); }, change)) {
+        let committed: boolean;
+        try {
+            committed = await store.save(before, state, () => { current(); session?.(); }, change);
+        } catch (error) {
+            // A failed transaction may reflect lost trust or just a full disk.
+            // Keep existing leases only if the same state is still readable.
+            await persisted(before);
+            throw error;
+        }
+        if (!committed) {
             close();
             throw Error('network changed');
         }
@@ -147,7 +156,9 @@ export async function openNetwork(input: NetworkPin, local: Identity, store: Net
     }
 
     async function persisted(before: number) {
-        const saved = await store.read();
+        let saved;
+        try { saved = await store.read(); }
+        catch (error) { close(); throw error; }
         admitted();
         check(generation === before, 'network changed');
         if (!saved || saved.generation !== before) {

@@ -1,0 +1,145 @@
+import { check, nonce, type Identity } from '@keewebx/crypto';
+import { openNetwork, type PrivateNetwork } from '@keewebx/mesh';
+import type { Network, PairTransport } from '@keewebx/p2p';
+import { finishAdmission } from './admission-channel';
+import { pairForNetwork, type NetworkPairEvents, type NetworkPairIntent } from './pair';
+import { browserAdmissions } from './pending';
+import { reconcileMembers } from './roster-channel';
+import { networkStorage } from './storage';
+import { bindProfile, readProfile } from './trust';
+
+interface SessionOptions {
+    identity: Identity;
+    transport: PairTransport;
+    network: Network;
+    allowed(): boolean;
+}
+
+/** One short-lived management session. Only an explicit invitation creates
+ * an administrator. A guest obtains its pin from the authenticated exchange.
+ * Opening a session or reading local state never opens a transport.
+ */
+export function networkSession(db: IDBDatabase, options: SessionOptions) {
+    const { identity, transport, network, allowed } = options;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const active = () => !signal.aborted && allowed();
+    const current = () => check(active(), 'network session closed');
+    const link = { identity, transport, network, signal, current };
+    const attempts = browserAdmissions(db, identity.publicKey, current);
+    let registry: PrivateNetwork | undefined;
+    let pairing: { stop(): void } | undefined;
+    let busy = false;
+
+    async function exclusive<T>(operation: () => Promise<T>) {
+        current();
+        check(!busy && !pairing, 'network operation in progress');
+        busy = true;
+        try {
+            const result = await operation();
+            current();
+            return result;
+        } finally { busy = false; }
+    }
+
+    function reset() {
+        pairing?.stop();
+        pairing = undefined;
+        registry?.close();
+        registry = undefined;
+    }
+
+    // Reopen from the durable profile after an admission or a page reload.
+    // In particular, never adopt a roster supplied by the discovery service.
+    async function open(create: boolean) {
+        current();
+        reset();
+        const profile = await readProfile(db, identity, current);
+        if (!create && !profile) return;
+        const pin = profile ?? { networkId: nonce(), adminKey: identity.publicKey };
+        const storage = networkStorage(db, pin.networkId, undefined, bindProfile(identity, profile, pin));
+        const result = await openNetwork(pin, identity, storage, current, profile ? undefined : 'create');
+        try {
+            await result.checkRoster(result.roster.digest);
+            current();
+            registry = result;
+            return result;
+        } catch (error) {
+            result.close();
+            throw error;
+        }
+    }
+
+    async function pair(invitation: string | undefined, events: Omit<NetworkPairEvents, 'current'>) {
+        let intent: NetworkPairIntent;
+        if (invitation === undefined) {
+            const admin = await open(true);
+            check(admin, 'missing network profile');
+            intent = { network: admin };
+        } else {
+            check(!await readProfile(db, identity, current), 'already enrolled');
+            intent = { invitation };
+        }
+        // The transport may outlive the initial call. Invalidate its callbacks
+        // as soon as it is canceled, even if this host starts another invite.
+        let cancel: (() => void) | undefined;
+        const handle = {
+            stop() {
+                if (pairing !== handle) return;
+                pairing = undefined;
+                cancel?.();
+            }
+        };
+        pairing = handle;
+        const live = () => pairing === handle && active();
+        try {
+            const job = await pairForNetwork(db, transport, identity, network, intent, 'member', {
+                ...events, current: live,
+                complete(id) {
+                    if (!live()) return;
+                    handle.stop();
+                    events.complete(id);
+                },
+                failed(reason) {
+                    if (!live()) return;
+                    handle.stop();
+                    events.failed(reason);
+                }
+            });
+            cancel = job.stop;
+            if (!live()) {
+                job.stop();
+                throw Error('network pairing canceled');
+            }
+            return { stop: handle.stop, accept: job.accept };
+        } catch (error) {
+            handle.stop();
+            throw error;
+        }
+    }
+
+    return Object.freeze({
+        signal,
+        close() {
+            controller.abort();
+            reset();
+        },
+        open: () => exclusive(() => open(false)),
+        pending: attempts.pending,
+        discard: (id: string) => exclusive(() => attempts.discard(id)),
+        pair: (invitation: string | undefined, events: Omit<NetworkPairEvents, 'current'>) =>
+            exclusive(() => pair(invitation, events)),
+        finish: (id: string) => exclusive(async () => {
+            reset();
+            const pin = await finishAdmission(db, link, id);
+            const result = await open(false);
+            check(result && result.roster.list.networkId === pin.networkId &&
+                result.roster.list.adminKey === pin.adminKey, 'network admission changed');
+            return result;
+        }),
+        reconcile: (device: string, action: 'offer' | 'request' | 'recover') => exclusive(async () => {
+            check(registry, 'network not open');
+            return reconcileMembers(db, registry, link, device, action);
+        })
+    });
+}

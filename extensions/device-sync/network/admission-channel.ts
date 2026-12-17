@@ -7,6 +7,7 @@ import { checkInvitationExpiry, route, runExchange } from '@keewebx/p2p';
 import { pin, type MemberLink } from '../membership/link';
 import { browserAdmissions } from './pending';
 import { networkStorage } from './storage';
+import { bindProfile, readProfile } from './trust';
 
 /** Retry the original approval, never a new admission based on a stored pair.
  * No local file, vault session or shared catalog is required on either side.
@@ -41,8 +42,11 @@ export async function finishAdmission(db: IDBDatabase, options: Omit<MemberLink,
         adminKey: owner, recipient, discovery,
         secret: await hash(encode('kwx/admission-contact/1', scope, link.secret).buffer)
     };
-    const storage = (id: string) => networkStorage(db, id, { ...lease, contact });
-    const admin = offer && await openNetwork(offer, identity, storage(offer.networkId), current);
+    const existing = await readProfile(db, identity, current);
+    check(!offer || existing, 'missing network profile');
+    const storage = (pin: NetworkPin) => networkStorage(db, pin.networkId,
+        { ...lease, contact }, bindProfile(identity, existing, pin));
+    const admin = offer && await openNetwork(offer, identity, storage(offer), current);
     let joined: NetworkPin | undefined;
     const beforeDispatch = async () => {
         current();
@@ -56,7 +60,7 @@ export async function finishAdmission(db: IDBDatabase, options: Omit<MemberLink,
             check(discovery, 'missing discovery key');
             return receiveAdmission(endpoint, identity, peer, role, commitment, pin => {
                 joined = pin;
-                return storage(pin.networkId);
+                return storage(pin);
             }, discovery.publicKey);
         });
         await beforeDispatch();

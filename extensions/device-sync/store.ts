@@ -34,7 +34,7 @@ export interface VaultState {
     previous?: ArrayBuffer;
 }
 
-async function cacheDb() {
+export async function cacheDb() {
     const io = Storage.cache.io!;
     await new Promise<void>((resolve, reject) => io.initDb(err => err ? reject(err) : resolve()));
     return io.db!;
