@@ -1,7 +1,7 @@
 import { check, encode, hash, isDigest, type Identity } from '@keewebx/crypto';
 import { route, type Pair } from '@keewebx/p2p/pairing';
-import { connect, type Session } from '@keewebx/p2p/session';
-import { ChannelInterrupted, validateNetwork, type Network, type PairTransport } from '@keewebx/p2p/transport';
+import { runExchange, type ExchangeEndpoint, type ExchangeHandler } from '@keewebx/p2p';
+import { validateNetwork, type Network, type PairTransport } from '@keewebx/p2p/transport';
 
 /** A pairing is only an address. A caller must separately authorize this
  * direction of storage access and abort the link on revocation or lock.
@@ -40,29 +40,14 @@ export function pinLink({ transport, identity, peer, vaultId, network, signal, g
     };
 }
 
-export interface RevisionEndpoint {
-    check(): void;
-    send: Session['send'];
-    finish(): void;
-    end(): Promise<void>;
-    fail(error: unknown): void;
-}
-
-interface Handler {
-    check?(): void;
-    ready?(): void;
-    message(fields: string[], bytes?: ArrayBuffer): Promise<void>;
-    closed?(error: unknown): void;
-}
-
-const idleLimit = 90_000;
+export type RevisionEndpoint = ExchangeEndpoint;
 
 /** One authenticated, directional batch. Ordinary two-way vault sessions
  * never negotiate this protocol or receive storage traffic. The room and the
  * signed handshake both bind the vault, the publisher and the storage node.
  */
 export async function runRevisionLink(options: ReturnType<typeof pinLink>, role: 'publish' | 'store',
-    create: (endpoint: RevisionEndpoint) => Handler) {
+    create: (endpoint: RevisionEndpoint) => ExchangeHandler) {
     const { transport, identity, vaultId, network, signal, grant, grantId } = options;
     const { key: peer, secret } = options.peer;
     const publisher = role === 'publish' ? identity.publicKey : peer;
@@ -80,84 +65,8 @@ export async function runRevisionLink(options: ReturnType<typeof pinLink>, role:
     const scope = membership ? await hash(encode('kwx/revision-members/1', base, membership.digest).buffer) : base;
     authorized();
 
-    let abort: (() => void) | undefined;
-    let session: Session | undefined;
-    let stopped = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let handler: Handler;
-    const current = () => {
-        check(!stopped, 'closed');
-        authorized();
-        handler.check?.();
-    };
-    try {
-        await new Promise<void>((resolve, reject) => {
-            function fail(error: unknown) {
-                if (stopped) return;
-                stopped = true;
-                reject(error);
-                handler.closed?.(error);
-            }
-            abort = () => fail(Error('revision link aborted'));
-            function refresh() {
-                clearTimeout(timer);
-                timer = setTimeout(() => fail(new ChannelInterrupted('revision link timeout')), idleLimit);
-            }
-            let awaitingClose = false;
-            function send(fields: string[], bytes?: ArrayBuffer, beforeDispatch?: () => Promise<void>) {
-                current();
-                check(session && !awaitingClose, 'not connected');
-                const checkDispatch = membership ? async () => {
-                    await membership.current();
-                    current();
-                    if (beforeDispatch) await beforeDispatch();
-                } : beforeDispatch;
-                return session.send(fields, bytes, checkDispatch);
-            }
-            function finish() {
-                current();
-                stopped = true;
-                resolve();
-            }
-            handler = create({
-                check: current, send, finish, fail,
-                end() {
-                    // The last receipt is already verified and committed. Let the
-                    // receiver close after verifying EOF. A local close here can
-                    // overtake the signed frame on a WebRTC data channel.
-                    const draining = send(['end']);
-                    awaitingClose = true;
-                    return draining;
-                }
-            });
-            signal.addEventListener('abort', abort, { once: true });
-            refresh();
-            session = connect(transport, room, identity, scope, peer, {
-                check: current,
-                async ready() {
-                    current();
-                    refresh();
-                    // Handlers must return control to the serialized receive
-                    // loop before awaiting a response to their own message.
-                    handler.ready?.();
-                },
-                async message(fields, bytes) {
-                    current();
-                    refresh();
-                    await handler.message(fields, bytes);
-                },
-                closed(error) {
-                    if (stopped) return;
-                    if (error !== undefined) return fail(error);
-                    if (!awaitingClose) return fail(new ChannelInterrupted('revision link closed'));
-                    try { finish(); } catch (cause) { fail(cause); }
-                }
-            });
-        });
-    } finally {
-        stopped = true;
-        clearTimeout(timer);
-        if (abort) signal.removeEventListener('abort', abort);
-        await session?.close();
-    }
+    return runExchange({
+        name: 'revision', transport, room, identity, scope, peer, signal, check: authorized,
+        beforeDispatch: membership && (() => membership.current())
+    }, create);
 }
