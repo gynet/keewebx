@@ -50,6 +50,8 @@ driver=$!
 KEEWEBX_E2E_PORT=8085 bun e2e/serve-app.ts &
 server=$!
 xcrun simctl bootstatus "$udid"
+# Cold Safari startup can outlast the driver's remote inspector discovery window.
+xcrun simctl launch "$udid" com.apple.mobilesafari
 echo 'Waiting for Safari WebDriver'
 for attempt in {1..60}; do
     kill -0 "$driver"

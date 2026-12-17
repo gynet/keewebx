@@ -1,15 +1,26 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { Builder, By, until } from 'selenium-webdriver';
+import { Builder, By, error, until } from 'selenium-webdriver';
 
 const udid = process.argv[2];
 assert.match(udid, /^[0-9a-f-]{36}$/i);
-const driver = await new Builder().disableEnvironmentOverrides()
+const builder = new Builder().disableEnvironmentOverrides()
     .usingServer('http://localhost:4444')
     .withCapabilities({
         browserName: 'Safari', platformName: 'iOS',
         'safari:useSimulator': true, 'safari:deviceUDID': udid
-    }).build();
+    });
+
+async function connect() {
+    try {
+        return await builder.build();
+    } catch (cause) {
+        // A newly booted simulator can expose Safari before its inspector is ready.
+        if (!(cause instanceof error.SessionNotCreatedError) || !cause.message.includes('RWIApplication')) throw cause;
+        console.warn('Safari inspector still starting, retrying session creation once');
+        return builder.build();
+    }
+}
 
 async function visible(selector) {
     const element = await driver.wait(until.elementLocated(By.css(selector)), 30000);
@@ -21,7 +32,9 @@ function capture(name) {
     console.log(name);
 }
 
+let driver;
 try {
+    driver = await connect();
     await driver.get('http://127.0.0.1:8085/next.html');
     const info = await driver.executeScript('return [navigator.userAgent, innerWidth, innerHeight]');
     console.log('Safari', info);
@@ -47,5 +60,5 @@ try {
     try { capture('failure'); } catch (captureError) { console.error(captureError); }
     throw error;
 } finally {
-    await driver.quit();
+    await driver?.quit();
 }
