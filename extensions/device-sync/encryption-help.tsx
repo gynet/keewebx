@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'preact/hooks';
+import { useId, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { t } from 'app/i18n';
 import { Icon } from 'ui-kit/mark';
 
@@ -8,7 +8,8 @@ export function EncryptionHelp() {
     const root = useRef<HTMLSpanElement>(null);
     const [source, setSource] = useState<'hover' | 'focus' | 'click'>();
     const open = !!source;
-    useEffect(() => {
+    // Install dismissal before the first visible frame can receive input.
+    useLayoutEffect(() => {
         if (!open) return;
         function escape(event: KeyboardEvent) {
             if (event.key !== 'Escape' || event.isComposing) return;

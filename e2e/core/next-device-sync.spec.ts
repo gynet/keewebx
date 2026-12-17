@@ -233,6 +233,21 @@ for (const touch of [false, true]) {
             } else {
                 await p.mouse.move(1, 1);
                 await expect(tooltip).toBeHidden();
+                // Simulate a second input at the first observable moment the
+                // help is open, before the browser has painted another frame.
+                const dismissed = await help.evaluate(element => new Promise<boolean>(resolve => {
+                    const observer = new MutationObserver(() => {
+                        if (element.getAttribute('aria-expanded') !== 'true') return;
+                        observer.disconnect();
+                        const event = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+                        element.dispatchEvent(event);
+                        resolve(event.defaultPrevented);
+                    });
+                    observer.observe(element, { attributes: true, attributeFilter: ['aria-expanded'] });
+                    element.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+                }));
+                expect(dismissed).toBe(true);
+                await expect(tooltip).toBeHidden();
                 await group.getByRole('combobox').focus();
                 await p.keyboard.press('Tab');
                 await expect(help).toBeFocused();
