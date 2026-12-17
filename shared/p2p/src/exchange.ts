@@ -40,6 +40,11 @@ export async function runExchange(options: ExchangeOptions, create: (endpoint: E
     check(isDigest(scope) && /^04[0-9a-f]{128}$/.test(peer) && peer !== identity.publicKey, 'exchange target');
     authorized();
     check(!signal.aborted, 'access denied');
+    if (policy) {
+        await policy();
+        authorized();
+        check(!signal.aborted, 'access denied');
+    }
     let abort: (() => void) | undefined;
     let session: Session | undefined;
     let stopped = false;
@@ -98,7 +103,10 @@ export async function runExchange(options: ExchangeOptions, create: (endpoint: E
             refresh();
             session = connect(transport, room, identity, scope, peer, {
                 check: current,
+                beforeHandshake: policy,
                 async ready() {
+                    current();
+                    if (policy) await policy();
                     current();
                     refresh();
                     // Handlers must return control to the serialized receive

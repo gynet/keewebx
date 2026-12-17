@@ -41,7 +41,8 @@ export function parseInvitation(text: string) {
     return { version, expiry, secret, issuer };
 }
 
-type Purpose = 'pair' | 'pair-retry' | 'sync' | 'catalog' | 'notice' | 'revision' | 'enroll' | 'revoke';
+type Purpose = 'pair' | 'pair-retry' | 'sync' | 'catalog' | 'notice' | 'revision' | 'enroll' | 'revoke' |
+    'refresh' | 'introduce' | 'presence';
 
 export async function route(secret: string, network: Network, purpose: Purpose) {
     check(isDigest(secret), 'secret');

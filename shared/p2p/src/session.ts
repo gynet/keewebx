@@ -15,6 +15,7 @@ export function connect(transport: PairTransport, route: Route, me: Identity, sc
         negotiating?: ChannelEvents['negotiating'];
         unreachable?: ChannelEvents['unreachable'];
         connected?(): void;
+        beforeHandshake?(): Promise<void>;
         ready(key: string, code: string): Promise<void>;
         message(fields: string[], bytes?: ArrayBuffer): Promise<void>;
         closed(error?: unknown): void;
@@ -24,6 +25,19 @@ export function connect(transport: PairTransport, route: Route, me: Identity, sc
     let local = '', remote = '', other = '', transcript = '';
     let sent = 0, received = 0, established = false, closed = false;
     const guard = () => { check(!closed, 'closed'); events.check(); };
+    // A tab can lose its membership while negotiating ICE or signing
+    // the proof. Check again at the transport's actual dispatch boundary.
+    const policy = events.beforeHandshake;
+    const authorizeHandshake = policy && (async () => {
+        guard();
+        await policy();
+        guard();
+    });
+    async function handshake(frame: string[]) {
+        if (authorizeHandshake) await authorizeHandshake();
+        guard();
+        await channel.send(frame, undefined, authorizeHandshake);
+    }
     channel = transport.open(route, {
         negotiating: events.negotiating && (() => {
             if (!closed && !local) events.negotiating?.();
@@ -37,7 +51,7 @@ export function connect(transport: PairTransport, route: Route, me: Identity, sc
             local = a;
             remote = b;
             events.connected?.();
-            await channel.send(['hello', me.publicKey, challenge]);
+            await handshake(['hello', me.publicKey, challenge]);
         },
         async message(frame, payload) {
             guard();
@@ -53,7 +67,7 @@ export function connect(transport: PairTransport, route: Route, me: Identity, sc
                 transcript = await hash(encode('channel', peer ? 'sync' : 'pair', route.room, scope, endpoints).buffer);
                 const proof = await me.sign(encode('proof', transcript, me.publicKey));
                 guard();
-                return channel.send(['proof', proof]);
+                return handshake(['proof', proof]);
             }
             if (!established) {
                 check(!payload && kind === 'proof' && frame.length === 2, 'proof');
