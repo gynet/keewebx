@@ -194,8 +194,11 @@ async function checkRestoredAuthorization() {
     await expect.poll(() => status(app), { timeout: 15000 }).toContain('Authorized');
     if (inlineApp) await closeAppSettings();
 }
+// WebKit can round timeOrigin differently on successive reads of the same
+// document. The fixture runs once per document, including same-URL reloads.
+const documentState = page => page.evaluate(() => ({ href: location.href, boot: __kwxFixture.documentBoot }));
 async function sameApp() {
-    expect(await app.evaluate(() => ({ href: location.href, timeOrigin: performance.timeOrigin }))).toEqual(originalApp);
+    expect(await documentState(app)).toEqual(originalApp);
     expect(appNavigations).toBe(expectedAppNavigations);
     expect(context.pages().filter(page => page !== upgradePage && page.url().startsWith(appOrigin) && !isHelper(page.url()))).toEqual([app]);
     await expect(app.locator('.vault')).toBeVisible();
@@ -227,25 +230,25 @@ async function restoreSavedApp(previousRoute) {
     for (const name of ['ping', 'change-public-keys', 'kwx-pair', 'kwx-features'])
         expect(traffic.requests.some(request => request.data.action === name), 'Restore must execute real ' + name).toBe(true);
     expect((await snapshot(app)).actions.some(item => item.action === 'authorize')).toBe(false);
-    originalApp = await app.evaluate(() => ({ href: location.href, timeOrigin: performance.timeOrigin }));
+    originalApp = await documentState(app);
     expectedConsentCount = 0;
     await sameApp();
 }
 async function reopenAppThenWebsite() {
     await expect(app.locator('#sync-state')).toHaveText('Up to date');
     const previousRoute = structuredClone(approved), previousApp = structuredClone(originalApp);
-    const previousSite = await first.evaluate(() => ({ href: location.href, timeOrigin: performance.timeOrigin }));
+    const previousSite = await documentState(first);
     await noHelpers();
     await app.bringToFront(); await app.close();
     app = await context.newPage(); expectedAppNavigations++;
     await app.goto(appURL); await restoreSavedApp(previousRoute);
-    expect(originalApp.timeOrigin).not.toBe(previousApp.timeOrigin);
+    expect(originalApp.boot).not.toBe(previousApp.boot);
     expect(approved.owner).not.toBe(previousRoute.owner);
     // Match the reported ordering: restore the App first, then replace the website.
     await first.close();
     const count = helpers.size;
     first = await context.newPage(); await first.goto(ACCOUNTS[0].url); await ready(first);
-    expect(await first.evaluate(() => performance.timeOrigin)).not.toBe(previousSite.timeOrigin);
+    expect((await documentState(first)).boot).not.toBe(previousSite.boot);
     expect(helpers.size).toBe(count); await emptyFields(first);
     return count;
 }
@@ -1417,7 +1420,8 @@ try {
             catch (error) { result = { error: String(error) }; }
             document.dispatchEvent(new CustomEvent('kwx-gm-' + id, { detail: JSON.stringify(result) }));
         });
-        const observed = { consentCount: 0, wireRequests: {}, logicalRequests: {}, windowRequests: [], windowResponses: [],
+        const observed = { documentBoot: crypto.randomUUID(), consentCount: 0,
+            wireRequests: {}, logicalRequests: {}, windowRequests: [], windowResponses: [],
             droppedResponses: [], dropNextResponse: null, holdAction: null, heldResponses: [] };
         globalThis.__kwxFixture = observed;
         const requestIds = new Set(), nativePost = window.postMessage.bind(window);
@@ -1505,7 +1509,7 @@ try {
         const learned = await windowTraffic();
         expect(learned.responses.some(response => response.data.kwReceipt === 1 && learned.requests.some(request =>
             request.data.kwRequest === response.data.kwRequest && request.data.kwConnection === response.data.kwConnection))).toBe(true);
-        originalApp = await app.evaluate(() => ({ href: location.href, timeOrigin: performance.timeOrigin }));
+        originalApp = await documentState(app);
         await sameApp(); await noHelpers();
     });
     if (FOCUS_APP_REOPEN) {
