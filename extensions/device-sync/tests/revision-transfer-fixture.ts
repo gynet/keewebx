@@ -1,7 +1,10 @@
 import { generateIdentity, identity, nonce } from '@keewebx/crypto';
 import { vaultMembership } from '@keewebx/mesh';
 import { deliverRemoval, receiveRemoval } from '../membership/removal-channel';
-import { inviteMember, joinVault } from '../membership/channel';
+import { inviteMember, joinVault, offerRefresh, receiveRefresh } from '../membership/channel';
+import { deliverIntroduction, receiveIntroduction } from '../membership/introduction-channel';
+import { browserIntroductions } from '../membership/introductions';
+import { checkPresence } from '../membership/presence';
 import { trystero } from '@keewebx/p2p/browser';
 import type { PairTransport } from '@keewebx/p2p/transport';
 import { browserMembership } from '../membership/registry';
@@ -52,7 +55,9 @@ function dropReceipt(abort: AbortController, op: string): PairTransport {
 
 // Only pairing information is provisioned by the harness. Both ends pin
 // their own keys, the vault and the owner before WebRTC discovery.
-async function enroll({ peer, secret, publish, stun, interrupt }: PeerOptions & { interrupt: boolean }) {
+async function enroll({ peer, secret, publish, stun, interrupt, reader }: PeerOptions & {
+    interrupt: boolean; reader?: boolean;
+}) {
     const cache = await open();
     const abort = new AbortController();
     const timer = setTimeout(() => abort.abort(), 22000);
@@ -71,14 +76,19 @@ async function enroll({ peer, secret, publish, stun, interrupt }: PeerOptions & 
             const issuer = vaultMembership(vaultId, owner, null);
             const expected = existing?.checkpoint ?? await registry.commit(null,
                 (await issuer.issue(me, [{ ...await issuer.prove(me), capabilities: ['submit'] }])).list);
-            result = inviteMember(cache.db, file, link, { expected, recipient: peer, capabilities: ['storage-only'] });
+            result = inviteMember(cache.db, file, link, {
+                expected, recipient: peer, capabilities: reader ? ['read'] : ['storage-only']
+            });
         } else {
             result = joinVault(cache.db, file, link, { vaultId, ownerKey: peer, recipient: me.publicKey });
         }
         const outcome = interrupt ? await revisionTest.failure(result) : await result;
         const membership = await registry.load();
         if (!membership) throw Error('Enrollment not persisted');
-        if (publish) {
+        if (publish && reader) {
+            const blocked = await revisionTest.failure(registry.selected(me.publicKey, peer));
+            if (blocked !== 'access denied') throw Error('Reader can be selected for storage');
+        } else if (publish) {
             if (await registry.selected(me.publicKey, peer)) throw Error('Unexpected storage grant');
             if (!interrupt) await registry.select(me.publicKey, peer, membership.checkpoint);
         }
@@ -222,5 +232,81 @@ async function readBack(id: string) {
     } finally { cache.db.close(); }
 }
 
-export const revisionTransfer = { initialize, enroll, run, readBack, revoke, notice };
+async function exchange({ peer, secret, publish, stun, task, other, interrupt }: PeerOptions & {
+    task: 'refresh' | 'introduce'; other?: string; interrupt?: boolean;
+}) {
+    const cache = await open();
+    const abort = new AbortController();
+    const timer = setTimeout(() => abort.abort(), 22000);
+    try {
+        const me = await device(cache);
+        const owner = publish ? me.publicKey : peer;
+        const registry = browserMembership(cache.db, file, vaultId, owner, allow);
+        const roster = await registry.load();
+        if (!roster) throw Error('Missing membership');
+        const link = {
+            transport: interrupt && !publish ? dropReceipt(abort, 'introduced') : trystero,
+            identity: me, peer: { key: peer, secret }, signal: abort.signal,
+            network: { relays: ['wss://relay.example.org'], stun: [stun] }, current: allow
+        };
+        if (task === 'refresh') {
+            return publish ? await offerRefresh(cache.db, file, vaultId, link) :
+                await receiveRefresh(cache.db, file, vaultId, link);
+        }
+        let action: Promise<void>;
+        if (publish) {
+            if (!other) throw Error('Missing reader');
+            action = deliverIntroduction(cache.db, file, link, roster.checkpoint, other);
+        } else {
+            action = receiveIntroduction(cache.db, file, vaultId, link);
+        }
+        if (interrupt) return await revisionTest.failure(action);
+        await action;
+    } finally {
+        clearTimeout(timer);
+        cache.db.close();
+    }
+}
+
+// No direct pair, remote identity or route is supplied by the test runner.
+// Pick the only reader introduced by the pinned owner on this device.
+async function discover({ owner, stun }: { owner: string; stun: string }) {
+    const cache = await open();
+    const abort = new AbortController();
+    const timer = setTimeout(() => abort.abort(), 22000);
+    try {
+        const me = await device(cache);
+        const registry = browserMembership(cache.db, file, vaultId, owner, allow);
+        const roster = await registry.load();
+        if (!roster) throw Error('Missing membership');
+        const contacts = browserIntroductions(cache.db, file, roster, allow);
+        const peers = await contacts.neighbors(me.publicKey);
+        if (peers.length !== 1) throw Error('Expected exactly one introduction');
+        const sent: string[] = [];
+        const transport: PairTransport = {
+            open(route, events) {
+                const channel = trystero.open(route, events);
+                return {
+                    close: () => channel.close(),
+                    async send(frame, bytes, beforeDispatch) {
+                        if (bytes) throw Error('Unexpected binary transfer');
+                        if (frame[0] === 'data') sent.push(frame[3]);
+                        await channel.send(frame, bytes, beforeDispatch);
+                    }
+                };
+            }
+        };
+        const result = await checkPresence(cache.db, file, vaultId, {
+            peer: peers[0], ownerKey: owner, transport, identity: me, current: allow,
+            network: { relays: ['wss://relay.example.org'], stun: [stun] }, signal: abort.signal
+        });
+        const matches = await cache.values(IDBKeyRange.only(revisionTest.vaultStateKey(file)));
+        return { ...result, sent, grants: matches.length };
+    } finally {
+        clearTimeout(timer);
+        cache.db.close();
+    }
+}
+
+export const revisionTransfer = { initialize, enroll, run, readBack, revoke, notice, exchange, discover };
 Object.assign(window, { revisionTransfer });

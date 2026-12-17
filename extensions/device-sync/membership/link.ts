@@ -17,8 +17,12 @@ export interface Invitation {
     readonly recipient: string;
 }
 
-export function pin(options: MemberLink, purpose: 'enroll' | 'revoke') {
-    const name = purpose === 'enroll' ? 'enrollment' : 'revocation';
+const names = {
+    enroll: 'enrollment', revoke: 'revocation', refresh: 'refresh', introduce: 'introduction'
+};
+
+export function pin(options: MemberLink, purpose: keyof typeof names) {
+    const name = names[purpose];
     const { transport, network, identity, peer, signal } = options;
     const { key, secret } = peer;
     const { publicKey } = identity;

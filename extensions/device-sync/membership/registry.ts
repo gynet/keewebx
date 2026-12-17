@@ -3,7 +3,8 @@ import {
     approveEnrollment, beginEnrollment, removeMember, vaultMembership, type Revocation,
     type Enrollment, type MembershipAction, type MembershipCheckpoint, type SignedMembership, type VerifiedMembership
 } from '@keewebx/mesh';
-import { revocationRecords, revocationStore } from './revocations';
+import { membershipRecords } from './records';
+import { revocationStore } from './revocations';
 import { clearUploads, vaultStateKey, type StorageGrant } from '../records';
 import { fileTransaction, type Guard, type Operation } from '../revisions/transaction';
 import type { VaultState } from '../store';
@@ -49,7 +50,7 @@ function rotate(store: IDBObjectStore, fileId: string, state: VaultState, previo
  */
 export function browserMembership(db: IDBDatabase, fileId: string, vaultId: string, ownerKey: string, current: Guard) {
     // One local file cannot be silently rebound to a different network.
-    const records = revocationRecords(fileId);
+    const records = membershipRecords(fileId);
     const headKey = records.head;
     const stateKey = vaultStateKey(fileId);
     let active: string | undefined;
@@ -107,7 +108,11 @@ export function browserMembership(db: IDBDatabase, fileId: string, vaultId: stri
                 }
                 check(previous ? saved && same(previous, saved.checkpoint) : saved === undefined, 'stale membership');
                 read<VaultState | undefined>(store.get(stateKey), state => {
-                    if (state) rotate(store, fileId, state, previous, verified);
+                    // An intervening epoch could have removed and re-added a
+                    // destination. Only an unbroken chain may inherit consent.
+                    const continuous = previous && checkpoint.epoch === previous.epoch + 1;
+                    if (state) rotate(store, fileId, state, continuous ? previous : null, verified);
+                    store.delete(records.introductions.range());
                     if (change && 'removed' in change) {
                         store.put(change.removed, records.pending(change.removed.deviceId));
                     }
@@ -141,13 +146,23 @@ export function browserMembership(db: IDBDatabase, fileId: string, vaultId: stri
         return save(pinned, next, { removed: notice });
     }
 
-    function join(localKey: string) {
+    // An explicit re-enrollment over the pinned owner's channel can
+    // recover after missed epochs. A cached list or a third peer cannot.
+    function join(localKey: string, expected?: MembershipCheckpoint) {
+        const previous = expected && Object.freeze({ ...expected });
         const challenge = beginEnrollment(vaultId, ownerKey, localKey, current);
         return {
             request: challenge.request,
             async accept(reply: Enrollment) {
                 const verified = await challenge.accept(reply);
-                const committed = await save(null, verified, { joining: localKey });
+                if (previous) {
+                    const { checkpoint, list } = verified;
+                    check(same(previous, checkpoint) || checkpoint.epoch > previous.epoch, 'stale membership');
+                    if (checkpoint.epoch === previous.epoch + 1) {
+                        check(list.previousDigest === previous.digest, 'membership chain');
+                    }
+                }
+                const committed = await save(previous ?? null, verified, { joining: localKey });
                 // A retry can find the same checkpoint already on disk. Verify
                 // the signed list too before acknowledging durable membership.
                 const stored = await load();

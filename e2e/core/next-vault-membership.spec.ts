@@ -366,3 +366,105 @@ test('five identities keep separate roles for two local copies, even with identi
         wrongVault: 'wrong destination', wrongList: 'membership header', removed: [], unchanged: true
     });
 });
+
+test('concurrent introductions agree on one secret and disappear on rotation or withdrawal', async ({ page }) => {
+    const result = await page.evaluate(async () => {
+        const { open, vault, file, signer, vaultMembership, browserMembership, browserIntroductions,
+            allow, failure, fileRecords } = window.revisionTest;
+        const cache = await open(), tab = await open();
+        await cache.save();
+        await cache.save('reader');
+        const owner = await signer(), a = await signer(), b = await signer(), c = await signer();
+        const issuer = vaultMembership(vault, owner.publicKey, null);
+        const initial = await issuer.issue(owner, await Promise.all([a, b, c].map(async reader =>
+            ({ ...await issuer.prove(reader), capabilities: ['read'] as const }))));
+        const registry = browserMembership(cache.db, file, vault, owner.publicKey, allow);
+        const checkpoint = await registry.commit(null, initial.list);
+        const replica = browserMembership(cache.db, 'reader', vault, owner.publicKey, allow);
+        const join = replica.join(a.publicKey);
+        await join.accept(await registry.approve(owner, a.publicKey, join.request, checkpoint));
+        const roster = (await registry.load())!;
+        const second = browserMembership(tab.db, file, vault, owner.publicKey, allow);
+        const firstTab = browserIntroductions(cache.db, file, roster, allow);
+        const secondTab = browserIntroductions(tab.db, file, (await second.load())!, allow);
+        const local = browserIntroductions(cache.db, 'reader', (await replica.load())!, allow);
+        const [left, right] = await Promise.all([
+            firstTab.issue(owner, a.publicKey, b.publicKey), secondTab.issue(owner, b.publicKey, a.publicKey)
+        ]);
+        await local.install(a.publicKey, b.publicKey, left);
+        await local.install(a.publicKey, b.publicKey, right);
+        const neighbors = await local.neighbors(a.publicKey);
+        const third = await failure(local.lookup(a.publicKey, c.publicKey));
+        const substituted = await failure(local.install(a.publicKey, c.publicKey, left));
+        const count = async (id: string) => (await cache.keys(fileRecords(id, 'membership', 'introduction').range())).length;
+        const duringSigning = await failure(firstTab.issue({
+            publicKey: owner.publicKey,
+            async sign(bytes) {
+                const signature = await owner.sign(bytes);
+                await second.revoke(owner, a.publicKey, checkpoint);
+                return signature;
+            }
+        }, b.publicKey, c.publicKey));
+        const ownerCount = await count(file);
+        const stale = await failure(firstTab.lookup(a.publicKey, b.publicKey));
+        const retainedUntilNotified = await count('reader');
+        await replica.revocations.apply(a.publicKey, (await registry.revocations.pending(a.publicKey))!);
+        const after = await failure(local.neighbors(a.publicKey));
+        return {
+            same: left.secret === right.secret && left.signature === right.signature,
+            onlyB: neighbors.length === 1 && neighbors[0] === b.publicKey, third, substituted, duringSigning,
+            ownerCount, stale, retainedUntilNotified, after, replicaCount: await count('reader')
+        };
+    });
+    expect(result).toEqual({
+        same: true, onlyB: true, third: 'missing introduction', substituted: 'introduction fields',
+        duringSigning: 'stale membership', ownerCount: 0, stale: 'stale membership',
+        retainedUntilNotified: 1, after: 'stale membership', replicaCount: 0
+    });
+});
+
+test('a fresh owner challenge can bridge missed epochs without retaining old contacts or accepting a fork',
+    async ({ page }) => {
+        const result = await page.evaluate(async () => {
+            const { open, vault, file, signer, vaultMembership, browserMembership, browserIntroductions, allow, failure } =
+                window.revisionTest;
+            const cache = await open();
+            await cache.save();
+            await cache.save('reader');
+            const owner = await signer(), a = await signer(), b = await signer();
+            const issuer = vaultMembership(vault, owner.publicKey, null);
+            const readers = await Promise.all([a, b].map(async reader =>
+                ({ ...await issuer.prove(reader), capabilities: ['read'] as const })));
+            const registry = browserMembership(cache.db, file, vault, owner.publicKey, allow);
+            const replica = browserMembership(cache.db, 'reader', vault, owner.publicKey, allow);
+            const first = await registry.commit(null, (await issuer.issue(owner, readers)).list);
+            const join = replica.join(a.publicKey);
+            await join.accept(await registry.approve(owner, a.publicKey, join.request, first));
+            const old = browserIntroductions(cache.db, 'reader', (await replica.load())!, allow);
+            const source = browserIntroductions(cache.db, file, (await registry.load())!, allow);
+            const ticket = await source.issue(owner, a.publicKey, b.publicKey);
+            await old.install(a.publicKey, b.publicKey, ticket);
+            const late = replica.join(a.publicKey, first);
+            const second = await registry.commit(first, (await issuer.issue(owner, [readers[0]])).list);
+            const delayed = await registry.approve(owner, a.publicKey, late.request, second);
+            const third = await registry.commit(second, (await issuer.issue(owner, readers)).list);
+            const refresh = replica.join(a.publicKey, first);
+            const skipped = await failure(replica.commit(first, (await registry.load())!.list));
+            const installed = await refresh.accept(await registry.approve(owner, a.publicKey, refresh.request, third));
+            const stale = await failure(late.accept(delayed));
+            const contacts = browserIntroductions(cache.db, 'reader', (await replica.load())!, allow);
+            const rejected = await failure(contacts.install(a.publicKey, b.publicKey, ticket));
+            const fork = vaultMembership(vault, owner.publicKey, second);
+            const alternate = await fork.issue(owner, [readers[0]]);
+            const attempt = replica.join(a.publicKey, third);
+            const alternateReply = await window.revisionTest.approveEnrollment(
+                owner, alternate, a.publicKey, attempt.request, allow);
+            const conflict = await failure(attempt.accept(alternateReply));
+            return { skipped, epoch: installed.epoch, stale, rejected,
+                peers: await contacts.neighbors(a.publicKey), conflict };
+        });
+        expect(result).toEqual({
+            skipped: 'membership chain', epoch: 3, stale: 'stale membership', rejected: 'introduction fields',
+            peers: [], conflict: 'stale membership'
+        });
+    });

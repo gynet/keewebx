@@ -116,3 +116,69 @@ for (const action of ['retry', 'revoke'] as const) {
         }
     });
 }
+
+test('two introduced readers find each other after restart with the owner offline',
+    { tag: '@membership-transfer' }, async ({ browser, playwright }) => {
+        test.setTimeout(120_000);
+        const announcements: string[] = [];
+        const discovery = relay(content => { announcements.push(content); return false; });
+        const phone = test.info().project.metadata.webkitReceiver ? await playwright.webkit.launch() : undefined;
+        const contexts: BrowserContext[] = [];
+        let stun: Awaited<ReturnType<typeof startLoopbackStun>> | undefined;
+        try {
+            stun = await startLoopbackStun();
+            const stunUrl = stun.url;
+            for (let i = 0; i < 3; i++) {
+                const receiver = i === 2 && phone;
+                const context = await (receiver || browser).newContext({
+                    ...(receiver ? playwright.devices['iPhone 13'] : {}),
+                    serviceWorkers: 'block'
+                });
+                contexts.push(context);
+                await discovery.install(context);
+            }
+            const pages = await Promise.all(contexts.map(context => context.newPage()));
+            await Promise.all(pages.map(load));
+            const peers = await Promise.all(pages.map(page => page.evaluate(() => window.revisionTransfer.initialize())));
+            const owner = peers[0].key;
+            const connect = (reader: number) => [0, reader].map(i => ({
+                page: pages[i], options: {
+                    peer: i ? owner : peers[reader].key, secret: peers[reader].secret,
+                    publish: !i, stun: stunUrl
+                }
+            }));
+            const enroll = (reader: number) => Promise.all(connect(reader).map(({ page, options }) =>
+                page.evaluate(input => window.revisionTransfer.enroll(input), { ...options, reader: true, interrupt: false })));
+            const [first] = await enroll(1);
+            const [second] = await enroll(2);
+            expect([first.epoch, second.epoch]).toEqual([2, 3]);
+            const refreshed = await Promise.all(connect(1).map(({ page, options }) =>
+                page.evaluate(input => window.revisionTransfer.exchange(input), { ...options, task: 'refresh' as const })));
+            expect(refreshed).toEqual([second.digest, second.digest]);
+            const introduce = (reader: number, interrupt = false) => Promise.all(connect(reader).map(({ page, options }) =>
+                page.evaluate(input => window.revisionTransfer.exchange(input), {
+                    ...options, task: 'introduce' as const, interrupt,
+                    other: options.publish ? peers[3 - reader].key : undefined
+                })));
+            const interrupted = await introduce(1, true);
+            expect(interrupted).toEqual(['introduction link closed', 'introduction link aborted']);
+            await Promise.all(pages.map(page => page.reload()));
+            await introduce(1);
+            await introduce(2);
+            await contexts[0].close();
+            const readers = pages.slice(1);
+            await Promise.all(readers.map(page => page.reload()));
+            const results = await Promise.all(readers.map(page =>
+                page.evaluate(input => window.revisionTransfer.discover(input), { owner, stun: stunUrl })));
+            expect(results.map(r => r.peer)).toEqual([peers[2].key, peers[1].key]);
+            expect(results.every(r => r.digest === second.digest && r.grants === 0)).toBe(true);
+            expect(results.flatMap(r => r.sent).sort()).toEqual(['end', 'present', 'seen']);
+            expect(announcements.length).toBeGreaterThan(0);
+            const privateValues = [first.digest, second.digest, ...peers.flatMap(p => [p.key, p.secret])];
+            expect(announcements.some(text => privateValues.some(value => text.includes(value)))).toBe(false);
+        } finally {
+            stun?.close();
+            await Promise.all(contexts.map(context => context.close()));
+            await phone?.close();
+        }
+    });

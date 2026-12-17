@@ -1,5 +1,6 @@
 import { generateIdentity, hash, identity, nonce } from '@keewebx/crypto';
-import { vaultMembership } from '@keewebx/mesh';
+import { approveEnrollment, vaultMembership } from '@keewebx/mesh';
+import { browserIntroductions } from '../membership/introductions';
 import { browserMembership } from '../membership/registry';
 import { revisionGraph, revisionNode, signRevision } from '@keewebx/sync/revision';
 import { revisionQueue } from '@keewebx/sync/revision-queue';
@@ -83,7 +84,7 @@ async function failure(operation: Promise<unknown>) {
 
 export const revisionTest = {
     open, snapshot, signer, file, vault, allow, failure, nonce, hash, fileRecords, revokeUploads, vaultStateKey,
-    revisionGraph, revisionNode, revisionQueue, signRevision, vaultMembership, browserMembership, browserSnapshots
+    revisionGraph, revisionNode, revisionQueue, signRevision, vaultMembership, approveEnrollment, browserMembership, browserIntroductions, browserSnapshots
 };
 
 Object.assign(window, { revisionTest });

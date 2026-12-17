@@ -1,18 +1,9 @@
 import { check } from '@keewebx/crypto';
 import { verifyRevocation, type Revocation, type VerifiedMembership } from '@keewebx/mesh';
-import { fileRecords } from 'storage/file-records';
+import { membershipRecords } from './records';
 import { revokeUploads, vaultStateKey } from '../records';
 import { fileTransaction, type Guard } from '../revisions/transaction';
 import type { VaultState } from '../store';
-
-export function revocationRecords(fileId: string) {
-    const membership = fileRecords(fileId, 'membership');
-    return {
-        head: membership.key('head'),
-        withdrawn: membership.key('withdrawn'),
-        pending: (peer: string) => membership.key('outbound', peer)
-    };
-}
 
 function same(a: Revocation, b: Revocation) {
     return a.vaultId === b.vaultId && a.ownerKey === b.ownerKey && a.deviceId === b.deviceId &&
@@ -24,7 +15,7 @@ function same(a: Revocation, b: Revocation) {
  */
 export function revocationStore(db: IDBDatabase, fileId: string, vaultId: string, ownerKey: string, current: Guard,
     load: () => Promise<VerifiedMembership | undefined>, invalidate: () => void) {
-    const keys = revocationRecords(fileId);
+    const keys = membershipRecords(fileId);
     const stateKey = vaultStateKey(fileId);
     function readNotice(key: string[]) {
         return fileTransaction<Revocation | undefined>(db, fileId, 'readonly', current,
@@ -85,6 +76,7 @@ export function revocationStore(db: IDBDatabase, fileId: string, vaultId: string
                             store.put(state, stateKey);
                         }
                         store.delete(keys.head);
+                        store.delete(keys.introductions.range());
                         store.put(notice, keys.withdrawn);
                         finish();
                     });
