@@ -1,19 +1,10 @@
-import { check, encode, hash, isDigest, type Identity } from '@keewebx/crypto';
+import { check } from '@keewebx/crypto';
 import {
     offerMembership, requestMembership, vaultMembership, verifyMemberProof, type MemberCapability, type MembershipCheckpoint
 } from '@keewebx/mesh';
-import { route, runExchange, validateNetwork, type Network, type Pair, type PairTransport } from '@keewebx/p2p';
+import { runExchange } from '@keewebx/p2p';
+import { address, pin, type Invitation, type MemberLink } from './link';
 import { browserMembership } from './registry';
-
-interface MemberLink {
-    readonly transport: PairTransport;
-    readonly network: Network;
-    readonly identity: Identity;
-    readonly peer: Pair;
-    readonly signal: AbortSignal;
-    // The host must invalidate the session on lock, unpair or cancellation.
-    current(): void;
-}
 
 interface Approval {
     readonly expected: MembershipCheckpoint;
@@ -21,48 +12,12 @@ interface Approval {
     readonly capabilities: readonly MemberCapability[];
 }
 
-interface Invitation {
-    readonly vaultId: string;
-    readonly ownerKey: string;
-    readonly recipient: string;
-}
-
-function pin(options: MemberLink) {
-    const { transport, network, identity, peer, signal } = options;
-    const { key, secret } = peer;
-    const { publicKey } = identity;
-    check(!signal.aborted && isDigest(secret) && /^04[0-9a-f]{128}$/.test(publicKey) &&
-        /^04[0-9a-f]{128}$/.test(key) && key !== publicKey, 'enrollment target');
-    const { relays, stun, turn } = validateNetwork(network);
-    return {
-        transport, signal, peer: key, secret,
-        check() {
-            check(!signal.aborted, 'enrollment link aborted');
-            options.current();
-        },
-        identity: { publicKey, sign: identity.sign.bind(identity) },
-        network: { relays: [...relays], stun: [...stun], turn }
-    };
-}
-
-// No vault ID, device key or roster digest goes into a discovery service.
-// The pair secret and the authenticated scope separate roles and vaults.
-async function address(link: ReturnType<typeof pin>, { vaultId, ownerKey, recipient }: Invitation) {
-    check(isDigest(vaultId), 'enrollment vault');
-    link.check();
-    const scope = await hash(encode('kwx/enroll/1', vaultId, ownerKey, recipient).buffer);
-    const secret = await hash(encode('enroll-room', scope, link.secret).buffer);
-    const room = await route(secret, link.network, 'enroll');
-    const { transport, identity, peer, signal, check: current } = link;
-    return { name: 'enrollment', transport, identity, peer, scope, signal, room, check: current };
-}
-
 /** Grant exactly the locally selected roles to this paired device. A retry
  * against the current list is idempotent. Changing roles or restoring access
  * after revocation requires a new decision against the new checkpoint.
  */
 export async function inviteMember(db: IDBDatabase, fileId: string, options: MemberLink, approval: Approval) {
-    const link = pin(options);
+    const link = pin(options, 'enroll');
     const expected = Object.freeze({ ...approval.expected });
     const { vaultId, ownerKey } = expected;
     const recipient = approval.recipient;
@@ -103,7 +58,7 @@ export async function inviteMember(db: IDBDatabase, fileId: string, options: Mem
  * messages on this channel. Pairing alone must never invoke this operation.
  */
 export async function joinVault(db: IDBDatabase, fileId: string, options: MemberLink, invitation: Invitation) {
-    const link = pin(options);
+    const link = pin(options, 'enroll');
     const { vaultId, ownerKey, recipient } = invitation;
     check(link.identity.publicKey === recipient && link.peer === ownerKey, 'enrollment target');
     const channel = await address(link, { vaultId, ownerKey, recipient });

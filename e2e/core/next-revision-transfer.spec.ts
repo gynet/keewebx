@@ -13,76 +13,106 @@ declare global {
 
 const load = revisionFixture('transfer');
 
-test('after a lost storage receipt both profiles reload and confirm without resending the file',
-    { tag: '@membership-transfer' }, async ({ browser, playwright }) => {
-    kdbx.CryptoEngine.setArgon2Impl(argon2);
-    const credentials = () => new kdbx.Credentials(kdbx.ProtectedValue.fromString('transfer test only'));
-    const db = kdbx.Kdbx.create(credentials(), 'Storage test');
-    const entry = db.createEntry(db.getDefaultGroup());
-    entry.fields.set('Title', 'Multi-chunk transfer');
-    entry.binaries.set('proof.bin', await db.createBinary(new Uint8Array(randomBytes(130000)).buffer));
-    const original = Buffer.from(await db.save());
-    const size = original.length;
-    const discovery = relay();
-    const phone = test.info().project.metadata.webkitReceiver ? await playwright.webkit.launch() : undefined;
-    let stun: Awaited<ReturnType<typeof startLoopbackStun>> | undefined;
-    const contexts: BrowserContext[] = [];
-    try {
-        stun = await startLoopbackStun();
-        const stunUrl = stun.url;
-        for (let i = 0; i < 2; i++) {
-            const receiver = i === 1 && phone;
-            const context = await (receiver || browser).newContext({
-                ...(receiver ? playwright.devices['iPhone 13'] : {}),
-                serviceWorkers: 'block'
+const scenarios = {
+    retry: 'after a lost storage receipt both profiles reload and confirm without resending the file',
+    revoke: 'an offline member records its removal once and keeps its existing encrypted copy'
+};
+for (const action of ['retry', 'revoke'] as const) {
+    test(scenarios[action], { tag: '@membership-transfer' }, async ({ browser, playwright }) => {
+        kdbx.CryptoEngine.setArgon2Impl(argon2);
+        const credentials = () => new kdbx.Credentials(kdbx.ProtectedValue.fromString('transfer test only'));
+        const db = kdbx.Kdbx.create(credentials(), 'Storage test');
+        const entry = db.createEntry(db.getDefaultGroup());
+        entry.fields.set('Title', 'Multi-chunk transfer');
+        entry.binaries.set('proof.bin', await db.createBinary(new Uint8Array(randomBytes(130000)).buffer));
+        const original = Buffer.from(await db.save());
+        const size = original.length;
+        const discovery = relay();
+        const phone = test.info().project.metadata.webkitReceiver ? await playwright.webkit.launch() : undefined;
+        let stun: Awaited<ReturnType<typeof startLoopbackStun>> | undefined;
+        const contexts: BrowserContext[] = [];
+        try {
+            stun = await startLoopbackStun();
+            const stunUrl = stun.url;
+            for (let i = 0; i < 2; i++) {
+                const receiver = i === 1 && phone;
+                const context = await (receiver || browser).newContext({
+                    ...(receiver ? playwright.devices['iPhone 13'] : {}),
+                    serviceWorkers: 'block'
+                });
+                contexts.push(context);
+                await discovery.install(context);
+            }
+            const pages = await Promise.all(contexts.map(context => context.newPage()));
+            await Promise.all(pages.map(load));
+            const peers = await Promise.all(pages.map(page => page.evaluate(() => window.revisionTransfer.initialize())));
+            const connection = (i: number) => ({
+                peer: peers[1 - i].key, secret: peers[0].secret, publish: i === 0, stun: stunUrl
             });
-            contexts.push(context);
-            await discovery.install(context);
+            const enroll = (interrupt: boolean) => Promise.all(pages.map((page, i) =>
+                page.evaluate(options => window.revisionTransfer.enroll(options), { ...connection(i), interrupt })));
+            let previousDigest: string | undefined;
+            if (action === 'retry') {
+                const [unconfirmed, interrupted] = await enroll(true);
+                expect(interrupted.outcome).toBe('enrollment link aborted');
+                expect(unconfirmed.outcome).toBe('enrollment link closed');
+                expect(interrupted.digest).toBe(unconfirmed.digest);
+                previousDigest = unconfirmed.digest;
+                await Promise.all(pages.map(page => page.reload()));
+            }
+            const [owner, member] = await enroll(false);
+            expect(owner.epoch).toBe(2);
+            if (previousDigest) expect(owner.digest).toBe(previousDigest);
+            expect(owner.outcome).toBe(owner.digest);
+            expect(member).toEqual(owner);
+            const transfer = (first: boolean) => Promise.all(pages.map((page, i) =>
+                page.evaluate(options => window.revisionTransfer.run(options), {
+                    ...connection(i), first,
+                    payload: first && i === 0 ? original.toString('base64') : undefined
+                })));
+            const [sender, receiver] = await transfer(true);
+            expect(sender).toMatchObject({ sent: ['offer', 'snapshot'], pending: 1, size, confirmed: false });
+            expect(receiver).toMatchObject({
+                sent: ['send', 'stored'], pending: 0, versions: 1, revision: sender.revision, size
+            });
+            expect(receiver.result).toBe('revision link aborted');
+            if (action === 'retry') {
+                await Promise.all(pages.map(page => page.reload()));
+                const [retry, recovered] = await transfer(false);
+                expect(retry).toMatchObject({ attempts: 2, sent: ['offer', 'end'], pending: 0, revision: sender.revision, confirmed: true });
+                expect(recovered).toMatchObject({ sent: ['stored'], versions: 1, revision: sender.revision, size });
+            } else {
+                await pages[1].close();
+                const removed = await pages[0].evaluate(peer => window.revisionTransfer.revoke(peer), peers[1].key);
+                expect(removed).toEqual({ epoch: 3, pending: 3, uploads: 0, selection: 'access denied' });
+                await pages[0].reload();
+                pages[1] = await contexts[1].newPage();
+                await load(pages[1]);
+                const notify = (interrupt: boolean) => Promise.all(pages.map((page, i) =>
+                    page.evaluate(options => window.revisionTransfer.notice(options), { ...connection(i), interrupt })));
+                const [waiting, removedLocally] = await notify(true);
+                expect(waiting).toMatchObject({ result: 'revocation link closed', pending: true });
+                expect(removedLocally).toMatchObject({ result: 'revocation link aborted', active: false, withdrawn: 3 });
+                await Promise.all(pages.map(page => page.reload()));
+                const [complete, confirmed] = await notify(false);
+                expect(complete).toMatchObject({ result: true, pending: false });
+                expect(confirmed).toMatchObject({ result: 3, active: false, withdrawn: 3 });
+                const blocked = await pages[0].evaluate(options =>
+                    window.revisionTest.failure(window.revisionTransfer.run({ ...options, first: false })), connection(0));
+                expect(blocked).toBe('access denied');
+            }
+            const encoded = await pages[1].evaluate(id => window.revisionTransfer.readBack(id), sender.revision);
+            const bytes = Buffer.from(encoded, 'base64');
+            expect(bytes.equals(original)).toBe(true);
+            const reopened = await kdbx.Kdbx.load(new Uint8Array(bytes).buffer, credentials());
+            const [saved] = reopened.getDefaultGroup().entries;
+            expect(saved.uuid.id).toBe(entry.uuid.id);
+            expect(saved.fields.get('Title')).toBe('Multi-chunk transfer');
+            expect(saved.binaries.has('proof.bin')).toBe(true);
+        } finally {
+            stun?.close();
+            await Promise.all(contexts.map(context => context.close()));
+            await phone?.close();
         }
-        const pages = await Promise.all(contexts.map(context => context.newPage()));
-        await Promise.all(pages.map(load));
-        const peers = await Promise.all(pages.map(page => page.evaluate(() => window.revisionTransfer.initialize())));
-        const connection = (i: number) => ({
-            peer: peers[1 - i].key, secret: peers[0].secret, publish: i === 0, stun: stunUrl
-        });
-        const enroll = (interrupt: boolean) => Promise.all(pages.map((page, i) =>
-            page.evaluate(options => window.revisionTransfer.enroll(options), { ...connection(i), interrupt })));
-        const [unconfirmed, interrupted] = await enroll(true);
-        expect(interrupted.outcome).toBe('enrollment link aborted');
-        expect(unconfirmed.outcome).toBe('enrollment link closed');
-        expect(interrupted.digest).toBe(unconfirmed.digest);
-        await Promise.all(pages.map(page => page.reload()));
-        const [owner, member] = await enroll(false);
-        expect(owner.epoch).toBe(2);
-        expect(owner.digest).toBe(unconfirmed.digest);
-        expect(owner.outcome).toBe(owner.digest);
-        expect(member).toEqual(owner);
-        const transfer = (first: boolean) => Promise.all(pages.map((page, i) =>
-            page.evaluate(options => window.revisionTransfer.run(options), {
-                ...connection(i), first,
-                payload: first && i === 0 ? original.toString('base64') : undefined
-            })));
-        const [sender, receiver] = await transfer(true);
-        expect(sender).toMatchObject({ sent: ['offer', 'snapshot'], pending: 1, size, confirmed: false });
-        expect(receiver).toMatchObject({
-            sent: ['send', 'stored'], pending: 0, versions: 1, revision: sender.revision, size
-        });
-        expect(receiver.result).toBe('revision link aborted');
-        await Promise.all(pages.map(page => page.reload()));
-        const [retry, recovered] = await transfer(false);
-        expect(retry).toMatchObject({ attempts: 2, sent: ['offer', 'end'], pending: 0, revision: sender.revision, confirmed: true });
-        expect(recovered).toMatchObject({ sent: ['stored'], versions: 1, revision: sender.revision, size });
-        const encoded = await pages[1].evaluate(id => window.revisionTransfer.readBack(id), sender.revision);
-        const bytes = Buffer.from(encoded, 'base64');
-        expect(bytes.equals(original)).toBe(true);
-        const reopened = await kdbx.Kdbx.load(new Uint8Array(bytes).buffer, credentials());
-        const [saved] = reopened.getDefaultGroup().entries;
-        expect(saved.uuid.id).toBe(entry.uuid.id);
-        expect(saved.fields.get('Title')).toBe('Multi-chunk transfer');
-        expect(saved.binaries.has('proof.bin')).toBe(true);
-    } finally {
-        stun?.close();
-        await Promise.all(contexts.map(context => context.close()));
-        await phone?.close();
-    }
-});
+    });
+}

@@ -1,5 +1,6 @@
 import { generateIdentity, identity, nonce } from '@keewebx/crypto';
 import { vaultMembership } from '@keewebx/mesh';
+import { deliverRemoval, receiveRemoval } from '../membership/removal-channel';
 import { inviteMember, joinVault } from '../membership/channel';
 import { trystero } from '@keewebx/p2p/browser';
 import type { PairTransport } from '@keewebx/p2p/transport';
@@ -34,6 +35,21 @@ interface PeerOptions {
     stun: string;
 }
 
+function dropReceipt(abort: AbortController, op: string): PairTransport {
+    return {
+        open(route, events) {
+            const channel = trystero.open(route, events);
+            return {
+                close: () => channel.close(),
+                async send(frame, bytes, beforeDispatch) {
+                    if (frame[3] === op) return abort.abort();
+                    return channel.send(frame, bytes, beforeDispatch);
+                }
+            };
+        }
+    };
+}
+
 // Only pairing information is provisioned by the harness. Both ends pin
 // their own keys, the vault and the owner before WebRTC discovery.
 async function enroll({ peer, secret, publish, stun, interrupt }: PeerOptions & { interrupt: boolean }) {
@@ -44,20 +60,8 @@ async function enroll({ peer, secret, publish, stun, interrupt }: PeerOptions & 
         const me = await device(cache);
         const owner = publish ? me.publicKey : peer;
         const registry = browserMembership(cache.db, file, vaultId, owner, allow);
-        const interruptReceipt: PairTransport = {
-            open(route, events) {
-                const channel = trystero.open(route, events);
-                return {
-                    close: () => channel.close(),
-                    async send(frame, bytes, beforeDispatch) {
-                        if (frame[3] === 'installed') return abort.abort();
-                        return channel.send(frame, bytes, beforeDispatch);
-                    }
-                };
-            }
-        };
         const link = {
-            transport: interrupt && !publish ? interruptReceipt : trystero,
+            transport: interrupt && !publish ? dropReceipt(abort, 'installed') : trystero,
             identity: me, peer: { key: peer, secret }, signal: abort.signal,
             network: { relays: ['wss://relay.example.org'], stun: [stun] }, current: allow
         };
@@ -79,6 +83,46 @@ async function enroll({ peer, secret, publish, stun, interrupt }: PeerOptions & 
             if (!interrupt) await registry.select(me.publicKey, peer, membership.checkpoint);
         }
         return { epoch: membership.checkpoint.epoch, digest: membership.checkpoint.digest, outcome };
+    } finally {
+        clearTimeout(timer);
+        cache.db.close();
+    }
+}
+
+async function revoke(peer: string) {
+    const cache = await open();
+    try {
+        const me = await device(cache);
+        const registry = browserMembership(cache.db, file, vaultId, me.publicKey, allow);
+        const current = await registry.load();
+        if (!current) throw Error('Missing membership');
+        const revoked = await registry.revoke(me, peer, current.checkpoint);
+        const pending = await registry.revocations.pending(peer);
+        const queue = cache.stores(file, vaultId, allow, revoked.digest).queue;
+        return {
+            epoch: revoked.epoch, pending: pending?.epoch, uploads: (await queue.list(vaultId, peer)).length,
+            selection: await revisionTest.failure(registry.selected(me.publicKey, peer))
+        };
+    } finally { cache.db.close(); }
+}
+
+async function notice({ peer, secret, publish, stun, interrupt }: PeerOptions & { interrupt: boolean }) {
+    const cache = await open();
+    const abort = new AbortController();
+    const timer = setTimeout(() => abort.abort(), 22000);
+    try {
+        const me = await device(cache);
+        const link = {
+            transport: interrupt && !publish ? dropReceipt(abort, 'recorded') : trystero,
+            identity: me, peer: { key: peer, secret }, signal: abort.signal,
+            network: { relays: ['wss://relay.example.org'], stun: [stun] }, current: allow
+        };
+        const registry = browserMembership(cache.db, file, vaultId, publish ? me.publicKey : peer, allow);
+        const op = publish ? deliverRemoval(cache.db, file, vaultId, link) : receiveRemoval(cache.db, file, vaultId, link);
+        const result = interrupt ? await revisionTest.failure(op) : await op;
+        const pending = publish ? await registry.revocations.pending(peer) : undefined;
+        const withdrawn = !publish ? await registry.revocations.withdrawn(me.publicKey) : undefined;
+        return { result, pending: !!pending, withdrawn: withdrawn?.epoch, active: !!await registry.load() };
     } finally {
         clearTimeout(timer);
         cache.db.close();
@@ -178,5 +222,5 @@ async function readBack(id: string) {
     } finally { cache.db.close(); }
 }
 
-export const revisionTransfer = { initialize, enroll, run, readBack };
+export const revisionTransfer = { initialize, enroll, run, readBack, revoke, notice };
 Object.assign(window, { revisionTransfer });
