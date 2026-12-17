@@ -93,8 +93,63 @@ test('only the issuer confirms matching codes, then both devices persist a fresh
         expect(saved[1].key).toBe(keys[0].publicKey);
         expect(saved[0].secret).toBe(saved[1].secret);
         expect(invite).not.toContain(saved[0].secret);
-        await wire.drain();
+        await wire.step(); // Scanner verifies the issuer's receipt before replying.
+        expect(complete).toEqual([]);
+        expect(wire.endpoints[2].closed).toBe(false);
+        await wire.step();
+        expect(complete).toEqual([0]);
+        wire.endpoints[2].events.closed();
         expect(complete.sort()).toEqual([0, 1]);
+    } finally { jobs.forEach(job => job.stop()); }
+});
+
+test('disconnect after the scanner saves but before the issuer receives join fails both sides', async () => {
+    const { wire, jobs, keys, saved, complete, failures, reasons } = await pairing();
+    try {
+        await jobs[0].accept!();
+        await wire.step(); // Deliver approval, leaving join in transit.
+        expect(saved[1].key).toBe(keys[0].publicKey);
+        expect(saved[0]).toBeUndefined();
+        const [issuer, , scanner] = wire.endpoints;
+        scanner.events.closed();
+        issuer.events.closed();
+        expect(complete).toEqual([]);
+        expect(failures).toEqual([1, 0]);
+        expect(reasons).toEqual(['interrupted', 'interrupted']);
+    } finally { jobs.forEach(job => job.stop()); }
+});
+
+test('a lost final receipt interrupts only the side still waiting for confirmation', async () => {
+    const { wire, jobs, saved, complete, failures, reasons } = await pairing();
+    try {
+        await jobs[0].accept!();
+        await wire.step(); // approve
+        await wire.step(); // join
+        expect(saved[0].secret).toBe(saved[1].secret);
+        await wire.step(); // The scanner has verified the issuer's signed receipt.
+        expect(complete).toEqual([]);
+        wire.endpoints[0].events.closed();
+        wire.endpoints[2].events.closed();
+        await expect(wire.step()).rejects.toThrow('closed');
+        expect(complete).toEqual([1]);
+        expect(failures).toEqual([0]);
+        expect(reasons).toEqual(['interrupted']);
+    } finally { jobs.forEach(job => job.stop()); }
+});
+
+test('expiry while both saved receipts are in transit cannot confirm either pairing', async () => {
+    jest.useFakeTimers();
+    const { wire, jobs, saved, complete, failures, reasons } = await pairing();
+    try {
+        await jobs[0].accept!();
+        await wire.step();
+        await wire.step();
+        expect(saved[0].secret).toBe(saved[1].secret);
+        jest.advanceTimersByTime(600000);
+        expect(complete).toEqual([]);
+        expect(failures.sort()).toEqual([0, 1]);
+        expect(reasons).toEqual(['expired', 'expired']);
+        expect(wire.endpoints.every(e => e.closed)).toBe(true);
     } finally { jobs.forEach(job => job.stop()); }
 });
 
@@ -129,6 +184,8 @@ test('silent scanner retries once in the issuer’s passive room and still needs
     expect(jobs[1].accept).toBeUndefined();
     await jobs[0].accept!();
     await wire.drain();
+    expect(complete).toEqual([0]);
+    jest.advanceTimersByTime(2000); // The issuer's leave event never arrives.
     expect(complete.sort()).toEqual([0, 1]);
     expect(wire.endpoints.every(e => e.closed)).toBe(true);
 });
@@ -165,6 +222,7 @@ test('issuer recovery preserves the primary room for a scanner that never lost i
         expect(retries).toEqual([]);
         await jobs[0].accept!();
         await wire.drain();
+        scanner.events.closed();
         expect(complete.sort()).toEqual([0, 1]);
         expect(failures).toEqual([]);
     } finally { jobs.forEach(job => job.stop()); }
