@@ -174,6 +174,21 @@ for (const kind of ['local', 'WebDAV'] as const) test(`${kind}: cancel, wrong ke
     } finally { await remote?.close(); }
 });
 
+test('a matching filename alone never blocks an unrelated vault or replaces the current draft', async ({ page }) => {
+    const a = await fixture('A'), b = await fixture('B');
+    await openA(page, a);
+    await openPicker(page);
+    await page.locator('#open-file-input').setInputFiles(payload(b.buffer, a.name));
+    await passwordOpen(page, b.password);
+    await assertDraft(page);
+    await expect(row(page, 'A')).toHaveCount(1);
+    await expect(row(page, 'B')).toHaveCount(1);
+    await settings(page);
+    for (const name of ['A', 'A (2)']) {
+        await expect(page.getByRole('form', { name: `Database settings: ${name}`, exact: true })).toBeVisible();
+    }
+});
+
 test('320px: create another vault preserves the current editor and produces two independent databases', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 568 });
     const a = await fixture('A');
