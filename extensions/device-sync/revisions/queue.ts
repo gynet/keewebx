@@ -1,6 +1,7 @@
 import { check, isDigest } from '@keewebx/crypto';
 import type { QueuedRevision, RevisionQueueStore } from '@keewebx/sync/revision-queue';
-import { fileRecords } from 'storage/file-records';
+import { revisionQueueRecords, vaultStateKey } from '../records';
+import type { VaultState } from '../store';
 import { fileTransaction, listRecords, type Guard } from './transaction';
 
 type Action = { kind: 'has' } | { kind: 'insert' | 'remove'; guard: Guard };
@@ -11,7 +12,7 @@ type Action = { kind: 'has' } | { kind: 'insert' | 'remove'; guard: Guard };
  */
 export function browserRevisionQueue(db: IDBDatabase, fileId: string, vaultId: string, current: Guard): RevisionQueueStore {
     check(isDigest(vaultId), 'vault id');
-    const records = fileRecords(fileId, 'revisions', vaultId, 'queue');
+    const records = revisionQueueRecords(fileId, vaultId);
 
     function target(id: string, peer: string) {
         check(id === vaultId && typeof peer === 'string' && /^04[0-9a-f]{128}$/.test(peer), 'queue target');
@@ -30,6 +31,13 @@ export function browserRevisionQueue(db: IDBDatabase, fileId: string, vaultId: s
         return row;
     }
 
+    // Read the persisted authorization in the same transaction as the row.
+    // A suspended tab can still believe a previous grant is active.
+    function activeId(state: VaultState | undefined, key: string) {
+        const peer = state?.peers.find(p => p.key === key && p.scope === vaultId);
+        return peer && !peer.paused && !peer.removed && !peer.awaitingConsent ? peer.grantId : undefined;
+    }
+
     async function apply(input: QueuedRevision, action: Action) {
         const entry = copy(input);
         const key = records.key(entry.peer, entry.revisionId);
@@ -39,13 +47,18 @@ export function browserRevisionQueue(db: IDBDatabase, fileId: string, vaultId: s
         };
         const mode = action.kind === 'has' ? 'readonly' : 'readwrite';
         return fileTransaction<boolean>(db, fileId, mode, guard, ({ store, read, finish }) => {
+            const state = store.get(vaultStateKey(fileId));
             read(store.openCursor(key), cursor => {
                 const row = cursor && stored(cursor);
+                const authorized = activeId(state.result, entry.peer) === entry.grantId;
                 if (action.kind === 'insert') {
-                    if (!row) store.add(entry, key);
-                    return finish(!row);
+                    check(authorized, 'stale grant');
+                    if (row?.grantId === entry.grantId) return finish(false);
+                    if (row) store.put(entry, key);
+                    else store.add(entry, key);
+                    return finish(true);
                 }
-                const matches = row?.entryId === entry.entryId && row.grantId === entry.grantId;
+                const matches = authorized && row?.entryId === entry.entryId && row.grantId === entry.grantId;
                 if (matches && action.kind === 'remove') store.delete(key);
                 finish(matches);
             });
@@ -58,7 +71,16 @@ export function browserRevisionQueue(db: IDBDatabase, fileId: string, vaultId: s
         remove: (entry, guard) => apply(entry, { kind: 'remove', guard }),
         async list(id, peer) {
             target(id, peer);
-            return listRecords(db, fileId, current, records.range(peer), stored);
+            return fileTransaction<QueuedRevision[]>(db, fileId, 'readonly', current, operation => {
+                operation.read(operation.store.get(vaultStateKey(fileId)), state => {
+                    const grantId = activeId(state, peer);
+                    if (!grantId) return operation.finish([]);
+                    listRecords(operation, records.range(peer), cursor => {
+                        const row = stored(cursor);
+                        return row.grantId === grantId ? row : undefined;
+                    });
+                });
+            });
         }
     };
 }

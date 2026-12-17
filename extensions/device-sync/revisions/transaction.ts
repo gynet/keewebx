@@ -59,14 +59,13 @@ export function fileTransaction<T>(db: IDBDatabase, fileId: string, mode: 'reado
 }
 
 /** Validate each key/value pair before moving the cursor or returning any rows. */
-export function listRecords<T>(db: IDBDatabase, fileId: string, current: Guard,
-    range: IDBKeyRange, decode: (cursor: IDBCursorWithValue) => T): Promise<T[]> {
-    return fileTransaction<T[]>(db, fileId, 'readonly', current, ({ store, read, finish }) => {
-        const entries: T[] = [];
-        read(store.openCursor(range), cursor => {
-            if (!cursor) return finish(entries);
-            entries.push(decode(cursor));
-            cursor.continue();
-        });
+export function listRecords<T>({ store, read, finish }: Operation<T[]>, range: IDBKeyRange,
+    decode: (cursor: IDBCursorWithValue) => T | undefined) {
+    const entries: T[] = [];
+    read(store.openCursor(range), cursor => {
+        if (!cursor) return finish(entries);
+        const row = decode(cursor);
+        if (row !== undefined) entries.push(row);
+        cursor.continue();
     });
 }

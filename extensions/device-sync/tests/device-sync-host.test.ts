@@ -532,3 +532,19 @@ test('save notifications carry no model and end on unsubscribe, lock or revocati
     expect(events.listenerCount('change:syncing')).toBe(0);
     expect(session.listenerCount('invalidate')).toBe(0);
 });
+
+test('re-enrollment with the same pairing and branch invalidates old reads, installs and receipts', async () => {
+    const { host, local, remote, file, model, current } = await hostFixture();
+    const renewed = { ...record.peers[0], grantId: nonce() };
+    record.peers = [renewed];
+    await expect(host.read()).rejects.toThrow('pair changed');
+    await expect(host.install(local, remote)).rejects.toThrow('pair changed');
+    await expect(host.confirm(local)).rejects.toThrow('pair changed');
+    expect(await hash(disk)).toBe(local.head);
+    expect(file.reload).not.toHaveBeenCalled();
+    expect(renewed.confirmed).toBeUndefined();
+    const active = vaultHost(model, file, renewed, current);
+    const latest = await active.read();
+    await active.confirm(latest);
+    expect(record.peers[0].head).toBe(local.head);
+});

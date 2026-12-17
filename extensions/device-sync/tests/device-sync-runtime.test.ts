@@ -142,6 +142,9 @@ test('pausing from a conflict revokes the channel before device lookup and rejec
         await expect(stale).rejects.toThrow('stale pairing');
         expect(peer.paused).toBeUndefined();
         expect(pending).toHaveLength(0);
+        await expect(sync.pause(file, { ...peer, grantId: nonce() })).rejects.toThrow('stale grant');
+        expect(peer.paused).toBeUndefined();
+        expect(pending).toHaveLength(0);
         await sync.pause(file, peer);
         expect(peer.paused).toBe(true);
         expect(pending).toHaveLength(1);
@@ -206,4 +209,28 @@ test('a failed pause write falls back to deletion or reports a tab-only pause', 
     expect(blocked.config.enabled).toBe(false);
     expect(blocked.temporaryPause).toBe(true);
     expect(profile().config.enabled).toBe(true);
+});
+
+test('legacy grants migrate once after unlock without changing a paused sibling', async () => {
+    const active = records.get(files[0].id)!.peers[0];
+    const sibling = records.get(files[1].id)!.peers[0];
+    sibling.paused = true;
+    delete active.scope;
+    const vault = await scope(files[0]);
+    let generation: string | undefined;
+    for (let i = 0; i < 2; i++) {
+        guards.clear();
+        const detach = profile().attach();
+        try {
+            const deadline = Date.now() + 2000;
+            while (!guards.has(vault) && Date.now() < deadline) await Bun.sleep(5);
+            expect(guards.has(vault)).toBe(true);
+            expect(active.scope).toBe(vault);
+            expect(active.grantId).toMatch(/^[a-f0-9]{64}$/);
+            generation ??= active.grantId;
+            expect(active.grantId).toBe(generation);
+            expect(sibling.grantId).toBeUndefined();
+            expect(guards.has(sibling.scope!)).toBe(false);
+        } finally { detach(); }
+    }
 });

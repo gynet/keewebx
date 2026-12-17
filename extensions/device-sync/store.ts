@@ -1,3 +1,4 @@
+import { clearUploads, vaultStateKey } from './records';
 import { Storage } from 'storage';
 import { check, generateIdentity, identity, Identity, isDigest, nonce, hash, encode } from '@keewebx/crypto';
 import type { Pair } from '@keewebx/p2p/pairing';
@@ -9,6 +10,9 @@ export interface Peer extends Pair {
     removed?: boolean;
     awaitingConsent?: boolean;
     scope?: string;
+    // Local only. A new authorization can reuse the same pairing and vault
+    // secret, but never inherits the previous authorization's in-flight work.
+    grantId?: string;
     confirmed?: number;
     head?: string;
     base?: ArrayBuffer;
@@ -26,7 +30,6 @@ export interface VaultState {
     copyGrants?: { key: string; id: string; sync?: true }[];
     previous?: ArrayBuffer;
 }
-const recordKey = (id: string) => ['device-sync', id];
 
 async function cacheDb() {
     const io = Storage.cache.io!;
@@ -76,7 +79,7 @@ export function deviceIdentity() {
 }
 
 export async function state(id: string): Promise<VaultState> {
-    return await transaction<VaultState>(recordKey(id)) || { peers: [] };
+    return await transaction<VaultState>(vaultStateKey(id)) || { peers: [] };
 }
 export async function saved(id: string) {
     const bytes = await transaction<ArrayBuffer>(id);
@@ -84,7 +87,7 @@ export async function saved(id: string) {
     return bytes;
 }
 export async function update(id: string, edit: (record: VaultState, store: IDBObjectStore) => void, expected?: ArrayBuffer, next?: ArrayBuffer, validate?: () => void) {
-    const key = recordKey(id);
+    const key = vaultStateKey(id);
     await transaction<VaultState>(key, (record = { peers: [] }, store) => {
         delete (record as VaultState & LegacyRecord).visibleTo;
         edit(record, store);
@@ -140,12 +143,15 @@ export async function withdraw(device: Device, scope: string, current: () => boo
                 const grant = record.peers.find(peer => peer.key === key && peer.secret === secret);
                 if (grant && !grant.removed) {
                     fileId = (cursor.key as string[])[1];
+                    clearUploads(store, fileId, grant);
                     grant.paused = grant.removed = true;
                     record.copyGrants = record.copyGrants?.filter(g => g.key !== key || !g.sync);
                     cursor.update(record);
                 }
             } else if (record.peers.some(p => p.key === key) || record.copyGrants?.some(g => g.key === key)) {
                 delete (record as VaultState & LegacyRecord).visibleTo;
+                const id = (cursor.key as string[])[1];
+                for (const peer of record.peers) if (peer.key === key) clearUploads(store, id, peer);
                 record.peers = record.peers.filter(peer => peer.key !== key);
                 record.copyGrants = record.copyGrants?.filter(grant => grant.key !== key);
                 if (record.peers.length || record.copyGrants?.length || record.previous) cursor.update(record);
@@ -194,14 +200,15 @@ function enqueue(store: IDBObjectStore, key: string, scope: string, address?: st
 }
 // Explicitly stopping a vault is bilateral. Suspending the app or disconnecting
 // the network never invokes this path. Keep the merge baseline for a later opt-in.
-export function stopGrant(store: IDBObjectStore, peer: Peer, scope: string) {
+export function stopGrant(store: IDBObjectStore, peer: Peer, scope: string, fileId: string) {
     if (peer.paused) return;
+    clearUploads(store, fileId, peer);
     peer.paused = true;
     peer.scope = scope;
     enqueue(store, peer.key, scope);
 }
 export function queueRemovals(store: IDBObjectStore, id: string) {
-    const request = store.get(recordKey(id));
+    const request = store.get(vaultStateKey(id));
     request.onsuccess = () => {
         const record: VaultState | undefined = request.result;
         for (const { key, scope, removed } of record?.peers || []) {

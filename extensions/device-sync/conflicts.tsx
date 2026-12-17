@@ -29,7 +29,7 @@ export function DeviceSyncConflicts({ model }: { model: AppModel }) {
                         const noHistory = !peer.conflictBase && !peer.head && !peer.confirmed && !peer.base;
                         const ready = () => access.isCurrent(epoch) && sync.config.enabled && clean(model, file);
                         next.push({
-                            id: [epoch, file.id, peer.key, pendingHead, file.editSeq, noHistory].join('/'),
+                            id: [epoch, file.id, peer.key, peer.grantId, pendingHead, file.editSeq, noHistory].join('/'),
                             file, device: peer.name || t('Device {}', peer.key.slice(-6)), ready,
                             async load() {
                                 const current = () => check(ready(), 'stale review');

@@ -40,10 +40,10 @@ export function clean(model: AppModel, file: FileModel) {
     return hasSavedVersion(model, file) && !blocksVaultReplacement(file.id);
 }
 
-function grant({ key, secret, pendingHead }: Peer, resolving: boolean) {
+function grant({ key, secret, grantId, pendingHead }: Peer, resolving: boolean) {
     return ({ peers }: VaultState) => {
         const peer = peers.find(p => p.key === key && p.secret === secret);
-        check(peer && !peer.paused && !peer.removed &&
+        check(peer && peer.grantId === grantId && !peer.paused && !peer.removed &&
             (!resolving || (peer.pending && pendingHead && peer.pendingHead === pendingHead)), 'pair changed');
         return peer;
     };

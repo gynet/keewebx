@@ -4,7 +4,7 @@ import { getSessionAccess } from 'comp/app/session-access';
 import { storageKey } from 'comp/settings/storage-namespace';
 import type { AppModel } from 'models/app-model';
 import type { FileModel } from 'models/file-model';
-import { check, hash } from '@keewebx/crypto';
+import { check, hash, isDigest, nonce } from '@keewebx/crypto';
 import { Permissions } from '@keewebx/mesh';
 import { createTurnGrant, type Network, type PairTransport, type TurnInput } from '@keewebx/p2p/transport';
 import { offerId, ownerTag, type ShareSource } from '@keewebx/sync/catalog';
@@ -232,7 +232,7 @@ class Runtime {
                 selected = enablePeer(record, store, grant);
             } else if (record.copyGrants?.some(g => g.key === device.key && g.sync && g.id === id)) {
                 const peer = record.peers.find(p => p.key === device.key && p.secret === grant.secret);
-                if (peer) stopGrant(store, peer, grant.scope);
+                if (peer) stopGrant(store, peer, grant.scope, file.id);
             }
             record.copyGrants = grants;
         });
@@ -276,7 +276,7 @@ class Runtime {
             const vault = await scope(file);
             await update(file.id, (record, store) => {
                 check(current(), 'inactive');
-                for (const peer of record.peers) stopGrant(store, peer, vault);
+                for (const peer of record.peers) stopGrant(store, peer, vault, file.id);
                 delete record.copyGrants;
             });
         });
@@ -309,7 +309,8 @@ class Runtime {
                     enablePeer(record, store, grant);
                 } else if (existing) {
                     check(existing.secret === grant.secret, 'invalid device');
-                    stopGrant(store, existing, grant.scope);
+                    if ('peer' in target) check(existing.grantId === target.peer.grantId, 'stale grant');
+                    stopGrant(store, existing, grant.scope, file.id);
                     record.copyGrants = record.copyGrants?.filter(g => g.key !== device.key || !g.sync);
                 }
             });
@@ -414,20 +415,27 @@ class Runtime {
             const vault = await scope(file);
             // Do not reconnect using a grant cached before going offline.
             const record = await state(file.id);
-            const fresh = record.peers.find(p => p.key === peer.key && p.secret === peer.secret);
-            check(fresh && !fresh.paused && !fresh.removed && (!fresh.scope || fresh.scope === vault), 'stale grant');
+            const activeGrant = ({ peers }: { peers: Peer[] }) => {
+                const grant = peers.find(p => p.key === peer.key && p.secret === peer.secret);
+                check(grant && !grant.paused && !grant.removed && (!grant.scope || grant.scope === vault) &&
+                    grant.grantId === peer.grantId && (grant.grantId === undefined || isDigest(grant.grantId)), 'stale grant');
+                return grant;
+            };
+            activeGrant(record);
             const device = (await devices()).find(d => d.key === peer.key);
             check(device && await grantSecret(vault, device.secret) === peer.secret, 'grant');
-            // Older grants predate removal notices. Bind the scope while this
-            // exact vault is open, never by inspecting a locked database.
-            if (!peer.scope) {
-                await update(file.id, record => {
+            // Older records have no generation. Migrate only the exact active
+            // grant after checking the unlocked root and the current pairing.
+            if (!peer.scope || !peer.grantId) {
+                const grantId = peer.grantId ?? nonce();
+                await update(file.id, stored => {
                     verify();
-                    const grant = record.peers.find(p => p.key === peer.key && p.secret === peer.secret);
-                    check(grant && !grant.paused, 'stale grant');
+                    const grant = activeGrant(stored);
                     grant.scope = vault;
+                    grant.grantId = grantId;
                 });
                 peer.scope = vault;
+                peer.grantId = grantId;
             }
             if (peer.confirmed && !peer.awaitingConsent) link.checkAfter = Date.now() + 10000;
             const config = await route(peer.secret, this.config.network, 'sync');

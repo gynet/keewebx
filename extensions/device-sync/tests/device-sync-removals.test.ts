@@ -58,8 +58,8 @@ test('unchecking notifies only that peer once and keeps the merge baseline', () 
     const scope = nonce();
     const writes: string[][] = [];
     const store = { put(_: Removal, id: string[]) { writes.push(id); } } as unknown as IDBObjectStore;
-    stopGrant(store, peer, scope);
-    stopGrant(store, peer, scope);
+    stopGrant(store, peer, scope, 'local-id');
+    stopGrant(store, peer, scope, 'local-id');
     expect(writes).toEqual([removalId(peer.key, scope)]);
     expect(peer.paused).toBe(true);
     expect(peer.base.byteLength).toBe(8);

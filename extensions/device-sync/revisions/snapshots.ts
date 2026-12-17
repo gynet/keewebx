@@ -79,7 +79,8 @@ export function browserSnapshots(db: IDBDatabase, fileId: string, vaultId: strin
         },
         async list(id) {
             check(id === vaultId, 'wrong vault');
-            const rows = await listRecords(db, fileId, current, records.range('metadata'), stored);
+            const rows = await fileTransaction<VaultRevision[]>(db, fileId, 'readonly', current,
+                operation => listRecords(operation, records.range('metadata'), stored));
             const verified = [];
             for (const row of rows) {
                 verified.push(await verifyRevision(vaultId, row));

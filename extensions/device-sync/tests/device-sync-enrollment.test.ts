@@ -41,3 +41,21 @@ test('enrollment clears only the matching stop notice and never forges a receipt
     expect(peer.awaitingConsent).toBe(true);
     expect(record.peers).toHaveLength(1);
 });
+
+test('each active grant keeps one local generation across reloads and rotates on re-enrollment', () => {
+    const grant = { ...phone, scope: nonce() };
+    const store = { delete: mock() } as unknown as IDBObjectStore;
+    const record: VaultState = { peers: [] };
+    const original: Peer = enablePeer(record, store, grant);
+    const id = original.grantId;
+    expect(id).toMatch(/^[a-f0-9]{64}$/);
+    const restored = structuredClone(record);
+    const same: Peer = enablePeer(restored, store, grant);
+    expect(same.grantId).toBe(id);
+    same.paused = true;
+    const resumed: Peer = enablePeer(restored, store, grant);
+    expect(resumed.grantId).toMatch(/^[a-f0-9]{64}$/);
+    expect(resumed.grantId).not.toBe(id);
+    expect(original.grantId).toBe(id);
+    expect(grant).not.toHaveProperty('grantId');
+});

@@ -58,6 +58,7 @@ test('browser restart preserves the exact signed bytes and only the five queue I
         await writing;
         const entry = { vaultId: vault, peer: (await signer()).publicKey, revisionId: revision.revisionId,
             grantId: nonce(), entryId: nonce() };
+        await cache.authorize([entry]);
         const input = { ...entry, extra: 'must not persist' };
         const inserting = queue.insert(input, allow);
         input.grantId = nonce();
@@ -126,6 +127,7 @@ test('only one insertion wins and stale grants or attempts cannot remove the win
         const left = a.stores().queue, right = b.stores().queue;
         const peer = (await signer()).publicKey;
         const entry = { vaultId: vault, peer, revisionId: nonce(), grantId: nonce(), entryId: nonce() };
+        await a.authorize([entry]);
         const other = { ...entry, entryId: nonce() };
         const won = await Promise.all([left.insert(entry, allow), right.insert(other, allow)]);
         const winner = won[0] ? entry : other;
@@ -155,6 +157,7 @@ test('queue visibility and cancellation are scoped to the vault and peer', async
             entryId: nonce(), grantId: nonce() };
         const second = { ...first, peer: (await signer()).publicKey };
         const third = { ...first, vaultId: otherVault };
+        await cache.authorize([first, second, third]);
         const inserted = await Promise.all([
             queue.insert(first, allow), queue.insert(second, allow), otherQueue.insert(third, allow)
         ]);
@@ -193,6 +196,7 @@ test('lost, replayed and late receipts preserve pending work until a fresh commi
             peer === deviceId && action === 'write' ? receiveGrant : undefined);
         const peer = receiver.publicKey;
         const grant = nonce();
+        await cache.authorize([{ peer, vaultId: vault, grantId: grant }]);
         const sender = revisionQueue(queue, snapshots, deviceId, () => grant);
         const target = { vaultId: vault, peer, revisionId };
         const first = await sender.enqueue(target);
@@ -277,6 +281,7 @@ test('revocation and abort after request success roll back the entire transactio
         const data = await snapshot();
         const row = { vaultId: vault, peer: (await signer()).publicKey, revisionId: data.revision.revisionId,
             grantId: nonce(), entryId: nonce() };
+        await cache.authorize([row]);
         const add = IDBObjectStore.prototype.add;
         let revoked = false, aborted = false;
         const guard = () => { if (revoked) throw Error('Revoked after write'); };
@@ -351,6 +356,7 @@ test('corrupt bytes, signatures and mismatched queue keys cannot pass as duplica
         await cache.edit(store => store.delete(blob));
         rejected.push(await failure(snapshots.putIfAbsent(data, allow)));
         const row = { vaultId: vault, peer: (await signer()).publicKey, revisionId, grantId: nonce(), entryId: nonce() };
+        await cache.authorize([row]);
         await cache.edit(store => {
             store.put(data.bytes, blob);
             store.put({ ...data.revision, signature: '0'.repeat(128) }, metadata);
@@ -377,18 +383,16 @@ test('file removal is atomic, clears all vaults and cannot leave or recreate orp
         const data = await snapshot();
         const row = { vaultId: vault, peer: (await signer()).publicKey, revisionId: data.revision.revisionId,
             grantId: nonce(), entryId: nonce() };
+        const other = nonce();
+        const different = { ...row, vaultId: other };
         for (const id of [file, neighbor]) {
+            await cache.authorize([row, different], id);
             const { snapshots, queue } = cache.stores(id);
             await snapshots.putIfAbsent(data, allow);
             await queue.insert(row, allow);
         }
-        const other = nonce();
-        await cache.stores(file, other).queue.insert({ ...row, vaultId: other }, allow);
-        await cache.edit(store => {
-            store.put(true, ['device-sync', file]);
-            store.put(true, ['device-sync', neighbor]);
-            store.put(true, ['device-sync-key']);
-        });
+        await cache.stores(file, other).queue.insert(different, allow);
+        await cache.edit(store => store.put(true, ['device-sync-key']));
         const before = await cache.keys();
         const thrown = await failure(cache.remove(file, store => {
             store.delete(['device-sync', file]);
@@ -432,4 +436,43 @@ test('file removal is atomic, clears all vaults and cannot leave or recreate orp
         ...result.before.filter(key => Array.isArray(key) && key[0] === 'file-data' && key[1] === result.neighbor)]);
     expect(result.copy).toEqual(result.original);
     expect(result.queued).toBe(true);
+});
+
+test('another tab cannot use a withdrawn grant to reclaim a queue slot or acknowledge its replacement', async ({ page }) => {
+    const result = await page.evaluate(async () => {
+        const { open, signer, nonce, file, vault, allow, failure, vaultStateKey, clearUploads } = window.revisionTest;
+        const a = await open(), b = await open();
+        await a.save();
+        const left = a.stores().queue, right = b.stores().queue;
+        const old = { vaultId: vault, peer: (await signer()).publicKey, revisionId: nonce(),
+            grantId: nonce(), entryId: nonce() };
+        const neighbor = { ...old, peer: (await signer()).publicKey, grantId: nonce() };
+        const missing = await failure(left.insert(old, allow));
+        await a.authorize([old, neighbor]);
+        await left.insert(old, allow);
+        await left.insert(neighbor, allow);
+        const replacement = { ...old, grantId: nonce(), entryId: nonce() };
+        // A concurrent write ordered before the stale tab's insert must win,
+        // even if the stale tab's in-memory lease still reports success.
+        const rotating = b.authorize([replacement, neighbor]);
+        const stale = await failure(left.insert(old, allow));
+        await rotating;
+        const obsolete = await left.has(old);
+        const inserted = await right.insert(replacement, allow);
+        const late = await left.remove(old, allow);
+        const active = await right.has(replacement);
+        await b.edit(store => {
+            const peer = { name: 'Phone', key: old.peer, scope: vault, grantId: replacement.grantId, secret: nonce() };
+            clearUploads(store, file, peer);
+            store.put({ peers: [{ ...peer, paused: true },
+                { key: neighbor.peer, scope: vault, grantId: neighbor.grantId }] }, vaultStateKey(file));
+        });
+        return { missing, stale, obsolete, inserted, late, active,
+            stopped: await failure(left.insert(replacement, allow)),
+            remaining: await left.list(vault, old.peer), sibling: await left.has(neighbor) };
+    });
+    expect(result).toEqual({
+        missing: 'stale grant', stale: 'stale grant', obsolete: false, inserted: true, late: false,
+        active: true, stopped: 'stale grant', remaining: [], sibling: true
+    });
 });
