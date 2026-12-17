@@ -27,6 +27,18 @@ export function sameBytes(a: Uint8Array, b: Uint8Array) {
     return !diff;
 }
 
+// Moving a whole subtree to trash does not change its entries' immediate
+// parents. Include every containing group when checking independent edits.
+function ancestry(parent: KdbxGroup | undefined) {
+    const ids = new Set<string>();
+    while (parent) {
+        check(!ids.has(parent.uuid.id), 'cyclic group');
+        ids.add(parent.uuid.id);
+        parent = parent.parentGroup;
+    }
+    return [...ids];
+}
+
 // A field change must not silently restore a deleted item, move credentials to a
 // different group, modify attachments, or change auto-type or expiry settings.
 function shape(entry: KdbxEntry) {
@@ -37,7 +49,7 @@ function shape(entry: KdbxEntry) {
     if (rest.autoType.defaultSequence === '') {
         rest.autoType = { ...rest.autoType, defaultSequence: undefined };
     }
-    return { parent: parentGroup?.uuid.id, dates, rest };
+    return { parents: ancestry(parentGroup), dates, rest };
 }
 
 function item(value: KdbxEntry | KdbxGroup): unknown {
@@ -47,7 +59,7 @@ function item(value: KdbxEntry | KdbxGroup): unknown {
     }
     const { parentGroup, times, groups, entries, expanded, lastTopVisibleEntry, ...group } = value;
     const { lastAccessTime, usageCount, ...dates } = times;
-    return { parent: parentGroup?.uuid.id, dates, group };
+    return { parents: ancestry(parentGroup), dates, group };
 }
 
 // A fresh KDBX save rotates the salt, IV and seeds. Compare the security

@@ -25,6 +25,22 @@ async function fixture() {
     return { base, a, b, open, edit };
 }
 
+for (const minor of [0, 1]) test('moving a parent to trash conflicts with nested edits in KDBX 4.' + minor, async () => {
+    const { base, open } = await fixture();
+    base.header.versionMinor = minor;
+    const group = base.createGroup(base.getDefaultGroup(), 'Folder');
+    const nested = base.createGroup(group, 'Nested');
+    const account = base.createEntry(nested);
+    account.fields.set('Password', ProtectedValue.fromString('old'));
+    const bytes = await base.save();
+    const [ancestor, moved, edited] = await Promise.all([open(bytes), open(bytes), open(bytes)]);
+    moved.remove(moved.getGroup(group.uuid)!);
+    edited.getGroup(nested.uuid)!.entries[0].fields.set('Password', ProtectedValue.fromString('changed'));
+    const left = await open(await moved.save()), right = await open(await edited.save());
+    expect(mergePlan(ancestor, left, right)).toBe('review');
+    expect(mergePlan(ancestor, right, left)).toBe('review');
+});
+
 test('disjoint KDBX changes survive merge, serialization and reopening', async () => {
     const { base, a, b, open, edit } = await fixture();
     edit(a, 0, 'Password', 'a');
