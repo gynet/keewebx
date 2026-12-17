@@ -1,37 +1,18 @@
 import { expect, test as base, type Page } from '@playwright/test';
-import { execFileSync } from 'node:child_process';
-import { resolve } from 'node:path';
+import { revisionFixture } from './revision-fixture';
 import type { revisionTest } from '../../extensions/device-sync/tests/revision-storage-fixture';
 
 declare global {
     interface Window { revisionTest: typeof revisionTest }
 }
 
-// Exercise the storage adapters without adding a test hook to the app.
-// Each browser context owns its entire synthetic origin, including IndexedDB.
-const origin = 'http://127.0.0.1';
-let bundle: string;
+const loadFixture = revisionFixture('storage');
 const test = base.extend({
     page: async ({ page }, use) => {
         await loadFixture(page);
         await use(page);
     }
 });
-
-test.beforeAll(() => {
-    bundle = execFileSync('bun', ['build', 'extensions/device-sync/tests/revision-storage-fixture.ts',
-        '--target=browser', '--format=iife'], { cwd: resolve(__dirname, '../..'), encoding: 'utf8' });
-});
-
-async function loadFixture(page: Page) {
-    await page.route(origin + '/**', route => {
-        if (route.request().url() === origin + '/fixture.js') {
-            return route.fulfill({ contentType: 'application/javascript', body: bundle });
-        }
-        return route.fulfill({ contentType: 'text/html', body: '<script src="/fixture.js"></script>' });
-    });
-    await page.goto(origin);
-}
 
 test('browser restart preserves the exact signed bytes and only the five queue IDs', async ({ playwright, browserName }, info) => {
     const profile = info.outputPath('revision-profile');

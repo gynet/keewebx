@@ -1,43 +1,15 @@
 import { pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
 import { readFile } from 'node:fs/promises';
-import { test, expect, type BrowserContext, type Page, type WebSocketRoute } from '@playwright/test';
+import { test, expect, type BrowserContext, type Page } from '@playwright/test';
 import * as kdbx from '../../core/db/lib';
 import { argon2 } from '../../core/db/test/test-support/argon2';
 import { activateVaultUtility } from './vault-utilities';
 import { startLoopbackTurn, observeTestPaths, expectTestPath } from './loopback-turn';
+import { relay } from './loopback-relay';
 import { startLoopbackStun } from './loopback-stun';
 import { mockLinkPicker } from './local-file-picker';
 
-// Only discovery is simulated. Both isolated browser profiles use real WebRTC,
-// Web Crypto, IndexedDB, the normal KDBX editor and the production transport.
-function relay(drop?: (content: string) => boolean) {
-    const clients = new Map<WebSocketRoute, Map<string, { kinds: number[]; '#x': string[] }>>();
-    const addresses = new Set<string>();
-    const install = (context: BrowserContext) => context.routeWebSocket('**/*', socket => {
-        addresses.add(socket.url());
-        const filters = new Map();
-        clients.set(socket, filters);
-        socket.onClose(() => { clients.delete(socket); });
-        socket.onMessage(raw => {
-            const [type, id, filter] = JSON.parse(String(raw));
-            if (type === 'REQ') {
-                filters.set(id, filter);
-                socket.send(JSON.stringify(['EOSE', id]));
-            } else if (type === 'CLOSE') filters.delete(id);
-            else if (type === 'EVENT') {
-                socket.send(JSON.stringify(['OK', id.id, true, '']));
-                if (drop?.(id.content)) return;
-                for (const [subscriber, queries] of clients) for (const [sub, query] of queries) {
-                    if (query.kinds.includes(id.kind) && query['#x'].includes(id.tags[0][1])) {
-                        subscriber.send(JSON.stringify(['EVENT', sub, id]));
-                    }
-                }
-            }
-        });
-    });
-    return { install, clients, addresses };
-}
 const button = (p: Page, name: string) => p.getByRole('button', { name, exact: true }).filter({ visible: true });
 const row = (p: Page, title: string) => p.locator('.entry-row').filter({ hasText: title });
 const checkbox = (p: Page, vault: string) => p.getByRole('checkbox', { name: new RegExp('Sync ' + vault + ' with') });

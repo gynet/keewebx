@@ -1,0 +1,64 @@
+import { expect, test, type BrowserContext } from '@playwright/test';
+import { randomBytes } from 'node:crypto';
+import * as kdbx from '../../core/db/lib';
+import { argon2 } from '../../core/db/test/test-support/argon2';
+import type { revisionTransfer } from '../../extensions/device-sync/tests/revision-transfer-fixture';
+import { relay } from './loopback-relay';
+import { startLoopbackStun } from './loopback-stun';
+import { revisionFixture } from './revision-fixture';
+
+declare global {
+    interface Window { revisionTransfer: typeof revisionTransfer }
+}
+
+const load = revisionFixture('transfer');
+
+test('after a lost storage receipt both profiles reload and confirm without resending the file', async ({ browser }) => {
+    kdbx.CryptoEngine.setArgon2Impl(argon2);
+    const credentials = () => new kdbx.Credentials(kdbx.ProtectedValue.fromString('transfer test only'));
+    const db = kdbx.Kdbx.create(credentials(), 'Storage test');
+    const entry = db.createEntry(db.getDefaultGroup());
+    entry.fields.set('Title', 'Multi-chunk transfer');
+    entry.binaries.set('proof.bin', await db.createBinary(new Uint8Array(randomBytes(130000)).buffer));
+    const original = Buffer.from(await db.save());
+    const size = original.length;
+    const discovery = relay();
+    const stun = await startLoopbackStun();
+    const contexts: BrowserContext[] = [];
+    try {
+        for (let i = 0; i < 2; i++) {
+            const context = await browser.newContext({ serviceWorkers: 'block' });
+            contexts.push(context);
+            await discovery.install(context);
+        }
+        const pages = await Promise.all(contexts.map(context => context.newPage()));
+        await Promise.all(pages.map(load));
+        const peers = await Promise.all(pages.map(page => page.evaluate(() => window.revisionTransfer.initialize())));
+        const transfer = (first: boolean) => Promise.all(pages.map((page, i) =>
+            page.evaluate(options => window.revisionTransfer.run(options), {
+                peer: peers[1 - i].key, secret: peers[0].secret, publish: i === 0, first, stun: stun.url,
+                payload: first && i === 0 ? original.toString('base64') : undefined
+            })));
+        const [sender, receiver] = await transfer(true);
+        expect(sender).toMatchObject({ sent: ['offer', 'snapshot'], pending: 1, size });
+        expect(receiver).toMatchObject({
+            sent: ['send', 'stored'], pending: 0, versions: 1, revision: sender.revision, size
+        });
+        expect(receiver.result).toBe('revision link aborted');
+        await Promise.all(pages.map(page => page.reload()));
+        const [retry, recovered] = await transfer(false);
+        expect(retry).toMatchObject({ sent: ['offer', 'end'], result: 1, pending: 0, revision: sender.revision });
+        expect(recovered).toMatchObject({ sent: ['stored'], versions: 1, revision: sender.revision, size });
+        const encoded = await pages[1].evaluate(id => window.revisionTransfer.readBack(id), sender.revision);
+        const bytes = Buffer.from(encoded, 'base64');
+        expect(bytes.equals(original)).toBe(true);
+        const reopened = await kdbx.Kdbx.load(new Uint8Array(bytes).buffer, credentials());
+        const [saved] = reopened.getDefaultGroup().entries;
+        expect(saved.uuid.id).toBe(entry.uuid.id);
+        expect(saved.fields.get('Title')).toBe('Multi-chunk transfer');
+        expect(saved.binaries.has('proof.bin')).toBe(true);
+    } finally {
+        stun.close();
+        await Promise.all(contexts.map(context => context.close()));
+    }
+});
