@@ -125,18 +125,39 @@ async function action(page, name) {
                 .map(item => ({ port: item.port, connection: item.data.connectionId })), checked: false };
         currentOperations.set(page, operation); websiteOperations.push(operation);
     }
+    const authorize = page === app && name === 'authorize';
+    const offset = authorize ? (await snapshot(page)).actions.length : 0;
     await clickShadow(page, `[data-action="${name}"]`);
+    if (authorize) {
+        expect((await snapshot(page)).actions.slice(offset), 'One trusted authorization click must reach the live panel')
+            .toEqual([{ action: name, trusted: true }]);
+    }
 }
 async function clickShadow(page, selector) {
-    const point = await utility(page, `(() => {
+    const target = `${root(page)}?.querySelector(${JSON.stringify(selector)})`;
+    const locate = () => utility(page, `(() => {
         const selector = ${JSON.stringify(selector)};
-        const target = ${root(page)}?.querySelector(selector);
+        const target = ${target};
         if (!target || target.disabled) throw new Error('Control missing or disabled: ' + selector);
         target.scrollIntoView({block:'${page === app && inlineApp ? 'center' : 'nearest'}'});
         const box = target.getBoundingClientRect();
         if (!box.width || !box.height) throw new Error('Control hidden: ' + selector);
         return {x:box.x+box.width/2,y:box.y+box.height/2};
     })()`);
+    let point;
+    if (page === app && inlineApp) {
+        // The inline settings panel can still move after scrollIntoView.
+        // Check the real pointer target in the closed root. Never retry a click.
+        await expect.poll(async () => {
+            point = await locate();
+            await page.mouse.move(point.x, point.y);
+            return utility(page, `(async () => {
+                await new Promise(requestAnimationFrame);
+                const control = ${target};
+                return !!control && !control.disabled && control.matches(':hover');
+            })()`);
+        }, { message: 'Pointer must reach ' + selector + ' in the current settings panel' }).toBe(true);
+    } else point = await locate();
     await page.mouse.click(point.x, point.y);
 }
 async function checkClosedRoot(page) {
