@@ -8,17 +8,18 @@ import { checkPresence } from '../membership/presence';
 import { trystero } from '@keewebx/p2p/browser';
 import type { PairTransport } from '@keewebx/p2p/transport';
 import { browserMembership } from '../membership/registry';
+import { refreshNetwork } from '../network/roster-channel';
 import { browserRevisionPublisher, receiveBrowserRevisions } from '../revisions/publisher';
 import { revisionTest } from './revision-storage-fixture';
 
 const { file, vault: vaultId, open, signRevision, allow } = revisionTest;
 const testKey = 'synthetic-key';
 
-async function initialize() {
+async function initialize({ empty = false } = {}) {
     const cache = await open();
     try {
         const keys = await generateIdentity();
-        await cache.save();
+        if (!empty) await cache.save();
         await cache.edit(store => store.add(keys, testKey));
         return { key: (await identity(keys)).publicKey, secret: nonce() };
     } finally { cache.db.close(); }
@@ -309,5 +310,8 @@ async function discover({ owner, stun }: { owner: string; stun: string }) {
     }
 }
 
-export const revisionTransfer = { initialize, enroll, run, readBack, revoke, notice, exchange, discover };
+export const revisionTransfer = {
+    initialize, enroll, run, readBack, revoke, notice, exchange, discover,
+    device, refreshNetwork, trystero, dropReceipt
+};
 Object.assign(window, { revisionTransfer });

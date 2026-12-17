@@ -1,6 +1,8 @@
 import { check, nonce, type Identity } from '@keewebx/crypto';
+import { followRoster, rosterUpdate, type RosterCheckpoint, type RosterUpdate } from './network-history';
 import {
-    networkCatalog, publishShare, restoreCatalog, shareKey, stopShare, type NetworkState, type ShareEvent, type ShareKey, type SharedVault
+    networkCatalog, publishShare, restoreCatalog, shareKey, stopShare,
+    type NetworkState, type ShareEvent, type ShareKey, type SharedVault
 } from './network-catalog';
 import {
     issueRoster, pinNetwork, proveNetworkMember, verifyRoster,
@@ -8,9 +10,10 @@ import {
 } from './network-roster';
 
 export interface NetworkStore {
-    read(): Promise<{ generation: number; state: NetworkState } | undefined>;
-    /** Compare and swap one local generation, calling guard immediately before commit. */
-    save(expectedGeneration: number, state: NetworkState, guard: () => void): Promise<boolean>;
+    read(): Promise<{ generation: number; state: NetworkState; previous?: readonly SignedRoster[] } | undefined>;
+    /** Append superseded lists and replace the head in the same guarded transaction. */
+    save(expectedGeneration: number, state: NetworkState, guard: () => void,
+        superseded?: readonly SignedRoster[]): Promise<boolean>;
 }
 
 export type NetworkBootstrap = 'create' | { readonly roster: SignedRoster; readonly digest: string };
@@ -48,7 +51,7 @@ export async function openNetwork(input: NetworkPin, local: Identity, store: Net
     const deviceId = local.publicKey;
     let { generation, roster, catalog } = await initialize(pin, local, store, guard, bootstrap);
     guard();
-    let closed = false;
+    let closed = false, checkingWrite = false;
     const leases = new Map<string, { controller: AbortController; grantId: string }>();
 
     function invalidate(id?: string) {
@@ -71,6 +74,7 @@ export async function openNetwork(input: NetworkPin, local: Identity, store: Net
     function current() {
         guard();
         check(!closed && local.publicKey === deviceId, 'network closed');
+        check(!checkingWrite, 'network write pending');
     }
 
     function admitted() {
@@ -83,30 +87,63 @@ export async function openNetwork(input: NetworkPin, local: Identity, store: Net
         check(peer !== deviceId && roster.member(peer) && roster.digest === digest, 'unauthorized network peer');
     }
 
+    async function confirmRoster(expected: NetworkRoster, version: number) {
+        try {
+            const saved = await store.read();
+            check(saved && saved.generation === version, 'network changed');
+            const readback = await verifyRoster(pin, saved.state.roster);
+            check(readback.digest === expected.digest, 'network readback');
+        } catch (error) {
+            close();
+            throw error;
+        }
+    }
+
     // Signatures are checked before writing. Publish changes only after the store
     // confirms the commit. Concurrent writers must reopen after losing a CAS.
-    async function commit(before: number, state: NetworkState, next: NetworkRoster) {
+    async function commit(before: number, state: NetworkState, next: NetworkRoster,
+        superseded?: readonly SignedRoster[], session?: () => void) {
         current();
         check(generation === before, 'network changed');
         if (state === catalog.state) return;
         const updated = networkCatalog(next, state.shares, state.removed);
-        if (!await store.save(before, state, current)) {
+        if (!await store.save(before, state, () => { current(); session?.(); }, superseded)) {
             close();
             throw Error('network changed');
         }
-        current();
-        generation++;
         const changed = next !== roster;
+        if (changed) {
+            // Once storage advances, the old admission can no longer be used.
+            // Don't grant the new one until its signed contents are read back.
+            checkingWrite = true;
+            invalidate();
+            try { await confirmRoster(next, before + 1); }
+            finally { checkingWrite = false; }
+        }
+        // Storage has advanced even if the host locked while committing.
+        try { current(); } catch (error) { close(); throw error; }
+        generation++;
         roster = next;
         catalog = updated;
-        if (changed) invalidate();
-        else {
+        if (!changed) {
             for (const id of leases.keys()) if (!updated.available(id)) invalidate(id);
         }
     }
 
-    async function applyRoster(before: number, next: NetworkRoster) {
-        if (next !== roster) await commit(before, { ...catalog.state, roster: next.list }, next);
+    async function applyRoster(before: number, next: NetworkRoster,
+        superseded: readonly SignedRoster[] = [roster.list], session?: () => void) {
+        if (next !== roster) await commit(before, { ...catalog.state, roster: next.list }, next, superseded, session);
+    }
+
+    async function persisted(before: number) {
+        const saved = await store.read();
+        admitted();
+        check(generation === before, 'network changed');
+        if (!saved || saved.generation !== before) {
+            close();
+            throw Error('network changed');
+        }
+        return saved;
     }
 
     async function merge(before: number, event: ShareEvent) {
@@ -117,6 +154,7 @@ export async function openNetwork(input: NetworkPin, local: Identity, store: Net
     return Object.freeze({
         close,
         get roster() { admitted(); return roster; },
+        get deviceId() { admitted(); return deviceId; },
         get generation() { admitted(); return generation; },
         get shares() {
             admitted();
@@ -136,17 +174,37 @@ export async function openNetwork(input: NetworkPin, local: Identity, store: Net
             const next = await verifyRoster(pin, update, roster);
             await applyRoster(before, next);
         },
+        /** Verify the current durable admission again at dispatch, including during handshake. */
+        async checkPeer(peer: string, digest: string) {
+            connection(peer, digest);
+            await persisted(generation);
+        },
+        /** Only the host's authenticated, previously enrolled peer may request history. */
+        async rosterFor(peer: string, checkpoint: RosterCheckpoint) {
+            connection(peer, roster.digest);
+            const before = generation;
+            const known = { epoch: checkpoint.epoch, digest: checkpoint.digest };
+            const saved = await persisted(before);
+            const update = await rosterUpdate(deviceId, peer, roster, saved.previous ?? [], known);
+            await persisted(before);
+            return update;
+        },
+        async catchUp(peer: string, update: RosterUpdate, session?: () => void) {
+            connection(peer, roster.digest);
+            session?.();
+            const before = generation;
+            const { head, previous } = await followRoster(deviceId, peer, roster, update);
+            session?.();
+            if (previous.length) await applyRoster(before, head, previous, session);
+            else await confirmRoster(head, before);
+            connection(peer, head.digest);
+            return head.digest;
+        },
         async catalogFor(peer: string, digest: string) {
             connection(peer, digest);
             const before = generation;
             const summary = await catalog.digest();
-            const saved = await store.read();
-            connection(peer, digest);
-            check(generation === before, 'network changed');
-            if (saved?.generation !== generation) {
-                close();
-                throw Error('network changed');
-            }
+            await persisted(before);
             return { digest: summary, events: catalog.events };
         },
         async receive(peer: string, digest: string, event: ShareEvent) {

@@ -166,3 +166,45 @@ test('same-transaction admission rejects missing and stale catalog grants, even 
     const stale = 'stale network generation';
     expect(result).toEqual({ missing: stale, denied: stale, blocked: stale, rollback: stale, original: true, count: 0, epoch: 1 });
 });
+
+test('a late session abort rolls back every roster in a batch, including the previous lists', async ({ page }) => {
+    const result = await page.evaluate(async () => {
+        const { open, signer, nonce, networkStorage, openNetwork, allow, proveNetworkMember, failure } = window.revisionTest;
+        const owner = await signer(), member = await signer();
+        const pin = { networkId: nonce(), adminKey: owner.publicKey };
+        const db = await open('authority');
+        const authority = await openNetwork(pin, owner, networkStorage(db.db, pin.networkId), allow, 'create');
+        const base = await authority.changeMembers([...authority.roster.list.members, await proveNetworkMember(pin, member, 2)]);
+        const cache = await open();
+        const store = networkStorage(cache.db, pin.networkId);
+        const session = new AbortController();
+        const guarded = {
+            ...store,
+            save(...args: Parameters<typeof store.save>) {
+                const [generation, state, current, history] = args;
+                let writes = 0;
+                return store.save(generation, state, () => {
+                    // Abort in the put success callback while rollback is still possible.
+                    if (history?.length && ++writes === 2) session.abort();
+                    current();
+                }, history);
+            }
+        };
+        const network = await openNetwork(pin, member, guarded, allow, { roster: base.list, digest: base.digest });
+        const { list } = await authority.changeMembers([...base.list.members, await proveNetworkMember(pin, await signer(), 3)]);
+        const latest = await authority.changeMembers(list.members);
+        const update = await authority.rosterFor(member.publicKey, { epoch: 2, digest: base.digest });
+        const before = await store.read();
+        const error = await failure(network.catchUp(owner.publicKey, update, () => {
+            if (session.signal.aborted) throw Error('session canceled');
+        }));
+        const after = await store.read();
+        const original = network.roster.digest === base.digest && network.generation === 1;
+        const digest = await network.catchUp(owner.publicKey, update);
+        const saved = await store.read();
+        return { error, original, unchanged: JSON.stringify(before) === JSON.stringify(after),
+            correct: latest.digest === digest, generation: saved?.generation, previous: saved?.previous?.map(v => v.epoch) };
+    });
+    expect(result).toEqual({ error: 'session canceled', original: true, unchanged: true,
+        correct: true, generation: 2, previous: [2, 3] });
+});

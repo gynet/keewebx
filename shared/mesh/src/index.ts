@@ -37,3 +37,4 @@ export * from './introduction';
 export { proveNetworkMember, type NetworkMember, type NetworkPin, type NetworkRoster, type SignedRoster } from './network-roster';
 export { shareKey, type NetworkState, type ShareEvent, type ShareKey, type SharedVault, type StoppedShare } from './network-catalog';
 export * from './network';
+export { maxRosterChanges, type RosterCheckpoint, type RosterUpdate } from './network-history';

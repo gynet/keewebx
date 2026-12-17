@@ -1,18 +1,19 @@
 import { expect, test } from 'bun:test';
 import { generateIdentity, identity, nonce, type Identity } from '@keewebx/crypto';
-import { openNetwork, proveNetworkMember, type NetworkState, type NetworkStore, type ShareEvent } from '../src';
+import { maxRosterChanges, openNetwork, proveNetworkMember, type NetworkRoster, type NetworkStore, type ShareEvent } from '../src';
 import { issueRoster } from '../src/network-roster';
 
 const signer = async () => identity(await generateIdentity());
 const allow = () => {};
 function memory() {
-    let saved: { generation: number; state: NetworkState } | undefined;
+    let saved: Awaited<ReturnType<NetworkStore['read']>>;
     const store: NetworkStore = {
         async read() { return structuredClone(saved); },
-        async save(generation, state, guard) {
+        async save(generation, state, guard, superseded = []) {
             guard();
             if ((saved?.generation ?? 0) !== generation) return false;
-            saved = { generation: generation + 1, state: structuredClone(state) };
+            const previous = [...(saved?.previous ?? []), ...superseded].slice(-maxRosterChanges);
+            saved = structuredClone({ generation: generation + 1, state, previous });
             return true;
         }
     };
@@ -237,4 +238,126 @@ test('unpersisted updates and locked sessions never expose new rights', async ()
     expect(() => active.shares).toThrow('locked');
     expect(() => lease.guard()).toThrow('locked');
     await expect(active.catalogFor(b.publicKey, enrolled.digest)).rejects.toThrow('locked');
+});
+
+function checkpoint({ list, digest }: NetworkRoster) {
+    return { epoch: list.epoch, digest };
+}
+
+test('an authenticated member can relay missed changes after restart without a vault or the administrator', async () => {
+    const { a, admin, owner, enrolled, receiver, resume, pin, b, c, d, storage, invite } = await group();
+    const late = await invite(storage);
+    const three = await admin.changeMembers([...enrolled.list.members, await proveNetworkMember(pin, d, 3)]);
+    const four = await admin.changeMembers(enrolled.list.members);
+    const update = await admin.rosterFor(b.publicKey, checkpoint(enrolled));
+    expect(update.changes.map(list => list.epoch)).toEqual([3, 4]);
+    await expect(admin.rosterFor(b.publicKey, { epoch: 3, digest: nonce() })).rejects.toThrow('fork');
+    expect(await owner.catchUp(a.publicKey, update)).toBe(four.digest);
+    admin.close();
+    const before = receiver.generation;
+    const forwarded = await owner.rosterFor(c.publicKey, checkpoint(enrolled));
+    expect(await receiver.catchUp(b.publicKey, forwarded)).toBe(four.digest);
+    expect(receiver.generation).toBe(before + 1);
+    receiver.close();
+    const recovered = await resume();
+    expect(recovered.roster.digest).toBe(four.digest);
+    const suffix = await recovered.rosterFor(storage.publicKey, checkpoint(three));
+    expect(suffix.changes).toEqual([four.list]);
+    await late.acceptRoster(three.list);
+    expect(await late.catchUp(c.publicKey, suffix)).toBe(four.digest);
+    const same = await recovered.rosterFor(storage.publicKey, checkpoint(four));
+    expect(same.changes).toEqual([]);
+    expect(await late.catchUp(c.publicKey, same)).toBe(four.digest);
+    expect(late.generation).toBe(3);
+});
+
+test('a corrupted suffix, missing epoch or divergent head cannot install even the first valid change', async () => {
+    const { a, admin, enrolled, receiver, resume, c } = await group();
+    const three = await admin.changeMembers(enrolled.list.members);
+    const four = await admin.changeMembers(enrolled.list.members);
+    const update = await admin.rosterFor(c.publicKey, checkpoint(enrolled));
+    for (const altered of [
+        { ...update, changes: [four.list] },
+        { ...update, changes: [three.list, three.list], digest: three.digest },
+        { ...update, changes: [three.list, { ...four.list, signature: nonce() + nonce() }] },
+        { ...update, changes: [four.list, three.list] },
+        { ...update, digest: nonce() },
+        { ...update, epoch: 2 },
+        { ...update, changes: new Array(2) }
+    ]) {
+        await expect(receiver.catchUp(a.publicKey, altered)).rejects.toThrow();
+        expect(receiver.roster.digest).toBe(enrolled.digest);
+        expect(receiver.generation).toBe(1);
+        expect((await resume()).roster.digest).toBe(enrolled.digest);
+    }
+    const detached = structuredClone(update);
+    const pending = receiver.catchUp(a.publicKey, detached);
+    Object.assign(detached.changes[1], { signature: nonce() + nonce() });
+    expect(await pending).toBe(four.digest);
+    await expect(receiver.catchUp(a.publicKey, update)).rejects.toThrow();
+});
+
+test.each(['source', 'recipient'])('a re-admitted %s requires fresh enrollment, even under the same key', async side => {
+    const { admin, enrolled, receiver, owner, a, c, b, pin } = await group();
+    const returning = side === 'recipient' ? c : b;
+    const three = await admin.changeMembers(enrolled.list.members.filter(m => m.deviceId !== returning.publicKey));
+    const four = await admin.changeMembers([...three.list.members, await proveNetworkMember(pin, returning, 4)]);
+    const rejoined = side === 'recipient' ? receiver : owner;
+    const update = { ...checkpoint(four), changes: [three.list, four.list] };
+    await expect(rejoined.catchUp(a.publicKey, update)).rejects.toThrow('admission changed');
+    await expect(receiver.catchUp(b.publicKey, update)).rejects.toThrow('admission changed');
+    await expect(admin.rosterFor(returning.publicKey, checkpoint(enrolled))).rejects.toThrow('admission changed');
+    expect(receiver.roster.digest).toBe(enrolled.digest);
+});
+
+test('history cannot be served from a stale tab or read across a missing checkpoint', async () => {
+    const { admin, receiver, enrolled, b, resume, a, c } = await group();
+    const stored = await resume();
+    const lease = stored.transfer(await stored.publish(nonce(), nonce()));
+    const other = await resume();
+    const three = await admin.changeMembers(enrolled.list.members);
+    await other.acceptRoster(three.list);
+    await expect(stored.rosterFor(b.publicKey, checkpoint(enrolled))).rejects.toThrow('network changed');
+    expect(lease.signal.aborted).toBe(true);
+    await expect(receiver.catchUp(a.publicKey, await admin.rosterFor(c.publicKey, checkpoint(enrolled))))
+        .rejects.toThrow('network changed');
+    const active = await resume();
+    for (let i = 0; i < maxRosterChanges; i++) {
+        await active.acceptRoster((await admin.changeMembers(enrolled.list.members)).list);
+    }
+    await expect(active.rosterFor(b.publicKey, checkpoint(enrolled))).rejects.toThrow('history unavailable');
+    expect((await active.rosterFor(b.publicKey, checkpoint(three))).changes.length).toBe(maxRosterChanges);
+});
+
+test('a peer cannot forward unverified bytes from a damaged local history record', async () => {
+    const { admin, receiver, enrolled, b, db, c, pin } = await group();
+    await receiver.acceptRoster((await admin.changeMembers(enrolled.list.members)).list);
+    await receiver.acceptRoster((await admin.changeMembers(enrolled.list.members)).list);
+    const saved = (await db.read())!;
+    const damaged = saved.previous!.map((entry, i) => i ? { ...entry, signature: nonce() + nonce() } : entry);
+    const other = await openNetwork(pin, c, { ...db, async read() { return { ...saved, previous: damaged }; } }, allow);
+    await expect(other.rosterFor(b.publicKey, checkpoint(enrolled))).rejects.toThrow('signature');
+});
+
+test('a damaged write cannot briefly grant new access or earn a receipt', async () => {
+    const { admin, enrolled, a, c, db, pin } = await group();
+    await admin.changeMembers(enrolled.list.members);
+    const update = await admin.rosterFor(c.publicKey, checkpoint(enrolled));
+    const started = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+    const checking = await openNetwork(pin, c, {
+        ...db,
+        async read() {
+            const row = await db.read();
+            if (!row || row.generation === 1) return row;
+            started.resolve();
+            await release.promise;
+            return { ...row, state: { ...row.state, roster: enrolled.list } };
+        }
+    }, allow);
+    const attempt = checking.catchUp(a.publicKey, update);
+    await started.promise;
+    expect(() => checking.roster).toThrow('network write pending');
+    release.resolve();
+    await expect(attempt).rejects.toThrow('network readback');
+    expect(() => checking.shares).toThrow('network closed');
 });

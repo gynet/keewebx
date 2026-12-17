@@ -42,7 +42,7 @@ export function parseInvitation(text: string) {
 }
 
 type Purpose = 'pair' | 'pair-retry' | 'sync' | 'catalog' | 'notice' | 'revision' | 'enroll' | 'revoke' |
-    'refresh' | 'introduce' | 'presence';
+    'refresh' | 'introduce' | 'presence' | 'roster';
 
 export async function route(secret: string, network: Network, purpose: Purpose) {
     check(isDigest(secret), 'secret');

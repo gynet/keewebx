@@ -113,16 +113,22 @@ export async function issueRoster(pin: NetworkPin, admin: Identity, previous: Ne
     return verified({ ...body, signature }, data);
 }
 
-/** A fresh replica must pin the expected digest through authenticated enrollment.
- * A stored list is trusted only after checking its signature against the original pin. */
-export async function verifyRoster(pin: NetworkPin, input: SignedRoster, previous?: NetworkRoster) {
+/** Detach nested, untrusted fields before beginning asynchronous verification. */
+export function copyRoster(pin: NetworkPin, input: SignedRoster): SignedRoster {
     const network = pinNetwork(pin);
     fields(input, ['networkId', 'adminKey', 'version', 'epoch', 'previousDigest', 'members', 'signature']);
     const { signature } = input;
     check(input.version === 1 && input.networkId === network.networkId && input.adminKey === network.adminKey &&
         validSignature(signature), 'network header');
     const body = rosterBody(network, input.epoch, input.previousDigest, input.members, false);
-    const roster = await verified({ ...body, signature }, rosterMessage(body));
+    return Object.freeze({ ...body, signature });
+}
+
+/** A fresh replica must pin the expected digest through authenticated enrollment.
+ * A stored list is trusted only after checking its signature against the original pin. */
+export async function verifyRoster(pin: NetworkPin, input: SignedRoster, previous?: NetworkRoster) {
+    const body = copyRoster(pin, input);
+    const roster = await verified(body, rosterMessage(body));
     await verifyAdmissions(body);
     if (previous) {
         if (body.epoch === previous.list.epoch) {
