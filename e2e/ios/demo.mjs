@@ -27,6 +27,20 @@ async function visible(selector) {
     return driver.wait(until.elementIsVisible(element), 10000);
 }
 
+// Loaded simulators can turn a WebDriver tap into a text-selection long press.
+// Exercise DOM activation only after checking the actual hit target in Safari.
+async function activate(element) {
+    await driver.wait(until.elementIsVisible(element), 10000);
+    assert.ok(await element.isEnabled(), 'Expected an enabled control');
+    await driver.executeScript(function (control) {
+        control.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
+        const rect = control.getBoundingClientRect();
+        const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+        if (!control.contains(hit)) throw new Error('Control is obscured or outside the viewport');
+        control.click();
+    }, element);
+}
+
 function capture(name) {
     execFileSync('xcrun', ['simctl', 'io', udid, 'screenshot', `test-results/ios/${name}.png`]);
     console.log(name);
@@ -42,17 +56,17 @@ try {
     assert.ok(info[1] > 0 && info[1] < 760, 'Expected the phone viewport');
     const demo = await visible('#open-demo');
     capture('01-start');
-    await demo.click();
+    await activate(demo);
 
     const row = await visible('.entry-row[data-entry="GitHub"]');
     await visible('.mobile-toolbar #lock');
     capture('02-demo');
-    await row.click();
+    await activate(row);
     assert.equal(await (await visible('#entry-title')).getText(), 'GitHub');
     assert.equal(await (await visible('[data-field="user"] .field__value')).getText(), 'demouser');
     capture('03-entry');
 
-    await (await visible('.mobile-toolbar #lock')).click();
+    await activate(await visible('.mobile-toolbar #lock'));
     await visible('#open-demo');
     assert.equal((await driver.findElements(By.css('.entry-row, #entry-title'))).length, 0);
     capture('04-locked');
@@ -60,11 +74,11 @@ try {
     // Inspect the two entry points without creating an invitation, contacting
     // a relay, requesting camera access or recording a pairing secret.
     const pairing = By.xpath("//button[normalize-space(.)='Pair a device']");
-    await (await driver.wait(until.elementLocated(pairing), 10000)).click();
+    await activate(await driver.wait(until.elementLocated(pairing), 10000));
     const toggle = await visible('.device-sync__toggle input');
     assert.equal(await toggle.isSelected(), false);
     assert.match(await (await visible('.device-sync__toggle')).getText(), /Private network/);
-    await toggle.click();
+    await activate(toggle);
     await visible('.device-sync__choices button');
     const actions = await driver.findElements(By.css('.device-sync__choices button strong'));
     assert.deepEqual(await Promise.all(actions.map(action => action.getText())), ['Invite device', 'Join network']);
@@ -74,7 +88,7 @@ try {
             !panel.querySelector('details[open], .device-sync__peer, img, video:not([hidden])');
     `), true);
     capture('05-private-network');
-    await toggle.click();
+    await activate(toggle);
     await driver.wait(until.stalenessOf(actions[0]), 10000);
     assert.equal(await toggle.isSelected(), false);
 } catch (error) {

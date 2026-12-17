@@ -19,6 +19,8 @@ targets a new Apple simulator by UDID and checks the Demo list, GitHub entry,
 lock screen and Device Sync controls. It checks that the private network is
 off by default and that enabling it shows both ways to pair. It stops before
 creating an invitation or opening the camera. An unavailable runtime fails the run.
+Controls are activated through the DOM after checking visibility, enabled state
+and hit testing in Safari. Test native touch gestures separately.
 
 Download `ios-safari-<attempt>` within seven days for the environment, PNGs
 and H.264 recording. The public build artifact expires after one day. Only

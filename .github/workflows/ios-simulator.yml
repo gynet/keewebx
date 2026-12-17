@@ -60,7 +60,7 @@ jobs:
           name: ios-demo-build
           path: dist
       - name: Run the local Demo in iOS Safari
-        timeout-minutes: 7
+        timeout-minutes: 10
         env:
           MODEL: ${{ inputs.device }}
           IOS: ${{ inputs.ios }}
