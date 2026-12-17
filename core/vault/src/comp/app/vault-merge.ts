@@ -99,6 +99,7 @@ function snapshot(db: Kdbx) {
 export type FieldConflict = {
     title: string;
     field: string;
+    original?: string | ProtectedValue;
     local?: string | ProtectedValue;
     remote?: string | ProtectedValue;
     localTime: number;
@@ -138,7 +139,7 @@ function combineFields(base: KdbxEntry, left: KdbxEntry, right: KdbxEntry,
         if (same(local, before)) selected = remote;
         else if (!same(remote, before) && !same(local, remote)) {
             const pick = picks[conflicts.length];
-            conflicts.push({ title: typeof title === 'string' ? title : '', field, local, remote,
+            conflicts.push({ title: typeof title === 'string' ? title : '', field, original: before, local, remote,
                 localTime: left.lastModTime, remoteTime: right.lastModTime });
             if (pick === 'remote') selected = remote;
         }

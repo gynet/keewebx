@@ -46,11 +46,12 @@ async function settings(p: Page) {
     await button(p, 'Device Sync').click();
     await expect(p.locator('.device-sync')).toBeVisible();
 }
-async function edit(p: Page, before: string, after: string, mobile = false) {
+async function edit(p: Page, before: string, after: string, mobile = false, passwordEdit?: string) {
     await row(p, before).click();
     await button(p, 'Edit').click();
     const editor = p.locator('.entry-editor');
     await editor.getByLabel('Title', { exact: true }).fill(after);
+    if (passwordEdit) await editor.getByLabel('Password', { exact: true }).fill(passwordEdit);
     await editor.getByRole('button', { name: 'Save', exact: true }).click();
     if (mobile) await button(p, 'Back').click();
     await expect(row(p, after)).toBeVisible();
@@ -506,7 +507,7 @@ test('one pairing, explicit vault consent, interruption, conflict review and loc
         await expect.poll(() => server.clients.size).toBe(0);
         await back();
         await both(p => expect(p.locator('.vault-p2p')).toHaveCount(0));
-        await Promise.all([edit(a, 'Personal Maps', 'Map A'), edit(b, 'Personal Maps', 'Map B')]);
+        await Promise.all([edit(a, 'Personal Maps', 'Map A', false, 'synthetic-local'), edit(b, 'Personal Maps', 'Map B', false, 'synthetic-peer')]);
         await edit(a, 'Work Maps', 'Private map');
         await both(settings);
         await enabled(true);
@@ -516,11 +517,37 @@ test('one pairing, explicit vault consent, interruption, conflict review and loc
         await expect(openVaults.filter({ hasText: 'Work' }).locator('.vault-p2p')).toHaveCount(0);
         await expect(openVaults.filter({ hasText: 'Personal' }).locator('.vault-p2p')).toHaveAttribute('data-status', 'review');
         await button(a, 'Review changes').click();
-        await a.getByText('This device', { exact: true }).click();
-        await button(a, 'Save and sync').click();
+        const review = a.getByRole('dialog', { name: 'Review changes in Personal' });
+        const title = review.getByRole('group', { name: /Personal Maps · Title/ });
+        const secret = review.getByRole('group', { name: /Personal Maps · Password/ });
+        const save = button(a, 'Save and sync');
+        await expect(save).toBeDisabled();
+        await expect(secret).not.toContainText('synthetic-');
+        await title.getByText('This device', { exact: true }).click();
+        await expect(review).toContainText('1 of 2 selected');
+        await expect(save).toBeDisabled();
+        await button(a, 'Show values').click();
+        await expect(secret).toContainText('synthetic-local');
+        await expect(secret).toContainText('synthetic-peer');
+        await a.evaluate(() => window.dispatchEvent(new Event('blur')));
+        await expect(secret).not.toContainText('synthetic-');
+        await secret.getByText('Phone', { exact: true }).click();
+        await expect(save).toBeEnabled();
+        await button(a, 'Cancel').click();
+        await expect(review).toHaveCount(0);
+        await button(a, 'Review changes').click();
+        await expect(review).toContainText('0 of 2 selected');
+        await expect(secret).not.toContainText('synthetic-');
+        await title.getByText('This device', { exact: true }).click();
+        await secret.getByText('Phone', { exact: true }).click();
+        await save.click();
         await expect(row(b, 'Map A')).toBeVisible({ timeout: 25000 });
         await expect(row(b, 'Work Maps')).toBeVisible();
         await expect(row(b, 'Private map')).toHaveCount(0);
+        await row(b, 'Map A').click();
+        await button(b, 'Edit').click();
+        await expect(b.locator('.entry-editor').getByLabel('Password', { exact: true })).toHaveValue('synthetic-peer');
+        await b.locator('.entry-editor').getByRole('button', { name: 'Cancel', exact: true }).click();
         await both(settings);
         await confirmed();
         // Resolving the conflict must not destroy either original, or copy
