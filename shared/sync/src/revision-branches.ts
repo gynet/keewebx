@@ -1,0 +1,49 @@
+import type { VaultRevision } from './revision';
+
+export const maxParents = 64;
+
+export type RevisionPlan =
+    | { readonly kind: 'current' }
+    | { readonly kind: 'advance'; readonly target: string }
+    | { readonly kind: 'merge'; readonly base: string; readonly parents: readonly string[] }
+    | { readonly kind: 'wait'; readonly missing: readonly string[] }
+    | { readonly kind: 'review'; readonly reason: 'unknown-local' | 'unrelated' | 'ambiguous-base' | 'too-many-heads' };
+
+/** Called only on a complete graph of admitted revisions. An ancestor is a
+ * best common ancestor if none of its direct children are common ancestors.
+ * No ordering of timestamps, authors or signatures can break a tie.
+ */
+export function planBranches(records: ReadonlyMap<string, VaultRevision>,
+    children: ReadonlyMap<string, readonly string[]>, heads: readonly string[]): RevisionPlan {
+    if (heads.length > maxParents) return { kind: 'review', reason: 'too-many-heads' };
+    function ancestors(head: string) {
+        const seen = new Set<string>();
+        const stack = [head];
+        while (stack.length) {
+            const id = stack.pop()!;
+            if (seen.has(id)) continue;
+            seen.add(id);
+            stack.push(...records.get(id)!.parents);
+        }
+        return seen;
+    }
+
+    if (!heads.length) return { kind: 'review', reason: 'unrelated' };
+    const common = ancestors(heads[0]);
+    for (const head of heads.slice(1)) {
+        const branch = ancestors(head);
+        for (const id of common) {
+            if (!branch.has(id)) common.delete(id);
+        }
+        if (!common.size) return { kind: 'review', reason: 'unrelated' };
+    }
+
+    let base: string | undefined;
+    for (const id of common) {
+        if (children.get(id)?.some(child => common.has(child))) continue;
+        if (base) return { kind: 'review', reason: 'ambiguous-base' };
+        base = id;
+    }
+    if (!base) return { kind: 'review', reason: 'unrelated' };
+    return { kind: 'merge', base, parents: heads };
+}

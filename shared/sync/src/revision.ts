@@ -1,5 +1,8 @@
 import { check, hash, isDigest, nonce, verify, type Identity } from '@keewebx/crypto';
 import { maxBytes } from '@keewebx/p2p/transport';
+import { maxParents, planBranches, type RevisionPlan } from './revision-branches';
+
+export type { RevisionPlan } from './revision-branches';
 
 export interface RevisionInput {
     /** Random shared identifier, independent of filenames and local database IDs. */
@@ -18,7 +21,7 @@ export interface VaultRevision extends RevisionInput {
 }
 
 function parentsOf(value: readonly string[]) {
-    check(Array.isArray(value) && value.length <= 64, 'revision parents');
+    check(Array.isArray(value) && value.length <= maxParents, 'revision parents');
     const parents = [...value];
     check(parents.every(isDigest) && new Set(parents).size === parents.length, 'revision parents');
     return parents;
@@ -108,6 +111,18 @@ export async function revisionGraph(vaultId: string, revisions: readonly VaultRe
         heads: Object.freeze(heads.sort()),
         missing: Object.freeze(missing.sort()),
         pending: Object.freeze([...pending].sort()),
+        /** Metadata only. The caller still verifies the pinned local version,
+         * snapshot bytes, unlock credentials and edits before applying a plan.
+         */
+        plan(local: string): RevisionPlan {
+            if (!records.has(local)) return { kind: 'review', reason: 'unknown-local' };
+            if (missing.length) return { kind: 'wait', missing };
+            if (heads.length === 1) {
+                const target = heads[0];
+                return target === local ? { kind: 'current' } : { kind: 'advance', target };
+            }
+            return planBranches(records, children, heads);
+        },
         compare(a: string, b: string): RevisionRelation {
             if (!records.has(a) || !records.has(b) || pending.has(a) || pending.has(b)) return 'missing';
             if (a === b) return 'same';
