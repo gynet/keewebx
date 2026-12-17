@@ -28,10 +28,7 @@ jobs:
       - name: Build the app
         run: bun run build
       - name: Validate KDBX XML and open edited files in KeePassXC
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends keepassxc libxml2-utils
-          bun run check:kdbx
+        uses: ./.github/actions/check-kdbx
       - name: Type-check the web app
         run: ./core/ui/node_modules/.bin/tsc --noEmit -p core/ui/tsconfig.json
       - name: Check translated interface strings

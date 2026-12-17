@@ -82,10 +82,7 @@ jobs:
       - run: bun run test
       - run: bun run build
       - name: Validate KDBX XML and open edited files in KeePassXC
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends keepassxc libxml2-utils
-          bun run check:kdbx
+        uses: ./.github/actions/check-kdbx
 
   typecheck:
     runs-on: ubuntu-24.04

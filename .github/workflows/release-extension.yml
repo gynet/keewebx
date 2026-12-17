@@ -167,10 +167,7 @@ jobs:
       - run: bun run build
       # Only the dual-mode package embeds the app and its database writer.
       - name: Validate KDBX XML and open edited files in KeePassXC
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends keepassxc libxml2-utils
-          bun run check:kdbx
+        uses: ./.github/actions/check-kdbx
       - run: bun run --filter @keewebx/client-extension build-chrome-vault
       - run: bunx playwright install --with-deps chromium
       - name: Package the dual-mode trial build

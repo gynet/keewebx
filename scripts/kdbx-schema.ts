@@ -1,19 +1,23 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { XmlUtils } from '../core/db';
+import { loadPinnedSchema } from './load-pinned-schema';
 
 const url = 'https://keepass.info/help/download/KDBX_XML.xsd';
 const sha256 = '4080746b49df6538d4d026f024bb1905be337ad11cecea81e897eeb7646d2028';
 
 export function prepareSchema(dir: string): string {
-    const bytes = process.env.KDBX_XML_SCHEMA
-        ? readFileSync(process.env.KDBX_XML_SCHEMA)
-        : execFileSync('curl', ['-fsSL', '--proto', '=https', '--retry', '3', '--max-time', '25', url]);
-    assert.equal(createHash('sha256').update(bytes).digest('hex'), sha256,
-        'Unexpected KeePass XML schema. Review the upstream changes before updating the pin.');
+    const bytes = loadPinnedSchema({
+        sha256,
+        localPath: process.env.KDBX_XML_SCHEMA,
+        cachePath: process.env.KDBX_XML_SCHEMA_CACHE,
+        download: () => execFileSync('curl', [
+            '-fsSL', '--proto', '=https', '--retry', '2', '--max-time', '25',
+            '--header', 'Accept: application/xml, text/xml', url
+        ])
+    });
     // Older libxml2 rejects the Unicode escape in TColor. Spell the same '#' literally.
     const path = join(dir, 'KDBX_XML.xsd');
     writeFileSync(path, bytes.toString('utf8').replace('\\u0023', '#'));

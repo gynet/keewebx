@@ -22,10 +22,7 @@ jobs:
         run: bun run test:e2e:replay
       # The replay command builds the app, including core/db.
       - name: Validate KDBX XML and open edited files in KeePassXC
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends keepassxc libxml2-utils
-          bun run check:kdbx
+        uses: ./.github/actions/check-kdbx
       - uses: actions/upload-artifact@v7
         if: always()
         with:

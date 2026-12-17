@@ -105,8 +105,10 @@ otherwise valid encrypted file. Each must fail schema validation at the intended
 A save without edits must restore the inherited setting or a zero count and produce a
 file that passes the schema check and opens in KeePassXC.
 
-For offline runs, set `KDBX_XML_SCHEMA` to a local copy of the XSD. The script checks the
-same SHA-256 digest for both sources. Only the test runner fetches the schema.
+For offline runs, set `KDBX_XML_SCHEMA` to a local copy of the XSD. This takes
+precedence over the optional download cache at `KDBX_XML_SCHEMA_CACHE`. The test runner
+checks the pinned SHA-256 digest on every read, including cache hits. Only the test
+runner fetches the schema.
 
 <br />
 
