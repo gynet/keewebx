@@ -18,7 +18,6 @@ async function state(id: string) {
 
 mock.module('storage', () => ({ Storage: {} }));
 mock.module('@keewebx/p2p/browser', () => ({ trystero: {} }));
-mock.module('../services', () => ({ readPreferences: () => ({ enabled: false }) }));
 mock.module('../store', () => ({
     state, pendingRemovals: mock(), clearRemoval: mock(), removalId: mock(), inbox: mock(), withdraw: mock(), grantSecret: mock(), hasGrant: mock(), stopGrant: mock(),
     saved: mock(), addDevice: mock(), removeDevice: mock(), devices: mock(), deviceIdentity: mock(),

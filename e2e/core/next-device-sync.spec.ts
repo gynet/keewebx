@@ -154,6 +154,87 @@ test('enabling uses the displayed services and changing them releases the old re
     } finally { await context.close(); }
 });
 
+test('TURN needs explicit consent, forgets drafts and returns to direct only on stop or expiry', async ({ browser, baseURL }) => {
+    const context = await browser.newContext({ baseURL, serviceWorkers: 'block' });
+    try {
+        await relay().install(context);
+        const p = await context.newPage();
+        await p.clock.install();
+        await p.goto('/next.html');
+        await configure(p, 'Phone', true);
+        const mode = p.getByRole('group', { name: 'Connection mode for this tab' });
+        const direct = mode.getByRole('radio', { name: 'Direct only' });
+        const status = p.locator('.device-sync__turn-status');
+        const url = 'turns:127.0.0.1:443?transport=tcp';
+        const credential = Buffer.from(Array.from({ length: 20 }, (_, i) => i)).toString('base64');
+        await expect(direct).toBeChecked();
+        for (const kind of ['self-hosted', 'third-party']) {
+            const expiry = await p.evaluate(() => Math.floor(Date.now() / 1000) + 120);
+            const username = expiry + ':turn-fixture';
+            await mode.getByRole('radio', { name: 'Allow ' + kind + ' TURN' }).check();
+            const fields = [['TURN URL', url], ['TURN username', username], ['Temporary TURN password', credential]] as const;
+            for (const [label, value] of fields) {
+                const input = mode.getByLabel(label, { exact: true });
+                await expect(input).toHaveValue('');
+                await input.fill(value);
+            }
+            await expect(status).toHaveCount(0);
+            await button(p, 'Apply and allow TURN in this tab').click();
+            await expect(status).toContainText(kind === 'self-hosted' ? 'Self-hosted TURN allowed until' : 'Third-party TURN allowed until');
+
+            // Inspect storage while permission is live, before any cleanup can mask a write.
+            const stored = JSON.stringify([
+                await context.storageState({ indexedDB: true }),
+                await p.evaluate(() => Object.entries(sessionStorage))
+            ]);
+            expect(stored.includes('wss://relay.example.test'), 'saved discovery settings missing').toBe(true);
+            for (const [label, value] of fields) expect(stored.includes(value), label + ' persisted').toBe(false);
+            await button(p, 'Change TURN settings').click();
+            for (const [label] of fields) await expect(mode.getByLabel(label, { exact: true })).toHaveValue('');
+            await mode.getByLabel('TURN URL', { exact: true }).fill('invalid');
+            if (kind === 'self-hosted') {
+                await button(p, 'Stop TURN').click();
+            } else {
+                await p.clock.fastForward(60_000);
+                await expect(status).toBeVisible();
+                await p.clock.fastForward(61_000);
+            }
+            await expect(status).toHaveCount(0);
+            await expect(direct).toBeChecked();
+            await expect(mode.getByLabel('TURN URL', { exact: true })).toHaveCount(0);
+        }
+    } finally { await context.close(); }
+});
+
+test('locking a vault revokes the tab’s TURN permission before unlocking again', async ({ browser, baseURL }) => {
+    const context = await browser.newContext({ baseURL, serviceWorkers: 'block' });
+    try {
+        await relay().install(context);
+        const p = await context.newPage();
+        await p.goto('/next.html');
+        await open(p, await vault('Travel'));
+        await configure(p, 'Phone');
+        const mode = p.getByRole('group', { name: 'Connection mode for this tab' });
+        const status = p.locator('.device-sync__turn-status');
+        await mode.getByRole('radio', { name: 'Allow self-hosted TURN' }).check();
+        await mode.getByLabel('TURN URL', { exact: true }).fill('turn:127.0.0.1:3478?transport=udp');
+        await mode.getByLabel('TURN username', { exact: true }).fill(Math.floor(Date.now() / 1000 + 300) + ':test');
+        await mode.getByLabel('Temporary TURN password', { exact: true }).fill(Buffer.from('synthetic-test-value').toString('base64'));
+        await button(p, 'Apply and allow TURN in this tab').click();
+        await expect(status).toBeVisible();
+        await button(p, 'Back to vault').click();
+        await activateVaultUtility(p, 'Lock');
+        await p.locator('#password').fill(password);
+        await p.locator('#unlock').click();
+        await expect(row(p, 'Travel Maps')).toBeVisible();
+        await settings(p);
+        await expect(p.getByLabel('Enable P2P sync')).toBeChecked();
+        await expect(status).toHaveCount(0);
+        await p.getByText('How devices connect', { exact: true }).click();
+        await expect(mode.getByRole('radio', { name: 'Direct only' })).toBeChecked();
+    } finally { await context.close(); }
+});
+
 test('a relay outage before the scan keeps the original QR reachable on the first attempt', async ({ browser, baseURL }) => {
     const server = relay();
     const contexts = await Promise.all([0, 1].map(() => browser.newContext({ baseURL, serviceWorkers: 'block' })));

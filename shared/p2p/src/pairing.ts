@@ -1,6 +1,6 @@
 import { check, encode, hash, Identity, isDigest, nonce } from '@keewebx/crypto';
 import { connect, Session } from './session';
-import type { DiscoveryMode, Network, PairTransport } from './transport';
+import { checkTurn, type DiscoveryMode, type Network, type PairTransport } from './transport';
 
 export interface Pair {
     key: string;
@@ -42,8 +42,18 @@ export function parseInvitation(text: string) {
 
 export async function route(secret: string, network: Network, purpose: 'pair' | 'pair-retry' | 'sync' | 'catalog' | 'notice') {
     check(isDigest(secret), 'secret');
-    const derive = (label: string) => hash(encode(purpose, label, secret).buffer);
-    return { ...network, room: await derive('room'), secret: await derive('password') };
+    // The room is also authenticated in the session transcript. Both endpoints
+    // must choose the same TURN operator category and endpoint. Neither the URL
+    // nor temporary credentials belong in the invitation or on discovery relays.
+    const config = { ...network };
+    const { turn } = config;
+    if (turn !== undefined) checkTurn(turn);
+    const derive = (label: string) => hash((turn
+        ? encode('kwx/turn/1', purpose, label, secret, turn.kind, turn.url)
+        : encode(purpose, label, secret)).buffer);
+    const [room, password] = await Promise.all([derive('room'), derive('password')]);
+    if (turn) checkTurn(turn);
+    return { ...config, room, secret: password };
 }
 
 export async function pair(transport: PairTransport, me: Identity, scope: string, network: Network,

@@ -5,6 +5,11 @@ export interface RtcRoute {
     remote: Candidate;
 }
 
+interface RoutePolicy {
+    readonly allowRelay: boolean;
+    isCurrent(): boolean;
+}
+
 function candidate(value: unknown): Candidate {
     return value === 'host' || value === 'srflx' || value === 'prflx' || value === 'relay' ? value : 'unknown';
 }
@@ -34,7 +39,7 @@ function selectedRoute(stats: RTCStatsReport, live?: RtcRoute): RtcRoute | undef
     if (entry?.type !== 'candidate-pair' || entry.selected === false) return unknown;
     // Chromium can report an in-progress connectivity check on a working,
     // selected pair. Require independent confirmation from the live transport.
-    if (entry.state !== 'succeeded' && !(entry.state === 'in-progress' && live?.route === 'direct')) return unknown;
+    if (entry.state !== 'succeeded' && !(entry.state === 'in-progress' && live && live.route !== 'unknown')) return unknown;
     const local = stats.get(entry.localCandidateId), remote = stats.get(entry.remoteCandidateId);
     return pair(local?.type === 'local-candidate' && local.candidateType,
         remote?.type === 'remote-candidate' && remote.candidateType);
@@ -74,46 +79,53 @@ async function inspect(pc: RTCPeerConnection, signal: AbortSignal): Promise<RtcR
     const live = liveRoute(pc);
     const stats = report && selectedRoute(report, live);
     if (!stats || !live) return stats ?? live ?? unknown;
-    if (stats.route === 'relay') return stats;
-    if (live.route === 'relay') return live;
+    if (stats.route === 'relay' || live.route === 'relay') {
+        // Preserve evidence of a relay, but never authorize a partial pair or
+        // combine reports from opposite sides of an ICE switch.
+        const agree = (a: Candidate, b: Candidate) =>
+            a === 'unknown' || b === 'unknown' || (a === 'relay') !== (b === 'relay') ? 'unknown' : a;
+        return { route: 'relay', local: agree(stats.local, live.local), remote: agree(stats.remote, live.remote) };
+    }
     // A peer-reflexive candidate can become host/server-reflexive as trickled
     // candidates arrive. Both APIs must confirm directness on both ends.
     return stats.route === 'direct' && live.route === 'direct' ? stats : unknown;
 }
 
-// Keep the policy separate from route observation. A relay requires explicit
-// approval, which this adapter does not yet support.
-function allowsVaultData(path: RtcRoute) {
-    return path.route === 'direct';
-}
-
-export function observeRoute(pc: RTCPeerConnection, signal: AbortSignal, publish: (route: RtcRoute) => void,
-    blocked: (reason: 'relay' | 'unverified') => void) {
+export function observeRoute(pc: RTCPeerConnection, signal: AbortSignal,
+    publish: (route: RtcRoute, relayAllowed: boolean) => void, blocked: (reason: 'relay' | 'unverified') => void,
+    policy: RoutePolicy) {
     let generation = 0, requested = 0, applied = 0;
     let current = unknown;
     let sending = 0;
     let timer: ReturnType<typeof setTimeout>;
 
+    function relayAllowed() {
+        return policy.allowRelay && current.route === 'relay' && current.local !== 'unknown' && current.remote !== 'unknown';
+    }
+    function allowed() {
+        return current.route === 'direct' || relayAllowed();
+    }
     function reject() {
-        blocked(current.route === 'relay' ? 'relay' : 'unverified');
+        blocked(current.route === 'relay' && !policy.allowRelay ? 'relay' : 'unverified');
     }
     async function refresh() {
+        if (signal.aborted || !policy.isCurrent()) return;
         const epoch = generation, id = ++requested;
         const result = await inspect(pc, signal).catch(() => unknown);
-        if (signal.aborted || epoch !== generation) return;
+        if (signal.aborted || epoch !== generation || !policy.isCurrent()) return;
         if (id > applied) {
             applied = id;
             current = result;
-            publish(current);
-            if (sending && !allowsVaultData(current)) reject();
+            publish(current, relayAllowed());
+            if (sending && !allowed()) reject();
         }
     }
-    async function requireDirect<T>(use: () => T) {
+    async function requireRoute<T>(use: () => T) {
         const epoch = generation;
         await refresh();
-        if (signal.aborted || epoch !== generation || !connected(pc) || !allowsVaultData(current)) {
+        if (signal.aborted || epoch !== generation || !connected(pc) || !policy.isCurrent() || !allowed()) {
             if (!signal.aborted) reject();
-            throw Error('direct route required');
+            throw Error(policy.allowRelay ? 'verified route required' : 'direct route required');
         }
         // Start the operation in the same turn as the final policy check.
         return use();
@@ -126,7 +138,7 @@ export function observeRoute(pc: RTCPeerConnection, signal: AbortSignal, publish
     function changed() {
         generation++;
         current = unknown;
-        publish(current);
+        publish(current, false);
         // Invalidate the vendor's abort signal synchronously during chunked sends.
         if (sending) reject();
         else void refresh();
@@ -140,9 +152,9 @@ export function observeRoute(pc: RTCPeerConnection, signal: AbortSignal, publish
     void refresh().then(schedule);
 
     return {
-        requireDirect,
+        requireRoute,
         send(write: () => Promise<void>) {
-            return requireDirect(async () => {
+            return requireRoute(async () => {
                 sending++;
                 schedule();
                 try { await write(); } finally { sending--; schedule(); }

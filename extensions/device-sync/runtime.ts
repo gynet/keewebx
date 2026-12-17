@@ -6,14 +6,14 @@ import type { AppModel } from 'models/app-model';
 import type { FileModel } from 'models/file-model';
 import { check, hash } from '@keewebx/crypto';
 import { Permissions } from '@keewebx/mesh';
-import { Network, PairTransport, validateNetwork } from '@keewebx/p2p/transport';
+import { createTurnGrant, type Network, type PairTransport, type TurnInput } from '@keewebx/p2p/transport';
 import { offerId, ownerTag, type ShareSource } from '@keewebx/sync/catalog';
 import { replicate, retryDelay, type Replication } from '@keewebx/sync/replication';
 import { pair, type PairFailure, route } from '@keewebx/p2p/pairing';
 import { allowed, canManageDevices, canPairDevice, clean, eligible, ownsVault, vaultHost, reviewPlan } from './host';
 import { addDevice, Device, devices, removeDevice, deviceIdentity, Peer, grantSecret, state, stopGrant, update } from './store';
 import type { ConnectionState } from './progress';
-import { readPreferences } from './services';
+import { readPreferences, savedNetwork } from './services';
 import { RemovalDelivery, type GrantCheck, type Disconnected } from './removals';
 import { scope, enablePeer, seedBase, sourceDevice, syncGrant } from './enrollment';
 
@@ -38,7 +38,9 @@ interface Link {
 const preferences = () => readPreferences(() => localStorage.getItem(preference));
 
 class Runtime {
-    config = preferences();
+    private current = preferences();
+    get config() { return this.current; }
+    get turn() { return this.current.network.turn; }
     private removals = new RemovalDelivery();
     private permissions = new Permissions();
     private links = new Map<string, Link>();
@@ -87,14 +89,42 @@ class Runtime {
     receiptVersion(file: FileModel) {
         return this.generation + '/' + (this.receiptVersions.get(file) ?? 0);
     }
+    private replaceConfig(next: ReturnType<typeof preferences>) {
+        const previous = this.turn;
+        // Abort handlers run synchronously and must see the replacement.
+        this.current = next;
+        if (previous !== this.turn) previous?.revoke();
+    }
+    reloadPreferences() {
+        this.replaceConfig(preferences());
+        this.refresh();
+    }
+    allowTurn(input: TurnInput) {
+        check(this.config.enabled && !this.stopped && canPairDevice(this.model), 'disabled by policy');
+        const network = savedNetwork(this.config.network);
+        const grant = createTurnGrant(input);
+        grant.signal.addEventListener('abort', () => {
+            if (this.turn === grant) this.directOnly();
+        }, { once: true });
+        this.replaceConfig({ enabled: true, network: { ...network, turn: grant } });
+        this.refresh();
+    }
+    private forgetTurn() {
+        const { enabled, network: { relays, stun } } = this.config;
+        if (this.turn) this.replaceConfig({ enabled, network: { relays, stun } });
+    }
+    directOnly() {
+        this.forgetTurn();
+        this.refresh();
+    }
     configure(enabled: boolean, network: Network) {
         check(!enabled || allowed(this.model), 'disabled by policy');
-        const next = { enabled, network: validateNetwork(network) };
+        const next = { enabled, network: savedNetwork(network) };
         try {
             localStorage.setItem(preference, JSON.stringify(next));
-            this.config = next;
+            this.replaceConfig(next);
         } catch (error) {
-            this.config = { ...next, enabled: false };
+            this.replaceConfig({ ...next, enabled: false });
             throw error;
         } finally {
             this.refresh();
@@ -450,8 +480,9 @@ class Runtime {
             this.tick();
         };
         network?.addEventListener('change', changed);
-        const unsubscribe = getSessionAccess(this.model).subscribeInvalidation(suspend);
-        window.addEventListener('pagehide', suspend);
+        const invalidate = () => { this.forgetTurn(); suspend(); };
+        const unsubscribe = getSessionAccess(this.model).subscribeInvalidation(invalidate);
+        window.addEventListener('pagehide', invalidate);
         window.addEventListener('pageshow', resume);
         window.addEventListener('offline', suspend);
         window.addEventListener('online', resume);
@@ -460,11 +491,12 @@ class Runtime {
         this.tick();
         return () => {
             this.stopped = true;
+            this.forgetTurn();
             this.reset();
             clearInterval(timer);
             network?.removeEventListener('change', changed);
             unsubscribe();
-            window.removeEventListener('pagehide', suspend);
+            window.removeEventListener('pagehide', invalidate);
             window.removeEventListener('pageshow', resume);
             window.removeEventListener('offline', suspend);
             window.removeEventListener('online', resume);
@@ -489,8 +521,7 @@ export function useDeviceSync(model: AppModel) {
     useEffect(() => {
         const changes = (event: StorageEvent) => {
             if (event.key === preference || !event.key) {
-                sync.config = preferences();
-                sync.refresh();
+                sync.reloadPreferences();
             }
         };
         window.addEventListener('storage', changes);

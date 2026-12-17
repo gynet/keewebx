@@ -1,3 +1,6 @@
+import { checkTurn, type TurnGrant } from './turn';
+export { createTurnGrant, checkTurn, turnServer, type TurnGrant, type TurnInput, type TurnKind } from './turn';
+
 /** One confidential, ordered, reliable channel. Callbacks run serially, after open returns.
  * Bindings identify the actual two endpoints of this channel, independently of signalling.
  * Never substitute a routing ID or a value supplied in a message for a channel binding.
@@ -10,6 +13,8 @@ export type DiscoveryMode = 'bundled' | 'passive';
 export interface Network {
     relays: string[];
     stun: string[];
+    /** Live capability. Never restore it from a serialized preference or a peer. */
+    turn?: TurnGrant;
 }
 export interface Route extends Network {
     room: string;
@@ -46,5 +51,6 @@ export function validateNetwork(network: Network): Network {
         if (!match || match[1].length > 253 || Number(match[2]) > 65535 ||
             match[1].split('.').some(label => !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(label))) throw Error('stun');
     }
+    if (network.turn !== undefined) checkTurn(network.turn);
     return network;
 }

@@ -6,6 +6,7 @@ export interface RtcSnapshot {
     readonly webrtc: boolean;
     readonly discovery: 'idle' | 'connecting' | 'online' | 'offline';
     readonly route: 'idle' | RtcRoute['route'];
+    readonly relayAllowed: boolean;
     readonly local: Candidate;
     readonly remote: Candidate;
     readonly failure: Failure | null;
@@ -13,7 +14,7 @@ export interface RtcSnapshot {
 
 interface Channel {
     online(): boolean;
-    pair?: RtcRoute;
+    pair?: RtcRoute & { relayAllowed: boolean };
 }
 
 // One adapter can own several rooms (including a passive retry listener).
@@ -27,14 +28,16 @@ export function createRtcDiagnostics() {
     function read(): RtcSnapshot {
         const active = [...channels];
         const pairs = active.flatMap(channel => channel.pair ?? []);
+        const relayed = pairs.filter(pair => pair.route === 'relay');
         const common = (side: 'local' | 'remote') =>
             pairs.length && pairs.every(p => p[side] === pairs[0][side]) ? pairs[0][side] : 'unknown';
         const next: RtcSnapshot = {
             webrtc: typeof RTCPeerConnection === 'function',
             discovery: !active.length ? 'idle' : active.every(c => c.online()) ? 'online' :
                 failure === 'discovery' ? 'offline' : 'connecting',
-            route: !pairs.length ? 'idle' : pairs.some(p => p.route === 'relay') ? 'relay' :
+            route: !pairs.length ? 'idle' : relayed.length ? 'relay' :
                 pairs.every(p => p.route === 'direct') ? 'direct' : 'unknown',
+            relayAllowed: relayed.length > 0 && relayed.every(pair => pair.relayAllowed),
             local: common('local'), remote: common('remote'), failure
         };
         if (!cached || (Object.keys(next) as (keyof RtcSnapshot)[]).some(key => next[key] !== cached?.[key])) {
@@ -70,17 +73,19 @@ export function createRtcDiagnostics() {
             if (!channels.size) failure = null;
             channels.add(channel);
             signal.addEventListener('abort', () => { channels.delete(channel); update(); }, { once: true });
-            update();
+            // Subscribers can revoke a grant. Finish installing the room's
+            // cancellation hooks before publishing its first notification.
+            queueMicrotask(update);
             return {
                 failed(reason: Failure) {
                     if (signal.aborted) return;
                     failure = reason;
                     update();
                 },
-                observe(pair: RtcRoute) {
+                observe(pair: RtcRoute, relayAllowed = false) {
                     if (signal.aborted) return;
-                    if (pair.route === 'direct' && channel.pair?.route !== 'direct') failure = null;
-                    channel.pair = pair;
+                    if ((pair.route === 'direct' || relayAllowed) && channel.pair?.route !== pair.route) failure = null;
+                    channel.pair = { ...pair, relayAllowed };
                     update();
                 }
             };

@@ -6,6 +6,7 @@ import { type PairFailure, parseInvitation } from '@keewebx/p2p/pairing';
 import { invitationFileAccept } from 'app/database-file-accept';
 import { readCamera } from './camera';
 import { NetworkDiagnostics } from './network-diagnostics';
+import { TurnSettings, TurnStatus } from './turn-settings';
 import { readInvitation } from './invitation';
 import { useLinkedFileName } from 'app/database-details';
 import { linkedFilePermission, linkedFileStorage } from '@keewebx/linked-local-file/contract';
@@ -23,11 +24,12 @@ import { SharedVaults } from './shared-vaults';
 import { deviceName, DeviceReceipt, useVaultReport } from './vault-status';
 import './settings.css';
 
-function pairingError(reason?: PairFailure) {
+function pairingError(reason?: PairFailure, turnAllowed = false) {
     if (reason === 'expired') return t('This invitation is outside its 10-minute window. Check both device clocks and create a new code.');
     if (reason === 'relay') return t('Could not reach any discovery relay. Check your connection and the relay addresses on both devices, then create a new invitation.');
     if (reason === 'handshake') return t('The secure handshake failed. Create a new invitation and compare the codes again.');
     if (reason === 'interrupted') return t('Pairing was interrupted. Keep both pages visible and try again.');
+    if (turnAllowed && (reason === 'peer' || reason === 'timeout')) return t('Check the TURN type, URL and temporary credentials on both devices, then create a new invitation.');
     if (reason === 'peer') return t('The devices found each other but could not connect directly. Try the same Wi-Fi network or check the STUN settings, then create a new invitation.');
     if (reason === 'timeout') return t('Pairing timed out. Keep both pages visible, check that both devices use a common relay and try a new invitation.');
     return t('Pairing failed. Check your connection settings and try a new invitation.');
@@ -50,7 +52,7 @@ function Pairing({ model, onPaired }: { model: AppModel; onPaired(device: Device
     const [name, setName] = useState('');
     const [busy, setBusy] = useState(false);
     const [phase, setPhase] = useState<'discovery' | 'retry' | 'direct'>('discovery');
-    const progress = phase === 'direct' ? t('Device found. Connecting directly…') :
+    const progress = phase === 'direct' ? t(sync.turn ? 'Device found. Connecting…' : 'Device found. Connecting directly…') :
         phase === 'retry' ? t('Retrying the connection… Keep both pages visible.') : '';
     const [accepted, setAccepted] = useState(false);
     const [error, setError] = useState('');
@@ -91,7 +93,7 @@ function Pairing({ model, onPaired }: { model: AppModel; onPaired(device: Device
             window.removeEventListener('pagehide', cancel);
             cancel();
         };
-    }, [model, sync.config]);
+    }, [model, sync.config, sync.turn]);
     async function start(source?: File | 'camera') {
         cancel();
         setBusy(true); setError('');
@@ -100,7 +102,7 @@ function Pairing({ model, onPaired }: { model: AppModel; onPaired(device: Device
         const failed = (reason?: PairFailure) => {
             if (!current()) return;
             cancel();
-            setError(pairingError(reason));
+            setError(pairingError(reason, !!sync.turn));
         };
         let text: string | undefined;
         if (source) {
@@ -270,6 +272,9 @@ export function DeviceSyncSettings({ model, onManageLocalFile }: { model: AppMod
     }, [model, version, canManage]);
     const [error, setError] = useState(false);
     const { enabled, network } = sync.config;
+    const grant = sync.turn;
+    const stopTurn = () => sync.directOnly();
+    const [networkOpen, setNetworkOpen] = useState(false);
     const [draft, setDraft] = useState<ReturnType<typeof serviceFields>>();
     const fields = draft ?? serviceFields(network);
     useEffect(() => sync.subscribe(() => repaint(n => n + 1)), [sync]);
@@ -324,9 +329,11 @@ export function DeviceSyncSettings({ model, onManageLocalFile }: { model: AppMod
         {canPair && !canManage && <small class="muted">{t('Unlock a vault to share it or manage previously paired devices.')}</small>}
         {!files.length && !canPair && <p>{t('Pairing is unavailable in this session.')}</p>}
         {files.map(file => file.storage ? <ExistingStorage key={file.id} model={model} file={file} onManageLocalFile={onManageLocalFile} /> : <SyncVault key={file.id} model={model} file={file} list={list} />)}
-        <details key="network" class="device-sync__network">
+        {enabled && <TurnStatus grant={grant} stop={stopTurn} />}
+        <details key="network" class="device-sync__network" onToggle={e => setNetworkOpen(e.currentTarget.open)}>
             <summary>{t('How devices connect')}<Icon name="chevron" /></summary>
-            <p><strong>{t('Relays and STUN servers never receive your vault or master password.')}</strong></p>
+            <p><strong>{t(enabled ? 'Discovery relays and STUN servers never receive your vault or master password.' :
+                'Relays and STUN servers never receive your vault or master password.')}</strong></p>
             <small class="muted">{t('Relays exchange encrypted connection details. STUN helps devices connect directly. Both can see connection metadata.')}</small>
             <p>{t('Devices need at least one Nostr relay in common. Leave STUN blank for local networks. A direct connection may not work on every network.')}</p>
             <label>{t('Device discovery relays (wss://)')}<textarea rows={3} value={fields.relays}
@@ -342,8 +349,10 @@ export function DeviceSyncSettings({ model, onManageLocalFile }: { model: AppMod
                     setError(false);
                 }}>{t('Restore defaults')}</button>
             </div>
+            {networkOpen && enabled && canPair && <TurnSettings grant={grant} session={getSessionAccess(model)}
+                allow={input => sync.allowTurn(input)} stop={stopTurn} />}
         </details>
-        <NetworkDiagnostics />
+        <NetworkDiagnostics turnAllowed={!!grant} />
         {draft && enabled && <small role="status">{t('Save your changes to use these settings for sync.')}</small>}
         {error && <p role="alert">{t('Check the server addresses and browser storage.')}</p>}
     </div>;

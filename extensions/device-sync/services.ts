@@ -10,9 +10,17 @@ export function defaultNetwork(): Network {
 export function readPreferences(read: () => string | null) {
     try {
         const raw = JSON.parse(read() || 'null');
-        if (raw) return { enabled: raw.enabled === true, network: validateNetwork(raw.network) };
+        if (raw && raw.network?.turn === undefined) {
+            return { enabled: raw.enabled === true, network: savedNetwork(raw.network) };
+        }
     } catch { /* Missing or corrupt preferences never authorize a connection. */ }
     return { enabled: false, network: defaultNetwork() };
+}
+
+// Whitelist discovery settings both ways. TURN is always a tab-local grant.
+export function savedNetwork({ relays, stun }: Network): Network {
+    validateNetwork({ relays, stun });
+    return { relays: [...relays], stun: [...stun] };
 }
 
 export function serviceFields(network: Network) {

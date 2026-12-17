@@ -4,7 +4,7 @@ import { t } from 'app/i18n';
 
 declare function require(module: '@keewebx/p2p/browser'): typeof import('@keewebx/p2p/browser');
 
-function ConnectionDetails() {
+function ConnectionDetails({ turnAllowed }: { turnAllowed: boolean }) {
     const { rtcDiagnostics } = require('@keewebx/p2p/browser');
     const [status, setStatus] = useState(rtcDiagnostics.snapshot);
     useEffect(() => {
@@ -18,13 +18,16 @@ function ConnectionDetails() {
         idle: t('Idle'), connecting: t('Connecting…'), online: t('Connected'), offline: t('Unreachable')
     };
     const path = {
-        idle: t('No active connection'), direct: t('Direct'), relay: t('Relay blocked'), unknown: t('Unverified')
+        idle: t('No active connection'), direct: t('Direct'), unknown: t('Unverified'),
+        relay: status.relayAllowed ? t('TURN relay') : t('Relay blocked')
     };
     const failures = {
         discovery: t('Discovery failed. Check the relay addresses on both devices.'),
-        ice: t('No direct path found. Check STUN or try the same Wi-Fi network.'),
-        relay: t('A relay was selected. Vault transfer stopped because only direct connections are allowed.'),
-        unverified: t('Vault transfer paused because the browser could not verify a direct connection.'),
+        ice: turnAllowed ? t('No connection found. Check STUN and the TURN settings on both devices.') :
+            t('No direct path found. Check STUN or try the same Wi-Fi network.'),
+        relay: turnAllowed ? t('Vault transfer stopped because the selected relay was not authorized.') :
+            t('A relay was selected. Vault transfer stopped because only direct connections are allowed.'),
+        unverified: t('Vault transfer paused because the browser could not verify the connection path.'),
         interrupted: t('The peer disconnected. Keep both pages visible to reconnect.')
     };
     return <>
@@ -41,10 +44,10 @@ function ConnectionDetails() {
     </>;
 }
 
-export function NetworkDiagnostics() {
+export function NetworkDiagnostics({ turnAllowed }: { turnAllowed: boolean }) {
     const [open, setOpen] = useState(false);
-    return <details class="device-sync__network" onToggle={e => setOpen(e.currentTarget.open)}>
+    return <details class="device-sync__network-report" onToggle={e => setOpen(e.currentTarget.open)}>
         <summary>{t('Network diagnostics')}<Icon name="chevron" /></summary>
-        {open && <ConnectionDetails />}
+        {open && <ConnectionDetails turnAllowed={turnAllowed} />}
     </details>;
 }

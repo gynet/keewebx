@@ -1,14 +1,14 @@
 import { getRelaySockets, joinRoom } from 'trystero';
 import { check, isDigest } from '@keewebx/crypto';
-import { maxBytes, PairTransport, validateNetwork } from '../transport';
+import { maxBytes, type Network, type PairTransport, turnServer, validateNetwork } from '../transport';
 import { createRtcDiagnostics } from './rtc-diagnostics';
 import { observeRoute } from './rtc-route';
 
 const monitor = createRtcDiagnostics();
 export const rtcDiagnostics = monitor.diagnostics;
 
-// Only the handshake and pairing confirmations may proceed without route
-// evidence. Catalog names and sync metadata need the same protection as bytes.
+// Direct-only pairing can proceed without stats. Catalog names and sync
+// metadata need the same protection as bytes.
 function pairingFrame(frame: unknown) {
     if (!Array.isArray(frame)) return false;
     return (frame[0] === 'hello' && frame.length === 3) || (frame[0] === 'proof' && frame.length === 2) ||
@@ -23,19 +23,73 @@ function binding(description: RTCSessionDescription | null) {
     return fingerprint;
 }
 
-// Only report progress after a remote description has been applied. Creating
-// a local offer alone doesn't tell us whether the other device is present.
-function observeNegotiation(signal: AbortSignal, notify: () => void) {
+// Trystero merges multiple ICE options and may have outstanding offers that
+// aren't visible in room.getPeers(). Own the constructor and peers per room.
+function createRoomIce(network: Network, signal: AbortSignal, notify?: () => void) {
+    check(typeof RTCPeerConnection === 'function', 'WebRTC unavailable');
+    const { turn } = network;
+    const peers = new Set<RTCPeerConnection>();
+    const iceServers: RTCIceServer[] = network.stun.map(urls => ({ urls }));
+    if (turn) iceServers.push(turnServer(turn));
+
+    function verify(config: RTCConfiguration) {
+        check(!signal.aborted && network.turn === turn, 'ICE policy changed');
+        // Re-read the live grant even for direct traffic in a TURN-enabled room.
+        const expected = turn && turnServer(turn);
+        let found = false;
+        for (const server of config.iceServers ?? []) {
+            for (const url of [server.urls].flat()) {
+                if (/^stun:/i.test(url)) continue;
+                check(!found && expected && url === expected.urls && server.username === expected.username &&
+                    server.credential === expected.credential, 'unexpected ICE server');
+                found = true;
+            }
+        }
+        check(!expected || found, 'missing ICE server');
+    }
+
     let reported = false;
-    return class extends RTCPeerConnection {
-        constructor(config?: RTCConfiguration) {
+    class RoomPeer extends RTCPeerConnection {
+        constructor(config: RTCConfiguration = {}) {
+            verify(config);
             super(config);
-            this.addEventListener('signalingstatechange', () => {
+            try {
+                verify(this.getConfiguration());
+            } catch {
+                super.close();
+                throw Error('unverified ICE configuration');
+            }
+            peers.add(this);
+            // A local offer alone doesn't establish that a peer is present.
+            if (notify) this.addEventListener('signalingstatechange', () => {
                 if (!reported && this.remoteDescription) {
                     reported = true;
                     notify();
                 }
             }, { signal });
+        }
+        override setConfiguration(config: RTCConfiguration = {}) {
+            verify(config);
+            super.setConfiguration(config);
+        }
+        override close() {
+            peers.delete(this);
+            super.close();
+        }
+    }
+    return {
+        turn,
+        rtcConfig: { iceServers },
+        rtcPolyfill: RoomPeer,
+        checkPeer(pc?: RTCPeerConnection) {
+            if (pc) check(peers.has(pc), 'unexpected peer connection');
+            verify(pc ? pc.getConfiguration() : { iceServers });
+        },
+        stop() {
+            for (const pc of peers) {
+                try { pc.close(); } catch { /* Keep tearing down the other offers and the room. */ }
+            }
+            peers.clear();
         }
     };
 }
@@ -53,39 +107,67 @@ export const trystero: PairTransport = {
         let local = '', remote = '';
         let path: ReturnType<typeof observeRoute>;
         let queue = Promise.resolve();
+        const ice = createRoomIce(route, abort.signal, events.negotiating && (() => enqueue(async () => {
+            negotiating = true;
+            clearTimeout(relayCheck);
+            if (!target) events.negotiating?.();
+        })));
+        const { turn, rtcPolyfill, rtcConfig } = ice;
         const room = joinRoom({
             appId: 'keewebx-pair-v1',
             password: route.secret,
-            trickleIce: !mode,
+            // Keep the relay candidate with its offer or answer. Sending it
+            // separately can leave one browser waiting for the only usable route.
+            trickleIce: !mode && !turn,
             passive: mode === 'passive',
-            rtcPolyfill: events.negotiating && observeNegotiation(abort.signal, () => enqueue(async () => {
-                negotiating = true;
-                clearTimeout(relayCheck);
-                if (!target) events.negotiating?.();
-            })),
+            rtcPolyfill,
             relayConfig: { urls: route.relays },
-            rtcConfig: { iceServers: route.stun.map(urls => ({ urls })) }
+            rtcConfig
         }, route.room);
         const action = room.makeAction('sync');
         const relays = new Set(route.relays.map(url => new URL(url).href));
         const online = () => Object.values(getRelaySockets()).some(socket =>
             socket.readyState === 1 && relays.has(socket.url));
         const diagnostics = monitor.open(online, abort.signal);
+        function configurationCurrent() {
+            if (abort.signal.aborted) return false;
+            try {
+                ice.checkPeer(connection);
+                return true;
+            } catch {
+                invalidate();
+                return false;
+            }
+        }
         function currentPeer() {
-            if (abort.signal.aborted || !target) return false;
+            if (!target || !configurationCurrent()) return false;
             const peer = room.getPeers()[target];
             if (!peer?.direct || peer.connection !== connection) return false;
             try {
                 return binding(connection.localDescription) === local && binding(connection.remoteDescription) === remote;
             } catch { return false; }
         }
-        async function close(error?: unknown) {
+        function invalidate() {
+            if (abort.signal.aborted) ice.stop();
+            else void close(Error('ICE policy changed'), true);
+        }
+        async function close(error?: unknown, immediate = false) {
             if (abort.signal.aborted) return;
             clearTimeout(relayCheck);
             abort.abort();
-            events.closed(error);
-            await room.leave();
+            // Keep listening during Trystero's leave grace period in case the
+            // runtime starts closing this room just before revoking its grant.
+            if (immediate || turn?.signal.aborted) ice.stop();
+            try {
+                events.closed(error);
+            } finally {
+                try { await room.leave(); } finally {
+                    turn?.signal.removeEventListener('abort', invalidate);
+                    if (turn) ice.stop();
+                }
+            }
         }
+        turn?.signal.addEventListener('abort', invalidate, { once: true });
         function enqueue(task: () => Promise<void>) {
             queue = queue.then(async () => {
                 if (!abort.signal.aborted) await task();
@@ -114,11 +196,11 @@ export const trystero: PairTransport = {
             }
         }, { signal: abort.signal });
         action.onReceive(ctx => {
-            if (abort.signal.aborted || ctx.byteLength > maxBytes) return false;
+            if (!configurationCurrent() || ctx.byteLength > maxBytes) return false;
             if (ctx.metadata === undefined) return true;
             // Trystero asks before accepting a chunked binary transfer.
             if (!target || ctx.peerId !== target) return false;
-            return path.requireDirect(currentPeer).catch(() => false);
+            return path.requireRoute(currentPeer).catch(() => false);
         });
         room.onPeerJoin(({ peerId }) => enqueue(async () => {
             check(!target, 'already connected');
@@ -127,11 +209,13 @@ export const trystero: PairTransport = {
             clearTimeout(relayCheck);
             target = peerId;
             connection = peer.connection;
+            if (!configurationCurrent()) return;
             diagnostics.observe({ route: 'unknown', local: 'unknown', remote: 'unknown' });
+            if (abort.signal.aborted) return;
             path = observeRoute(connection, abort.signal, diagnostics.observe, reason => {
                 diagnostics.failed(reason);
-                void close(Error('direct route required'));
-            });
+                void close(Error(turn ? 'verified route required' : 'direct route required'), true);
+            }, { allowRelay: !!turn, isCurrent: configurationCurrent });
             local = binding(connection.localDescription);
             remote = binding(connection.remoteDescription);
             // One ICE restart during the transport's disconnect grace period.
@@ -156,8 +240,8 @@ export const trystero: PairTransport = {
                 check(data instanceof Uint8Array, 'binary');
                 return events.message(metadata, data);
             };
-            if (metadata === undefined && pairingFrame(data)) return deliver();
-            return path.requireDirect(deliver);
+            if (!turn && metadata === undefined && pairingFrame(data)) return deliver();
+            return path.requireRoute(deliver);
         }));
         room.onPeerLeave(({ peerId }) => {
             if (peerId === target) {
@@ -169,7 +253,7 @@ export const trystero: PairTransport = {
             async send(frame, bytes) {
                 check(currentPeer(), 'closed');
                 const opts = { target, signal: abort.signal };
-                if (!bytes && pairingFrame(frame)) return action.send(frame, opts);
+                if (!turn && !bytes && pairingFrame(frame)) return action.send(frame, opts);
                 return path.send(() => {
                     check(currentPeer(), 'closed');
                     return bytes ? action.send(bytes, { ...opts, metadata: frame }) : action.send(frame, opts);

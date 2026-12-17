@@ -1,5 +1,5 @@
 import { test, expect } from 'bun:test';
-import { defaultNetwork, parseServices, readPreferences, serviceFields } from '../services';
+import { defaultNetwork, parseServices, readPreferences, serviceFields, savedNetwork } from '../services';
 
 test('first start, storage denial and corrupt settings cannot enable public services', () => {
     const paused = { enabled: false, network: defaultNetwork() };
@@ -38,4 +38,13 @@ test('reject a whole invalid service list and keep the preset independent of edi
         { relays: 'wss://secure.test\nws://invalid.test', stun: '' },
         { relays: 'wss://secure.test', stun: 'stun:one.test\nturn:two.test' }
     ]) expect(() => parseServices(fields)).toThrow();
+});
+
+test('stored network settings cannot authorize TURN or include credentials', () => {
+    const network = defaultNetwork();
+    const stored = { enabled: true, network: { ...network, turn: { kind: 'self-hosted', url: 'turn:example.test' } } };
+    expect(readPreferences(() => JSON.stringify(stored))).toEqual({ enabled: false, network });
+    const extra = { ...network, username: 'temporary', credential: 'do not persist' };
+    expect(readPreferences(() => JSON.stringify({ enabled: true, network: extra }))).toEqual({ enabled: true, network });
+    expect(savedNetwork(extra)).toEqual(network);
 });

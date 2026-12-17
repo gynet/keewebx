@@ -1,22 +1,39 @@
-import { expect, jest, mock, test } from 'bun:test';
+import { afterEach, beforeEach, expect, jest, mock, test } from 'bun:test';
 import { nonce } from '@keewebx/crypto';
-import type { ChannelEvents } from '@keewebx/p2p/transport';
+import { createTurnGrant, type ChannelEvents, type TurnGrant, type TurnKind } from '@keewebx/p2p/transport';
 import type { ActionReceiveContext, SendOptions } from 'trystero';
 
 const address = { room: nonce(), secret: nonce(), relays: ['wss://example.org'], stun: ['stun:example.org'] };
 const description = () => ({ sdp: 'a=fingerprint:sha-256 ' + nonce().match(/../g)!.join(':') + '\r\n' });
+
+class TestPeer extends EventTarget {
+    localDescription = description();
+    remoteDescription = description();
+    sctp = { transport: { iceTransport: new EventTarget() } };
+    closed = mock(() => {});
+    constructor(private config: RTCConfiguration = {}) { super(); }
+    getConfiguration() { return this.config; }
+    setConfiguration(config: RTCConfiguration) { this.config = config; }
+    async getStats(): Promise<RTCStatsReport> { return new Map(); }
+    close() { this.closed(); }
+}
+const original = Object.getOwnPropertyDescriptor(globalThis, 'RTCPeerConnection');
+beforeEach(() => {
+    Object.defineProperty(globalThis, 'RTCPeerConnection', { configurable: true, value: TestPeer });
+});
+afterEach(() => {
+    if (original) Object.defineProperty(globalThis, 'RTCPeerConnection', original);
+    else Reflect.deleteProperty(globalThis, 'RTCPeerConnection');
+});
+
 function room(config: { trickleIce: boolean; passive: boolean; rtcConfig: RTCConfiguration;
-    rtcPolyfill?: typeof RTCPeerConnection; relayConfig: { urls: string[] } }) {
+    rtcPolyfill: typeof TestPeer; relayConfig: { urls: string[] } }) {
     let error!: (event: { code: string }) => void;
     let joined!: (event: { peerId: string }) => void;
     let message!: (data: unknown, ctx: { peerId: string; metadata?: unknown }) => void;
     let receive!: (ctx: Partial<ActionReceiveContext>) => boolean | Promise<boolean>;
-    const ice = new EventTarget();
-    const connection = Object.assign(new EventTarget(), {
-        localDescription: description(), remoteDescription: description(),
-        sctp: { transport: { iceTransport: ice } },
-        getStats: async (): Promise<RTCStatsReport> => new Map()
-    });
+    const connection = new config.rtcPolyfill(config.rtcConfig);
+    const ice = connection.sctp.transport.iceTransport;
     const peer = { direct: true, connection };
     const sent: SendOptions[] = [];
     const action = {
@@ -31,7 +48,7 @@ function room(config: { trickleIce: boolean; passive: boolean; rtcConfig: RTCCon
         config, fail(code: string) { error({ code }); }, join() { joined({ peerId: 'a' }); },
         onError(handler: typeof error) { error = handler; },
         onPeerJoin(handler: typeof joined) { joined = handler; },
-        onPeerLeave() {}, async leave() {},
+        onPeerLeave() {}, leave: mock(async () => {}),
         getPeers: () => ({ a: peer }),
         makeAction: () => action
     };
@@ -96,8 +113,6 @@ test('wait for the configured relay to recover and ignore late failures after ca
 });
 
 test('a local offer is not evidence of discovery, and a remote description survives a pending relay warning', async () => {
-    const original = Object.getOwnPropertyDescriptor(globalThis, 'RTCPeerConnection');
-    Object.defineProperty(globalThis, 'RTCPeerConnection', { configurable: true, value: class extends EventTarget {} });
     jest.useFakeTimers();
     const log: string[] = [];
     try {
@@ -105,7 +120,8 @@ test('a local offer is not evidence of discovery, and a remote description survi
             negotiating() { log.push('found'); }, unreachable(reason) { log.push(reason); },
             async connected() {}, async message() {}, closed() {}
         });
-        const peer = new latest.config.rtcPolyfill!();
+        const peer = latest.connection;
+        Object.defineProperty(peer, 'remoteDescription', { configurable: true, value: null });
         const signal = () => peer.dispatchEvent(new Event('signalingstatechange'));
         latest.fail('relay-failed');
         signal();
@@ -121,8 +137,6 @@ test('a local offer is not evidence of discovery, and a remote description survi
         await channel.close();
     } finally {
         jest.useRealTimers();
-        if (original) Object.defineProperty(globalThis, 'RTCPeerConnection', original);
-        else Reflect.deleteProperty(globalThis, 'RTCPeerConnection');
     }
 });
 
@@ -153,8 +167,8 @@ function stats(local = 'host', remote = 'prflx') {
 const copy = ['data', '1', 'tag', 'copy', 'id'];
 const payload = new Uint8Array([1, 2, 3]);
 const events: ChannelEvents = { async connected() {}, async message() {}, closed() {} };
-async function joined(report = stats(), overrides: Partial<ChannelEvents> = {}) {
-    const channel = trystero.open(address, { ...events, ...overrides });
+async function joined(report = stats(), overrides: Partial<ChannelEvents> = {}, turn?: TurnGrant) {
+    const channel = trystero.open({ ...address, turn }, { ...events, ...overrides });
     latest.connection.getStats = async () => report;
     latest.join();
     await Bun.sleep(0);
@@ -300,8 +314,8 @@ test('diagnostics aggregate joined paths, scope discovery and expose only redact
     const first = await joined();
     const standby = trystero.open(address, events, 'passive');
     try {
-        expect(rtcDiagnostics.snapshot()).toEqual({ webrtc: false, discovery: 'connecting',
-            route: 'direct', local: 'host', remote: 'prflx', failure: null });
+        expect(rtcDiagnostics.snapshot()).toEqual({ webrtc: true, discovery: 'connecting',
+            route: 'direct', local: 'host', remote: 'prflx', failure: null, relayAllowed: false });
         sockets.current = { url: 'wss://example.org/', readyState: 1 };
         latest.join();
         await Bun.sleep(0);
@@ -375,7 +389,7 @@ test('the room cannot replace the bound connection while a direct route check is
     const channel = await joined();
     try {
         const pending = channel.send(copy, payload);
-        latest.peer.connection = Object.assign(new EventTarget(), { ...latest.connection });
+        latest.peer.connection = Object.assign(new TestPeer(), latest.connection);
         await expect(pending).rejects.toThrow('closed');
         expect(latest.sent).toHaveLength(0);
         expect(await latest.receive({ byteLength: payload.length, metadata: copy })).toBe(false);
@@ -410,4 +424,272 @@ test('a revoked grant closes the channel before ICE can be restarted', async () 
     expect(restartIce).not.toHaveBeenCalled();
     expect(closed).toHaveBeenCalledTimes(1);
     await channel.close();
+});
+
+function grant(kind: TurnKind = 'self-hosted', url = 'turn:private.invalid:3478?transport=udp') {
+    return createTurnGrant({
+        kind, url, username: Math.floor(Date.now() / 1000 + 60) + ':synthetic',
+        credential: btoa('abcdefghijklmnopqrst')
+    });
+}
+
+test('both TURN grant kinds add one server and allow direct or fully identified relayed paths', async () => {
+    const seen: string[] = [];
+    const off = rtcDiagnostics.subscribe(value => seen.push(JSON.stringify(value)));
+    try {
+        for (const kind of ['self-hosted', 'third-party'] as const) {
+            const turn = grant(kind, kind === 'third-party' ? 'turns:private.invalid:443?transport=tcp' : undefined);
+            const channel = await joined(stats(), {}, turn);
+            try {
+                const servers = latest.config.rtcConfig.iceServers!;
+                expect(latest.config.trickleIce).toBe(false);
+                expect(servers).toHaveLength(2);
+                expect(servers[0]).toEqual({ urls: address.stun[0] });
+                expect(servers[1].urls).toBe(turn.url);
+                expect(servers[1].username?.endsWith(':synthetic')).toBe(true);
+                expect(servers[1].credential === btoa('abcdefghijklmnopqrst')).toBe(true);
+                expect(latest.config.rtcConfig.iceTransportPolicy).toBeUndefined();
+                expect(rtcDiagnostics.snapshot().relayAllowed).toBe(false);
+                await channel.send(copy, payload);
+                for (const [local, remote] of [['host', 'relay'], ['relay', 'srflx'], ['relay', 'relay']]) {
+                    latest.connection.getStats = async () => stats(local, remote);
+                    latest.ice.dispatchEvent(new Event('selectedcandidatepairchange'));
+                    await channel.send(copy, payload);
+                    expect(await latest.receive({ byteLength: payload.length, metadata: copy })).toBe(true);
+                    expect(rtcDiagnostics.snapshot()).toMatchObject({ route: 'relay', local, remote, relayAllowed: true });
+                }
+                latest.connection.getStats = async () => stats();
+                await channel.send(copy, payload);
+                expect(rtcDiagnostics.snapshot()).toMatchObject({ route: 'direct', relayAllowed: false });
+                expect(latest.sent).toHaveLength(5);
+            } finally { await channel.close(); turn.revoke(); }
+        }
+        expect(seen.join('')).not.toMatch(/private|synthetic|credential|YWJj|turn:|192\.0/);
+    } finally { off(); }
+});
+
+test('consent does not authorize partial, missing or contradictory candidate pairs', async () => {
+    const turn = grant();
+    try {
+        for (const [local, remote] of [['relay', 'missing'], ['missing', 'relay'], ['missing', 'host'], ['host', 'relay']]) {
+            const channel = await joined(stats(local, remote), {}, turn);
+            try {
+                if (local === 'host') Object.assign(latest.ice, {
+                    getSelectedCandidatePair: () => ({ local: { type: 'relay' }, remote: { type: 'host' } })
+                });
+                await expect(channel.send(copy, payload)).rejects.toThrow('verified route');
+                expect(latest.sent).toHaveLength(0);
+                expect(rtcDiagnostics.snapshot()).toMatchObject({ relayAllowed: false, failure: 'unverified' });
+            } finally { await channel.close(); }
+        }
+        const channel = await joined(new Map(), {}, turn);
+        await expect(channel.send(['hello', 'key', 'challenge'])).rejects.toThrow('verified route');
+        expect(latest.sent).toHaveLength(0);
+        await channel.close();
+    } finally { turn.revoke(); }
+});
+
+test('a grant cannot authorize another room and mixed relay diagnostics stay conservative', async () => {
+    const turn = grant();
+    const first = await joined(stats('host', 'relay'), {}, turn);
+    const other = await joined(stats('host', 'relay'));
+    try {
+        expect(rtcDiagnostics.snapshot()).toMatchObject({ route: 'relay', relayAllowed: false });
+        await expect(other.send(copy, payload)).rejects.toThrow('direct route');
+        expect(rtcDiagnostics.snapshot().relayAllowed).toBe(true);
+        await first.send(copy, payload);
+        turn.revoke();
+        expect(rtcDiagnostics.snapshot()).toMatchObject({ route: 'idle', relayAllowed: false });
+    } finally { turn.revoke(); await first.close(); await other.close(); }
+});
+
+test('a missing, substituted or extra TURN endpoint or stale credentials block even a direct pair', async () => {
+    const turn = grant();
+    try {
+        for (const change of ['none', 'missing', 'extra', 'replacement', 'credentials', 'unreadable']) {
+            const channel = await joined(stats(), {}, change === 'none' ? undefined : turn);
+            const original = latest.config.rtcConfig.iceServers!.at(-1)!;
+            const other = 'turns:other.invalid:443?transport=tcp';
+            latest.connection.getConfiguration = () => {
+                if (change === 'unreadable') throw Error('private');
+                const urls = change === 'extra' ? [turn.url, other] : change === 'credentials' ? turn.url : other;
+                return { iceServers: change === 'missing' ? [] : [{ ...original, urls,
+                    credential: change === 'credentials' ? 'stale' : original.credential }] };
+            };
+            await expect(channel.send(['hello', 'key', 'challenge'])).rejects.toThrow();
+            expect(latest.sent).toHaveLength(0);
+            expect(latest.connection.closed).toHaveBeenCalledTimes(1);
+            expect(latest.leave).toHaveBeenCalledTimes(1);
+            await channel.close();
+        }
+    } finally { turn.revoke(); }
+});
+
+test('a route cannot exchange grants during a read or change ICE servers while stats are pending', async () => {
+    const turn = grant();
+    const replacement = grant('third-party');
+    try {
+        const route = { ...address, turn };
+        const message = mock(async () => {});
+        const channel = trystero.open(route, { ...events, message });
+        latest.connection.getStats = async () => stats('relay', 'relay');
+        latest.join();
+        await Bun.sleep(0);
+        route.turn = replacement;
+        latest.message(payload, copy);
+        await Bun.sleep(0);
+        expect(message).not.toHaveBeenCalled();
+        expect(latest.leave).toHaveBeenCalledTimes(1);
+        await channel.close();
+
+        const second = await joined(stats(), {}, turn);
+        const pending = second.send(copy, payload);
+        latest.connection.getConfiguration = () => ({ iceServers: [] });
+        await expect(pending).rejects.toThrow();
+        expect(latest.sent).toHaveLength(0);
+        expect(latest.leave).toHaveBeenCalledTimes(1);
+        await second.close();
+    } finally { turn.revoke(); replacement.revoke(); }
+});
+
+test('revocation synchronously closes outstanding offers and rejects vendor ICE overrides', async () => {
+    const turn = grant();
+    const channel = trystero.open({ ...address, turn }, events, 'bundled');
+    try {
+        const Peer = latest.config.rtcPolyfill;
+        expect(() => new Peer({ iceServers: [] })).toThrow();
+        const offer = new Peer(latest.config.rtcConfig);
+        expect(() => offer.setConfiguration({ iceServers: [] })).toThrow('missing ICE server');
+        turn.revoke();
+        expect(offer.closed).toHaveBeenCalledTimes(1);
+        expect(latest.connection.closed).toHaveBeenCalledTimes(1);
+        expect(latest.leave).toHaveBeenCalledTimes(1);
+        expect(() => new Peer(latest.config.rtcConfig)).toThrow();
+        expect(() => trystero.open({ ...address, turn }, events)).toThrow();
+    } finally {
+        turn.revoke();
+        await channel.close();
+    }
+});
+
+test('revoking a shared grant aborts pending stats and a chunked send in different rooms synchronously', async () => {
+    const turn = grant();
+    const first = await joined(stats('relay', 'relay'), {}, turn);
+    const a = latest;
+    const second = await joined(stats(), {}, turn);
+    const b = latest;
+    try {
+        a.connection.getStats = () => new Promise(() => {});
+        const admission = a.receive({ byteLength: payload.length, metadata: copy });
+        let signal: AbortSignal | undefined;
+        b.action.send = async (_, options) => {
+            signal = options.signal;
+            return new Promise<void>((_, reject) => signal?.addEventListener('abort', () => reject(Error('aborted'))));
+        };
+        const sending = second.send(copy, payload);
+        await Bun.sleep(0);
+        expect(signal?.aborted).toBe(false);
+        turn.revoke();
+        expect(signal?.aborted).toBe(true);
+        expect(a.connection.closed).toHaveBeenCalledTimes(1);
+        expect(b.connection.closed).toHaveBeenCalledTimes(1);
+        expect(a.leave).toHaveBeenCalledTimes(1);
+        expect(b.leave).toHaveBeenCalledTimes(1);
+        expect(await admission).toBe(false);
+        await expect(sending).rejects.toThrow('aborted');
+        expect(rtcDiagnostics.snapshot()).toMatchObject({ route: 'idle', relayAllowed: false });
+    } finally { turn.revoke(); await first.close(); await second.close(); }
+});
+
+test('expiry ends a passive listener and a direct peer even without a route change', async () => {
+    jest.useFakeTimers();
+    const turn = grant();
+    const passive = trystero.open({ ...address, turn }, events, 'passive');
+    const listener = latest;
+    const channel = trystero.open({ ...address, turn }, events);
+    try {
+        latest.connection.getStats = async () => stats();
+        latest.join();
+        for (let i = 0; i < 12; i++) await Promise.resolve();
+        expect(rtcDiagnostics.snapshot().route).toBe('direct');
+        jest.advanceTimersByTime(61000);
+        expect(turn.signal.aborted).toBe(true);
+        expect(listener.leave).toHaveBeenCalledTimes(1);
+        expect(latest.connection.closed).toHaveBeenCalledTimes(1);
+        expect(await latest.receive({ byteLength: 1 })).toBe(false);
+        await expect(channel.send(copy, payload)).rejects.toThrow();
+    } finally { turn.revoke(); await passive.close(); await channel.close(); jest.useRealTimers(); }
+});
+
+test('revocation during the vendor leave grace period stops the peer before leave resolves', async () => {
+    const turn = grant();
+    const channel = await joined(stats('relay', 'relay'), {}, turn);
+    let finish!: () => void;
+    latest.leave.mockImplementation(() => new Promise<void>(resolve => { finish = resolve; }));
+    const leaving = channel.close();
+    try {
+        expect(latest.connection.closed).not.toHaveBeenCalled();
+        turn.revoke();
+        expect(latest.connection.closed).toHaveBeenCalledTimes(1);
+        expect(latest.leave).toHaveBeenCalledTimes(1);
+    } finally { finish(); await leaving; turn.revoke(); }
+});
+
+test('a suspended tab rechecks expiry at delivery even when the timer has not fired', async () => {
+    const turn = grant();
+    const message = mock(async () => {});
+    const channel = await joined(stats('relay', 'host'), { message }, turn);
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(turn.expiresAt);
+    try {
+        latest.message(payload, copy);
+        await Promise.resolve();
+        expect(turn.signal.aborted).toBe(true);
+        expect(latest.connection.closed).toHaveBeenCalledTimes(1);
+        expect(message).not.toHaveBeenCalled();
+    } finally { clock.mockRestore(); turn.revoke(); await channel.close(); }
+});
+
+test('WebRTC unavailability is reported and prevents discovery from opening', () => {
+    Reflect.deleteProperty(globalThis, 'RTCPeerConnection');
+    expect(rtcDiagnostics.snapshot().webrtc).toBe(false);
+    expect(() => trystero.open(address, events)).toThrow('WebRTC unavailable');
+    expect(rtcDiagnostics.snapshot().discovery).toBe('idle');
+});
+
+test('a peer owned by another room is rejected before the handshake even with identical credentials', async () => {
+    const turn = grant();
+    const first = await joined(stats(), {}, turn);
+    const owner = latest;
+    const connected = mock(async () => {});
+    const second = trystero.open({ ...address, room: nonce(), turn }, { ...events, connected });
+    try {
+        latest.peer.connection = owner.connection;
+        latest.join();
+        await Bun.sleep(0);
+        expect(connected).not.toHaveBeenCalled();
+        expect(latest.leave).toHaveBeenCalledTimes(1);
+        expect(owner.connection.closed).not.toHaveBeenCalled();
+        await first.send(copy, payload);
+        expect(owner.sent).toHaveLength(1);
+    } finally { turn.revoke(); await first.close(); await second.close(); }
+});
+
+test('revocation from the first diagnostics notification cannot race room setup or peer join', async () => {
+    for (const stage of ['discovering', 'joined']) {
+        const turn = grant();
+        const connected = mock(async () => {});
+        const off = rtcDiagnostics.subscribe(status => {
+            if (stage === 'discovering' ? status.discovery === 'connecting' : status.route === 'unknown') turn.revoke();
+        });
+        const channel = trystero.open({ ...address, turn }, { ...events, connected });
+        try {
+            latest.join();
+            await Bun.sleep(0);
+            expect(turn.signal.aborted).toBe(true);
+            expect(connected).not.toHaveBeenCalled();
+            expect(latest.connection.closed).toHaveBeenCalledTimes(1);
+            expect(latest.leave).toHaveBeenCalledTimes(1);
+            expect(rtcDiagnostics.snapshot()).toMatchObject({ discovery: 'idle', relayAllowed: false });
+        } finally { off(); turn.revoke(); await channel.close(); }
+    }
 });
