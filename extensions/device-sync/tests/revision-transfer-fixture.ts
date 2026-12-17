@@ -1,24 +1,60 @@
 import { generateIdentity, identity, nonce } from '@keewebx/crypto';
+import { vaultMembership, type SignedMembership, type VaultMember } from '@keewebx/mesh';
 import { trystero } from '@keewebx/p2p/browser';
 import type { PairTransport } from '@keewebx/p2p/transport';
-import { receiveRevisions } from '@keewebx/sync/revision-transfer';
-import { browserRevisionPublisher } from '../revisions/publisher';
+import { browserMembership } from '../membership/registry';
+import { browserRevisionPublisher, receiveBrowserRevisions } from '../revisions/publisher';
 import { revisionTest } from './revision-storage-fixture';
 
 const { file, vault: vaultId, open, signRevision, allow } = revisionTest;
 const testKey = 'synthetic-key';
-const testGrant = 'synthetic-grant';
 
 async function initialize() {
     const cache = await open();
     try {
         const keys = await generateIdentity();
         await cache.save();
-        await cache.edit(store => {
-            store.add(keys, testKey);
-            store.add(nonce(), testGrant);
-        });
+        await cache.edit(store => store.add(keys, testKey));
         return { key: (await identity(keys)).publicKey, secret: nonce() };
+    } finally { cache.db.close(); }
+}
+
+type Cache = Awaited<ReturnType<typeof open>>;
+
+async function device(cache: Cache) {
+    const [keys] = await cache.values(IDBKeyRange.only(testKey));
+    return identity(keys as CryptoKeyPair);
+}
+
+// The runner exchanges only public proofs and a signed list. Private keys
+// are never exported and remain in the originating profile on reload.
+async function prove(owner: string) {
+    const cache = await open();
+    try {
+        return await vaultMembership(vaultId, owner, null).prove(await device(cache));
+    } finally { cache.db.close(); }
+}
+
+async function select(node: Pick<VaultMember, 'deviceId' | 'proof'>) {
+    const cache = await open();
+    try {
+        const me = await device(cache);
+        const issuer = vaultMembership(vaultId, me.publicKey, null);
+        const { list } = await issuer.issue(me, [
+            { ...await issuer.prove(me), capabilities: ['submit'] },
+            { ...node, capabilities: ['storage-only'] }
+        ]);
+        const registry = browserMembership(cache.db, file, vaultId, me.publicKey, allow);
+        const checkpoint = await registry.commit(null, list);
+        await registry.select(me.publicKey, node.deviceId, checkpoint);
+        return list;
+    } finally { cache.db.close(); }
+}
+
+async function install(owner: string, list: SignedMembership) {
+    const cache = await open();
+    try {
+        await browserMembership(cache.db, file, vaultId, owner, allow).commit(null, list);
     } finally { cache.db.close(); }
 }
 
@@ -29,12 +65,13 @@ async function run({ peer, secret, publish, first, stun, payload }: {
     const abort = new AbortController();
     const timer = setTimeout(() => abort.abort(), 22000);
     try {
-        const [keys] = await cache.values(IDBKeyRange.only(testKey));
-        const [grantId] = await cache.values(IDBKeyRange.only(testGrant));
-        if (typeof grantId !== 'string') throw Error('Missing test grant');
-        const me = await identity(keys as CryptoKeyPair);
-        const { snapshots, queue } = cache.stores();
-        const grant = (id: string, target: string) => id === vaultId && peer === target ? grantId : undefined;
+        const me = await device(cache);
+        const owner = publish ? me.publicKey : peer;
+        const registry = browserMembership(cache.db, file, vaultId, owner, allow);
+        const membership = await registry.load();
+        if (!membership) throw Error('Missing membership');
+        const digest = membership.checkpoint.digest;
+        const { snapshots, queue } = cache.stores(file, vaultId, allow, digest);
         let attempts = 0;
         const sent: string[] = [];
         const transport: PairTransport = {
@@ -67,28 +104,28 @@ async function run({ peer, secret, publish, first, stun, payload }: {
             }
         };
         const link = {
-            transport, identity: me, vaultId, peer: { key: peer, secret }, grant, signal: abort.signal,
+            transport, identity: me, vaultId, peer: { key: peer, secret }, signal: abort.signal,
             network: { relays: ['wss://relay.example.org'], stun: [stun] }
         };
-        const publisher = publish ? browserRevisionPublisher(cache.db, file, link, allow) : undefined;
+        const publisher = publish ? await browserRevisionPublisher(cache.db, file, owner, link, allow) : undefined;
         if (publisher && first) {
-            await cache.authorizeStorage([{ vaultId, peer, grantId }]);
             if (!payload) throw Error('Missing test snapshot');
             const bytes = Uint8Array.from(atob(payload), c => c.charCodeAt(0));
             const revision = await signRevision(me, { vaultId, parents: [], timestamp: 1 }, bytes.buffer);
             await cache.edit(store => store.put(bytes.buffer, file));
             await publisher.stage({ revision, bytes: bytes.buffer });
         }
-        const transfer = publisher ? publisher.wake() : receiveRevisions(link, snapshots);
+        const transfer = publisher ? publisher.wake() : receiveBrowserRevisions(cache.db, file, owner, link, allow);
         const result = first ? await revisionTest.failure(transfer) : await transfer;
         const pending = publisher && !first ? await publisher.pending() : (await queue.list(vaultId, peer)).length;
         const history = await snapshots.list(vaultId);
         const verified = await snapshots.read(vaultId, history[0].revisionId);
         if (!verified) throw Error('Missing persisted bytes');
+        const selected = publish && await registry.selected(owner, peer);
         return {
             result, attempts, sent, pending, versions: history.length,
             confirmed: publisher && !first ? await publisher.stored(verified.revision) :
-                await queue.stored({ key: peer, scope: vaultId, grantId }, verified.revision),
+                !!selected && await queue.stored(selected, verified.revision),
             revision: verified.revision.revisionId, size: verified.bytes.byteLength
         };
     } finally {
@@ -114,5 +151,5 @@ async function readBack(id: string) {
     } finally { cache.db.close(); }
 }
 
-export const revisionTransfer = { initialize, run, readBack };
+export const revisionTransfer = { initialize, prove, select, install, run, readBack };
 Object.assign(window, { revisionTransfer });

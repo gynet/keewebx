@@ -1,4 +1,6 @@
 import { generateIdentity, hash, identity, nonce } from '@keewebx/crypto';
+import { vaultMembership } from '@keewebx/mesh';
+import { browserMembership } from '../membership/registry';
 import { revisionGraph, revisionNode, signRevision } from '@keewebx/sync/revision';
 import { revisionQueue } from '@keewebx/sync/revision-queue';
 import { revokeUploads, vaultStateKey } from '../records';
@@ -52,10 +54,10 @@ async function open() {
         save: (id = file) => complete(done => cache.save(id, new Uint8Array([1]).buffer, done)),
         remove: (id: string, hook?: (store: IDBObjectStore) => void) =>
             complete(done => cache.remove(id, done, undefined, hook)),
-        stores: (id = file, vaultId = vault, current = allow) => ({
+        stores: (id = file, vaultId = vault, current = allow, membershipDigest?: string) => ({
             copies: conflictCopies(db, id, vaultId, current),
             snapshots: browserSnapshots(db, id, vaultId, current),
-            queue: browserRevisionQueue(db, id, vaultId, current)
+            queue: browserRevisionQueue(db, id, vaultId, current, membershipDigest)
         }),
         keys: (range?: IDBKeyRange) => request(read().getAllKeys(range)),
         values: (range: IDBKeyRange): Promise<unknown[]> => request(read().getAll(range)),
@@ -81,7 +83,7 @@ async function failure(operation: Promise<unknown>) {
 
 export const revisionTest = {
     open, snapshot, signer, file, vault, allow, failure, nonce, hash, fileRecords, revokeUploads, vaultStateKey,
-    revisionGraph, revisionNode, revisionQueue, signRevision
+    revisionGraph, revisionNode, revisionQueue, signRevision, vaultMembership, browserMembership, browserSnapshots
 };
 
 Object.assign(window, { revisionTest });

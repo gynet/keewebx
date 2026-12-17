@@ -45,11 +45,19 @@ export function snapshotRecords(fileId: string, vaultId: string) {
  * the session, file identity and grant in current(), including after a lock.
  * Only identical ciphertext is deduplicated. Metadata is signed separately.
  */
-export function browserSnapshots(db: IDBDatabase, fileId: string, vaultId: string, current: Guard): RevisionStore {
+export function browserSnapshots(db: IDBDatabase, fileId: string, vaultId: string, current: Guard,
+    admit?: (operation: Pick<Operation<unknown>, 'store' | 'read'>, proceed: () => void) => void): RevisionStore {
     const { records, metadata, payload, stored, append } = snapshotRecords(fileId, vaultId);
+    function transaction<T>(mode: 'readonly' | 'readwrite', guard: Guard, work: (operation: Operation<T>) => void) {
+        return fileTransaction<T>(db, fileId, mode, guard, operation => {
+            if (admit) admit(operation, () => work(operation));
+            else work(operation);
+        });
+    }
+
     async function readSnapshot(id: string, revisionId: string) {
         check(id === vaultId && isDigest(revisionId), 'wrong revision');
-        const snapshot = await fileTransaction<RevisionSnapshot | undefined>(db, fileId, 'readonly', current,
+        const snapshot = await transaction<RevisionSnapshot | undefined>('readonly', current,
             ({ store, read, finish }) => {
                 read(store.openCursor(metadata(revisionId)), cursor => {
                     if (!cursor) return finish(undefined);
@@ -68,7 +76,7 @@ export function browserSnapshots(db: IDBDatabase, fileId: string, vaultId: strin
             const guard = () => { current(); authorized(); };
             guard();
             const snapshot = await verifyRevisionSnapshot(vaultId, input);
-            const original = await fileTransaction<VaultRevision | undefined>(db, fileId, 'readwrite', guard,
+            const original = await transaction<VaultRevision | undefined>('readwrite', guard,
                 operation => append(operation, snapshot, operation.finish));
             // A duplicate may have a different signature. Authenticate the row we kept.
             if (original) {
@@ -80,7 +88,7 @@ export function browserSnapshots(db: IDBDatabase, fileId: string, vaultId: strin
         },
         async list(id) {
             check(id === vaultId, 'wrong vault');
-            const rows = await fileTransaction<VaultRevision[]>(db, fileId, 'readonly', current,
+            const rows = await transaction<VaultRevision[]>('readonly', current,
                 operation => listRecords(operation, records.range('metadata'), stored));
             const verified = [];
             for (const row of rows) {

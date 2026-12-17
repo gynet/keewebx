@@ -1,0 +1,239 @@
+import { expect, test } from '@playwright/test';
+import { loadStorage } from './revision-fixture';
+
+test.beforeEach(async ({ page }) => loadStorage(page));
+
+test('rotating a signed list isolates destinations, invalidates old tabs and never grants uploads by itself', async ({ page }) => {
+    const result = await page.evaluate(async () => {
+        const { open, vault, file, signer, vaultMembership, browserMembership, allow, failure, signRevision, fileRecords } =
+            window.revisionTest;
+        const a = await open(), b = await open();
+        await a.save();
+        const me = await signer(), node = await signer(), other = await signer();
+        const owner = me.publicKey;
+        const issuer = vaultMembership(vault, owner, null);
+        const registry = browserMembership(a.db, file, vault, owner, allow);
+        const second = browserMembership(b.db, file, vault, owner, allow);
+        const author = { ...await issuer.prove(me), capabilities: ['submit'] as const };
+        const one = { ...await issuer.prove(node), capabilities: ['storage-only'] as const };
+        const two = { ...await issuer.prove(other), capabilities: ['storage-only'] as const };
+        const initial = await issuer.issue(me, [author, one, two]);
+        const first = await registry.commit(null, initial.list);
+        const previous = (await second.load())!;
+        const oldGuard = previous.guard(node.publicKey);
+        oldGuard('storage-only');
+        const notSelected = !await registry.selected(owner, node.publicKey);
+        const notOwner = await failure(registry.select(other.publicKey, node.publicKey, first));
+        const firstTarget = await registry.select(owner, node.publicKey, first);
+        const sibling = await registry.select(owner, other.publicKey, first);
+        const repeated = await second.select(owner, node.publicKey, first);
+        const queue = a.stores(file, vault, allow, first.digest).queue;
+        const bytes = new Uint8Array([1]).buffer;
+        const revision = await signRevision(me, { vaultId: vault, parents: [], timestamp: 1 }, bytes);
+        const snapshot = { revision, bytes };
+        await queue.stage(firstTarget, owner, snapshot, allow);
+        await queue.stage(sibling, owner, snapshot, allow);
+        const removed = await issuer.issue(me, [author, two]);
+        const next = await second.commit(first, removed.list);
+        const stale = await failure(Promise.resolve().then(() => oldGuard('storage-only')));
+        const oldTab = await failure(queue.list(vault, other.publicKey));
+        const replay = await failure(registry.commit(null, initial.list));
+        const staleSelect = await failure(registry.select(owner, other.publicKey, first));
+        const denied = await failure(registry.select(owner, node.publicKey, next));
+        const kept = (await registry.selected(owner, other.publicKey))!;
+        const resumed = a.stores(file, vault, allow, next.digest).queue;
+        const remaining = await resumed.list(vault, other.publicKey);
+        const deleted = await a.keys(fileRecords(file, 'revisions', vault, 'queue').range(node.publicKey));
+        const restored = await issuer.issue(me, [author, one, two]);
+        const latest = await second.commit(next, restored.list);
+        const mustSelectAgain = !await registry.selected(owner, node.publicKey);
+        const regrant = await registry.select(owner, node.publicKey, latest);
+        const outdated = await registry.deselect(firstTarget);
+        const empty = await a.stores(file, vault, allow, latest.digest).queue.list(vault, node.publicKey);
+        const deselected = await second.deselect(regrant);
+        return {
+            notSelected, notOwner, stable: firstTarget.grantId === repeated.grantId,
+            stale, oldTab, replay, staleSelect, denied, kept: kept.grantId === sibling.grantId,
+            pending: remaining.length, deleted, mustSelectAgain, fresh: regrant.grantId !== firstTarget.grantId,
+            outdated, empty, deselected, disabled: !await registry.selected(owner, node.publicKey)
+        };
+    });
+    expect(result).toEqual({
+        notSelected: true, notOwner: 'access denied', stable: true, stale: 'stale membership',
+        oldTab: 'stale membership', replay: 'stale membership', staleSelect: 'stale membership',
+        denied: 'access denied', kept: true, pending: 1, deleted: [], mustSelectAgain: true,
+        fresh: true, outdated: false, empty: [], deselected: true, disabled: true
+    });
+});
+
+test('competing signed histories cannot silently replace a local file or roll back its checkpoint', async ({ page }) => {
+    const result = await page.evaluate(async () => {
+        const { open, vault, file, signer, vaultMembership, browserMembership, allow, failure, nonce, fileRecords } =
+            window.revisionTest;
+        const a = await open(), b = await open();
+        await a.save();
+        const me = await signer(), other = await signer(), owner = me.publicKey;
+        const init = vaultMembership(vault, owner, null);
+        const original = await init.issue(me, []);
+        const registry = browserMembership(a.db, file, vault, owner, allow);
+        const first = await registry.commit(null, original.list);
+        const fork = vaultMembership(vault, owner, first);
+        const left = await init.issue(me, [{ ...await init.prove(me), capabilities: ['read'] }]);
+        const right = await fork.issue(me, [{ ...await fork.prove(other), capabilities: ['forward'] }]);
+        const second = browserMembership(b.db, file, vault, owner, allow);
+        const results = await Promise.allSettled([registry.commit(first, left.list), second.commit(first, right.list)]);
+        const winner = results[0].status === 'fulfilled' ? left : right;
+        const repeated = await registry.commit(first, winner.list);
+        const wrongOwner = await failure(browserMembership(a.db, file, vault, other.publicKey, allow).load());
+        const wrongVault = await failure(browserMembership(a.db, file, nonce(), owner, allow).load());
+        a.db.close();
+        b.db.close();
+        const reopened = await open();
+        const current = browserMembership(reopened.db, file, vault, owner, allow);
+        const restored = (await current.load())!;
+        const key = fileRecords(file, 'membership').key('head');
+        await reopened.edit(store => store.put({ checkpoint: winner.checkpoint, list: original.list }, key));
+        const tampered = await failure(current.load());
+        await reopened.remove(file);
+        const afterRemoval = await reopened.keys(fileRecords(file).range());
+        const missing = await failure(current.commit(null, original.list));
+        return {
+            outcomes: results.map(r => r.status).sort(), stable: repeated.digest === winner.checkpoint.digest,
+            restored: restored.checkpoint.digest === winner.checkpoint.digest, wrongOwner, wrongVault,
+            tampered, afterRemoval, missing
+        };
+    });
+    expect(result).toEqual({
+        outcomes: ['fulfilled', 'rejected'], stable: true, restored: true,
+        wrongOwner: 'membership checkpoint', wrongVault: 'membership checkpoint', tampered: 'membership chain',
+        afterRemoval: [], missing: 'file no longer stored'
+    });
+});
+
+test('revocation between durable storage and readback prevents a receipt and stops new writes', async ({ page }) => {
+    const result = await page.evaluate(async () => {
+        const { open, vault, file, signer, vaultMembership, browserMembership, allow, failure, signRevision, nonce,
+            browserSnapshots, revisionNode } = window.revisionTest;
+        const a = await open(), b = await open();
+        await a.save();
+        const me = await signer(), node = await signer(), owner = me.publicKey;
+        const issuer = vaultMembership(vault, owner, null);
+        const original = await issuer.issue(me, [
+            { ...await issuer.prove(me), capabilities: ['submit'] },
+            { ...await issuer.prove(node), capabilities: ['storage-only'] }
+        ]);
+        const registry = browserMembership(a.db, file, vault, owner, allow);
+        const second = browserMembership(b.db, file, vault, owner, allow);
+        const checkpoint = await registry.commit(null, original.list);
+        const session = (await registry.load())!;
+        const saved = browserSnapshots(a.db, file, vault, allow, registry.admission(session));
+        const revoked = await issuer.issue(me, []);
+        const destination = revisionNode({
+            ...saved,
+            async putIfAbsent(snapshot, guard) {
+                await saved.putIfAbsent(snapshot, guard);
+                await second.commit(checkpoint, revoked.list);
+            }
+        }, node, vault, () => checkpoint.digest);
+        async function sign(n: number) {
+            const bytes = new Uint8Array([n]).buffer;
+            return { revision: await signRevision(me, { vaultId: vault, parents: [], timestamp: n }, bytes), bytes };
+        }
+        const initial = await sign(1);
+        const receipt = await failure(destination.put(owner, nonce(), initial));
+        const write = await failure(saved.putIfAbsent(await sign(2), allow));
+        const list = await failure(saved.list(vault));
+        const kept = await a.stores().snapshots.list(vault);
+        return { receipt, write, list, kept: kept.length, original: kept[0]?.revisionId === initial.revision.revisionId };
+    });
+    expect(result).toEqual({
+        receipt: 'stale membership', write: 'stale membership', list: 'stale membership', kept: 1, original: true
+    });
+});
+
+test('a failed rotation rolls back both the checkpoint and the destination queue', async ({ page }) => {
+    const result = await page.evaluate(async () => {
+        const { open, vault, file, signer, vaultMembership, browserMembership, allow, failure, nonce } = window.revisionTest;
+        const cache = await open();
+        await cache.save();
+        const me = await signer(), node = await signer(), owner = me.publicKey;
+        const issuer = vaultMembership(vault, owner, null);
+        const original = await issuer.issue(me, [
+            { ...await issuer.prove(me), capabilities: ['submit'] },
+            { ...await issuer.prove(node), capabilities: ['storage-only'] }
+        ]);
+        const registry = browserMembership(cache.db, file, vault, owner, allow);
+        const checkpoint = await registry.commit(null, original.list);
+        const grant = await registry.select(owner, node.publicKey, checkpoint);
+        const queue = cache.stores(file, vault, allow, checkpoint.digest).queue;
+        const row = { vaultId: vault, peer: node.publicKey, grantId: grant.grantId, revisionId: nonce(), entryId: nonce() };
+        await queue.insert(row, allow);
+        const removed = await issuer.issue(me, []);
+        const put = IDBObjectStore.prototype.put;
+        IDBObjectStore.prototype.put = function (...args) {
+            const request = put.apply(this, args);
+            const tx = this.transaction;
+            if (tx.db === cache.db && Array.isArray(args[1]) && args[1].includes('membership')) {
+                request.addEventListener('success', () => tx.abort());
+            }
+            return request;
+        };
+        let aborted: string;
+        try {
+            aborted = await failure(registry.commit(checkpoint, removed.list));
+        } finally {
+            IDBObjectStore.prototype.put = put;
+        }
+        const unchanged = (await registry.load())?.checkpoint.digest === checkpoint.digest;
+        const stillSelected = (await registry.selected(owner, node.publicKey))?.grantId === row.grantId;
+        const pending = await queue.has(row);
+        await registry.commit(checkpoint, removed.list);
+        return { aborted, unchanged, stillSelected, pending, after: await queue.has(row) };
+    });
+    expect(result).toEqual({ aborted: 'AbortError', unchanged: true, stillSelected: true, pending: true, after: false });
+});
+
+test('five identities keep separate roles for two local copies, even with identical file contents', async ({ page }) => {
+    const result = await page.evaluate(async () => {
+        const { open, vault, file, signer, vaultMembership, browserMembership, allow, failure, nonce, fileRecords } =
+            window.revisionTest;
+        const cache = await open();
+        const otherVault = nonce(), otherFile = file + '-2';
+        await Promise.all([cache.save(file), cache.save(otherFile)]);
+        const [me, phone, laptop, node, tablet] = await Promise.all(Array.from({ length: 5 }, signer));
+        const owner = me.publicKey;
+        const left = vaultMembership(vault, owner, null);
+        const right = vaultMembership(otherVault, owner, null);
+        const team = await left.issue(me, [
+            { ...await left.prove(me), capabilities: ['read', 'submit'] },
+            { ...await left.prove(phone), capabilities: ['read'] },
+            { ...await left.prove(laptop), capabilities: ['forward'] },
+            { ...await left.prove(node), capabilities: ['storage-only'] },
+            { ...await left.prove(tablet), capabilities: ['submit'] }
+        ]);
+        const pair = await right.issue(me, [
+            { ...await right.prove(me), capabilities: ['submit'] },
+            { ...await right.prove(phone), capabilities: ['storage-only'] }
+        ]);
+        const a = browserMembership(cache.db, file, vault, owner, allow);
+        const b = browserMembership(cache.db, otherFile, otherVault, owner, allow);
+        const first = await a.commit(null, team.list);
+        const second = await b.commit(null, pair.list);
+        const leftGrant = await a.select(owner, node.publicKey, first);
+        const rightGrant = await b.select(owner, phone.publicKey, second);
+        const wrongRole = await failure(a.select(owner, phone.publicKey, first));
+        const wrongDevice = await failure(b.select(owner, node.publicKey, second));
+        const wrongVault = await failure(b.deselect(leftGrant));
+        const wrongList = await failure(a.commit(first, pair.list));
+        const profiles = [(await a.load())!.list.members.length, (await b.load())!.list.members.length];
+        const independent = leftGrant.grantId !== rightGrant.grantId;
+        await cache.remove(file);
+        const removed = await cache.keys(fileRecords(file).range());
+        const unchanged = (await b.selected(owner, phone.publicKey))?.grantId === rightGrant.grantId;
+        return { profiles, independent, wrongRole, wrongDevice, wrongVault, wrongList, removed, unchanged };
+    });
+    expect(result).toEqual({
+        profiles: [5, 2], independent: true, wrongRole: 'access denied', wrongDevice: 'access denied',
+        wrongVault: 'wrong destination', wrongList: 'membership header', removed: [], unchanged: true
+    });
+});

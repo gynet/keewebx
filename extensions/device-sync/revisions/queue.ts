@@ -17,8 +17,10 @@ interface BrowserOutbox extends RevisionQueueStore {
  * The key deduplicates uploads. The two additional IDs distinguish a new
  * grant or a new attempt after cancellation from a late acknowledgement.
  */
-export function browserRevisionQueue(db: IDBDatabase, fileId: string, vaultId: string, current: Guard): BrowserOutbox {
+export function browserRevisionQueue(db: IDBDatabase, fileId: string, vaultId: string, current: Guard,
+    membershipDigest?: string): BrowserOutbox {
     check(isDigest(vaultId), 'vault id');
+    check(membershipDigest === undefined || isDigest(membershipDigest), 'membership digest');
     const records = revisionQueueRecords(fileId, vaultId);
     const receipts = storageReceipts(fileId, vaultId);
     const snapshots = snapshotRecords(fileId, vaultId);
@@ -44,7 +46,9 @@ export function browserRevisionQueue(db: IDBDatabase, fileId: string, vaultId: s
     // A suspended tab can still believe a previous grant is active.
     function activeId(state: VaultState | undefined, key: string) {
         const grants = state?.storageGrants?.filter(p => p.key === key && p.scope === vaultId);
-        return grants?.length === 1 && isDigest(grants[0].grantId) ? grants[0].grantId : undefined;
+        if (grants?.length !== 1 || !isDigest(grants[0].grantId)) return;
+        check(grants[0].membershipDigest === membershipDigest, 'stale membership');
+        return grants[0].grantId;
     }
 
     async function stored({ scope, key, grantId }: StorageGrant, input: VaultRevision) {

@@ -18,11 +18,12 @@ export interface StorageGrant {
     key: string;
     scope: string;
     grantId: string;
+    membershipDigest?: string;
 }
 
 // Revoke only this destination, atomically with the grant change. Snapshots
 // and merge history belong to the vault and may still serve other peers.
-function clearUploads(store: IDBObjectStore, fileId: string, grant: StorageGrant) {
+export function clearUploads(store: IDBObjectStore, fileId: string, grant: StorageGrant) {
     store.delete(revisionQueueRecords(fileId, grant.scope).range(grant.key));
     store.delete(storageReceipts(fileId, grant.scope).range(grant.key));
 }

@@ -31,7 +31,7 @@ function publisher(endpoint: RevisionEndpoint, peer: string) {
             try {
                 return await new Promise<RevisionReceipt>((resolve, reject) => {
                     pending = { requestId, revisionId: revision.revisionId, bytes, guard, beforePayload, sent: false, resolve, reject };
-                    void endpoint.send(['offer', requestId], metadata).catch(reject);
+                    void endpoint.send(['offer', requestId], metadata, beforePayload).catch(reject);
                 });
             } finally {
                 pending = undefined;

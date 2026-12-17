@@ -487,3 +487,55 @@ test('a replacement queued while its predecessor is cancelled gets the next wake
     expect([...f.stored.keys()]).toEqual([revisionId]);
     expect((await Promise.all(receivers)).flat().map(result => result.status)).toEqual(['rejected', 'fulfilled']);
 });
+
+test('a stale membership or legacy peer cannot complete the bound handshake or obtain an offer', async () => {
+    const f = await setup();
+    await f.enqueue();
+    const current = async () => {};
+    const membership = { digest: nonce(), current };
+    for (const remote of [undefined, { digest: nonce(), current }]) {
+        const frames: string[] = [];
+        const { transport, rooms } = wire(frame => { if (frame[0] === 'data') frames.push(frame[3]); });
+        const results = await Promise.allSettled([
+            uploadRevisions({ ...f.from, transport, membership }, f.queue()),
+            receiveRevisions({ ...f.to, transport, membership: remote }, f.store)
+        ]);
+        expect(results.map(r => r.status)).toEqual(['rejected', 'rejected']);
+        expect(new Set(rooms).size).toBe(1);
+        expect(frames).toEqual([]);
+        expect(f.pending.size).toBe(1);
+        expect(f.stored.size).toBe(0);
+    }
+    const { transport } = wire();
+    await Promise.all([
+        uploadRevisions({ ...f.from, transport, membership }, f.queue()),
+        receiveRevisions({ ...f.to, transport, membership }, f.store)
+    ]);
+    expect(f.pending.size).toBe(0);
+    expect(f.stored.size).toBe(1);
+});
+
+test('withdrawal during receipt signing blocks acknowledgement even after durable readback', async () => {
+    const f = await setup();
+    await f.enqueue();
+    const frames: string[] = [];
+    const { transport } = wire(frame => { if (frame[0] === 'data') frames.push(frame[3]); });
+    const digest = nonce();
+    const sign = f.to.identity.sign.bind(f.to.identity);
+    let revoked = false;
+    f.to.identity.sign = async data => {
+        const signature = await sign(data);
+        if (f.stored.size) revoked = true;
+        return signature;
+    };
+    const results = await Promise.allSettled([
+        uploadRevisions({ ...f.from, transport, membership: { digest, async current() {} } }, f.queue()),
+        receiveRevisions({ ...f.to, transport, membership: {
+            digest, async current() { if (revoked) throw Error('stale membership'); }
+        } }, f.store)
+    ]);
+    expect(results.map(r => r.status)).toEqual(['rejected', 'rejected']);
+    expect(frames).toEqual(['offer', 'send', 'snapshot']);
+    expect(f.pending.size).toBe(1);
+    expect(f.stored.size).toBe(1);
+});

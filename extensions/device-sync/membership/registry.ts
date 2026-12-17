@@ -1,0 +1,187 @@
+import { check, isDigest, nonce } from '@keewebx/crypto';
+import {
+    vaultMembership, type MembershipAction, type MembershipCheckpoint, type SignedMembership, type VerifiedMembership
+} from '@keewebx/mesh';
+import { fileRecords } from 'storage/file-records';
+import { clearUploads, vaultStateKey, type StorageGrant } from '../records';
+import { fileTransaction, type Guard, type Operation } from '../revisions/transaction';
+import type { VaultState } from '../store';
+
+interface Head {
+    checkpoint: MembershipCheckpoint;
+    list: SignedMembership;
+}
+
+export interface StorageDestination extends StorageGrant {
+    readonly ownerKey: string;
+    readonly membershipDigest: string;
+}
+
+function same(a: MembershipCheckpoint, b: MembershipCheckpoint) {
+    return a.vaultId === b.vaultId && a.ownerKey === b.ownerKey && a.epoch === b.epoch && a.digest === b.digest;
+}
+
+// A list can remove permission, never choose a destination on this device.
+// Preserve outstanding work only across uninterrupted, explicit grants.
+function rotate(store: IDBObjectStore, fileId: string, state: VaultState, previous: MembershipCheckpoint | null,
+    next: VerifiedMembership) {
+    if (!state.storageGrants) return;
+    const { vaultId, ownerKey, digest } = next.checkpoint;
+    const roles = new Map(next.list.members.map(member => [member.deviceId, member.capabilities]));
+    state.storageGrants = state.storageGrants.filter(grant => {
+        if (grant.scope !== vaultId) return true;
+        if (previous && grant.membershipDigest === previous.digest && roles.get(ownerKey)?.includes('submit') &&
+            roles.get(grant.key)?.includes('storage-only')) {
+            grant.membershipDigest = digest;
+            return true;
+        }
+        clearUploads(store, fileId, grant);
+        return false;
+    });
+    if (!state.storageGrants.length) delete state.storageGrants;
+    store.put(state, vaultStateKey(fileId));
+}
+
+/** The caller pins the local file, opaque vault ID and owner independently of
+ * incoming data. The local checkpoint prevents rollback by remote peers or
+ * stale tabs. It cannot detect restoring all browser data from an old backup.
+ */
+export function browserMembership(db: IDBDatabase, fileId: string, vaultId: string, ownerKey: string, current: Guard) {
+    // One local file cannot be silently rebound to a different network.
+    const headKey = fileRecords(fileId, 'membership').key('head');
+    const stateKey = vaultStateKey(fileId);
+    let active: string | undefined;
+    function observe(verified: VerifiedMembership): VerifiedMembership {
+        const digest = verified.checkpoint.digest;
+        active = digest;
+        return Object.freeze({
+            ...verified,
+            guard(peer: string) {
+                const guard = verified.guard(peer);
+                return (action: MembershipAction) => {
+                    current();
+                    check(active === digest, 'stale membership');
+                    guard(action);
+                };
+            }
+        });
+    }
+    const head = () => fileTransaction<Head | undefined>(db, fileId, 'readonly', current,
+        ({ store, read, finish }) => read(store.get(headKey), finish));
+
+    async function load() {
+        const saved = await head();
+        if (!saved) {
+            active = undefined;
+            return;
+        }
+        const signed = await vaultMembership(vaultId, ownerKey, saved.checkpoint).accept(saved.list);
+        const latest = await head();
+        check(latest && same(saved.checkpoint, signed.checkpoint) && same(latest.checkpoint, saved.checkpoint),
+            'stale membership');
+        return observe(signed);
+    }
+
+    async function commit(expected: MembershipCheckpoint | null, input: SignedMembership) {
+        current();
+        const previous = expected && Object.freeze({ ...expected });
+        const verified = await vaultMembership(vaultId, ownerKey, previous).accept(input);
+        const { checkpoint, list } = verified;
+        const committed = await fileTransaction<MembershipCheckpoint>(db, fileId, 'readwrite', current, ({ store, read, finish }) => {
+            read<Head | undefined>(store.get(headKey), saved => {
+                if (saved && same(saved.checkpoint, checkpoint)) return finish(checkpoint);
+                check(previous ? saved && same(previous, saved.checkpoint) : saved === undefined, 'stale membership');
+                read<VaultState | undefined>(store.get(stateKey), state => {
+                    if (state) rotate(store, fileId, state, previous, verified);
+                    store.put({ checkpoint, list }, headKey);
+                    finish(checkpoint);
+                });
+            });
+        });
+        active = committed.digest;
+        return committed;
+    }
+
+    // Only an explicit action on the owner's device can enable uploads.
+    // Reopening an existing selection is read-only and never creates a grant.
+    async function destination(localKey: string, peer: string, expected?: MembershipCheckpoint) {
+        const consent = expected && Object.freeze({ ...expected });
+        check(localKey === ownerKey && peer !== localKey, 'access denied');
+        const verified = await load();
+        check(verified, 'missing membership');
+        if (consent) check(same(consent, verified.checkpoint), 'stale membership');
+        verified.guard(ownerKey)('submit');
+        verified.guard(peer)('storage-only');
+        const membershipDigest = verified.checkpoint.digest;
+        return fileTransaction<StorageDestination | undefined>(db, fileId, consent ? 'readwrite' : 'readonly', current,
+            ({ store, read, finish }) => {
+                const saved = store.get(headKey);
+                read<VaultState | undefined>(store.get(stateKey), (state = { peers: [] }) => {
+                    check(saved.result && same(saved.result.checkpoint, verified.checkpoint), 'stale membership');
+                    const grants = state.storageGrants ?? [];
+                    const matches = grants.filter(g => g.scope === vaultId && g.key === peer);
+                    check(matches.length <= 1, 'ambiguous grant');
+                    const existing = matches[0];
+                    if (!existing && !consent) return finish(undefined);
+                    check(!existing || (existing.membershipDigest === membershipDigest && isDigest(existing.grantId)), 'stale grant');
+                    const grantId = existing ? existing.grantId : nonce();
+                    const grant = { key: peer, scope: vaultId, grantId, membershipDigest };
+                    if (!existing) {
+                        state.storageGrants = [...grants, grant];
+                        store.put(state, stateKey);
+                    }
+                    finish(Object.freeze({ ...grant, ownerKey }));
+                });
+            });
+    }
+
+    return {
+        load, commit,
+        // Recheck the persisted digest before discovery and after signing a
+        // response. A paused tab may have missed a newer membership list.
+        policy(digest: string) {
+            check(isDigest(digest), 'membership digest');
+            return {
+                digest,
+                async current() {
+                    const saved = await head();
+                    check(saved && saved.checkpoint.ownerKey === ownerKey && saved.checkpoint.vaultId === vaultId &&
+                        saved.checkpoint.digest === digest, 'stale membership');
+                }
+            };
+        },
+        // A prior successful handshake does not authorize a later write.
+        // Read the checkpoint inside the same transaction as the file data.
+        admission({ checkpoint }: VerifiedMembership) {
+            return ({ store, read }: Pick<Operation<unknown>, 'store' | 'read'>, proceed: () => void) => {
+                read<Head | undefined>(store.get(headKey), saved => {
+                    check(saved && same(saved.checkpoint, checkpoint), 'stale membership');
+                    proceed();
+                });
+            };
+        },
+        selected: (localKey: string, peer: string) => destination(localKey, peer),
+        async select(localKey: string, peer: string, expected: MembershipCheckpoint) {
+            const result = await destination(localKey, peer, expected);
+            check(result, 'missing grant');
+            return result;
+        },
+        async deselect({ key, scope, grantId, membershipDigest, ownerKey: owner }: StorageDestination) {
+            check(owner === ownerKey && scope === vaultId && isDigest(grantId) && isDigest(membershipDigest),
+                'wrong destination');
+            return fileTransaction<boolean>(db, fileId, 'readwrite', current, ({ store, read, finish }) => {
+                read<VaultState | undefined>(store.get(stateKey), state => {
+                    const grant = state?.storageGrants?.find(g => g.key === key && g.scope === scope);
+                    if (!state || !grant || grant.grantId !== grantId || grant.membershipDigest !== membershipDigest) {
+                        return finish(false);
+                    }
+                    clearUploads(store, fileId, grant);
+                    state.storageGrants = state.storageGrants?.filter(g => g !== grant);
+                    if (!state.storageGrants?.length) delete state.storageGrants;
+                    store.put(state, stateKey);
+                    finish(true);
+                });
+            });
+        }
+    };
+}

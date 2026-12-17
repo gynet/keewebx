@@ -14,20 +14,26 @@ export interface RevisionLink {
     readonly vaultId: string;
     readonly grant: (vaultId: string, peer: string) => string | undefined;
     readonly signal: AbortSignal;
+    /** If present, bind the signed handshake to the same verified owner list.
+     * A peer with an older list or a legacy session cannot downgrade this check.
+     */
+    readonly membership?: { readonly digest: string; current(): Promise<void> };
 }
 
 /** Pin the recipient and the local grant before any asynchronous lookup. */
-export function pinLink({ transport, identity, peer, vaultId, network, signal, grant }: RevisionLink) {
+export function pinLink({ transport, identity, peer, vaultId, network, signal, grant, membership }: RevisionLink) {
     const { key, secret } = peer;
     const { publicKey } = identity;
     const validKey = (value: string) => typeof value === 'string' && /^04[0-9a-f]{128}$/.test(value);
     check(isDigest(vaultId) && isDigest(secret) && validKey(key) && validKey(publicKey) && key !== publicKey,
         'revision target');
+    const policy = membership && { digest: membership.digest, current: membership.current.bind(membership) };
+    check(membership === undefined || (policy && isDigest(policy.digest)), 'membership digest');
     const grantId = grant(vaultId, key);
     check(!signal.aborted && isDigest(grantId), 'access denied');
     const { relays, stun, turn } = validateNetwork(network);
     return {
-        transport, vaultId, signal, grant, grantId,
+        transport, vaultId, signal, grant, grantId, membership: policy,
         identity: { publicKey, sign: identity.sign.bind(identity) },
         peer: { key, secret },
         network: { relays: [...relays], stun: [...stun], turn }
@@ -65,8 +71,13 @@ export async function runRevisionLink(options: ReturnType<typeof pinLink>, role:
         check(!signal.aborted && grant(vaultId, peer) === grantId, 'access denied');
     }
     authorized();
-    const scope = await hash(encode('kwx/revision-link/1', vaultId, publisher, node).buffer);
-    const room = await route(await hash(encode('revision-room', scope, secret).buffer), network, 'revision');
+    const { membership } = options;
+    if (membership) await membership.current();
+    const base = await hash(encode('kwx/revision-link/1', vaultId, publisher, node).buffer);
+    const room = await route(await hash(encode('revision-room', base, secret).buffer), network, 'revision');
+    // Discovery stays pairwise. Disagreement fails during authentication,
+    // before any offer, without exposing a membership identifier to relays.
+    const scope = membership ? await hash(encode('kwx/revision-members/1', base, membership.digest).buffer) : base;
     authorized();
 
     let abort: (() => void) | undefined;
@@ -96,7 +107,12 @@ export async function runRevisionLink(options: ReturnType<typeof pinLink>, role:
             function send(fields: string[], bytes?: ArrayBuffer, beforeDispatch?: () => Promise<void>) {
                 current();
                 check(session && !awaitingClose, 'not connected');
-                return session.send(fields, bytes, beforeDispatch);
+                const checkDispatch = membership ? async () => {
+                    await membership.current();
+                    current();
+                    if (beforeDispatch) await beforeDispatch();
+                } : beforeDispatch;
+                return session.send(fields, bytes, checkDispatch);
             }
             function finish() {
                 current();
