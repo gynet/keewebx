@@ -531,6 +531,54 @@ test('one pairing, explicit vault consent, interruption, conflict review and loc
     } finally { await Promise.all(contexts.map(context => context.close())); }
 });
 
+test('reimporting an older file cannot replace a confirmed vault or inherit its pairing', async ({ browser, baseURL }) => {
+    test.setTimeout(100000);
+    const older = await vault('Travel');
+    const server = relay();
+    const contexts = await Promise.all([0, 1].map(() => browser.newContext({ baseURL, serviceWorkers: 'block' })));
+    try {
+        const pages = await Promise.all(contexts.map(async (context, index) => {
+            await server.install(context);
+            const page = await context.newPage();
+            await page.goto('/next.html');
+            await open(page, older);
+            await configure(page, index ? 'Laptop' : 'Phone');
+            return page;
+        }));
+        const [a, b] = pages;
+        await pair(a, b);
+        for (const page of pages) {
+            await checkbox(page, 'Travel').click();
+            await expect(checkbox(page, 'Travel')).toBeChecked();
+        }
+        const confirmed = (page: Page) => expect(page.getByText('1 selected · 1 synced before · 1 confirmed this version'))
+            .toBeVisible({ timeout: 25000 });
+        await Promise.all(pages.map(confirmed));
+        for (const page of pages) await button(page, 'Back to vault').click();
+        await edit(a, 'Travel Maps', 'Current tickets');
+        await expect(row(b, 'Current tickets')).toBeVisible({ timeout: 25000 });
+        await settings(a);
+        await confirmed(a);
+        await button(a, 'Back to vault').click();
+        await activateVaultUtility(a, 'Lock');
+        await open(a, older);
+        await expect(a.locator('.vault-p2p')).toHaveCount(0);
+        await settings(a);
+        await expect(a.getByRole('region', { name: 'Travel (2)', exact: true })).toBeVisible();
+        await expect(a.getByText('Browser storage · P2P off')).toBeVisible();
+        await a.reload();
+        await expect(a.locator('.vault-row')).toHaveCount(2);
+        await a.locator('.vault-row[data-vault="Travel"]').click();
+        await a.locator('#password').fill(password);
+        await a.locator('#unlock').click();
+        await expect(row(a, 'Current tickets')).toBeVisible();
+        await settings(a);
+        await confirmed(a);
+        await expect(row(b, 'Current tickets')).toBeVisible();
+        await expect(row(b, 'Travel Maps')).toHaveCount(0);
+    } finally { await Promise.all(contexts.map(context => context.close())); }
+});
+
 test('three profiles reconnect, protect an active draft and stop one sync on both sides', async ({ browser, baseURL }) => {
     test.setTimeout(150000);
     const file = await vault('Travel');

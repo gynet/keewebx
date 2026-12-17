@@ -171,8 +171,7 @@ export function Unlock({ model, showForm = true, extensionRequest = false, onCan
         consumed?.();
         if (!localAllowed() || busy) return;
         cancelFileRead();
-        // Local imports can match a recent file by name. A received copy must
-        // always get a fresh slot, even when two unrelated vaults share a name.
+        // Keep the displayed name unique across all destinations for a received copy.
         let name = received.name;
         for (let index = 2; model.fileInfos.getByName(name) || model.files.getByName(name); index++) {
             name = received.name + ' (' + index + ')';
@@ -657,6 +656,9 @@ function UnlockCard({ model, pane, onUnlock, onCancel, capturePasskeySetup, canO
             <Mark size={76} />
             <h1 class="card__title">{kdbxName(name)}</h1>
             <p class="card__sub">{sub}</p>
+            {pane.kind === 'file' && !pane.received && !pane.match &&
+                model.fileInfos.getMatch(null, pane.name.replace(/\.kdbx$/i, ''), null) &&
+                <p class="unlock-card__help">{t('A vault with this name is already saved. This file will open as a separate copy.')}</p>}
             {pane.kind === 'file' && pane.match && !destinationName && <p class="unlock-card__help">
                 {t('This copy matches a linked vault. Changes here stay in browser storage.')} {' '}
                 <button type="button" class="link" disabled={busy || choosingLocalFile}

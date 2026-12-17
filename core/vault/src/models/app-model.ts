@@ -760,6 +760,17 @@ class AppModel {
         const logger = new Logger('open', params.name);
         logger.info('File open request');
 
+        // Bytes supplied by a file picker have no relationship to a saved
+        // slot, even if the filename and KDBX root match. Reusing its ID can
+        // turn an older export into a newly authorized write on other devices.
+        if (params.fileData && !params.storage && !params.shareSource) {
+            let name = params.name;
+            for (let i = 2; this.fileInfos.getMatch(null, name, null) || this.files.getByName(name); i++) {
+                name = params.name + ' (' + i + ')';
+            }
+            this.openFileWithData({ ...params, name }, callback, null, params.fileData, true);
+            return;
+        }
         const fileInfo: FileInfoModel | undefined = params.id
             ? this.fileInfos.get(params.id)
             : this.fileInfos.getMatch(params.storage, params.name, params.path);

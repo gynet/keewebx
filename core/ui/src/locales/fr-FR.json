@@ -1294,6 +1294,7 @@
   "Select the same KDBX file to save changes directly to it.": "Sélectionnez le même fichier KDBX pour y enregistrer directement les modifications.",
   "Choose the original file or a fresh KDBX download.": "Choisissez le fichier original ou une copie KDBX que vous venez de télécharger.",
   "This file does not match the vault you opened. Select the original or download a new KDBX copy to link.": "Ce fichier ne correspond pas au coffre ouvert. Sélectionnez l’original ou téléchargez une nouvelle copie KDBX à associer.",
+  "A vault with this name is already saved. This file will open as a separate copy.": "Un coffre de ce nom est déjà enregistré. Ce fichier s’ouvrira dans une copie distincte.",
   "This copy matches a linked vault. Changes here stay in browser storage.": "Cette copie correspond à un coffre associé. Les modifications restent dans le navigateur.",
   "Open linked vault": "Ouvrir le coffre associé",
   "After unlocking, save changes to {}.": "Après le déverrouillage, les modifications seront enregistrées dans {}.",
