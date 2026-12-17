@@ -5,7 +5,7 @@ import { Builder, By, until } from 'selenium-webdriver';
 const udid = process.argv[2];
 assert.match(udid, /^[0-9a-f-]{36}$/i);
 const driver = await new Builder().disableEnvironmentOverrides()
-    .usingServer('http://127.0.0.1:4444')
+    .usingServer('http://localhost:4444')
     .withCapabilities({
         browserName: 'Safari', platformName: 'iOS',
         'safari:useSimulator': true, 'safari:deviceUDID': udid

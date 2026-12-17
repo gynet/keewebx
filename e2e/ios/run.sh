@@ -15,6 +15,12 @@ esac
 
 out=test-results/ios
 mkdir -p "$out"
+# On fresh hosted Macs both WebDriver authorization and CoreSimulator startup
+# can take over a minute. Warm them concurrently and let local Macs opt in once.
+if [[ ${RUNNER_ENVIRONMENT:-} == github-hosted ]]; then
+    sudo /usr/bin/safaridriver --enable &
+    authorization=$!
+fi
 xcodebuild -version | tee "$out/environment.txt"
 xcrun simctl list runtimes available | tee -a "$out/environment.txt"
 runtime=$(xcrun simctl list runtimes -j | jq -er --arg ios "$ios" '
@@ -37,13 +43,24 @@ cleanup() {
 udid=$(xcrun simctl create "KeeWebX $model" "$device_type" "$runtime")
 trap cleanup EXIT
 echo "$model · $runtime · $(git rev-parse HEAD)" | tee -a "$out/environment.txt" "${GITHUB_STEP_SUMMARY:-/dev/null}"
-xcrun simctl bootstatus "$udid" -b
-if [[ ${GITHUB_ACTIONS:-} == true ]]; then sudo /usr/bin/safaridriver --enable; fi
+xcrun simctl boot "$udid"
+if [[ -n ${authorization:-} ]]; then wait "$authorization"; fi
 /usr/bin/safaridriver -p 4444 &
 driver=$!
 KEEWEBX_E2E_PORT=8085 bun e2e/serve-app.ts &
 server=$!
-curl -fsS --retry 15 --retry-connrefused --retry-delay 1 http://127.0.0.1:4444/status >/dev/null
+xcrun simctl bootstatus "$udid"
+echo 'Waiting for Safari WebDriver'
+for attempt in {1..60}; do
+    kill -0 "$driver"
+    if curl -fs --max-time 3 http://localhost:4444/status >/dev/null; then break; fi
+    if [[ "$attempt" == 60 ]]; then
+        lsof -nP -iTCP:4444 -sTCP:LISTEN || true
+        echo 'Safari WebDriver did not become ready' >&2
+        exit 1
+    fi
+    sleep 2
+done
 curl -fsS --retry 15 --retry-connrefused --retry-delay 1 http://127.0.0.1:8085/next.html >/dev/null
 kill -0 "$server" "$driver"
 
