@@ -3,6 +3,29 @@ import { loadStorage } from './revision-fixture';
 
 test.beforeEach(async ({ page }) => loadStorage(page));
 
+test('a repeated enrollment cannot acknowledge a corrupt list under an intact checkpoint', async ({ page }) => {
+    const result = await page.evaluate(async () => {
+        const { open, vault, file, signer, vaultMembership, browserMembership, allow, failure, fileRecords } =
+            window.revisionTest;
+        const cache = await open();
+        await cache.save();
+        await cache.save('replica');
+        const me = await signer(), peer = await signer();
+        const owner = me.publicKey, device = peer.publicKey;
+        const issuer = vaultMembership(vault, owner, null);
+        const registry = browserMembership(cache.db, file, vault, owner, allow);
+        const replica = browserMembership(cache.db, 'replica', vault, owner, allow);
+        const { list } = await issuer.issue(me, [{ ...await issuer.prove(peer), capabilities: ['read'] }]);
+        const checkpoint = await registry.commit(null, list);
+        const key = fileRecords('replica', 'membership').key('head');
+        await cache.edit(store => store.put({ checkpoint, list: { ...list, version: 2 } }, key));
+        const join = replica.join(device);
+        const reply = await registry.approve(me, device, join.request, checkpoint);
+        return failure(join.accept(reply));
+    });
+    expect(result).toBe('membership header');
+});
+
 test('enrollment respects revocation in another tab and never replaces a newer local list', async ({ page }) => {
     const result = await page.evaluate(async () => {
         const { open, vault, file, signer, vaultMembership, browserMembership, allow, failure } = window.revisionTest;

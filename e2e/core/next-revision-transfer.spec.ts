@@ -34,14 +34,24 @@ test('after a lost storage receipt both profiles reload and confirm without rese
         const pages = await Promise.all(contexts.map(context => context.newPage()));
         await Promise.all(pages.map(load));
         const peers = await Promise.all(pages.map(page => page.evaluate(() => window.revisionTransfer.initialize())));
-        const enrollment = await pages[1].evaluate(owner => window.revisionTransfer.requestEnrollment(owner), peers[0].key);
-        expect(enrollment.proof.deviceId).toBe(peers[1].key);
-        const reply = await pages[0].evaluate(({ proof, request }) => window.revisionTransfer.select(proof, request), enrollment);
-        expect(reply.list.epoch).toBe(2);
-        await pages[1].evaluate(value => window.revisionTransfer.install(value), reply);
+        const connection = (i: number) => ({
+            peer: peers[1 - i].key, secret: peers[0].secret, publish: i === 0, stun: stun.url
+        });
+        const enroll = (interrupt: boolean) => Promise.all(pages.map((page, i) =>
+            page.evaluate(options => window.revisionTransfer.enroll(options), { ...connection(i), interrupt })));
+        const [unconfirmed, interrupted] = await enroll(true);
+        expect(interrupted.outcome).toBe('enrollment link aborted');
+        expect(unconfirmed.outcome).toBe('enrollment link closed');
+        expect(interrupted.digest).toBe(unconfirmed.digest);
+        await Promise.all(pages.map(page => page.reload()));
+        const [owner, member] = await enroll(false);
+        expect(owner.epoch).toBe(2);
+        expect(owner.digest).toBe(unconfirmed.digest);
+        expect(owner.outcome).toBe(owner.digest);
+        expect(member).toEqual(owner);
         const transfer = (first: boolean) => Promise.all(pages.map((page, i) =>
             page.evaluate(options => window.revisionTransfer.run(options), {
-                peer: peers[1 - i].key, secret: peers[0].secret, publish: i === 0, first, stun: stun.url,
+                ...connection(i), first,
                 payload: first && i === 0 ? original.toString('base64') : undefined
             })));
         const [sender, receiver] = await transfer(true);

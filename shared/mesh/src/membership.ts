@@ -37,7 +37,7 @@ export interface VerifiedMembership {
 const validKey = (key: string) => typeof key === 'string' && /^04[0-9a-f]{128}$/.test(key);
 const validSignature = (value: string) => typeof value === 'string' && /^[0-9a-f]{128}$/.test(value);
 const validEpoch = (epoch: number) => Number.isSafeInteger(epoch) && epoch > 0;
-const maxMembers = 64;
+export const maxMembers = 64;
 
 function dataField(value: object, key: string | number) {
     const field = Object.getOwnPropertyDescriptor(value, key);
@@ -94,9 +94,13 @@ function message({ vaultId, ownerKey, epoch, previousDigest, members }: Omit<Sig
     ]));
 }
 
+export function verifyMemberProof(vaultId: string, ownerKey: string, deviceId: string, proof: string) {
+    check(isDigest(vaultId) && validKey(ownerKey) && validKey(deviceId) && validSignature(proof), 'member identity');
+    return verify(deviceId, deviceMessage(vaultId, ownerKey, deviceId), proof);
+}
+
 function verifyMembers({ vaultId, ownerKey, members }: Omit<SignedMembership, 'signature'>) {
-    return Promise.all(members.map(({ deviceId, proof }) =>
-        verify(deviceId, deviceMessage(vaultId, ownerKey, deviceId), proof)));
+    return Promise.all(members.map(({ deviceId, proof }) => verifyMemberProof(vaultId, ownerKey, deviceId, proof)));
 }
 
 /** Pin a random vault ID and the owner's public key independently of the list.

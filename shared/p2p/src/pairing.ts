@@ -41,7 +41,9 @@ export function parseInvitation(text: string) {
     return { version, expiry, secret, issuer };
 }
 
-export async function route(secret: string, network: Network, purpose: 'pair' | 'pair-retry' | 'sync' | 'catalog' | 'notice' | 'revision') {
+type Purpose = 'pair' | 'pair-retry' | 'sync' | 'catalog' | 'notice' | 'revision' | 'enroll';
+
+export async function route(secret: string, network: Network, purpose: Purpose) {
     check(isDigest(secret), 'secret');
     // The room is also authenticated in the session transcript. Both endpoints
     // must choose the same TURN operator category and endpoint. Neither the URL

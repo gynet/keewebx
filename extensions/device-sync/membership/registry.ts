@@ -115,7 +115,12 @@ export function browserMembership(db: IDBDatabase, fileId: string, vaultId: stri
             request: challenge.request,
             async accept(reply: Enrollment) {
                 const verified = await challenge.accept(reply);
-                return save(null, verified);
+                const committed = await save(null, verified);
+                // A retry can find the same checkpoint already on disk. Verify
+                // the signed list too before acknowledging durable membership.
+                const stored = await load();
+                check(stored && same(stored.checkpoint, committed), 'stale membership');
+                return stored.checkpoint;
             }
         };
     }

@@ -49,7 +49,9 @@ export async function runExchange(options: ExchangeOptions, create: (endpoint: E
         check(!stopped, 'closed');
         check(!signal.aborted, 'access denied');
         authorized();
-        handler.check?.();
+        // A protocol can check the host lease while creating its challenge,
+        // before its own state and per-message checks have been installed.
+        handler?.check?.();
     };
     try {
         await new Promise<void>((resolve, reject) => {
@@ -57,7 +59,7 @@ export async function runExchange(options: ExchangeOptions, create: (endpoint: E
                 if (stopped) return;
                 stopped = true;
                 reject(error);
-                handler.closed?.(error);
+                handler?.closed?.(error);
             }
             abort = () => fail(Error(name + ' link aborted'));
             function refresh() {

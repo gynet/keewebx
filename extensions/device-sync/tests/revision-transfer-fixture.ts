@@ -1,5 +1,6 @@
 import { generateIdentity, identity, nonce } from '@keewebx/crypto';
-import { vaultMembership, type Enrollment, type VaultMember } from '@keewebx/mesh';
+import { vaultMembership } from '@keewebx/mesh';
+import { inviteMember, joinVault } from '../membership/channel';
 import { trystero } from '@keewebx/p2p/browser';
 import type { PairTransport } from '@keewebx/p2p/transport';
 import { browserMembership } from '../membership/registry';
@@ -26,52 +27,66 @@ async function device(cache: Cache) {
     return identity(keys as CryptoKeyPair);
 }
 
-// The runner exchanges only public proofs and a signed list. Private keys
-// are never exported and remain in the originating profile on reload.
-// Keep the fresh challenge in the receiving profile until its reply arrives.
-let accept: ((reply: Enrollment) => Promise<unknown>) | undefined;
-async function requestEnrollment(owner: string) {
+interface PeerOptions {
+    peer: string;
+    secret: string;
+    publish: boolean;
+    stun: string;
+}
+
+// Only pairing information is provisioned by the harness. Both ends pin
+// their own keys, the vault and the owner before WebRTC discovery.
+async function enroll({ peer, secret, publish, stun, interrupt }: PeerOptions & { interrupt: boolean }) {
     const cache = await open();
+    const abort = new AbortController();
+    const timer = setTimeout(() => abort.abort(), 22000);
     try {
         const me = await device(cache);
-        const proof = await vaultMembership(vaultId, owner, null).prove(me);
-        const join = browserMembership(cache.db, file, vaultId, owner, allow).join(me.publicKey);
-        accept = async reply => {
-            try { await join.accept(reply); } finally { cache.db.close(); }
+        const owner = publish ? me.publicKey : peer;
+        const registry = browserMembership(cache.db, file, vaultId, owner, allow);
+        const interruptReceipt: PairTransport = {
+            open(route, events) {
+                const channel = trystero.open(route, events);
+                return {
+                    close: () => channel.close(),
+                    async send(frame, bytes, beforeDispatch) {
+                        if (frame[3] === 'installed') return abort.abort();
+                        return channel.send(frame, bytes, beforeDispatch);
+                    }
+                };
+            }
         };
-        return { proof, request: join.request };
-    } catch (error) {
+        const link = {
+            transport: interrupt && !publish ? interruptReceipt : trystero,
+            identity: me, peer: { key: peer, secret }, signal: abort.signal,
+            network: { relays: ['wss://relay.example.org'], stun: [stun] }, current: allow
+        };
+        let result: Promise<string>;
+        if (publish) {
+            const existing = await registry.load();
+            const issuer = vaultMembership(vaultId, owner, null);
+            const expected = existing?.checkpoint ?? await registry.commit(null,
+                (await issuer.issue(me, [{ ...await issuer.prove(me), capabilities: ['submit'] }])).list);
+            result = inviteMember(cache.db, file, link, { expected, recipient: peer, capabilities: ['storage-only'] });
+        } else {
+            result = joinVault(cache.db, file, link, { vaultId, ownerKey: peer, recipient: me.publicKey });
+        }
+        const outcome = interrupt ? await revisionTest.failure(result) : await result;
+        const membership = await registry.load();
+        if (!membership) throw Error('Enrollment not persisted');
+        if (publish) {
+            if (await registry.selected(me.publicKey, peer)) throw Error('Unexpected storage grant');
+            if (!interrupt) await registry.select(me.publicKey, peer, membership.checkpoint);
+        }
+        return { epoch: membership.checkpoint.epoch, digest: membership.checkpoint.digest, outcome };
+    } finally {
+        clearTimeout(timer);
         cache.db.close();
-        throw error;
     }
 }
 
-async function select(node: Pick<VaultMember, 'deviceId' | 'proof'>, request: string) {
-    const cache = await open();
-    try {
-        const me = await device(cache);
-        const issuer = vaultMembership(vaultId, me.publicKey, null);
-        const initial = await issuer.issue(me, [{ ...await issuer.prove(me), capabilities: ['submit'] }]);
-        const next = await issuer.issue(me, [
-            ...initial.list.members, { ...node, capabilities: ['storage-only'] }
-        ]);
-        const registry = browserMembership(cache.db, file, vaultId, me.publicKey, allow);
-        const first = await registry.commit(null, initial.list);
-        const checkpoint = await registry.commit(first, next.list);
-        await registry.select(me.publicKey, node.deviceId, checkpoint);
-        return await registry.approve(me, node.deviceId, request, checkpoint);
-    } finally { cache.db.close(); }
-}
-
-async function install(reply: Enrollment) {
-    const pending = accept;
-    if (!pending) throw Error('Missing challenge');
-    accept = undefined;
-    await pending(reply);
-}
-
-async function run({ peer, secret, publish, first, stun, payload }: {
-    peer: string; secret: string; publish: boolean; first: boolean; stun: string; payload?: string;
+async function run({ peer, secret, publish, first, stun, payload }: PeerOptions & {
+    first: boolean; payload?: string;
 }) {
     const cache = await open();
     const abort = new AbortController();
@@ -163,5 +178,5 @@ async function readBack(id: string) {
     } finally { cache.db.close(); }
 }
 
-export const revisionTransfer = { initialize, requestEnrollment, select, install, run, readBack };
+export const revisionTransfer = { initialize, enroll, run, readBack };
 Object.assign(window, { revisionTransfer });
