@@ -1,5 +1,5 @@
 import type { ComponentType } from 'preact';
-import { useEffect, useState } from 'preact/hooks';
+import { useLayoutEffect, useState } from 'preact/hooks';
 import type { AppModel } from 'models/app-model';
 import type { FileModel } from 'models/file-model';
 import { Events } from 'framework/events';
@@ -22,10 +22,17 @@ export function registerStorageUi(extension: StorageUiExtension): () => void {
 }
 export function useStorageExtensions(): readonly StorageUiExtension[] {
     const [, refresh] = useState(0);
-    useEffect(() => {
+    useLayoutEffect(() => {
         const changed = () => refresh(value => value + 1);
-        listeners.add(changed); Events.on('refresh', changed);
-        return () => { listeners.delete(changed); Events.off('refresh', changed); };
+        listeners.add(changed);
+        Events.on('refresh', changed);
+        // Provider availability can change without changing the registry. Read
+        // it again after subscribing in case a child refreshed during commit.
+        changed();
+        return () => {
+            listeners.delete(changed);
+            Events.off('refresh', changed);
+        };
     }, []);
     return [...extensions.values()];
 }
