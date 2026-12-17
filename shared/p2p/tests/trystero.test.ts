@@ -324,6 +324,73 @@ test('ICE changes invalidate pending samples', async () => {
     } finally { await channel.close(); }
 });
 
+test('a direct pair replaced while reading stats gets a fresh check and a single dispatch', async () => {
+    const channel = await joined();
+    try {
+        const old = Promise.withResolvers<RTCStatsReport>();
+        latest.connection.getStats = () => old.promise;
+        const pending = channel.send(copy, payload);
+        latest.connection.getStats = async () => stats('srflx', 'srflx');
+        latest.ice.dispatchEvent(new Event('selectedcandidatepairchange'));
+        old.resolve(stats());
+        await pending;
+        expect(latest.sent).toHaveLength(1);
+        expect(rtcDiagnostics.snapshot()).toMatchObject({ route: 'direct', remote: 'srflx' });
+    } finally { await channel.close(); }
+});
+
+test.each(['direct', 'relay', 'closed', 'timeout', 'guarded hello'])('protected dispatch waits for ICE selection: %s', async scenario => {
+    jest.useFakeTimers();
+    const channel = trystero.open(address, events);
+    try {
+        Object.assign(latest.ice, { state: 'connected' });
+        latest.connection.getStats = async () => stats();
+        latest.join();
+        await Promise.resolve();
+        await channel.send(['hello', 'key', 'challenge']);
+        const authorize = mock(async () => {});
+        const pending = scenario === 'guarded hello'
+            ? channel.send(['hello', 'key', 'challenge'], undefined, authorize)
+            : channel.send(copy, payload, authorize);
+        for (let i = 0; i < 12; i++) await Promise.resolve();
+        expect(latest.sent).toHaveLength(1);
+        expect(authorize).not.toHaveBeenCalled();
+        if (scenario === 'closed') await channel.close();
+        else if (scenario === 'timeout') jest.advanceTimersByTime(260);
+        else {
+            latest.connection.getStats = async () => stats('host', scenario === 'relay' ? 'relay' : 'host');
+            latest.ice.dispatchEvent(new Event('selectedcandidatepairchange'));
+        }
+        if (scenario === 'direct' || scenario === 'timeout' || scenario === 'guarded hello') {
+            await pending;
+            expect(authorize).toHaveBeenCalledTimes(1);
+            expect(latest.sent).toHaveLength(2);
+        } else {
+            await expect(pending).rejects.toThrow('direct route');
+            expect(authorize).not.toHaveBeenCalled();
+            expect(latest.sent).toHaveLength(1);
+        }
+    } finally { await channel.close(); jest.useRealTimers(); }
+});
+
+test.each(['direct', 'revoked', 'relay', 'churn'])('route changes during storage admission: %s', async scenario => {
+    const channel = await joined();
+    try {
+        let checks = 0;
+        const pending = channel.send(copy, payload, async () => {
+            checks++;
+            if (checks === 1 || scenario === 'churn') {
+                latest.connection.getStats = async () => stats('host', scenario === 'relay' ? 'relay' : 'host');
+                latest.ice.dispatchEvent(new Event('selectedcandidatepairchange'));
+            } else if (scenario === 'revoked') throw Error('grant revoked');
+        });
+        if (scenario === 'direct') await pending;
+        else await expect(pending).rejects.toThrow(scenario === 'revoked' ? 'grant revoked' : 'direct route');
+        expect(checks).toBe(scenario === 'relay' ? 1 : scenario === 'churn' ? 3 : 2);
+        expect(latest.sent).toHaveLength(scenario === 'direct' ? 1 : 0);
+    } finally { await channel.close(); }
+});
+
 test.each(['selectedcandidatepairchange', 'iceconnectionstatechange'])('%s aborts a chunked send immediately', async event => {
     const closed = mock(() => {});
     const channel = await joined(stats(), { closed });

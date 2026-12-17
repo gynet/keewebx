@@ -186,11 +186,10 @@ export const trystero: PairTransport = {
                 check(currentPeer(), 'closed');
                 const opts = { target, signal: abort.signal };
                 if (!beforeDispatch && !turn && !bytes && pairingFrame(frame)) return action.send(frame, opts);
-                return path.send(async () => {
-                    if (beforeDispatch) await beforeDispatch();
+                return path.send(() => {
                     check(currentPeer(), 'closed');
                     return bytes ? action.send(bytes, { ...opts, metadata: frame }) : action.send(frame, opts);
-                });
+                }, beforeDispatch);
             },
             close
         };

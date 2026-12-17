@@ -200,6 +200,7 @@ async function run({ peer, secret, publish, first, stun, payload }: PeerOptions 
         const result = first ? await revisionTest.failure(transfer) : await transfer;
         const pending = publisher && !first ? await publisher.pending() : (await queue.list(vaultId, peer)).length;
         const history = await snapshots.list(vaultId);
+        if (!history.length) throw Error('No snapshot after transfer: ' + result);
         const verified = await snapshots.read(vaultId, history[0].revisionId);
         if (!verified) throw Error('Missing persisted bytes');
         const selected = publish && await registry.selected(owner, peer);

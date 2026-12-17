@@ -33,7 +33,8 @@ export interface ChannelEvents {
 }
 export interface Channel {
     /** Sessions check after signing. A buffering transport must recheck after
-     * its last asynchronous route lookup, before dispatching to the wire. */
+     * its last asynchronous route lookup, before dispatching to the wire.
+     * The check must be repeatable if the route changes before dispatch. */
     send(frame: string[], payload?: Uint8Array, beforeDispatch?: () => Promise<void>): Promise<void>;
     close(): Promise<void>;
 }

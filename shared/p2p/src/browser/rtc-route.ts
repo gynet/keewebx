@@ -24,6 +24,7 @@ function pair(localType?: unknown, remoteType?: unknown): RtcRoute {
 }
 
 const unknown = pair();
+const initialSelectionMs = 250;
 
 // A Trystero connection carries a single data transport. Never guess from
 // candidate priority, nomination, byte counts or the first successful check.
@@ -145,15 +146,27 @@ export function observeRoute(pc: RTCPeerConnection, signal: AbortSignal,
             if (sending && !allowed()) reject();
         }
     }
-    async function requireRoute<T>(use: () => T) {
-        const epoch = generation;
-        await refresh();
-        if (signal.aborted || epoch !== generation || !connected(pc) || !policy.isCurrent() || !allowed()) {
-            if (!signal.aborted) reject();
-            throw Error(policy.turnUrl ? 'verified route required' : 'direct route required');
+    async function requireRoute<T>(use: () => T, beforeDispatch?: () => Promise<void>) {
+        // Trickle ICE may replace a working pair while stats or the storage
+        // grant are being read. Discard both checks and sample the new pair.
+        // Bound churn, and never retry a write that has reached the vendor.
+        for (let attempt = 0; attempt < 3; attempt++) {
+            const epoch = generation;
+            await refresh();
+            if (signal.aborted || !connected(pc) || !policy.isCurrent()) break;
+            if (epoch !== generation) continue;
+            if (!allowed()) break;
+            if (beforeDispatch) {
+                await beforeDispatch();
+                if (signal.aborted || !connected(pc) || !policy.isCurrent()) break;
+                if (epoch !== generation) continue;
+                if (!allowed()) break;
+            }
+            // Start the operation in the same turn as the final policy check.
+            return use();
         }
-        // Start the operation in the same turn as the final policy check.
-        return use();
+        if (!signal.aborted) reject();
+        throw Error(policy.turnUrl ? 'verified route required' : 'direct route required');
     }
     // Fallback for browsers without selectedcandidatepairchange.
     function schedule() {
@@ -170,6 +183,27 @@ export function observeRoute(pc: RTCPeerConnection, signal: AbortSignal,
         else void refresh();
     }
     const ice = pc.sctp?.transport?.iceTransport;
+    // Chromium can open SCTP on a provisional pair, then replace it during
+    // a protected write. Give initial ICE selection one bounded window,
+    // shared with the handshake. Waiting never authorizes a route.
+    const initialDeadline = performance.now() + initialSelectionMs;
+    function initialSelection() {
+        const remaining = initialDeadline - performance.now();
+        if (signal.aborted || ice?.state !== 'connected' || generation !== 0 || remaining <= 0) return;
+        return new Promise<void>(resolve => {
+            const resume = () => {
+                clearTimeout(timeout);
+                signal.removeEventListener('abort', resume);
+                ice.removeEventListener('selectedcandidatepairchange', resume);
+                ice.removeEventListener('statechange', resume);
+                resolve();
+            };
+            const timeout = setTimeout(resume, remaining);
+            signal.addEventListener('abort', resume, { once: true });
+            ice.addEventListener('selectedcandidatepairchange', resume);
+            ice.addEventListener('statechange', resume);
+        });
+    }
     ice?.addEventListener?.('selectedcandidatepairchange', changed, { signal });
     ice?.addEventListener?.('statechange', changed, { signal });
     pc.addEventListener?.('iceconnectionstatechange', changed, { signal });
@@ -179,12 +213,14 @@ export function observeRoute(pc: RTCPeerConnection, signal: AbortSignal,
 
     return {
         requireRoute,
-        send(write: () => Promise<void>) {
+        async send(write: () => Promise<void>, beforeDispatch?: () => Promise<void>) {
+            const settling = initialSelection();
+            if (settling) await settling;
             return requireRoute(async () => {
                 sending++;
                 schedule();
                 try { await write(); } finally { sending--; schedule(); }
-            });
+            }, beforeDispatch);
         }
     };
 }
