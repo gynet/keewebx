@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, jest, mock, test } from 'bun:test';
 import { nonce } from '@keewebx/crypto';
-import { createTurnGrant, type ChannelEvents, type TurnGrant, type TurnKind } from '@keewebx/p2p/transport';
+import { ChannelInterrupted, createTurnGrant, type ChannelEvents, type TurnGrant, type TurnKind } from '@keewebx/p2p/transport';
 import type { ActionReceiveContext, SendOptions } from 'trystero';
 
 const address = { room: nonce(), secret: nonce(), relays: ['wss://example.org'], stun: ['stun:example.org'] };
@@ -445,6 +445,7 @@ test('a disconnect drops the binding exactly once and leaves recovery to a new a
     for (let i = 0; i < 2; i++) pc.dispatchEvent(new Event('iceconnectionstatechange'));
     expect(closed).toHaveBeenCalledTimes(1);
     expect(pc.closed).toHaveBeenCalledTimes(1);
+    expect(closed).toHaveBeenCalledWith(expect.any(ChannelInterrupted));
     expect(rtcDiagnostics.snapshot().failure).toBe('interrupted');
     pc.iceConnectionState = 'connected';
     await expect(channel.send(copy, payload)).rejects.toThrow();
@@ -739,6 +740,22 @@ test('a missing, substituted or extra TURN endpoint or stale credentials block e
             await channel.close();
         }
     } finally { turn.revoke(); }
+});
+
+test('a deferred payload checks its storage grant after route selection before vendor dispatch', async () => {
+    const channel = await joined(stats());
+    try {
+        let selected = false;
+        latest.connection.getStats = async () => {
+            selected = true;
+            return stats();
+        };
+        await expect(channel.send(copy, payload, async () => {
+            expect(selected).toBe(true);
+            throw Error('grant revoked');
+        })).rejects.toThrow('grant revoked');
+        expect(latest.sent).toHaveLength(0);
+    } finally { await channel.close(); }
 });
 
 test('a route cannot exchange grants during a read or change ICE servers while stats are pending', async () => {

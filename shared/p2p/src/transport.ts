@@ -21,6 +21,9 @@ export interface Route extends Network {
     room: string;
     secret: string;
 }
+/** A transport interruption can be retried with a fresh authenticated session. */
+export class ChannelInterrupted extends Error {}
+
 export interface ChannelEvents {
     negotiating?(): void;
     unreachable?(reason: 'relay' | 'peer'): void;
@@ -29,7 +32,9 @@ export interface ChannelEvents {
     closed(error?: unknown): void;
 }
 export interface Channel {
-    send(frame: string[], payload?: Uint8Array): Promise<void>;
+    /** Sessions check after signing. A buffering transport must recheck after
+     * its last asynchronous route lookup, before dispatching to the wire. */
+    send(frame: string[], payload?: Uint8Array, beforeDispatch?: () => Promise<void>): Promise<void>;
     close(): Promise<void>;
 }
 export const maxBytes = 32 * 1024 * 1024;

@@ -1,6 +1,6 @@
 import { getRelaySockets, joinRoom } from 'trystero';
 import { check, isDigest } from '@keewebx/crypto';
-import { maxBytes, type PairTransport, validateNetwork } from '../transport';
+import { ChannelInterrupted, maxBytes, type PairTransport, validateNetwork } from '../transport';
 import { createRtcDiagnostics } from './rtc-diagnostics';
 import { createRoomIce } from './rtc-config';
 import { observeRoute } from './rtc-route';
@@ -155,9 +155,9 @@ export const trystero: PairTransport = {
                 // Trystero 0.27 ignores data-only renegotiation on an open
                 // channel. Drop the binding so bounded retries authenticate
                 // a fresh session under the current grants.
-                const error = reason === 'interrupted' ? 'ICE interrupted' :
-                    turn ? 'verified route required' : 'direct route required';
-                void close(Error(error), true);
+                const error = reason === 'interrupted' ? new ChannelInterrupted('ICE interrupted') :
+                    Error(turn ? 'verified route required' : 'direct route required');
+                void close(error, true);
             }, { turnUrl: turn?.url, isCurrent: configurationCurrent });
             if (abort.signal.aborted) return;
             local = binding(connection.localDescription);
@@ -182,11 +182,12 @@ export const trystero: PairTransport = {
             }
         });
         return {
-            async send(frame, bytes) {
+            async send(frame, bytes, beforeDispatch) {
                 check(currentPeer(), 'closed');
                 const opts = { target, signal: abort.signal };
-                if (!turn && !bytes && pairingFrame(frame)) return action.send(frame, opts);
-                return path.send(() => {
+                if (!beforeDispatch && !turn && !bytes && pairingFrame(frame)) return action.send(frame, opts);
+                return path.send(async () => {
+                    if (beforeDispatch) await beforeDispatch();
                     check(currentPeer(), 'closed');
                     return bytes ? action.send(bytes, { ...opts, metadata: frame }) : action.send(frame, opts);
                 });

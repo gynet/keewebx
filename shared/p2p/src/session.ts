@@ -2,7 +2,7 @@ import { check, encode, hash, Identity, isDigest, nonce, verify } from '@keewebx
 import { Channel, ChannelEvents, DiscoveryMode, PairTransport, Route, maxBytes } from './transport';
 
 export interface Session {
-    send(fields: string[], bytes?: ArrayBuffer): Promise<void>;
+    send(fields: string[], bytes?: ArrayBuffer, beforeDispatch?: () => Promise<void>): Promise<void>;
     close(): Promise<void>;
 }
 
@@ -79,7 +79,7 @@ export function connect(transport: PairTransport, route: Route, me: Identity, sc
     }, mode);
     let queue = Promise.resolve();
     return {
-        send(fields, bytes) {
+        send(fields, bytes, beforeDispatch) {
             queue = queue.then(async () => {
                 guard();
                 check(established && (!bytes || bytes.byteLength <= maxBytes), 'not ready');
@@ -87,7 +87,15 @@ export function connect(transport: PairTransport, route: Route, me: Identity, sc
                 const digest = bytes ? await hash(bytes) : '';
                 const tag = await me.sign(encode('message', transcript, me.publicKey, seq, fields, digest));
                 guard();
-                await channel.send(['data', seq, tag, ...fields], bytes ? new Uint8Array(bytes) : undefined);
+                const authorize = beforeDispatch && (async () => {
+                    await beforeDispatch();
+                    guard();
+                });
+                if (authorize) {
+                    await authorize();
+                    guard();
+                }
+                await channel.send(['data', seq, tag, ...fields], bytes ? new Uint8Array(bytes) : undefined, authorize);
             });
             return queue;
         },
