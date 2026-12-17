@@ -106,6 +106,7 @@ jobs:
           bunx tsc -p sw/tsconfig.json
           bunx tsc -p ../extension-contract/tsconfig.json
           bunx tsc -p ../../extensions/tsconfig.json
+          bunx tsc -p ../../shared/p2p/tsconfig.portable.json
           for library in crypto p2p mesh sync backup; do
             bunx tsc -p "../../shared/$library/tsconfig.json"
           done

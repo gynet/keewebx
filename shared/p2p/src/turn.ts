@@ -95,7 +95,11 @@ export function checkTurn(grant: TurnGrant): void {
 
 // Web IDL dictionaries read named properties, including non-enumerable ones.
 // Avoid exposing credentials to JSON, object spread or a stale configuration.
-export function turnServer(grant: TurnGrant): RTCIceServer {
+export function turnServer(grant: TurnGrant): {
+    readonly urls: string;
+    readonly username?: string;
+    readonly credential?: string;
+} {
     checkTurn(grant);
     return Object.defineProperties({ urls: grant.url }, {
         username: { get: () => active(grant).username },
