@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
-import { Credentials, CryptoEngine, Kdbx, ProtectedValue } from '../../modules/db/lib';
+import { Credentials, CryptoEngine, Kdbx, ProtectedValue } from '../../core/db/lib';
 import { mockLinkPicker } from './local-file-picker';
-import { argon2 } from '../../modules/db/test/test-support/argon2';
+import { argon2 } from '../../core/db/test/test-support/argon2';
 
 const credentials = () => new Credentials(ProtectedValue.fromString('compatibility fixture'));
 

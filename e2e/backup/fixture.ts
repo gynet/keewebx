@@ -23,4 +23,4 @@ Object.assign(window, { backupFixture: {
     stats() { const file = AppModel.instance.files[0]; return { storage: file.storage, path: file.path, dirty: file.dirty,
         modified: file.modified, backup: file.backup }; }
 } });
-void import('../../modules/ui/src/index');
+void import('../../core/ui/src/index');

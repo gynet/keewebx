@@ -1,8 +1,8 @@
 import { test, expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { activateVaultUtility } from './vault-utilities';
-import * as kdbx from '../../modules/db/lib';
-import { argon2 } from '../../modules/db/test/test-support/argon2';
+import * as kdbx from '../../core/db/lib';
+import { argon2 } from '../../core/db/test/test-support/argon2';
 
 for (const width of [1280, 320]) test.describe(`standalone help ${width}`, () => {
     test.use({ viewport: { width, height: 740 } });

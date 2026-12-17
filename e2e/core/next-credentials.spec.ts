@@ -3,8 +3,8 @@ import { test, expect, type Page, type Download } from '@playwright/test';
 import { createServer } from 'node:http';
 import { writeFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
-import * as kdbx from '../../modules/db/lib';
-import { argon2 } from '../../modules/db/test/test-support/argon2';
+import * as kdbx from '../../core/db/lib';
+import { argon2 } from '../../core/db/test/test-support/argon2';
 
 const originalPassword = 'Disposable original credentials';
 const changedPassword = 'Disposable changed credentials';

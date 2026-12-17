@@ -1,7 +1,7 @@
 import { revealEntryAction } from '../entry-actions';
 import { test, expect, type Locator, type Page } from '@playwright/test';
-import * as kdbxweb from '../../modules/db/lib';
-import { argon2 } from '../../modules/db/test/test-support/argon2';
+import * as kdbxweb from '../../core/db/lib';
+import { argon2 } from '../../core/db/test/test-support/argon2';
 
 const longTag = 'UnbrokenTag'.repeat(24);
 

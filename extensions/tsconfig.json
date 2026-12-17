@@ -1,0 +1,16 @@
+{
+  "extends": "../core/ui/tsconfig.json",
+  "include": [
+    "**/*.ts",
+    "**/*.tsx",
+    "../core/vault/src/types.d.ts",
+    "../core/vault/src/kdbxweb.d.ts",
+    "../core/ui/src/raw-assets.d.ts"
+  ],
+  "exclude": [
+    "**/node_modules",
+    "**/tests",
+    "connect/client",
+    "connect/diagnostics"
+  ]
+}

@@ -1,7 +1,7 @@
 import { test, expect, type Page, type APIRequestContext } from '@playwright/test';
 import { activateVaultUtility } from '../core/vault-utilities';
-import * as kdbx from '../../modules/db/lib';
-import { argon2 } from '../../modules/db/test/test-support/argon2';
+import * as kdbx from '../../core/db/lib';
+import { argon2 } from '../../core/db/test/test-support/argon2';
 const password = 'backup-factor-password';
 let encrypted: Buffer, key: Buffer, sibling: Buffer;
 const panel = (page: Page) => page.getByRole('region', { name: /^Encrypted backups:/ }).first();

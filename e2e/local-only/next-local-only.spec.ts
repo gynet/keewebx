@@ -2,8 +2,8 @@ import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { test, expect } from '@playwright/test';
-import * as kdbx from '../../modules/db/lib';
-import { argon2 } from '../../modules/db/test/test-support/argon2';
+import * as kdbx from '../../core/db/lib';
+import { argon2 } from '../../core/db/test/test-support/argon2';
 import { activateVaultUtility } from '../core/vault-utilities';
 
 test('without Device Sync a standalone offline build edits and exports a readable vault', async ({ page, context }) => {

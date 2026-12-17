@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
-import * as kdbx from '../../modules/db/lib';
-import { argon2 } from '../../modules/db/test/test-support/argon2';
+import * as kdbx from '../../core/db/lib';
+import { argon2 } from '../../core/db/test/test-support/argon2';
 
 // Disposable RFC6238 seed; fixtures and downloads are real encrypted KDBX files.
 const seed = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ';

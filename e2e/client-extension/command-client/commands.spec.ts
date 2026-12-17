@@ -4,8 +4,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createHmac } from 'node:crypto';
-import * as kdbx from '../../../modules/db/lib';
-import { argon2 } from '../../../modules/db/test/test-support/argon2';
+import * as kdbx from '../../../core/db/lib';
+import { argon2 } from '../../../core/db/test/test-support/argon2';
 
 // Install a compatible client and use its visible controls over the production
 // tab bridge. App consent and mutations are real; exported KDBX is read separately.

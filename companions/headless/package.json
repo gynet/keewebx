@@ -1,0 +1,21 @@
+{
+  "name": "@keewebx/headless",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "bun test ./tests",
+    "headless": "bun ./src/cli.ts"
+  },
+  "dependencies": {
+    "@keewebx/crypto": "workspace:*",
+    "@keewebx/sync": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/bun": "1.3.11"
+  }
+}

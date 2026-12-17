@@ -20,7 +20,7 @@ jobs:
       - run: bun x playwright install --with-deps chromium firefox
       - name: Run replay journeys
         run: bun run test:e2e:replay
-      # The replay command builds the app, including modules/db.
+      # The replay command builds the app, including core/db.
       - name: Validate KDBX XML and open edited files in KeePassXC
         run: |
           sudo apt-get update

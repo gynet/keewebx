@@ -2,7 +2,7 @@ import { createRequire } from 'node:module';
 import { mkdir, copyFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 const root = path.resolve(import.meta.dir, '../../..');
-const extension = path.join(root, 'modules/client-extension');
+const extension = path.join(root, 'extensions/connect/client');
 const require = createRequire(path.join(extension, 'package.json'));
 const webpack = require('webpack');
 const output = path.resolve(process.env.KW_E2E_COMMAND_CLIENT_DIR || path.join(root, '.cache/extension-command-client'));
@@ -16,7 +16,7 @@ await new Promise<void>((resolve, reject) => webpack({
         transpileOnly: true, configFile: path.join(extension, 'tsconfig.json'), compilerOptions: { module: 'esnext' }
     } } }] },
     resolve: { extensions: ['.ts', '.js'], modules: [path.join(extension, 'node_modules'), path.join(root, 'node_modules')],
-        fallback: { events: path.join(root, 'modules/vault/node_modules/events/events.js') },
+        fallback: { events: path.join(root, 'core/vault/node_modules/events/events.js') },
         alias: { background: path.join(extension, 'src/background'), common: path.join(extension, 'src/common') } }
 }, (error: Error | null, stats: { hasErrors(): boolean; toString(): string }) => {
     if (error || stats.hasErrors()) reject(error || new Error(stats.toString())); else resolve();

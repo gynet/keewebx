@@ -2,8 +2,8 @@ import { activateVaultUtility, openStartAutoSave } from './vault-utilities';
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import * as kdbxweb from '../../modules/db/lib';
-import { argon2 } from '../../modules/db/test/test-support/argon2';
+import * as kdbxweb from '../../core/db/lib';
+import { argon2 } from '../../core/db/test/test-support/argon2';
 
 // Follow next-groups/next-export's real encrypted fixture and download patterns.
 // No app-model injection: all mutations after uploading the fixture use visible UI.

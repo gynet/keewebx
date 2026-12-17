@@ -29,7 +29,7 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun run build
       - name: Build the packaged vault extension
-        run: cd modules/client-extension && bun run build-chrome-vault
+        run: cd extensions/connect/client && bun run build-chrome-vault
       - run: bunx playwright install chromium --with-deps
       - name: Verify embedded app and Connect workflows
         run: bunx playwright test --config e2e/client-extension/vault.playwright.config.ts
@@ -59,7 +59,7 @@ jobs:
       - run: bun run build
       - run: bunx playwright install ${{ matrix.browser }} --with-deps
       - name: Build registered storage test fixture
-        run: ./modules/ui/node_modules/.bin/webpack --config e2e/providers/webpack.config.cjs --mode production
+        run: ./core/ui/node_modules/.bin/webpack --config e2e/providers/webpack.config.cjs --mode production
       - name: Verify registered storage browsing and cancellation
         run: bunx playwright test --config e2e/providers/playwright.config.ts --project=${{ matrix.browser }}
       - name: Verify encrypted provider backups and interrupted writes
@@ -99,18 +99,22 @@ jobs:
           bun run --filter @keewebx/ui typecheck:config
           bun run --filter @keewebx/db typecheck:config
       - name: Lint database sources and tests
-        working-directory: modules/db
+        working-directory: core/db
         run: bun run lint
       - name: Type-check the app, vault and offline worker
-        working-directory: modules/ui
+        working-directory: core/ui
         run: |
           bunx tsc --noEmit
           bunx tsc --noEmit -p ../vault/tsconfig.json
           bunx tsc -p sw/tsconfig.json
           bunx tsc -p ../extension-contract/tsconfig.json
-          for shared in crypto p2p sync; do bunx tsc -p "../$shared/tsconfig.json"; done
+          bunx tsc -p ../../extensions/tsconfig.json
+          for library in crypto p2p mesh sync backup; do
+            bunx tsc -p "../../shared/$library/tsconfig.json"
+          done
+          bunx tsc -p ../../companions/headless/tsconfig.json
       - name: Type-check the browser extension
-        working-directory: modules/client-extension
+        working-directory: extensions/connect/client
         run: bunx tsc --noEmit
 
   e2e-theme-directory:
@@ -135,18 +139,18 @@ jobs:
       - uses: actions/checkout@v6
       - uses: oven-sh/setup-bun@v2.2.0
       - run: bun install
-      - run: cd modules/client-extension && bun run build-chrome
-      - run: cd modules/client-extension && bunx playwright install chromium --with-deps
+      - run: cd extensions/connect/client && bun run build-chrome
+      - run: cd extensions/connect/client && bunx playwright install chromium --with-deps
       - run: sudo apt-get install -y xvfb
       - name: Extension E2E (Playwright headed + xvfb)
-        run: cd modules/client-extension && xvfb-run bunx playwright test --config playwright.config.ts
+        run: cd extensions/connect/client && xvfb-run bunx playwright test --config playwright.config.ts
       - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: e2e-extension-report
           path: |
-            modules/client-extension/test-results/
-            modules/client-extension/playwright-report/
+            extensions/connect/client/test-results/
+            extensions/connect/client/playwright-report/
           retention-days: 7
 
   e2e-full-chain-chromium:
@@ -160,13 +164,13 @@ jobs:
       - uses: actions/checkout@v6
       - uses: oven-sh/setup-bun@v2.2.0
       - run: bun install
-      - name: Build modules/db (webpack dev server needs kdbxweb dist)
-        # The app build resolves `kdbxweb` → modules/db/dist.
+      - name: Build core/db (webpack dev server needs kdbxweb dist)
+        # The app build resolves `kdbxweb` → core/db/dist.
         # Without this build step the dev server fails to compile with
         # "Can't resolve 'kdbxweb'" across ~20 files. Same root cause as
         # the typecheck job's missing-types issue, different layer.
-        run: cd modules/db && bun run build
-      - run: cd modules/client-extension && bun run build-chrome
+        run: cd core/db && bun run build
+      - run: cd extensions/connect/client && bun run build-chrome
       - run: bunx playwright install chromium --with-deps
       - run: sudo apt-get install -y xvfb
       - name: Full-chain chromium E2E
@@ -201,11 +205,11 @@ jobs:
       - uses: actions/checkout@v6
       - uses: oven-sh/setup-bun@v2.2.0
       - run: bun install
-      - name: Build modules/db (webpack dev server needs kdbxweb dist)
-        # The app build resolves `kdbxweb` → modules/db/dist.
+      - name: Build core/db (webpack dev server needs kdbxweb dist)
+        # The app build resolves `kdbxweb` → core/db/dist.
         # Without this the dev server fails with "Can't resolve 'kdbxweb'".
-        run: cd modules/db && bun run build
-      - run: cd modules/client-extension && bun run build-firefox
+        run: cd core/db && bun run build
+      - run: cd extensions/connect/client && bun run build-firefox
       - name: Install Firefox + geckodriver (pinned binary download)
         run: |
           set -euxo pipefail
@@ -271,22 +275,22 @@ jobs:
       - name: Build the app with New extension connections enabled
         run: bun run build
       - name: Build both extension packages
-        working-directory: modules/client-extension
+        working-directory: extensions/connect/client
         run: |
           bun run build-chrome
           bun run build-chrome-vault
       - name: Build and typecheck Userscripts Connect
         run: |
-          bun modules/client-extension/userscript/build-connect.ts
-          bun test modules/client-extension/userscript/tests/site-return-path.test.ts modules/client-extension/userscript/tests/retired-support.test.ts
-          bun test modules/client-extension/userscript/tests/runtime-owner.test.ts modules/client-extension/userscript/tests/receiver-ownership.test.ts modules/client-extension/userscript/tests/route-preparation.test.ts modules/client-extension/userscript/tests/foreground-route-failure.test.ts
-          bun test modules/client-extension/userscript/tests/app-instance-worker.test.ts
-          bun test modules/client-extension/userscript/tests/app-authorization-cancel.test.ts modules/client-extension/userscript/tests/local-connect-log.test.ts
-          bun test modules/client-extension/userscript/tests/mailbox-recovery.test.ts modules/client-extension/userscript/tests/app-receiver-log.test.ts modules/ui/tests/connect-receiver-observer.test.ts
-          bun test modules/client-extension/userscript/tests/operation.test.ts modules/client-extension/userscript/tests/reply-receipt.test.ts modules/client-extension/userscript/tests/app-bridge-receipt.test.ts modules/client-extension/userscript/tests/native-hello-retry.test.ts modules/client-extension/userscript/tests/port-auth.test.ts modules/client-extension/userscript/tests/port-worker.test.ts modules/client-extension/userscript/tests/relay-close.test.ts modules/client-extension/userscript/tests/direct-ports.test.ts modules/client-extension/userscript/tests/native-connect.test.ts modules/client-extension/userscript/tests/connect-mailbox.test.ts modules/client-extension/userscript/tests/connector-return.test.ts modules/vault/tests/website-matching.test.ts
-          modules/client-extension/node_modules/.bin/tsc --project modules/client-extension/userscript/tsconfig.json
-          node --check modules/client-extension/userscript/keewebx-connect.user.js
-          git diff --exit-code -- modules/client-extension/userscript/keewebx-connect.user.js
+          bun extensions/connect/client/userscript/build-connect.ts
+          bun test extensions/connect/client/userscript/tests/site-return-path.test.ts extensions/connect/client/userscript/tests/retired-support.test.ts
+          bun test extensions/connect/client/userscript/tests/runtime-owner.test.ts extensions/connect/client/userscript/tests/receiver-ownership.test.ts extensions/connect/client/userscript/tests/route-preparation.test.ts extensions/connect/client/userscript/tests/foreground-route-failure.test.ts
+          bun test extensions/connect/client/userscript/tests/app-instance-worker.test.ts
+          bun test extensions/connect/client/userscript/tests/app-authorization-cancel.test.ts extensions/connect/client/userscript/tests/local-connect-log.test.ts
+          bun test extensions/connect/client/userscript/tests/mailbox-recovery.test.ts extensions/connect/client/userscript/tests/app-receiver-log.test.ts extensions/connect/tests/connect-receiver-observer.test.ts
+          bun test extensions/connect/client/userscript/tests/operation.test.ts extensions/connect/client/userscript/tests/reply-receipt.test.ts extensions/connect/client/userscript/tests/app-bridge-receipt.test.ts extensions/connect/client/userscript/tests/native-hello-retry.test.ts extensions/connect/client/userscript/tests/port-auth.test.ts extensions/connect/client/userscript/tests/port-worker.test.ts extensions/connect/client/userscript/tests/relay-close.test.ts extensions/connect/client/userscript/tests/direct-ports.test.ts extensions/connect/client/userscript/tests/native-connect.test.ts extensions/connect/client/userscript/tests/connect-mailbox.test.ts extensions/connect/client/userscript/tests/connector-return.test.ts extensions/connect/tests/website-matching.test.ts
+          extensions/connect/client/node_modules/.bin/tsc --project extensions/connect/client/userscript/tsconfig.json
+          node --check extensions/connect/client/userscript/keewebx-connect.user.js
+          git diff --exit-code -- extensions/connect/client/userscript/keewebx-connect.user.js
       - name: Install full headless Chromium
         run: bunx playwright install chromium --with-deps
       - name: Test current and legacy app URLs with Connect
@@ -308,29 +312,29 @@ jobs:
           done
           curl --fail --silent --show-error http://127.0.0.1:8097/next.html > /dev/null
           bunx playwright test --config e2e/client-extension/new-interface.playwright.config.ts e2e/client-extension/new-interface-connection.spec.ts --reporter=line,html
-          KW_E2E_APP_ORIGIN=http://127.0.0.1:8097 KW_SINGLE_APP_OUTPUT=.cache/single-app node modules/ui/tests/app-instance-browser.mjs --browser=chromium
-          KWX_RELAY_BROWSERS=chromium KWX_RELAY_LIFECYCLE_OUTPUT=.cache/userscript-relay-lifecycle node modules/client-extension/userscript/tests/relay-lifecycle.mjs
-          KWX_HELPER_BROWSERS=chromium KWX_HELPER_OUTPUT=.cache/userscript-helper-lifetime node modules/client-extension/userscript/tests/helper-lifetime.mjs
+          KW_E2E_APP_ORIGIN=http://127.0.0.1:8097 KW_SINGLE_APP_OUTPUT=.cache/single-app node core/ui/tests/app-instance-browser.mjs --browser=chromium
+          KWX_RELAY_BROWSERS=chromium KWX_RELAY_LIFECYCLE_OUTPUT=.cache/userscript-relay-lifecycle node extensions/connect/client/userscript/tests/relay-lifecycle.mjs
+          KWX_HELPER_BROWSERS=chromium KWX_HELPER_OUTPUT=.cache/userscript-helper-lifetime node extensions/connect/client/userscript/tests/helper-lifetime.mjs
           mkdir -p .cache/userscript-connect
-          LOGIN_FIELD_RESULTS=.cache/userscript-connect/login-fields.json node modules/client-extension/userscript/tests/login-fields.mjs chromium
-          CONNECT_COMPONENT_RESULTS=.cache/userscript-connect/components.json node modules/ui-kit/tests/connect.mjs chromium
-          CONNECT_DRAG_RESULTS=.cache/userscript-connect/drag.json node modules/client-extension/userscript/tests/connect-drag.mjs chromium
-          KWX_WEBSITE_RESULTS=.cache/userscript-connect/cancellation.json node modules/client-extension/userscript/tests/website-cancellation.mjs chromium
-          KWX_APP_SERVER=http://127.0.0.1:8097 KWX_E2E_OUTPUT_DIR=.cache/userscript-connect node modules/client-extension/userscript/tests/native-connect.mjs
-          KWX_APP_SERVER=http://127.0.0.1:8097 KWX_E2E_OUTPUT_DIR=.cache/userscript-port node modules/client-extension/userscript/tests/port-connect.mjs
-          KWX_FOCUS_FRESH_PORT=1 KWX_APP_SERVER=http://127.0.0.1:8097 KWX_E2E_OUTPUT_DIR=.cache/userscript-fresh-port node modules/client-extension/userscript/tests/port-connect.mjs
-          KWX_FOCUS_LIFECYCLE=1 KWX_APP_SERVER=http://127.0.0.1:8097 KWX_E2E_OUTPUT_DIR=.cache/userscript-lifecycle node modules/client-extension/userscript/tests/port-connect.mjs
-          KWX_FOCUS_REPLAY_OVERLAP=1 KWX_APP_SERVER=http://127.0.0.1:8097 KWX_E2E_OUTPUT_DIR=.cache/userscript-replay-overlap node modules/client-extension/userscript/tests/port-connect.mjs
-          KWX_FOCUS_APP_REFRESH=1 KWX_APP_SERVER=http://127.0.0.1:8097 KWX_E2E_OUTPUT_DIR=.cache/userscript-app-refresh node modules/client-extension/userscript/tests/port-connect.mjs
-          KWX_FOCUS_BROWSER_RESTART=1 KWX_APP_SERVER=http://127.0.0.1:8097 KWX_E2E_OUTPUT_DIR=.cache/userscript-browser-restart node modules/client-extension/userscript/tests/port-connect.mjs
-          FOCUS_FOREGROUND_FAILURE=1 KWX_APP_SERVER=http://127.0.0.1:8097 KWX_E2E_OUTPUT_DIR=.cache/userscript-foreground-route node modules/client-extension/userscript/tests/port-connect.mjs
-          KWX_FOCUS_MAILBOX_RECOVERY=1 KWX_APP_SERVER=http://127.0.0.1:8097 KWX_E2E_OUTPUT_DIR=.cache/userscript-mailbox-recovery node modules/client-extension/userscript/tests/port-connect.mjs
-          KWX_FOCUS_RECOVERED_MAILBOX=1 KWX_APP_SERVER=http://127.0.0.1:8097 KWX_E2E_OUTPUT_DIR=.cache/userscript-recovered-mailbox node modules/client-extension/userscript/tests/port-connect.mjs
-          KWX_FOCUS_IOS_LOCAL=1 KWX_APP_SERVER=http://127.0.0.1:8097 KWX_E2E_OUTPUT_DIR=.cache/userscript-ios-local node modules/client-extension/userscript/tests/port-connect.mjs
-          KWX_FOCUS_RELEASED_PORT_RECOVERY=1 KWX_APP_SERVER=http://127.0.0.1:8097 KWX_E2E_OUTPUT_DIR=.cache/userscript-released-port-recovery node modules/client-extension/userscript/tests/port-connect.mjs
-          KWX_BLOCK_HELPER_CLOSE=1 KWX_APP_GM_BLOCK=1 KWX_APP_SERVER=http://127.0.0.1:8097 KWX_E2E_OUTPUT_DIR=.cache/userscript-port-blocked node modules/client-extension/userscript/tests/port-connect.mjs
-          FORM_GUARD_RESULTS=.cache/userscript-connect/form-guards.json node modules/client-extension/userscript/tests/form-guards.mjs chromium
-          KWX_RELAY_REPORT=.cache/userscript-connect/relay-transport.json node modules/client-extension/userscript/tests/relay-transport.mjs chromium
+          LOGIN_FIELD_RESULTS=.cache/userscript-connect/login-fields.json node extensions/connect/client/userscript/tests/login-fields.mjs chromium
+          CONNECT_COMPONENT_RESULTS=.cache/userscript-connect/components.json node core/ui-kit/tests/connect.mjs chromium
+          CONNECT_DRAG_RESULTS=.cache/userscript-connect/drag.json node extensions/connect/client/userscript/tests/connect-drag.mjs chromium
+          KWX_WEBSITE_RESULTS=.cache/userscript-connect/cancellation.json node extensions/connect/client/userscript/tests/website-cancellation.mjs chromium
+          KWX_APP_SERVER=http://127.0.0.1:8097 KWX_E2E_OUTPUT_DIR=.cache/userscript-connect node extensions/connect/client/userscript/tests/native-connect.mjs
+          KWX_APP_SERVER=http://127.0.0.1:8097 KWX_E2E_OUTPUT_DIR=.cache/userscript-port node extensions/connect/client/userscript/tests/port-connect.mjs
+          KWX_FOCUS_FRESH_PORT=1 KWX_APP_SERVER=http://127.0.0.1:8097 KWX_E2E_OUTPUT_DIR=.cache/userscript-fresh-port node extensions/connect/client/userscript/tests/port-connect.mjs
+          KWX_FOCUS_LIFECYCLE=1 KWX_APP_SERVER=http://127.0.0.1:8097 KWX_E2E_OUTPUT_DIR=.cache/userscript-lifecycle node extensions/connect/client/userscript/tests/port-connect.mjs
+          KWX_FOCUS_REPLAY_OVERLAP=1 KWX_APP_SERVER=http://127.0.0.1:8097 KWX_E2E_OUTPUT_DIR=.cache/userscript-replay-overlap node extensions/connect/client/userscript/tests/port-connect.mjs
+          KWX_FOCUS_APP_REFRESH=1 KWX_APP_SERVER=http://127.0.0.1:8097 KWX_E2E_OUTPUT_DIR=.cache/userscript-app-refresh node extensions/connect/client/userscript/tests/port-connect.mjs
+          KWX_FOCUS_BROWSER_RESTART=1 KWX_APP_SERVER=http://127.0.0.1:8097 KWX_E2E_OUTPUT_DIR=.cache/userscript-browser-restart node extensions/connect/client/userscript/tests/port-connect.mjs
+          FOCUS_FOREGROUND_FAILURE=1 KWX_APP_SERVER=http://127.0.0.1:8097 KWX_E2E_OUTPUT_DIR=.cache/userscript-foreground-route node extensions/connect/client/userscript/tests/port-connect.mjs
+          KWX_FOCUS_MAILBOX_RECOVERY=1 KWX_APP_SERVER=http://127.0.0.1:8097 KWX_E2E_OUTPUT_DIR=.cache/userscript-mailbox-recovery node extensions/connect/client/userscript/tests/port-connect.mjs
+          KWX_FOCUS_RECOVERED_MAILBOX=1 KWX_APP_SERVER=http://127.0.0.1:8097 KWX_E2E_OUTPUT_DIR=.cache/userscript-recovered-mailbox node extensions/connect/client/userscript/tests/port-connect.mjs
+          KWX_FOCUS_IOS_LOCAL=1 KWX_APP_SERVER=http://127.0.0.1:8097 KWX_E2E_OUTPUT_DIR=.cache/userscript-ios-local node extensions/connect/client/userscript/tests/port-connect.mjs
+          KWX_FOCUS_RELEASED_PORT_RECOVERY=1 KWX_APP_SERVER=http://127.0.0.1:8097 KWX_E2E_OUTPUT_DIR=.cache/userscript-released-port-recovery node extensions/connect/client/userscript/tests/port-connect.mjs
+          KWX_BLOCK_HELPER_CLOSE=1 KWX_APP_GM_BLOCK=1 KWX_APP_SERVER=http://127.0.0.1:8097 KWX_E2E_OUTPUT_DIR=.cache/userscript-port-blocked node extensions/connect/client/userscript/tests/port-connect.mjs
+          FORM_GUARD_RESULTS=.cache/userscript-connect/form-guards.json node extensions/connect/client/userscript/tests/form-guards.mjs chromium
+          KWX_RELAY_REPORT=.cache/userscript-connect/relay-transport.json node extensions/connect/client/userscript/tests/relay-transport.mjs chromium
       - name: Test installed compatible client commands
         run: |
           bun e2e/client-extension/command-client/build.ts
@@ -407,7 +411,7 @@ jobs:
             sleep 1
           done
           curl --fail --silent --show-error "$KW_E2E_APP_ORIGIN/next.html" > /dev/null
-          node modules/ui/tests/startup-update-browser.mjs --browser=${{ matrix.browser }}
+          node core/ui/tests/startup-update-browser.mjs --browser=${{ matrix.browser }}
           KW_LOCAL_HTML_BROWSERS=${{ matrix.browser }} node scripts/smoke-local-html-network.mjs > "$KW_STARTUP_UPDATE_OUTPUT/local-html-network.json"
       - name: Verify local HTML WebDAV persistence
         if: matrix.shard == 1
@@ -420,7 +424,7 @@ jobs:
           KEEWEBX_DEVICE_SYNC: '0'
           KEEWEBX_LOCAL_DIST: "${{ github.workspace }}/.cache/local-only"
         run: |
-          (cd modules/ui && bun run build --output-path "$KEEWEBX_LOCAL_DIST")
+          (cd core/ui && bun run build --output-path "$KEEWEBX_LOCAL_DIST")
           bunx playwright test -c e2e/local-only.playwright.config.ts --project=new-${{ matrix.browser }}
       - name: Run New core suite
         run: bunx playwright test --config e2e/core-ci.playwright.config.ts --project=new-${{ matrix.browser }} --shard=${{ matrix.shard }}/2
@@ -515,17 +519,17 @@ jobs:
             if ! kill -0 "$instance_server" 2>/dev/null; then cat .cache/messageport-webkit/single-app-server.log; exit 1; fi
             sleep 1
           done
-          KW_E2E_APP_ORIGIN=http://127.0.0.1:8159 KW_SINGLE_APP_OUTPUT=.cache/messageport-webkit/single-app run_check single-app modules/ui/tests/app-instance-browser.mjs --browser=webkit || failed=1
-          KW_E2E_APP_ORIGIN=http://127.0.0.1:8159 KW_STARTUP_UPDATE_OUTPUT=.cache/messageport-webkit/startup-update run_check startup-update modules/ui/tests/startup-update-browser.mjs --browser=webkit || failed=1
+          KW_E2E_APP_ORIGIN=http://127.0.0.1:8159 KW_SINGLE_APP_OUTPUT=.cache/messageport-webkit/single-app run_check single-app core/ui/tests/app-instance-browser.mjs --browser=webkit || failed=1
+          KW_E2E_APP_ORIGIN=http://127.0.0.1:8159 KW_STARTUP_UPDATE_OUTPUT=.cache/messageport-webkit/startup-update run_check startup-update core/ui/tests/startup-update-browser.mjs --browser=webkit || failed=1
           KW_LOCAL_HTML_BROWSERS=webkit run_check local-html-network scripts/smoke-local-html-network.mjs || failed=1
-          LOGIN_FIELD_RESULTS=.cache/messageport-webkit/login-fields.json run_check login-fields modules/client-extension/userscript/tests/login-fields.mjs webkit || failed=1
-          CONNECT_COMPONENT_RESULTS=.cache/messageport-webkit/components.json run_check components modules/ui-kit/tests/connect.mjs webkit || failed=1
-          CONNECT_DRAG_RESULTS=.cache/messageport-webkit/drag.json run_check drag modules/client-extension/userscript/tests/connect-drag.mjs webkit || failed=1
-          KWX_WEBSITE_RESULTS=.cache/messageport-webkit/cancellation.json run_check cancellation modules/client-extension/userscript/tests/website-cancellation.mjs webkit || failed=1
-          KWX_RELAY_BROWSERS=webkit KWX_RELAY_LIFECYCLE_OUTPUT=.cache/messageport-webkit/lifecycle run_check lifecycle modules/client-extension/userscript/tests/relay-lifecycle.mjs || failed=1
-          KWX_HELPER_BROWSERS=webkit KWX_HELPER_OUTPUT=.cache/messageport-webkit/helper-lifetime run_check helper-lifetime modules/client-extension/userscript/tests/helper-lifetime.mjs || failed=1
-          KWX_CHECK_TIMEOUT=420 KWX_BLOCK_HELPER_CLOSE=1 KWX_WEBKIT_OUTPUT=.cache/messageport-webkit/production run_check production modules/client-extension/userscript/tests/port-connect-webkit.mjs || failed=1
-          KWX_WEBKIT_LIFECYCLE=1 KWX_WEBKIT_OUTPUT=.cache/messageport-webkit/operation-lifecycle run_check operation-lifecycle modules/client-extension/userscript/tests/port-connect-webkit.mjs || failed=1
+          LOGIN_FIELD_RESULTS=.cache/messageport-webkit/login-fields.json run_check login-fields extensions/connect/client/userscript/tests/login-fields.mjs webkit || failed=1
+          CONNECT_COMPONENT_RESULTS=.cache/messageport-webkit/components.json run_check components core/ui-kit/tests/connect.mjs webkit || failed=1
+          CONNECT_DRAG_RESULTS=.cache/messageport-webkit/drag.json run_check drag extensions/connect/client/userscript/tests/connect-drag.mjs webkit || failed=1
+          KWX_WEBSITE_RESULTS=.cache/messageport-webkit/cancellation.json run_check cancellation extensions/connect/client/userscript/tests/website-cancellation.mjs webkit || failed=1
+          KWX_RELAY_BROWSERS=webkit KWX_RELAY_LIFECYCLE_OUTPUT=.cache/messageport-webkit/lifecycle run_check lifecycle extensions/connect/client/userscript/tests/relay-lifecycle.mjs || failed=1
+          KWX_HELPER_BROWSERS=webkit KWX_HELPER_OUTPUT=.cache/messageport-webkit/helper-lifetime run_check helper-lifetime extensions/connect/client/userscript/tests/helper-lifetime.mjs || failed=1
+          KWX_CHECK_TIMEOUT=420 KWX_BLOCK_HELPER_CLOSE=1 KWX_WEBKIT_OUTPUT=.cache/messageport-webkit/production run_check production extensions/connect/client/userscript/tests/port-connect-webkit.mjs || failed=1
+          KWX_WEBKIT_LIFECYCLE=1 KWX_WEBKIT_OUTPUT=.cache/messageport-webkit/operation-lifecycle run_check operation-lifecycle extensions/connect/client/userscript/tests/port-connect-webkit.mjs || failed=1
           exit "$failed"
       - name: Explain a failed WebKit acceptance report
         if: failure()

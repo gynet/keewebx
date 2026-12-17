@@ -1,0 +1,16 @@
+{
+  "name": "@keewebx/backup-history",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./index.ts",
+    "./storage": "./storage.ts"
+  },
+  "dependencies": {
+    "@keewebx/backup": "workspace:*",
+    "@keewebx/ui-kit": "workspace:*",
+    "preact": "^11.3.0"
+  }
+}

@@ -5,7 +5,14 @@
   "description": "A KeePass-compatible password manager for your browser. Open and edit KDBX 4 files locally, even offline.",
   "license": "MIT",
   "workspaces": [
-    "modules/*"
+    "core/*",
+    "shared/*",
+    "extensions/*",
+    "extensions/connect/client",
+    "extensions/connect/diagnostics",
+    "extensions/webdav/browser-auth",
+    "extensions/device-sync/backup",
+    "companions/*"
   ],
   "scripts": {
     "dev": "bun run --filter @keewebx/db build && bun run --filter @keewebx/ui dev",
@@ -13,7 +20,7 @@
     "check:kdbx": "bun scripts/check-keepassxc.ts --schema",
     "check:keepassxc": "bun scripts/check-keepassxc.ts",
     "check:boundaries": "bun scripts/check-boundaries.ts",
-    "test": "bun run --filter @keewebx/db build && bun run --filter '*' test",
+    "test": "bun run --filter @keewebx/db build && bun test ./scripts/tests && bun run --sequential --filter '*' test",
     "lint": "bun run --filter '*' lint",
     "test:db": "bun run --filter @keewebx/db test",
     "test:core": "bun run --filter @keewebx/ui test",
@@ -21,7 +28,7 @@
     "test:e2e": "bunx playwright test",
     "test:e2e:replay": "bun run build && bun run --filter @keewebx/client-extension build-chrome && bun x playwright test -c e2e/replay.playwright.config.ts",
     "test:e2e:live": "bunx playwright test --project=live",
-    "test:e2e:ext": "cd modules/client-extension && bunx playwright test",
+    "test:e2e:ext": "cd extensions/connect/client && bunx playwright test",
     "report": "bunx playwright show-report"
   },
   "author": "gynet",

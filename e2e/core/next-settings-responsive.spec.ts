@@ -2,7 +2,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { resolve } from 'node:path';
 import { activateVaultUtility } from './vault-utilities';
 
-const demo = resolve(__dirname, '../../modules/vault/resources/Demo.kdbx');
+const demo = resolve(__dirname, '../../core/vault/resources/Demo.kdbx');
 const sections = ['appearance', 'security', 'saving', 'database'];
 
 async function openSettings(page: Page, touch: boolean) {

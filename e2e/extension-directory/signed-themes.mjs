@@ -19,8 +19,8 @@ let server;
 try {
     // Exercise the tarball in clean author projects and stage reviewed outputs with a temporary operator key.
     execFileSync('bun', ['run', '--filter', '@keewebx/sdk', 'build'], { cwd: repo, stdio: 'inherit' });
-    const { default: pack } = await import('../../modules/extension-sdk/examples/tide.mjs');
-    const sdk = join(repo, 'modules/extension-sdk');
+    const { default: pack } = await import('../../core/extension-sdk/examples/tide.mjs');
+    const sdk = join(repo, 'core/extension-sdk');
     const tsc = createRequire(join(sdk, 'package.json')).resolve('typescript/bin/tsc');
     const npmEnv = { ...process.env, npm_config_offline: 'true' };
     const [{ filename }] = JSON.parse(execFileSync('npm', ['pack', '--json', '--ignore-scripts', '--pack-destination', work],
@@ -90,8 +90,8 @@ try {
     const rolledBack = await prepareCatalog(1, [entry, second]);
     const updated = await prepareCatalog(3, [revision, second]);
     const withdrawn = await prepareCatalog(4, [revision], [entry.sha256, revision.sha256]);
-    execFileSync(join(repo, 'modules/ui/node_modules/.bin/webpack'), ['--mode', 'production', '--output-path', build], {
-        cwd: join(repo, 'modules/ui'), stdio: 'inherit',
+    execFileSync(join(repo, 'core/ui/node_modules/.bin/webpack'), ['--mode', 'production', '--output-path', build], {
+        cwd: join(repo, 'core/ui'), stdio: 'inherit',
         env: { ...process.env, KEEWEBX_THEME_DIRECTORY_KEYS: first.keys, KEEWEBX_THEME_PACK_IMPORT: '1' }
     });
     let active = first.directory;

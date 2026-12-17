@@ -17,7 +17,7 @@ e2e/
   core/               Core web app tests (baseURL: localhost:8085)
   client-extension/   Browser extension tests (needs built extension)
     command-client/   Compatible command client tests (separate Playwright config)
-  integration/        Cross-component tests (core + extension)
+    new-interface.playwright.config.ts   Cross-component tests (core + extension)
   fixtures/           HTML test pages for autofill testing
   screenshots/        Failure screenshots (gitignored)
   TEST_PLAN.md        Full test plan with scenario IDs
@@ -51,7 +51,7 @@ Playwright browser binaries. Set `KEEWEBX_CLASSIC_UPGRADE_DIST` to the extracted
 For preview isolation, build the app into a separate namespaced output:
 
 ```sh
-KEEWEBX_STORAGE_NAMESPACE=offline-preview bun run --cwd modules/ui build --output-path "$PWD/.cache/offline/preview"
+KEEWEBX_STORAGE_NAMESPACE=offline-preview bun run --cwd core/ui build --output-path "$PWD/.cache/offline/preview"
 bunx playwright test -c e2e/offline/preview.config.ts
 ```
 
@@ -61,7 +61,7 @@ The preview test checks absent worker/manifest artifacts, no service worker regi
 Cache unit tests run with:
 
 ```sh
-bun test modules/ui/tests/sw/shell-cache.test.ts
+bun test core/ui/tests/sw/shell-cache.test.ts
 ```
 
 ## Record the release journeys

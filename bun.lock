@@ -10,36 +10,18 @@
         "selenium-webdriver": "^4.41.0",
       },
     },
-    "modules/client-extension": {
-      "name": "@keewebx/client-extension",
-      "version": "1.0.5",
+    "companions/headless": {
+      "name": "@keewebx/headless",
+      "version": "0.1.0",
       "dependencies": {
-        "preact": "^11.3.0",
-        "tiny-typed-emitter": "^2.1.0",
-        "tweetnacl": "^1.0.3",
+        "@keewebx/crypto": "workspace:*",
+        "@keewebx/sync": "workspace:*",
       },
       "devDependencies": {
-        "@types/chrome": "^0.0.268",
-        "@types/copy-webpack-plugin": "^8.0.0",
-        "@types/node": "^20.12.10",
-        "@types/webpack": "^5.28.5",
-        "copy-webpack-plugin": "^8.1.0",
-        "cross-env": "^7.0.3",
-        "merge": "^2.1.1",
-        "prettier": "^2.8.8",
-        "ts-loader": "^9.5.1",
-        "ts-node": "^10.9.2",
-        "typescript": "^5.9.3",
-        "web-ext": "^10.8.0",
-        "webpack": "^5.91.0",
-        "webpack-cli": "^5.1.4",
+        "@types/bun": "1.3.11",
       },
     },
-    "modules/crypto": {
-      "name": "@keewebx/crypto",
-      "version": "0.1.0",
-    },
-    "modules/db": {
+    "core/db": {
       "name": "@keewebx/db",
       "version": "2.2.0",
       "dependencies": {
@@ -69,15 +51,11 @@
         "webpack-cli": "^6.0.1",
       },
     },
-    "modules/diagnostics": {
-      "name": "@keewebx/diagnostics",
-      "version": "0.1.0",
-    },
-    "modules/extension-contract": {
+    "core/extension-contract": {
       "name": "@keewebx/extension-contract",
       "version": "0.1.0",
     },
-    "modules/extension-sdk": {
+    "core/extension-sdk": {
       "name": "@keewebx/sdk",
       "version": "0.2.0",
       "bin": {
@@ -87,32 +65,18 @@
         "typescript": "^5.7.2",
       },
     },
-    "modules/p2p": {
-      "name": "@keewebx/p2p",
-      "version": "0.1.0",
-      "dependencies": {
-        "@keewebx/crypto": "workspace:*",
-        "jsqr": "1.4.0",
-        "qrcode-generator": "2.0.4",
-        "trystero": "0.27.0",
-      },
-    },
-    "modules/sync": {
-      "name": "@keewebx/sync",
-      "version": "0.1.0",
-      "dependencies": {
-        "@keewebx/crypto": "workspace:*",
-        "@keewebx/p2p": "workspace:*",
-      },
-    },
-    "modules/ui": {
+    "core/ui": {
       "name": "@keewebx/ui",
       "version": "0.4.19",
       "dependencies": {
-        "@keewebx/crypto": "workspace:*",
-        "@keewebx/p2p": "workspace:*",
-        "@keewebx/sync": "workspace:*",
+        "@keewebx/backup-history": "workspace:*",
+        "@keewebx/browser-auth": "workspace:*",
+        "@keewebx/connect": "workspace:*",
+        "@keewebx/device-sync": "workspace:*",
+        "@keewebx/linked-local-file": "workspace:*",
+        "@keewebx/themes": "workspace:*",
         "@keewebx/ui-kit": "workspace:*",
+        "@keewebx/webdav": "workspace:*",
         "jsqrcode": "antelle/jsqrcode",
         "kdbxweb": "workspace:@keewebx/db@*",
         "preact": "^11.3.0",
@@ -134,7 +98,7 @@
         "webpack-dev-server": "^6.1.0",
       },
     },
-    "modules/ui-kit": {
+    "core/ui-kit": {
       "name": "@keewebx/ui-kit",
       "version": "0.1.0",
       "dependencies": {
@@ -148,16 +112,151 @@
         "@types/marked": "^2.0.0",
       },
     },
-    "modules/vault": {
+    "core/vault": {
       "name": "@keewebx/vault",
       "version": "0.1.0",
       "dependencies": {
+        "@keewebx/backup-history": "workspace:*",
+        "@keewebx/browser-auth": "workspace:*",
         "@keewebx/crypto": "workspace:*",
+        "@keewebx/linked-local-file": "workspace:*",
+        "@keewebx/webdav": "workspace:*",
         "@noble/hashes": "2.4.0",
         "events": "^3.3.0",
         "hash-wasm": "4.12.0",
         "kdbxweb": "workspace:@keewebx/db@*",
+      },
+    },
+    "extensions/connect": {
+      "name": "@keewebx/connect",
+      "version": "0.1.0",
+      "dependencies": {
+        "@keewebx/ui-kit": "workspace:*",
+        "kdbxweb": "workspace:@keewebx/db@*",
+        "preact": "^11.3.0",
         "tweetnacl": "^1.0.3",
+      },
+    },
+    "extensions/connect/client": {
+      "name": "@keewebx/client-extension",
+      "version": "1.0.5",
+      "dependencies": {
+        "preact": "^11.3.0",
+        "tiny-typed-emitter": "^2.1.0",
+        "tweetnacl": "^1.0.3",
+      },
+      "devDependencies": {
+        "@types/chrome": "^0.0.268",
+        "@types/copy-webpack-plugin": "^8.0.0",
+        "@types/node": "^20.12.10",
+        "@types/webpack": "^5.28.5",
+        "copy-webpack-plugin": "^8.1.0",
+        "cross-env": "^7.0.3",
+        "merge": "^2.1.1",
+        "prettier": "^2.8.8",
+        "ts-loader": "^9.5.1",
+        "ts-node": "^10.9.2",
+        "typescript": "^5.9.3",
+        "web-ext": "^10.8.0",
+        "webpack": "^5.91.0",
+        "webpack-cli": "^5.1.4",
+      },
+    },
+    "extensions/connect/diagnostics": {
+      "name": "@keewebx/diagnostics",
+      "version": "0.1.0",
+    },
+    "extensions/device-sync": {
+      "name": "@keewebx/device-sync",
+      "version": "0.1.0",
+      "dependencies": {
+        "@keewebx/crypto": "workspace:*",
+        "@keewebx/linked-local-file": "workspace:*",
+        "@keewebx/mesh": "workspace:*",
+        "@keewebx/p2p": "workspace:*",
+        "@keewebx/sync": "workspace:*",
+        "@keewebx/ui-kit": "workspace:*",
+        "preact": "^11.3.0",
+      },
+      "devDependencies": {
+        "kdbxweb": "workspace:@keewebx/db@*",
+      },
+    },
+    "extensions/device-sync/backup": {
+      "name": "@keewebx/backup-history",
+      "version": "0.1.0",
+      "dependencies": {
+        "@keewebx/backup": "workspace:*",
+        "@keewebx/ui-kit": "workspace:*",
+        "preact": "^11.3.0",
+      },
+    },
+    "extensions/linked-local-file": {
+      "name": "@keewebx/linked-local-file",
+      "version": "0.1.0",
+      "dependencies": {
+        "kdbxweb": "workspace:@keewebx/db@*",
+        "preact": "^11.3.0",
+      },
+    },
+    "extensions/themes": {
+      "name": "@keewebx/themes",
+      "version": "0.1.0",
+      "dependencies": {
+        "@keewebx/extension-contract": "workspace:*",
+        "@keewebx/ui-kit": "workspace:*",
+        "preact": "^11.3.0",
+      },
+    },
+    "extensions/webdav": {
+      "name": "@keewebx/webdav",
+      "version": "0.1.0",
+      "dependencies": {
+        "@keewebx/browser-auth": "workspace:*",
+        "@keewebx/ui-kit": "workspace:*",
+        "kdbxweb": "workspace:@keewebx/db@*",
+        "preact": "^11.3.0",
+      },
+    },
+    "extensions/webdav/browser-auth": {
+      "name": "@keewebx/browser-auth",
+      "version": "0.1.0",
+    },
+    "shared/backup": {
+      "name": "@keewebx/backup",
+      "version": "0.1.0",
+      "dependencies": {
+        "@keewebx/crypto": "workspace:*",
+      },
+    },
+    "shared/crypto": {
+      "name": "@keewebx/crypto",
+      "version": "0.1.0",
+    },
+    "shared/mesh": {
+      "name": "@keewebx/mesh",
+      "version": "0.1.0",
+      "dependencies": {
+        "@keewebx/crypto": "workspace:*",
+      },
+    },
+    "shared/p2p": {
+      "name": "@keewebx/p2p",
+      "version": "0.1.0",
+      "dependencies": {
+        "@keewebx/crypto": "workspace:*",
+        "jsqr": "1.4.0",
+        "qrcode-generator": "2.0.4",
+        "trystero": "0.27.0",
+      },
+    },
+    "shared/sync": {
+      "name": "@keewebx/sync",
+      "version": "0.1.0",
+      "dependencies": {
+        "@keewebx/crypto": "workspace:*",
+        "@keewebx/mesh": "workspace:*",
+        "@keewebx/p2p": "workspace:*",
       },
     },
   },
@@ -256,27 +355,47 @@
 
     "@jsonjoy.com/util": ["@jsonjoy.com/util@1.9.0", "", { "dependencies": { "@jsonjoy.com/buffers": "^1.0.0", "@jsonjoy.com/codegen": "^1.0.0" }, "peerDependencies": { "tslib": "2" } }, "sha512-pLuQo+VPRnN8hfPqUTLTHk126wuYdXVxE6aDmjSeV4NCAgyxWbiOIeNJVtID3h1Vzpoi9m4jXezf73I6LgabgQ=="],
 
-    "@keewebx/client-extension": ["@keewebx/client-extension@workspace:modules/client-extension"],
+    "@keewebx/backup": ["@keewebx/backup@workspace:shared/backup"],
 
-    "@keewebx/crypto": ["@keewebx/crypto@workspace:modules/crypto"],
+    "@keewebx/backup-history": ["@keewebx/backup-history@workspace:extensions/device-sync/backup"],
 
-    "@keewebx/db": ["@keewebx/db@workspace:modules/db"],
+    "@keewebx/browser-auth": ["@keewebx/browser-auth@workspace:extensions/webdav/browser-auth"],
 
-    "@keewebx/diagnostics": ["@keewebx/diagnostics@workspace:modules/diagnostics"],
+    "@keewebx/client-extension": ["@keewebx/client-extension@workspace:extensions/connect/client"],
 
-    "@keewebx/extension-contract": ["@keewebx/extension-contract@workspace:modules/extension-contract"],
+    "@keewebx/connect": ["@keewebx/connect@workspace:extensions/connect"],
 
-    "@keewebx/p2p": ["@keewebx/p2p@workspace:modules/p2p"],
+    "@keewebx/crypto": ["@keewebx/crypto@workspace:shared/crypto"],
 
-    "@keewebx/sdk": ["@keewebx/sdk@workspace:modules/extension-sdk"],
+    "@keewebx/db": ["@keewebx/db@workspace:core/db"],
 
-    "@keewebx/sync": ["@keewebx/sync@workspace:modules/sync"],
+    "@keewebx/device-sync": ["@keewebx/device-sync@workspace:extensions/device-sync"],
 
-    "@keewebx/ui": ["@keewebx/ui@workspace:modules/ui"],
+    "@keewebx/diagnostics": ["@keewebx/diagnostics@workspace:extensions/connect/diagnostics"],
 
-    "@keewebx/ui-kit": ["@keewebx/ui-kit@workspace:modules/ui-kit"],
+    "@keewebx/extension-contract": ["@keewebx/extension-contract@workspace:core/extension-contract"],
 
-    "@keewebx/vault": ["@keewebx/vault@workspace:modules/vault"],
+    "@keewebx/headless": ["@keewebx/headless@workspace:companions/headless"],
+
+    "@keewebx/linked-local-file": ["@keewebx/linked-local-file@workspace:extensions/linked-local-file"],
+
+    "@keewebx/mesh": ["@keewebx/mesh@workspace:shared/mesh"],
+
+    "@keewebx/p2p": ["@keewebx/p2p@workspace:shared/p2p"],
+
+    "@keewebx/sdk": ["@keewebx/sdk@workspace:core/extension-sdk"],
+
+    "@keewebx/sync": ["@keewebx/sync@workspace:shared/sync"],
+
+    "@keewebx/themes": ["@keewebx/themes@workspace:extensions/themes"],
+
+    "@keewebx/ui": ["@keewebx/ui@workspace:core/ui"],
+
+    "@keewebx/ui-kit": ["@keewebx/ui-kit@workspace:core/ui-kit"],
+
+    "@keewebx/vault": ["@keewebx/vault@workspace:core/vault"],
+
+    "@keewebx/webdav": ["@keewebx/webdav@workspace:extensions/webdav"],
 
     "@leichtgewicht/ip-codec": ["@leichtgewicht/ip-codec@2.0.5", "", {}, "sha512-Vo+PSpZG2/fmgmiNzYK9qWRh8h/CHrwD0mo1h1DzL4yzHNSfWYujGTYsWGreD000gcgmZ7K4Ys6Tx9TxtsKdDw=="],
 
@@ -349,6 +468,8 @@
     "@types/body-parser": ["@types/body-parser@1.19.6", "", { "dependencies": { "@types/connect": "*", "@types/node": "*" } }, "sha512-HLFeCYgz89uk22N5Qg3dvGvsv46B8GLvKKo1zKG4NybA8U2DiEO3w9lqGg29t/tfLRJpJ6iQxnVw4OnB7MoM9g=="],
 
     "@types/bonjour": ["@types/bonjour@3.5.13", "", { "dependencies": { "@types/node": "*" } }, "sha512-z9fJ5Im06zvUL548KvYNecEVlA7cVDkGUi6kZusb04mpyEFKCIZJvloCcmpmLaIahDpOQGHaHmG6imtPMmPXGQ=="],
+
+    "@types/bun": ["@types/bun@1.3.11", "", { "dependencies": { "bun-types": "1.3.11" } }, "sha512-5vPne5QvtpjGpsGYXiFyycfpDF2ECyPcTSsFBMa0fraoxiQyMJ3SmuQIGhzPg2WJuWxVBoxWJ2kClYTcw/4fAg=="],
 
     "@types/chrome": ["@types/chrome@0.0.268", "", { "dependencies": { "@types/filesystem": "*", "@types/har-format": "*" } }, "sha512-7N1QH9buudSJ7sI8Pe4mBHJr5oZ48s0hcanI9w3wgijAlv1OZNUZve9JR4x42dn5lJ5Sm87V1JNfnoh10EnQlA=="],
 
@@ -571,6 +692,8 @@
     "buffer-equal-constant-time": ["buffer-equal-constant-time@1.0.1", "", {}, "sha512-zRpUiDwd/xk6ADqPMATG8vc9VPrkck7T07OIx0gnjmJAnHnTVXNQG3vfvWNuiZIkwu9KrKdA1iJKfsfTVxE6NA=="],
 
     "buffer-from": ["buffer-from@1.1.2", "", {}, "sha512-E+XQCRwSbaaiChtv6k6Dwgc+bx+Bs6vuKJHHl5kox/BaKbhiXzqQOwK4cO22yElGp2OCmjwVhT3HmxgyPGnJfQ=="],
+
+    "bun-types": ["bun-types@1.3.11", "", { "dependencies": { "@types/node": "*" } }, "sha512-1KGPpoxQWl9f6wcZh57LvrPIInQMn2TQ7jsgxqpRzg+l0QPOFvJVH7HmvHo/AiPgwXy+/Thf6Ov3EdVn1vOabg=="],
 
     "bundle-name": ["bundle-name@4.1.1", "", { "dependencies": { "run-applescript": "^7.0.0" } }, "sha512-DdH81/zPLVS11EUgWq3tEu/xn+EzljlMYooDNdzWEnFha3R3NBMpMV1UqYIpjYHV/SgpFKMIX1Oh7o06SjM/oA=="],
 
@@ -1096,7 +1219,7 @@
 
     "jws": ["jws@4.0.1", "", { "dependencies": { "jwa": "^2.0.1", "safe-buffer": "^5.0.1" } }, "sha512-EKI/M/yqPncGUUh44xz0PxSidXFr/+r0pA70+gIYhjv+et7yxM+s29Y+VGDkovRofQem0fs7Uvf4+YmAdyRduA=="],
 
-    "kdbxweb": ["@keewebx/db@workspace:modules/db"],
+    "kdbxweb": ["@keewebx/db@workspace:core/db"],
 
     "keyv": ["keyv@4.5.4", "", { "dependencies": { "json-buffer": "3.0.1" } }, "sha512-oxVHkHR/EJf2CNXnWxRLW6mg7JyCCUcG0DtEGmL2ctUo1PNTin1PUil+r/+4r5MpVgC/fn1kjsx7mjSujKqIpw=="],
 
@@ -1781,6 +1904,8 @@
     "boxen/chalk": ["chalk@5.6.2", "", {}, "sha512-7NzBL0rN6fMUW+f7A6Io4h40qQlG+xGmtMxfbnH/K7TAtt8JQWVQK+6g0UXKMeVJoyV5EkkNsErQ8pVD3bLHbA=="],
 
     "boxen/string-width": ["string-width@7.2.0", "", { "dependencies": { "emoji-regex": "^10.3.0", "get-east-asian-width": "^1.0.0", "strip-ansi": "^7.1.0" } }, "sha512-tsaTIkKW9b4N+AEj+SVA+WhJzV7/zMhcSu78mLKWSk7cXMOSHsBKFWUs0fWwq8QyK3MgJBQRX6Gbi4kYbdvGkQ=="],
+
+    "bun-types/@types/node": ["@types/node@22.20.8", "", { "dependencies": { "undici-types": "~6.21.0" } }, "sha512-HIbu2jGjtyPQptTmB/D/rtGXwdz5ZRxQ9AkMJCT/t7jNNg/+91X+pOBGV9/PC1Qt78QXrnptUfkssoDQyWgsAA=="],
 
     "cheerio-select/css-select": ["css-select@5.2.2", "", { "dependencies": { "boolbase": "^1.0.0", "css-what": "^6.1.0", "domhandler": "^5.0.2", "domutils": "^3.0.1", "nth-check": "^2.0.1" } }, "sha512-TizTzUddG/xYLA3NXodFM0fSbNizXjOKhqiQQwvhlspadZokn1KDy0NZFS0wuEubIYAV5/c1/lAr0TaaFXEXzw=="],
 

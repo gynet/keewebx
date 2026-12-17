@@ -9,7 +9,7 @@
  * protocol; the harness only blocks submission, never supplies credentials.
  *
  * Prerequisites: geckodriver 0.36+, Firefox 149+, the built Firefox zip at
- * modules/client-extension/web-ext-artifacts/keewebx_connect-<manifest-version>.zip, and the
+ * extensions/connect/client/web-ext-artifacts/keewebx_connect-<manifest-version>.zip, and the
  * app dev server (bun run --filter @keewebx/ui dev).
  *
  * Run: bun run e2e/client-extension/autofill-firefox-full-chain.mjs
@@ -26,11 +26,11 @@ import fs from 'node:fs';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../..');
 const { version: extensionVersion } = JSON.parse(
-    fs.readFileSync(path.join(REPO_ROOT, 'modules/client-extension/manifest.json'), 'utf8')
+    fs.readFileSync(path.join(REPO_ROOT, 'extensions/connect/client/manifest.json'), 'utf8')
 );
 const XPI = path.resolve(
     REPO_ROOT,
-    `modules/client-extension/web-ext-artifacts/keewebx_connect-${extensionVersion}.zip`
+    `extensions/connect/client/web-ext-artifacts/keewebx_connect-${extensionVersion}.zip`
 );
 const KEEWEBX_URL = process.env.KEEWEBX_URL || 'http://localhost:8085/classic.html';
 const FF_BIN_MAC = '/Applications/Firefox.app/Contents/MacOS/firefox';
@@ -50,7 +50,7 @@ try {
     if (!fs.existsSync(XPI)) {
         fail(
             `firefox xpi missing at ${XPI}. Build with: ` +
-                `cd modules/client-extension && bun run build-firefox`
+                `cd extensions/connect/client && bun run build-firefox`
         );
     }
 

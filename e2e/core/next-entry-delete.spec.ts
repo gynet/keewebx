@@ -3,8 +3,8 @@ import { activateEntryAction, revealEntryAction, recycleEntry } from '../entry-a
 import { test, expect, type Page } from '@playwright/test';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import * as kdbx from '../../modules/db/lib';
-import { argon2 } from '../../modules/db/test/test-support/argon2';
+import * as kdbx from '../../core/db/lib';
+import { argon2 } from '../../core/db/test/test-support/argon2';
 
 const name = 'Entry deletion';
 const password = 'Disposable deletion password';

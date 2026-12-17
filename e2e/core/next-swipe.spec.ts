@@ -6,7 +6,7 @@ test.use({ hasTouch: true });
 test('touch swipe reveals and hides local deletion without opening or deleting a vault', async ({ page, context, browserName }) => {
     test.skip(browserName !== 'chromium', 'Native touch injection requires Chromium CDP Input.dispatchTouchEvent.');
     await page.goto('/next.html');
-    await page.setInputFiles('#open-file-input', path.resolve(__dirname, '../../modules/db/resources/KDBX4.1.kdbx'));
+    await page.setInputFiles('#open-file-input', path.resolve(__dirname, '../../core/db/resources/KDBX4.1.kdbx'));
     await page.fill('#password', 'test');
     await page.click('#unlock');
     await activateVaultUtility(page, 'Lock');

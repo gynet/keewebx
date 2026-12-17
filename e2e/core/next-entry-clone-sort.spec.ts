@@ -4,8 +4,8 @@ import { test, expect, type Page, type Locator } from '@playwright/test';
 import { writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import * as kdbx from '../../modules/db/lib';
-import { argon2 } from '../../modules/db/test/test-support/argon2';
+import * as kdbx from '../../core/db/lib';
+import { argon2 } from '../../core/db/test/test-support/argon2';
 
 // Same real-UI/encrypted-download pattern as next-entry-history/move.
 const name = 'Clone and sort';

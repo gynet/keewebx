@@ -1,0 +1,13 @@
+{
+  "name": "@keewebx/browser-auth",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./index.ts"
+  },
+  "scripts": {
+    "test": "bun ../../../scripts/test-isolated.ts"
+  }
+}

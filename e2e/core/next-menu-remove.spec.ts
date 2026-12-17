@@ -3,7 +3,7 @@ import { test, expect } from '@playwright/test';
 import path from 'node:path';
 
 test('removes a browser-local database only after confirmation; original file still opens', async ({ page }) => {
-    const fixture = path.resolve(__dirname, '../../modules/db/resources/KDBX4.1.kdbx');
+    const fixture = path.resolve(__dirname, '../../core/db/resources/KDBX4.1.kdbx');
     await page.goto('/next.html');
     await page.setInputFiles('#open-file-input', fixture);
     await page.fill('#password', 'test');

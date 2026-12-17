@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 test.use({ serviceWorkers: 'block' });
-const database = readFileSync(resolve(__dirname, '../../modules/vault/resources/Demo.kdbx'));
+const database = readFileSync(resolve(__dirname, '../../core/vault/resources/Demo.kdbx'));
 const chosen = (name: string) => ({ name, mimeType: 'application/octet-stream', buffer: database });
 
 for (const width of [320, 1280]) test.describe(`${width}px file picker`, () => {

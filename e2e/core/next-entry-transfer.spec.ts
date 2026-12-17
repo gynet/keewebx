@@ -2,8 +2,8 @@ import { activateEntryAction } from '../entry-actions';
 import { test, expect, type Page, type Locator } from '@playwright/test';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import * as kdbx from '../../modules/db/lib';
-import { argon2 } from '../../modules/db/test/test-support/argon2';
+import * as kdbx from '../../core/db/lib';
+import { argon2 } from '../../core/db/test/test-support/argon2';
 import { activateVaultUtility, openStartAutoSave } from './vault-utilities';
 
 const proof = Buffer.from([0, 1, 128, 200, 255, 0, 42]);

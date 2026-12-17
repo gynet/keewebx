@@ -1,4 +1,4 @@
-# <img src="modules/ui/assets/keewebx-logo.svg" width="36" height="36" alt="" align="top"> KeeWebX
+# <img src="core/ui/assets/keewebx-logo.svg" width="36" height="36" alt="" align="top"> KeeWebX
 
 **[KeeWebX](https://keewebx.app/) is a KeePass-compatible password manager for your browser.** Open, edit, and save your KeePass database (`.kdbx`) offline. Encryption and decryption happen on your device. No account or backend server required.
 
@@ -40,7 +40,7 @@ KeeWebX follows the [KeePass KDBX 4 specification](https://keepass.info/help/kb/
 
 Some older KeeWeb vaults contain empty fields that can stop other apps from opening them. KeeWebX checks for known issues locally when you unlock a vault. Saving restores inherited group settings and fills in missing usage counts. If you imported a copy, choose **Download KDBX** to keep the corrected file outside your browser.
 
-Our [compatibility tests](modules/db/README.md#checking-the-kdbx-writer) check saved files against the [official KDBX 4.1 XML schema](https://keepass.info/help/download/KDBX_XML.xsd) and reopen them with an independent reader to verify the edits.
+Our [compatibility tests](core/db/README.md#checking-the-kdbx-writer) check saved files against the [official KDBX 4.1 XML schema](https://keepass.info/help/download/KDBX_XML.xsd) and reopen them with an independent reader to verify the edits.
 
 ## Run KeeWebX offline or self-host it
 
@@ -106,9 +106,9 @@ Cross-site sync depends on your browser’s cookie policy and your server’s CO
 
 [KeeWebX Connect releases](https://github.com/gynet/keewebx/releases) provide browser autofill. Choose the app location in the extension, open and unlock a vault, then approve the connection in KeeWebX. Access can be limited to selected vaults and revoked from the app's extension settings.
 
-For Chrome, Edge and Firefox, follow the [extension setup guide](modules/client-extension/README.md#connect-to-the-web-app). Use `https://keewebx.app/app` for the hosted app; replace old `/preview/` addresses. Setup and troubleshooting are also available in the extension's options, including before a connection succeeds.
+For Chrome, Edge and Firefox, follow the [extension setup guide](extensions/connect/client/README.md#connect-to-the-web-app). Use `https://keewebx.app/app` for the hosted app; replace old `/preview/` addresses. Setup and troubleshooting are also available in the extension's options, including before a connection succeeds.
 
-For **iOS Safari with Userscripts**, install the experimental [KeeWebX Connect userscript](modules/client-extension/userscript/README.md) and authorize your unlocked app once. Tap the key beside a login field and select an account, or enable single-match fill. The script first contacts the authorized App through the manager's local storage. If a local request fails, retry to use a temporary page that hands off a direct MessagePort and closes. Keep the App open so it can handle requests.
+For **iOS Safari with Userscripts**, install the experimental [KeeWebX Connect userscript](extensions/connect/client/userscript/README.md) and authorize your unlocked app once. Tap the key beside a login field and select an account, or enable single-match fill. The script first contacts the authorized App through the manager's local storage. If a local request fails, retry to use a temporary page that hands off a direct MessagePort and closes. Keep the App open so it can handle requests.
 
 ## Development
 
@@ -122,15 +122,14 @@ bun run build
 
 The build writes the app to `dist/`. Serve that directory or run `bun run dev` to start the development server at `http://localhost:8085`.
 
-| Package | Purpose |
+| Directory | What’s inside |
 | --- | --- |
-| `modules/ui` | App interface, built with Preact |
-| `modules/ui-kit` | Shared presentation helpers |
-| `modules/vault` | Vault models, storage, synchronization and application services |
-| `modules/db` | KDBX database library |
-| `modules/client-extension` | Browser autofill extension |
+| [core](core) | Browser app, KDBX engine, vault management and extension host |
+| [shared](shared) | TypeScript libraries for cryptography, P2P connections, permissions, sync and backups |
+| [extensions](extensions) | Linked Local File, WebDAV, Connect, Themes and Device Sync |
+| [companions](companions) | KeeWebX Headless CLI and encrypted revision storage |
 
-The vault package is independent of the app interface. Browser acceptance covers Chromium and Firefox; individual tests identify browser-specific capability limits.
+See the [architecture guide](ARCHITECTURE.md) for package boundaries and tests.
 
 ## License and credits
 

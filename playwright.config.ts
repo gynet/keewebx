@@ -38,7 +38,7 @@ export default defineConfig({
         // here (not in top-level `use`) avoids Firefox's
         // `Unknown permission: clipboard-read` failure on context
         // creation. Clipboard tests gate themselves to chromium too,
-        // see e2e/core/clipboard.spec.ts.
+        // see e2e/core/next-clipboard-expiry.spec.ts.
         permissions: ['clipboard-read', 'clipboard-write'],
       },
     },
@@ -50,7 +50,7 @@ export default defineConfig({
     {
       // Live demo smoke — targets the deployed gh-pages URL directly, no
       // webServer, no baseURL override. Invoked by CI verify-live job and
-      // by `bun run test:e2e:live`. See e2e/live/smoke-live.spec.ts.
+      // by `bun run test:e2e:live`. See e2e/live/post-deploy-verify.spec.ts.
       name: 'live',
       testDir: './e2e/live',
       use: {
@@ -61,7 +61,7 @@ export default defineConfig({
     {
       // Extension E2E — loads the built KeeWebX Connect extension as
       // unpacked and drives it via chrome.* APIs from the test. Needs
-      // `cd modules/client-extension && bun run build-chrome` first. Does NOT
+      // `cd extensions/connect/client && bun run build-chrome` first. Does NOT
       // use the top-level webServer because the tests launch their own
       // persistent Chromium context with --load-extension, which is
       // incompatible with the headless webServer-driven projects above.

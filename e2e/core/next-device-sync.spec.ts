@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { test, expect, type BrowserContext, type Page, type WebSocketRoute } from '@playwright/test';
-import * as kdbx from '../../modules/db/lib';
-import { argon2 } from '../../modules/db/test/test-support/argon2';
+import * as kdbx from '../../core/db/lib';
+import { argon2 } from '../../core/db/test/test-support/argon2';
 import { activateVaultUtility } from './vault-utilities';
 import { startLoopbackStun } from './loopback-stun';
 import { mockLinkPicker } from './local-file-picker';

@@ -1,7 +1,7 @@
 import { choosePasswordUnlock, choosePasskeyUnlock, expectUnlockScreen } from './unlock-mode';
 import { test, expect, type Page, type BrowserContext } from '@playwright/test';
-import * as kdbx from '../../modules/db/lib';
-import { argon2 } from '../../modules/db/test/test-support/argon2';
+import * as kdbx from '../../core/db/lib';
+import { argon2 } from '../../core/db/test/test-support/argon2';
 import { activateVaultUtility } from './vault-utilities';
 
 // Same CDP WebAuthn harness as Classic passkey-unlock.spec.ts. Successful ceremonies

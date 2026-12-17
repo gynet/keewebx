@@ -3,8 +3,8 @@ import * as fs from 'fs';
 import * as http from 'http';
 import * as path from 'path';
 import { AddressInfo } from 'net';
-import * as kdbx from '../../modules/db/lib';
-import { argon2 } from '../../modules/db/test/test-support/argon2';
+import * as kdbx from '../../core/db/lib';
+import { argon2 } from '../../core/db/test/test-support/argon2';
 import { activateVaultUtility } from './vault-utilities';
 
 const DIST = path.resolve(process.env.KEEWEBX_OFFLINE_DIST || path.join(__dirname, '../../dist'));

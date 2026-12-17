@@ -11,9 +11,9 @@ All types below assume TypeScript strict mode (no implicit any, no `@ts-ignore`)
 
 ## 1. Core ↔ Extension protocol (Feature B runtime)
 
-The extension background SW already talks to the core web app via an encrypted NaCl channel (see `modules/client-extension/src/background/protocol/protocol-impl.ts`). We add four verbs to that channel. They are transport-agnostic; the encryption + nonce layer is unchanged.
+The extension background SW already talks to the core web app via an encrypted NaCl channel (see `extensions/connect/client/src/background/protocol/protocol-impl.ts`). We add four verbs to that channel. They are transport-agnostic; the encryption + nonce layer is unchanged.
 
-All types live in **`modules/client-extension/src/background/protocol/types.ts`** (extension side) and mirrored in **`modules/vault/src/extensions/core/connect/protocol-impl.ts`** (core side).
+All types live in **`extensions/connect/client/src/background/protocol/types.ts`** (extension side) and mirrored in **`extensions/connect/server/protocol-impl.ts`** (core side).
 
 ```ts
 // --- passkey-create-entry ---
@@ -119,7 +119,7 @@ The canonical list of `NKW.Passkey.*` field names — **do not add fields withou
 
 ```ts
 // Not executable code; documentation contract. Helper implementation lives in
-// optional `modules/db/lib/helpers/passkey-entry.ts` (sub-issue B-6).
+// optional `core/db/lib/helpers/passkey-entry.ts` (sub-issue B-6).
 
 export interface NkwPasskeyEntrySchema {
     readonly 'NKW.Passkey.Version': '1';
@@ -219,7 +219,7 @@ export interface FileInfoPasskeyFields {
 ## 4. Extension-internal API (Feature B, new)
 
 ```ts
-// modules/client-extension/src/background/passkey/passkey-crypto.ts
+// extensions/connect/client/src/background/passkey/passkey-crypto.ts
 
 export interface GeneratedPasskeyKeypair {
     credentialId: Uint8Array;        // 32 random bytes
@@ -255,7 +255,7 @@ export function encodeAttestationObjectNone(authData: Uint8Array): Uint8Array;
 ```
 
 ```ts
-// modules/client-extension/src/content/passkey-shim.ts (MAIN world, interface only)
+// extensions/connect/client/src/content/passkey-shim.ts (MAIN world, interface only)
 
 // Installed once at document_start. Overrides navigator.credentials.create and .get.
 // No export surface — side-effect module.
@@ -330,4 +330,4 @@ This contract test is the single source of truth for "does core and extension st
 ## 7. Out of band
 
 - **NaCl session renegotiation:** unchanged from Phase 1. All 4 new verbs travel the existing encrypted channel. Stale-session handling (the 2026-04 extension-reconnect note in memory) applies unchanged — if the extension's session keys are stale after a core redeploy, the passkey verbs fail the same way autofill does, and the same reconnect flow applies.
-- **Cross-package imports:** none. Core does not import from extension; extension does not import from core. Both import types from `modules/client-extension/src/background/protocol/types.ts` via workspace linking (core side adds a type-only import of that file). This mirrors the existing autofill protocol split.
+- **Cross-package imports:** none. Core does not import from extension; extension does not import from core. Both import types from `extensions/connect/client/src/background/protocol/types.ts` via workspace linking (core side adds a type-only import of that file). This mirrors the existing autofill protocol split.

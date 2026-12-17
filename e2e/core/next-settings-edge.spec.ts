@@ -4,7 +4,7 @@ import path from 'node:path';
 const password = 'settings edge password';
 const vaultName = 'Settings edge';
 const aesFixture = path.resolve(__dirname,
-    '../../modules/db/resources/external/test_db_kdbx4_with_password_aes.kdbx');
+    '../../core/db/resources/external/test_db_kdbx4_with_password_aes.kdbx');
 
 async function setArgon2(form: Locator, kdf: 'Argon2d' | 'Argon2id', iterations: string,
     memory: string, parallelism: string) {

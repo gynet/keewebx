@@ -1,5 +1,5 @@
 import 'ui-kit/tokens.css';
-import '../../modules/ui/src/styles.css';
+import '../../core/ui/src/styles.css';
 import { render } from 'preact';
 import { useEffect } from 'preact/hooks';
 import { Model } from 'framework/model';
@@ -8,12 +8,12 @@ import type { EntryModel } from 'models/entry-model';
 import { ProtectedValue, Credentials, Kdbx } from 'kdbxweb';
 import { SelectEntryFilter } from 'comp/app/select-entry-filter';
 import { getSessionAccess } from 'comp/app/session-access';
-import { createNewProtocolUi } from '../../modules/ui/src/extensions/core/connect/connect-ui';
-import { NewProtocolUiHost } from '../../modules/ui/src/extensions/core/connect/connect-prompts';
-import { ExtensionSessions, type ExtensionSession, type ExtensionSessionsApi } from '../../modules/ui/src/extensions/core/connect/connect-sessions';
-import { setTranslations } from '../../modules/ui/src/i18n';
+import { createNewProtocolUi } from '../../extensions/connect/connect-ui';
+import { NewProtocolUiHost } from '../../extensions/connect/connect-prompts';
+import { ExtensionSessions, type ExtensionSession, type ExtensionSessionsApi } from '../../extensions/connect/connect-sessions';
+import { setTranslations } from '../../core/ui/src/i18n';
 import { Events } from 'framework/events';
-import { registerStorageUi, RegisteredStorageSettings } from '../../modules/ui/src/storage-extensions';
+import { registerStorageUi, RegisteredStorageSettings } from '../../core/ui/src/storage-extensions';
 
 class TestEntry extends Model {}
 TestEntry.defineModelProperties({}, { extensions: true });

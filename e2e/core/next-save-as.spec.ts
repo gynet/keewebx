@@ -3,8 +3,8 @@ import { withEmptyMasterPasswordConsent } from '../empty-master-password';
 import { test as base, expect, type Page } from '@playwright/test';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import * as kdbx from '../../modules/db/lib';
-import { argon2 } from '../../modules/db/test/test-support/argon2';
+import * as kdbx from '../../core/db/lib';
+import { argon2 } from '../../core/db/test/test-support/argon2';
 
 const password = 'database password';
 const binary = Buffer.from([0, 255, 42, 10, 20, 80]);

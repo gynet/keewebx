@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
-import * as kdbx from '../../modules/db/lib';
-import { argon2 } from '../../modules/db/test/test-support/argon2';
+import * as kdbx from '../../core/db/lib';
+import { argon2 } from '../../core/db/test/test-support/argon2';
 import { activateVaultUtility } from './vault-utilities';
 
 test('empty master password requires confirmation; cancel preserves drafts and accepted save keeps the required key', async ({ page }) => {

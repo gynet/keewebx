@@ -29,20 +29,20 @@ jobs:
       - run: bun install --frozen-lockfile
       - name: Build and check the exact committed installer
         run: |
-          bun modules/client-extension/userscript/build-connect.ts
-          bun test modules/client-extension/userscript/tests/site-return-path.test.ts modules/client-extension/userscript/tests/retired-support.test.ts
-          bun test modules/client-extension/userscript/tests/runtime-owner.test.ts modules/client-extension/userscript/tests/receiver-ownership.test.ts
-          bun test modules/client-extension/userscript/tests/app-authorization-cancel.test.ts modules/client-extension/userscript/tests/local-connect-log.test.ts
-          bun test modules/client-extension/userscript/tests/mailbox-recovery.test.ts modules/client-extension/userscript/tests/app-receiver-log.test.ts modules/ui/tests/connect-receiver-observer.test.ts
-          bun test modules/client-extension/userscript/tests/route-preparation.test.ts modules/client-extension/userscript/tests/foreground-route-failure.test.ts modules/client-extension/userscript/tests/app-instance-worker.test.ts
-          bun test modules/client-extension/userscript/tests/operation.test.ts modules/client-extension/userscript/tests/reply-receipt.test.ts modules/client-extension/userscript/tests/app-bridge-receipt.test.ts modules/client-extension/userscript/tests/native-hello-retry.test.ts modules/client-extension/userscript/tests/port-auth.test.ts modules/client-extension/userscript/tests/port-worker.test.ts modules/client-extension/userscript/tests/relay-close.test.ts modules/client-extension/userscript/tests/direct-ports.test.ts modules/client-extension/userscript/tests/native-connect.test.ts modules/client-extension/userscript/tests/connect-mailbox.test.ts modules/client-extension/userscript/tests/connector-return.test.ts modules/vault/tests/website-matching.test.ts
-          modules/client-extension/node_modules/.bin/tsc --project modules/client-extension/userscript/tsconfig.json
-          node --check modules/client-extension/userscript/keewebx-connect.user.js
-          git diff --exit-code -- modules/client-extension/userscript/keewebx-connect.user.js
+          bun extensions/connect/client/userscript/build-connect.ts
+          bun test extensions/connect/client/userscript/tests/site-return-path.test.ts extensions/connect/client/userscript/tests/retired-support.test.ts
+          bun test extensions/connect/client/userscript/tests/runtime-owner.test.ts extensions/connect/client/userscript/tests/receiver-ownership.test.ts
+          bun test extensions/connect/client/userscript/tests/app-authorization-cancel.test.ts extensions/connect/client/userscript/tests/local-connect-log.test.ts
+          bun test extensions/connect/client/userscript/tests/mailbox-recovery.test.ts extensions/connect/client/userscript/tests/app-receiver-log.test.ts extensions/connect/tests/connect-receiver-observer.test.ts
+          bun test extensions/connect/client/userscript/tests/route-preparation.test.ts extensions/connect/client/userscript/tests/foreground-route-failure.test.ts extensions/connect/client/userscript/tests/app-instance-worker.test.ts
+          bun test extensions/connect/client/userscript/tests/operation.test.ts extensions/connect/client/userscript/tests/reply-receipt.test.ts extensions/connect/client/userscript/tests/app-bridge-receipt.test.ts extensions/connect/client/userscript/tests/native-hello-retry.test.ts extensions/connect/client/userscript/tests/port-auth.test.ts extensions/connect/client/userscript/tests/port-worker.test.ts extensions/connect/client/userscript/tests/relay-close.test.ts extensions/connect/client/userscript/tests/direct-ports.test.ts extensions/connect/client/userscript/tests/native-connect.test.ts extensions/connect/client/userscript/tests/connect-mailbox.test.ts extensions/connect/client/userscript/tests/connector-return.test.ts extensions/connect/tests/website-matching.test.ts
+          extensions/connect/client/node_modules/.bin/tsc --project extensions/connect/client/userscript/tsconfig.json
+          node --check extensions/connect/client/userscript/keewebx-connect.user.js
+          git diff --exit-code -- extensions/connect/client/userscript/keewebx-connect.user.js
       - name: Build database for app policy tests
         run: bun run --filter @keewebx/db build
       - name: Check app-side website scope enforcement
-        working-directory: modules/vault
+        working-directory: extensions/connect
         run: |
           bun test tests/protocol-impl.test.ts
           bun test tests/website-protocol.test.ts
@@ -51,10 +51,10 @@ jobs:
           set -euo pipefail
           [[ "$RELEASE_TAG" =~ ^userscript-v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           VERSION="${RELEASE_TAG#userscript-v}"
-          ACTUAL=$(awk '/^\/\/ @version / {print $3; exit}' modules/client-extension/userscript/keewebx-connect.user.js)
+          ACTUAL=$(awk '/^\/\/ @version / {print $3; exit}' extensions/connect/client/userscript/keewebx-connect.user.js)
           test "$ACTUAL" = "$VERSION"
           mkdir -p artifacts
-          cp modules/client-extension/userscript/keewebx-connect.user.js artifacts/
+          cp extensions/connect/client/userscript/keewebx-connect.user.js artifacts/
           cd artifacts
           sha256sum keewebx-connect.user.js > SHA256SUMS.txt
       - uses: actions/upload-artifact@v7

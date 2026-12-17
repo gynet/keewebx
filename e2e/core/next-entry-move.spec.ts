@@ -3,8 +3,8 @@ import { activateVaultUtility, openStartAutoSave } from './vault-utilities';
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import * as kdbx from '../../modules/db/lib';
-import { argon2 } from '../../modules/db/test/test-support/argon2';
+import * as kdbx from '../../core/db/lib';
+import { argon2 } from '../../core/db/test/test-support/argon2';
 
 // Follow next-groups-lifecycle / next-export: disposable encrypted input,
 // visible UI mutations, actual downloads and independent runner-side decoding.

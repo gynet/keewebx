@@ -1,7 +1,7 @@
 import { box, sign } from 'tweetnacl';
-import { TransportBrowserTab } from '../../../modules/client-extension/src/background/transport/transport-browser-tab';
-import { getIdentity } from '../../../modules/client-extension/src/background/identity';
-import { backend } from '../../../modules/client-extension/src/background/backend';
+import { TransportBrowserTab } from '../../../extensions/connect/client/src/background/transport/transport-browser-tab';
+import { getIdentity } from '../../../extensions/connect/client/src/background/identity';
+import { backend } from '../../../extensions/connect/client/src/background/backend';
 
 // A compatible installed client, using the real tab bridge and authenticated wire
 // format. It has no reference to app models, prompts, decrypted vaults or test hooks.

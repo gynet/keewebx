@@ -1,9 +1,9 @@
 import { createRequire } from 'node:module';
 import path from 'node:path';
 const root = path.resolve(import.meta.dir, '../..');
-const require = createRequire(path.join(root, 'modules/ui/package.json'));
+const require = createRequire(path.join(root, 'core/ui/package.json'));
 const webpack = require('webpack');
-const configFile = require.resolve('../../modules/ui/webpack.config.js');
+const configFile = require.resolve('../../core/ui/webpack.config.js');
 const previewBuild = path.resolve(process.env.KEEWEBX_BACKUP_BUILD_DIR || path.join(root, '.cache/backup/site'));
 const retiredBuild = previewBuild + '-retired';
 
@@ -12,10 +12,10 @@ async function build(output: string, preview: boolean) {
     process.env.KEEWEBX_BACKUP_HISTORY_PREVIEW_UNTIL = preview ? '2040-01-01T00:00:00.000Z' : '';
     delete require.cache[configFile];
     const config = require(configFile)({}, { mode: 'development' });
-    config.context = path.join(root, 'modules/ui');
+    config.context = path.join(root, 'core/ui');
     config.entry = { next: path.join(import.meta.dir, 'fixture.ts') };
     config.output = { path: output, filename: 'js/[name].js', clean: true };
-    config.resolveLoader = { modules: [path.join(root, 'modules/ui/node_modules'), path.join(root, 'node_modules')] };
+    config.resolveLoader = { modules: [path.join(root, 'core/ui/node_modules'), path.join(root, 'node_modules')] };
     await new Promise<void>((resolve, reject) => webpack(config, (error: Error | null, stats: { hasErrors(): boolean; toString(): string }) => {
         if (error || stats.hasErrors()) reject(error || new Error(stats.toString())); else resolve();
     }));

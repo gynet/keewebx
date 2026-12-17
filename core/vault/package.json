@@ -1,0 +1,21 @@
+{
+  "name": "@keewebx/vault",
+  "version": "0.1.0",
+  "private": true,
+  "description": "KeeWebX logic without a user interface: vault models, storage, sync, settings and the extension API",
+  "license": "MIT",
+  "scripts": {
+    "test": "bun ../../scripts/test-isolated.ts"
+  },
+  "dependencies": {
+    "@keewebx/backup-history": "workspace:*",
+    "@keewebx/browser-auth": "workspace:*",
+    "@keewebx/crypto": "workspace:*",
+    "@keewebx/linked-local-file": "workspace:*",
+    "@keewebx/webdav": "workspace:*",
+    "@noble/hashes": "2.4.0",
+    "events": "^3.3.0",
+    "hash-wasm": "4.12.0",
+    "kdbxweb": "workspace:@keewebx/db@*"
+  }
+}

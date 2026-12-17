@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
-import * as kdbxweb from '../../modules/db/lib';
-import { argon2 } from '../../modules/db/test/test-support/argon2';
+import * as kdbxweb from '../../core/db/lib';
+import { argon2 } from '../../core/db/test/test-support/argon2';
 
 test('nested groups expand, filter descendants and retain new entries in the selected child', async ({ page }) => {
     kdbxweb.CryptoEngine.setArgon2Impl(argon2);

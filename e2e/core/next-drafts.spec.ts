@@ -2,7 +2,7 @@ import { activateVaultUtility } from './vault-utilities';
 import { test, expect, type Page } from '@playwright/test';
 import path from 'node:path';
 
-const fixture = path.resolve(__dirname, '../../modules/db/resources/KDBX4.1.kdbx');
+const fixture = path.resolve(__dirname, '../../core/db/resources/KDBX4.1.kdbx');
 
 async function unlock(page: Page) {
     await page.goto('/next.html');

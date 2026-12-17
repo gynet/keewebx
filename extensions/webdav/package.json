@@ -1,0 +1,22 @@
+{
+  "name": "@keewebx/webdav",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./index.ts",
+    "./address": "./address.ts",
+    "./errors": "./errors.ts",
+    "./storage": "./storage.ts"
+  },
+  "dependencies": {
+    "@keewebx/browser-auth": "workspace:*",
+    "@keewebx/ui-kit": "workspace:*",
+    "kdbxweb": "workspace:@keewebx/db@*",
+    "preact": "^11.3.0"
+  },
+  "scripts": {
+    "test": "bun ../../scripts/test-isolated.ts"
+  }
+}

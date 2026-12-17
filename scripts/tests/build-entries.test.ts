@@ -5,7 +5,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
-const resolve = createRequire(require.resolve('../../modules/ui/node_modules/webpack'))('enhanced-resolve');
+const resolve = createRequire(require.resolve('../../core/ui/node_modules/webpack'))('enhanced-resolve');
 
 test('the app build resolves injected hooks before the public fallback', () => {
     const extra = mkdtempSync(path.join(tmpdir(), 'keewebx-hooks-'));
@@ -14,14 +14,14 @@ test('the app build resolves injected hooks before the public fallback', () => {
         mkdirSync(path.join(extra, 'hooks'));
         writeFileSync(path.join(extra, 'hooks/init.ts'), 'export const fixture = true;');
         process.env.KEEWEBX_EXTRA_SOURCE_DIR = extra;
-        const filename = require.resolve(`../../modules/ui/webpack.config.js`);
+        const filename = require.resolve(`../../core/ui/webpack.config.js`);
         delete require.cache[filename];
         const config = require(filename)({}, { mode: 'production' });
         const resolver = resolve.create.sync(config.resolve);
-        expect(resolver(path.resolve(`modules/ui`), 'hooks/init')).toBe(path.join(extra, 'hooks/init.ts'));
+        expect(resolver(path.resolve(`core/ui`), 'hooks/init')).toBe(path.join(extra, 'hooks/init.ts'));
         // Missing injected modules still resolve to the shared public registry.
-        expect(resolver(path.resolve(`modules/ui`), 'hooks/data-registry'))
-            .toBe(path.resolve('modules/vault/src/hooks/data-registry.ts'));
+        expect(resolver(path.resolve(`core/ui`), 'hooks/data-registry'))
+            .toBe(path.resolve('core/vault/src/hooks/data-registry.ts'));
     } finally {
         if (previous === undefined) delete process.env.KEEWEBX_EXTRA_SOURCE_DIR;
         else process.env.KEEWEBX_EXTRA_SOURCE_DIR = previous;

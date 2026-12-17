@@ -1,0 +1,35 @@
+export type StorageErrorCode =
+    | 'already-exists' | 'missing' | 'unsafe-path' | 'invalid-config'
+    | 'invalid-id' | 'invalid-snapshot' | 'access-denied' | 'integrity'
+    | 'busy' | 'closed' | 'io';
+
+export class StorageError extends Error {
+    constructor(readonly code: StorageErrorCode) {
+        super(code);
+        this.name = 'StorageError';
+    }
+}
+
+/** Do not pass native errors containing paths, SQL or attacker-controlled input to the CLI. */
+export function storageError(error: unknown): StorageError {
+    if (error instanceof StorageError) return error;
+    if (!error || typeof error !== 'object') return new StorageError('io');
+    const code = 'code' in error && typeof error.code === 'string' ? error.code : '';
+    const sqlite = code.startsWith('SQLITE_') || ('name' in error && error.name === 'SQLiteError');
+    // SQLite's primary result is the low byte. The same number can mean EIO on POSIX.
+    if (sqlite && 'errno' in error && typeof error.errno === 'number') {
+        switch (error.errno & 0xff) {
+            case 5: case 6: return new StorageError('busy'); // SQLITE_BUSY, SQLITE_LOCKED
+            case 11: case 26: return new StorageError('integrity'); // SQLITE_CORRUPT, SQLITE_NOTADB
+        }
+    }
+    // Some native errors only supply a symbolic code.
+    switch (sqlite ? code.split('_', 2).join('_') : code) {
+        case 'EEXIST': return new StorageError('already-exists');
+        case 'ENOENT': return new StorageError('missing');
+        case 'ELOOP': case 'ENOTDIR': case 'EACCES': return new StorageError('unsafe-path');
+        case 'SQLITE_BUSY': case 'SQLITE_LOCKED': return new StorageError('busy');
+        case 'SQLITE_CORRUPT': case 'SQLITE_NOTADB': return new StorageError('integrity');
+    }
+    return new StorageError('io');
+}

@@ -1,7 +1,7 @@
 import { activateVaultUtility } from './vault-utilities';
 import { test, expect, type Page } from '@playwright/test';
-import * as kdbx from '../../modules/db/lib';
-import { argon2 } from '../../modules/db/test/test-support/argon2';
+import * as kdbx from '../../core/db/lib';
+import { argon2 } from '../../core/db/test/test-support/argon2';
 
 const password = 'Disposable appearance master';
 const secret = 'Preserve!ThisSyntheticSecret789';

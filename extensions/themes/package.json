@@ -1,0 +1,18 @@
+{
+  "name": "@keewebx/themes",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./index.ts"
+  },
+  "dependencies": {
+    "@keewebx/extension-contract": "workspace:*",
+    "@keewebx/ui-kit": "workspace:*",
+    "preact": "^11.3.0"
+  },
+  "scripts": {
+    "test": "bun ../../scripts/test-isolated.ts"
+  }
+}

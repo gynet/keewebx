@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { fixturePack } from '../../modules/extension-contract/tests/fixture';
+import { fixturePack } from '../../core/extension-contract/tests/fixture';
 import { activateVaultUtility, expectNoThemeShortcut, openThemeSettings } from './vault-utilities';
 
 const importRequirement = 'Local theme pack tests require a build with KEEWEBX_THEME_PACK_IMPORT=1';

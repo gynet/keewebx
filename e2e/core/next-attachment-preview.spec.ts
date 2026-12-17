@@ -3,7 +3,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
-const fixture = path.resolve(__dirname, '../../modules/db/resources/KDBX4.1.kdbx');
+const fixture = path.resolve(__dirname, '../../core/db/resources/KDBX4.1.kdbx');
 const payload = '<svg onload="window.attachmentExecuted=true"><script>window.attachmentExecuted=true</script></svg>';
 const files = [
     { name: 'readme.txt', mimeType: 'text/plain', buffer: Buffer.from('Batch attachment\n中文\n') },

@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import path from 'node:path';
 test('stock build retains unsupported backup settings and offers no false WebDAV backup capability', async ({ page }) => {
     await page.goto('/next.html');
-    await page.locator('#open-file-input').setInputFiles(path.resolve(__dirname, '../../modules/db/resources/KDBX4.1.kdbx'));
+    await page.locator('#open-file-input').setInputFiles(path.resolve(__dirname, '../../core/db/resources/KDBX4.1.kdbx'));
     await page.locator('#password').fill('test'); await page.locator('#unlock').click();
     await expect(page.locator('.entry-row').first()).toBeVisible({ timeout: 30000 });
     await expect(page.locator('#sync-state')).toHaveText('Up to date', { timeout: 30000 });

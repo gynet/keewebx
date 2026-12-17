@@ -1,0 +1,23 @@
+{
+  "name": "@keewebx/sync",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./catalog": "./src/catalog.ts",
+    "./exchange": "./src/exchange.ts",
+    "./replication": "./src/replication.ts",
+    "./revision": "./src/revision.ts",
+    "./revision-queue": "./src/revision-queue.ts"
+  },
+  "dependencies": {
+    "@keewebx/crypto": "workspace:*",
+    "@keewebx/p2p": "workspace:*",
+    "@keewebx/mesh": "workspace:*"
+  },
+  "scripts": {
+    "test": "bun ../../scripts/test-isolated.ts"
+  }
+}

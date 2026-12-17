@@ -1,14 +1,14 @@
 import { createRequire } from 'node:module';
 import path from 'node:path';
 const root = path.resolve(import.meta.dir, '../..');
-const require = createRequire(path.join(root, 'modules/ui/package.json'));
+const require = createRequire(path.join(root, 'core/ui/package.json'));
 const webpack = require('webpack');
 const HtmlWebpackPlugin = require('html-webpack-plugin');
-const config = require('../../modules/ui/webpack.config.js')({}, { mode: 'development' });
-config.context = path.join(root, 'modules/ui');
+const config = require('../../core/ui/webpack.config.js')({}, { mode: 'development' });
+config.context = path.join(root, 'core/ui');
 config.entry = { fixture: path.join(import.meta.dir, 'fixture.tsx') };
 config.output = { path: path.join(root, '.cache/new-protocol-ui/site'), filename: '[name].js', clean: true };
-config.resolveLoader = { modules: [path.join(root, 'modules/ui/node_modules'), path.join(root, 'node_modules')] };
+config.resolveLoader = { modules: [path.join(root, 'core/ui/node_modules'), path.join(root, 'node_modules')] };
 config.plugins = config.plugins.filter((plugin: { constructor: { name: string } }) => plugin.constructor.name !== 'HtmlWebpackPlugin');
 config.plugins.push(new HtmlWebpackPlugin({ filename: 'index.html', templateContent:
     '<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>Extension UI fixture</title></head><body><div id="root"></div></body></html>' }));

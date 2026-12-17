@@ -1,15 +1,15 @@
-// Run after building modules/db. Exercise the bundled writer with an independent reader.
+// Run after building core/db. Exercise the bundled writer with an independent reader.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Credentials, CryptoEngine, Kdbx, ProtectedValue, VarDictionary } from '../modules/db';
-import { argon2 } from '../modules/db/test/test-support/argon2';
+import { Credentials, CryptoEngine, Kdbx, ProtectedValue, VarDictionary } from '../core/db';
+import { argon2 } from '../core/db/test/test-support/argon2';
 import { checkRejectedField, checkXml, prepareSchema } from './kdbx-schema';
 
 const cli = process.env.KEEPASSXC_CLI || 'keepassxc-cli';
-const fixtures = join(import.meta.dir, '../modules/db/resources');
+const fixtures = join(import.meta.dir, '../core/db/resources');
 const cases = [
     { name: 'external/keepassxc/Format400', password: 't' },
     { name: 'external/keepassxc/NewDatabaseBrowser', password: 'a' },

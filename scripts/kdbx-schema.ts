@@ -3,7 +3,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { XmlUtils } from '../modules/db';
+import { XmlUtils } from '../core/db';
 
 const url = 'https://keepass.info/help/download/KDBX_XML.xsd';
 const sha256 = '4080746b49df6538d4d026f024bb1905be337ad11cecea81e897eeb7646d2028';

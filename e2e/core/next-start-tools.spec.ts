@@ -32,7 +32,9 @@ for (const width of [320, 390, 1280]) test(`vault actions and direct utilities a
     await page.keyboard.press('Escape');
     await expect(dialog).toBeHidden();
     await side.getByRole('button', { name: 'Pair a device' }).click();
-    const network = page.locator('.device-sync__network');
+    const panels = page.locator('details.device-sync__network');
+    const network = panels.filter({ has: page.getByText('How devices connect', { exact: true }) });
+    await expect(panels.filter({ has: page.getByText('Network diagnostics', { exact: true }) })).toBeVisible();
     await expect(network).toBeVisible();
     await expect(network.locator('summary')).toHaveText('How devices connect');
     await expect(network.getByText(/Relays exchange/)).toBeHidden();

@@ -1,0 +1,20 @@
+{
+  "name": "@keewebx/connect",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./index.ts",
+    "./server": "./server/index.ts"
+  },
+  "dependencies": {
+    "@keewebx/ui-kit": "workspace:*",
+    "kdbxweb": "workspace:@keewebx/db@*",
+    "preact": "^11.3.0",
+    "tweetnacl": "^1.0.3"
+  },
+  "scripts": {
+    "test": "bun ../../scripts/test-isolated.ts"
+  }
+}

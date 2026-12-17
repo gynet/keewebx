@@ -1,15 +1,15 @@
 import { activateVaultUtility } from './vault-utilities';
 import { test, expect, type Page } from '@playwright/test';
 import { resolve } from 'node:path';
-import * as kdbx from '../../modules/db/lib';
-import { argon2 } from '../../modules/db/test/test-support/argon2';
+import * as kdbx from '../../core/db/lib';
+import { argon2 } from '../../core/db/test/test-support/argon2';
 
 const image = resolve(__dirname, '../fixtures/otp-qr.png');
 const invalid = resolve(__dirname, '../fixtures/not-otp-qr.png');
 const editor = (page: Page) => page.locator('.entry-editor');
 async function open(page: Page) {
     await page.goto('/next.html');
-    await page.locator('#open-file-input').setInputFiles(resolve(__dirname, '../../modules/db/resources/KDBX4.1.kdbx'));
+    await page.locator('#open-file-input').setInputFiles(resolve(__dirname, '../../core/db/resources/KDBX4.1.kdbx'));
     await page.locator('#password').fill('test'); await page.locator('#unlock').click();
     await expect(page.locator('.entry-row').first()).toBeVisible();
     await page.getByRole('button', { name: 'New entry', exact: true }).click();

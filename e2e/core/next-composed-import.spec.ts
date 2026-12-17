@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 const picker = (page: Page) => page.getByRole('dialog', { name: 'Open another vault', exact: true });
 async function open(page: Page) {
     await page.goto('/next.html');
-    await page.locator('#open-file-input').setInputFiles(resolve(__dirname, '../../modules/db/resources/KDBX4.1.kdbx'));
+    await page.locator('#open-file-input').setInputFiles(resolve(__dirname, '../../core/db/resources/KDBX4.1.kdbx'));
     await page.locator('#password').fill('test'); await page.locator('#unlock').click();
     await expect(page.locator('.entry-row').first()).toBeVisible();
     await expect(page.locator('#sync-state')).toHaveText('Up to date', { timeout: 30_000 });

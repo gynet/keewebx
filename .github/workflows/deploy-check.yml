@@ -33,9 +33,9 @@ jobs:
           sudo apt-get install -y --no-install-recommends keepassxc libxml2-utils
           bun run check:kdbx
       - name: Type-check the web app
-        run: ./modules/ui/node_modules/.bin/tsc --noEmit -p modules/ui/tsconfig.json
+        run: ./core/ui/node_modules/.bin/tsc --noEmit -p core/ui/tsconfig.json
       - name: Check translated interface strings
-        run: bun test modules/ui/tests/locale.test.ts
+        run: bun test core/ui/tests/locale.test.ts
       - run: bunx playwright install chromium --with-deps
       - name: Check default entry, mobile navigation and essential dialogs
         run: bunx playwright test -c e2e/deploy-smoke.playwright.config.ts

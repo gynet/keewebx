@@ -1,0 +1,42 @@
+{
+  "name": "@keewebx/ui",
+  "version": "0.4.19",
+  "private": true,
+  "description": "The KeeWebX web app interface",
+  "license": "MIT",
+  "scripts": {
+    "build": "webpack --mode=production",
+    "dev": "webpack serve --mode=development",
+    "typecheck:config": "tsc -p tsconfig.config.json",
+    "test": "bun ../../scripts/test-isolated.ts"
+  },
+  "dependencies": {
+    "@keewebx/backup-history": "workspace:*",
+    "@keewebx/browser-auth": "workspace:*",
+    "@keewebx/connect": "workspace:*",
+    "@keewebx/device-sync": "workspace:*",
+    "@keewebx/linked-local-file": "workspace:*",
+    "@keewebx/themes": "workspace:*",
+    "@keewebx/ui-kit": "workspace:*",
+    "@keewebx/webdav": "workspace:*",
+    "jsqrcode": "antelle/jsqrcode",
+    "kdbxweb": "workspace:@keewebx/db@*",
+    "preact": "^11.3.0"
+  },
+  "devDependencies": {
+    "@types/mini-css-extract-plugin": "^1.4.3",
+    "@types/node": "^22.15.0",
+    "webpack": "^5.36.2",
+    "webpack-cli": "^5.1.4",
+    "copy-webpack-plugin": "^14.0.0",
+    "ts-loader": "^9.2.5",
+    "css-loader": "^7.1.5",
+    "mini-css-extract-plugin": "^1.6.0",
+    "html-webpack-plugin": "^5.6.6",
+    "raw-loader": "^4.0.2",
+    "base64-loader": "^1.0.0",
+    "string-replace-loader": "^3.3.0",
+    "typescript": "^5.7.2",
+    "webpack-dev-server": "^6.1.0"
+  }
+}

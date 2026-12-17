@@ -56,10 +56,10 @@ jobs:
 
       - name: Build and typecheck the experimental Userscripts installer
         run: |
-          bun modules/client-extension/userscript/build-connect.ts
-          modules/client-extension/node_modules/.bin/tsc --project modules/client-extension/userscript/tsconfig.json
-          node --check modules/client-extension/userscript/keewebx-connect.user.js
-          git diff --exit-code -- modules/client-extension/userscript/keewebx-connect.user.js
+          bun extensions/connect/client/userscript/build-connect.ts
+          extensions/connect/client/node_modules/.bin/tsc --project extensions/connect/client/userscript/tsconfig.json
+          node --check extensions/connect/client/userscript/keewebx-connect.user.js
+          git diff --exit-code -- extensions/connect/client/userscript/keewebx-connect.user.js
 
       - name: Sanity-check manifests
         id: manifest
@@ -69,10 +69,10 @@ jobs:
         # doesn't run), this catches it before we publish.
         run: |
           set -euo pipefail
-          MANIFEST_VER=$(jq -r '.version' modules/client-extension/manifest.json)
+          MANIFEST_VER=$(jq -r '.version' extensions/connect/client/manifest.json)
           echo "Source manifest version: ${MANIFEST_VER}"
           for browser in chrome firefox edge; do
-            MANIFEST="modules/client-extension/dist/${browser}/manifest.json"
+            MANIFEST="extensions/connect/client/dist/${browser}/manifest.json"
             test -f "${MANIFEST}" || { echo "::error::Missing ${MANIFEST}"; exit 1; }
             VER=$(jq -r '.version' "${MANIFEST}")
             if [ "${VER}" != "${MANIFEST_VER}" ]; then
@@ -80,8 +80,8 @@ jobs:
               exit 1
             fi
             echo "  ${browser}: ${VER} OK"
-            test -s "modules/client-extension/dist/${browser}/LICENSE"
-            test -s "modules/client-extension/dist/${browser}/THIRD-PARTY-LICENSES.md"
+            test -s "extensions/connect/client/dist/${browser}/LICENSE"
+            test -s "extensions/connect/client/dist/${browser}/THIRD-PARTY-LICENSES.md"
           done
           echo "version=${MANIFEST_VER}" >> "$GITHUB_OUTPUT"
 
@@ -103,26 +103,26 @@ jobs:
 
           # Chrome + Edge: zip the dist/<browser>/ contents (no wrapping
           # folder — web stores expect manifest.json at the zip root).
-          (cd modules/client-extension/dist/chrome && zip -rq "${GITHUB_WORKSPACE}/artifacts/keewebx-connect-chrome-${SHORT_SHA}.zip" .)
-          (cd modules/client-extension/dist/edge   && zip -rq "${GITHUB_WORKSPACE}/artifacts/keewebx-connect-edge-${SHORT_SHA}.zip"   .)
+          (cd extensions/connect/client/dist/chrome && zip -rq "${GITHUB_WORKSPACE}/artifacts/keewebx-connect-chrome-${SHORT_SHA}.zip" .)
+          (cd extensions/connect/client/dist/edge   && zip -rq "${GITHUB_WORKSPACE}/artifacts/keewebx-connect-edge-${SHORT_SHA}.zip"   .)
 
           # Firefox: `build-firefox` already produced a signed-layout
           # zip via `web-ext build` under web-ext-artifacts/. Rename
           # to .xpi so Firefox's install dialog treats it as an add-on.
-          XPI_SRC="modules/client-extension/web-ext-artifacts/keewebx_connect-${MANIFEST_VER}.zip"
-          test -f "${XPI_SRC}" || { echo "::error::Expected ${XPI_SRC} from web-ext build"; ls -la modules/client-extension/web-ext-artifacts/; exit 1; }
+          XPI_SRC="extensions/connect/client/web-ext-artifacts/keewebx_connect-${MANIFEST_VER}.zip"
+          test -f "${XPI_SRC}" || { echo "::error::Expected ${XPI_SRC} from web-ext build"; ls -la extensions/connect/client/web-ext-artifacts/; exit 1; }
           cp "${XPI_SRC}" "artifacts/keewebx-connect-firefox-${SHORT_SHA}.xpi"
-          cp modules/client-extension/userscript/keewebx-connect.user.js artifacts/
+          cp extensions/connect/client/userscript/keewebx-connect.user.js artifacts/
 
           # Checksums — ubuntu-latest has sha256sum, not shasum.
           (cd artifacts && sha256sum *.zip *.xpi *.user.js > SHA256SUMS.txt)
           for file in artifacts/*.zip artifacts/*.xpi; do unzip -tq "$file"; done
           for browser in chrome edge; do
             unzip -q "artifacts/keewebx-connect-${browser}-${SHORT_SHA}.zip" -d "unpacked/${browser}"
-            node scripts/check-extension-artifact.mjs "unpacked/${browser}" "modules/client-extension/dist/${browser}"
+            node scripts/check-extension-artifact.mjs "unpacked/${browser}" "extensions/connect/client/dist/${browser}"
           done
           unzip -q "artifacts/keewebx-connect-firefox-${SHORT_SHA}.xpi" -d unpacked/firefox
-          node scripts/check-extension-artifact.mjs unpacked/firefox modules/client-extension/dist/firefox
+          node scripts/check-extension-artifact.mjs unpacked/firefox extensions/connect/client/dist/firefox
 
           echo "Artifacts:"
           ls -la artifacts/
@@ -176,7 +176,7 @@ jobs:
       - name: Package the dual-mode trial build
         run: |
           set -euo pipefail
-          OUT=modules/client-extension/dist/chrome-vault
+          OUT=extensions/connect/client/dist/chrome-vault
           test -s "$OUT/LICENSE"
           test -s "$OUT/THIRD-PARTY-LICENSES.md"
           test -s "$OUT/app/index.html"
@@ -190,7 +190,7 @@ jobs:
         run: |
           set -euo pipefail
           unzip -q preview-artifacts/*.zip -d preview-unpacked
-          node scripts/check-extension-artifact.mjs preview-unpacked modules/client-extension/dist/chrome-vault
+          node scripts/check-extension-artifact.mjs preview-unpacked extensions/connect/client/dist/chrome-vault
           KW_E2E_EXTENSION_DIR="$GITHUB_WORKSPACE/preview-unpacked" bunx playwright test -c e2e/client-extension/vault.playwright.config.ts
       - uses: actions/upload-artifact@v7
         with:

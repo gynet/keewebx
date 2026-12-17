@@ -1,7 +1,7 @@
 import { activateVaultUtility } from './vault-utilities';
 import { test, expect } from '@playwright/test';
-import * as kdbxweb from '../../modules/db/lib';
-import { argon2 } from '../../modules/db/test/test-support/argon2';
+import * as kdbxweb from '../../core/db/lib';
+import { argon2 } from '../../core/db/test/test-support/argon2';
 
 test('large navigation scrolls independently while footer actions stay visible and clickable', async ({ page }) => {
     kdbxweb.CryptoEngine.setArgon2Impl(argon2);

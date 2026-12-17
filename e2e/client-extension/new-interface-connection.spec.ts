@@ -1,5 +1,5 @@
-import * as kdbx from '../../modules/db/lib';
-import { argon2 } from '../../modules/db/test/test-support/argon2';
+import * as kdbx from '../../core/db/lib';
+import { argon2 } from '../../core/db/test/test-support/argon2';
 import {
     test,
     expect,
@@ -22,9 +22,9 @@ import type { AddressInfo } from 'node:net';
  */
 const ROOT = path.resolve(__dirname, '../..');
 const EXT =
-    process.env.KW_E2E_EXTENSION_DIR || path.join(ROOT, 'modules/client-extension/dist/chrome-vault');
+    process.env.KW_E2E_EXTENSION_DIR || path.join(ROOT, 'extensions/connect/client/dist/chrome-vault');
 const LEGACY_EXT =
-    process.env.KW_E2E_LEGACY_EXTENSION_DIR || path.join(ROOT, 'modules/client-extension/dist/chrome');
+    process.env.KW_E2E_LEGACY_EXTENSION_DIR || path.join(ROOT, 'extensions/connect/client/dist/chrome');
 const ORIGIN = process.env.KW_E2E_APP_ORIGIN || 'http://localhost:8097';
 let context: BrowserContext, sw: Worker, id: string;
 let diagnostics: Array<{ url: string; kind: string; text: string }> = [];

@@ -1,8 +1,8 @@
 import { test, expect } from '@playwright/test';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import * as kdbx from '../../modules/db/lib';
-import { argon2 } from '../../modules/db/test/test-support/argon2';
+import * as kdbx from '../../core/db/lib';
+import { argon2 } from '../../core/db/test/test-support/argon2';
 
 test('database settings Save waits for an in-flight provider save and becomes available afterward', async ({ page }) => {
     kdbx.CryptoEngine.setArgon2Impl(argon2);

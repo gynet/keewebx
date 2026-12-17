@@ -157,7 +157,7 @@ Requires loading the built extension in a Chromium browser context.
 
 ---
 
-## Cross-Component Integration (`e2e/integration/`)
+## Cross-Component Integration
 
 Requires both core web app and extension loaded together.
 
@@ -196,13 +196,13 @@ bunx playwright test e2e/core/
 bunx playwright test e2e/client-extension/
 
 # Integration only
-bunx playwright test e2e/integration/
+bunx playwright test -c e2e/client-extension/new-interface.playwright.config.ts
 
 # Interactive UI mode
 bunx playwright test --ui
 
 # Specific file
-bunx playwright test e2e/core/search.spec.ts
+bunx playwright test e2e/core/next-search-keyboard.spec.ts
 ```
 
 ## Blocking Dependencies

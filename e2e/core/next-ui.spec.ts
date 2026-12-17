@@ -2,7 +2,7 @@ import { activateVaultUtility } from './vault-utilities';
 import { test, expect, Page } from '@playwright/test';
 import path from 'path';
 
-const KDBX4_FILE = path.resolve(__dirname, '../../modules/db/resources/KDBX4.1.kdbx');
+const KDBX4_FILE = path.resolve(__dirname, '../../core/db/resources/KDBX4.1.kdbx');
 const KDBX4_PASSWORD = 'test';
 
 async function openDemo(page: Page): Promise<void> {
