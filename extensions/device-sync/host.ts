@@ -7,6 +7,7 @@ import { maxBytes } from '@keewebx/p2p/transport';
 import type { Snapshot, VaultHost } from '@keewebx/sync/exchange';
 import { canSyncVault, createVaultSyncHost, hasSavedVault, readSharedVault, reviewVaultMerge } from 'app/vault-sync-host';
 import { blocksVaultReplacement } from 'app/pending-drafts';
+import { hasManagementAccess } from './management';
 import { saved, state, update, type Peer, type VaultState } from './store';
 
 export function allowed(model: AppModel) {
@@ -21,7 +22,7 @@ export function canPairDevice(model: AppModel) {
         (!model.files.hasOpenFiles() || model.files.some(file => file.active && !file.demo));
 }
 export function canManageDevices(model: AppModel) {
-    return canPairDevice(model) && (model.files.hasOpenFiles() || !model.fileInfos.length);
+    return canPairDevice(model) && hasManagementAccess(model);
 }
 export function eligible(model: AppModel, file: FileModel) {
     return allowed(model) && canSyncVault(model, file);

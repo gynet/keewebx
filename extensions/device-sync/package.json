@@ -8,6 +8,7 @@
     ".": "./index.ts"
   },
   "dependencies": {
+    "@noble/hashes": "2.4.0",
     "@keewebx/crypto": "workspace:*",
     "@keewebx/linked-local-file": "workspace:*",
     "@keewebx/p2p": "workspace:*",

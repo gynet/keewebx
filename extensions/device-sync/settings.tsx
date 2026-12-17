@@ -29,7 +29,8 @@ function pairingError(reason?: PairFailure, turnAllowed = false) {
     if (reason === 'relay') return t('Could not reach any discovery relay. Check your connection and the relay addresses on both devices, then create a new invitation.');
     if (reason === 'handshake') return t('The secure handshake failed. Create a new invitation and compare the codes again.');
     if (reason === 'interrupted') return t('Pairing was interrupted. Keep both pages visible and try again.');
-    if (turnAllowed && (reason === 'peer' || reason === 'timeout')) return t('Check the TURN type, URL and temporary credentials on both devices, then create a new invitation.');
+    if (turnAllowed && reason === 'timeout') return t('No device answered. Check that both devices use a common discovery relay and the same TURN type and URL.');
+    if (turnAllowed && reason === 'peer') return t('Device found, but the connection failed. Check the temporary TURN credentials and network settings on both devices.');
     if (reason === 'peer') return t('The devices found each other but could not connect directly. Try the same Wi-Fi network or check the STUN settings, then create a new invitation.');
     if (reason === 'timeout') return t('Pairing timed out. Keep both pages visible, check that both devices use a common relay and try a new invitation.');
     return t('Pairing failed. Check your connection settings and try a new invitation.');
@@ -301,19 +302,20 @@ export function DeviceSyncSettings({ model, onManageLocalFile }: { model: AppMod
                     }} />
             </label>
         </div>
+        {sync.temporaryPause && <p role="alert">{t('Sync is paused only in this tab. Browser storage is blocked, so sync may resume on reload.')}</p>}
         {!enabled && list.length > 0 && <small class="muted">{t('P2P sync is paused. Your pairings are saved.')}</small>}
         {canPair && list.length > 0 && <section class="device-sync__devices">
             <h3>{t('Paired devices')}{canManage && ' (' + list.length + ')'}</h3>
             {list.map(device => <div key={device.key} class="device-sync__peer">
                 <div class="cardlist__row">
                     <strong><Icon name="user-lock" />{deviceName(device)}</strong>
-                    <button type="button" class="link" onClick={() => {
+                    {canManage && <button type="button" class="link" onClick={() => {
                         if (confirm(t('Unpair {}? Sharing and sync stop for all vaults. Both devices keep their copies.', deviceName(device)))) {
                             void sync.revoke(device).then(() => {
                                 if (paired?.key === device.key) setPaired(undefined);
                             }).catch(() => setError(true));
                         }
-                    }}>{t('Remove device')}</button>
+                    }}>{t('Remove device')}</button>}
                 </div>
                 {receive && enabled && <SharedVaults model={model} device={device}
                     initialOpen={device.key === paired?.key || list.length === 1} receive={receive} />}
@@ -349,7 +351,7 @@ export function DeviceSyncSettings({ model, onManageLocalFile }: { model: AppMod
                     setError(false);
                 }}>{t('Restore defaults')}</button>
             </div>
-            {networkOpen && enabled && canPair && <TurnSettings grant={grant} session={getSessionAccess(model)}
+            {networkOpen && enabled && canPair && !draft && <TurnSettings grant={grant} session={getSessionAccess(model)}
                 allow={input => sync.allowTurn(input)} stop={stopTurn} />}
         </details>
         <NetworkDiagnostics turnAllowed={!!grant} />

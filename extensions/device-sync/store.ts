@@ -113,9 +113,9 @@ export async function addDevice(device: Device, current: () => boolean) {
 // Once unpaired, it cannot derive the old sync, catalog or reverse address.
 export const inbox = (device: Device, recipient: string) => hash(encode('inbox', device.secret, recipient).buffer);
 
-export async function removeDevice(device: Device) {
+export async function removeDevice(device: Device, current: () => boolean) {
     const address = await inbox(device, device.key);
-    await withdraw(device, '', () => true, address);
+    await withdraw(device, '', current, address);
 }
 
 // An empty scope means unpair. The inbound path never queues a reply notice

@@ -11,7 +11,12 @@ import { nonce, hash } from '@keewebx/crypto';
 CryptoEngine.setArgon2Impl(argon2);
 const browser = { isSecureContext: true, RTCPeerConnection: class {}, top: {} };
 browser.top = browser;
-Object.assign(globalThis, { window: browser });
+const preferences = new Map<string, string>();
+Object.assign(globalThis, {
+    window: browser,
+    localStorage: { getItem: (key: string) => preferences.get(key) ?? null,
+        setItem: (key: string, value: string) => { preferences.set(key, value); } }
+});
 const session = new EventEmitter();
 const access = {
     state: 'open', epoch: 1,
@@ -47,6 +52,7 @@ mock.module('../store', () => ({
         afterCommit();
     }
 }));
+const { rememberManagementVaults } = await import('../management');
 const { allowed, canManageDevices, canPairDevice, clean, eligible, vaultHost, reviewPlan, readSharedCopy }:
     typeof import('../host') = require('../host');
 const { listShared }: typeof import('../discovery') = require('../discovery');
@@ -54,14 +60,16 @@ const { listShared }: typeof import('../discovery') = require('../discovery');
 function modelFixture() {
     const file = { id: 'personal', active: true, editSeq: 7, set(update: object) { Object.assign(this, update); },
         reload: mock(() => {}), setOpenFile() {}, getLocalEditState() {} } as unknown as FileModel;
-    const info = { cacheInvalid: false, set() {} };
+    const info = { id: file.id, cacheInvalid: false, set() {} };
     const settings = { canSaveTo: true, canOpen: true, canOpenSettings: true, canOpenStorage: true, disableOfflineStorage: false };
     const files = [file];
     Object.assign(files, {
         get: (id: string) => files.find(f => f.id === id),
         hasOpenFiles: () => files.some(f => f.active)
     });
-    const fileInfos = { length: 1, get: () => info, save() {} };
+    const fileInfos = Object.assign([info], {
+        get(id: string) { return fileInfos.find(item => item.id === id); }, save() {}
+    });
     const model = { files, fileInfos, settings } as unknown as AppModel;
     return { model, file, files, info, fileInfos, settings };
 }
@@ -93,6 +101,7 @@ async function hostFixture() {
     return { ...f, host, local, remote, credentials, pair, current, revoke: () => { granted = false; } };
 }
 beforeEach(() => {
+    preferences.clear();
     browser.isSecureContext = cache.enabled = true;
     browser.top = browser;
     access.epoch = 1;
@@ -120,10 +129,10 @@ test('embedded, insecure and policy-restricted contexts deny transfers', () => {
     expect(allowed(model)).toBe(false);
 });
 test('device management allows a blank profile but requires unlocking a remembered vault', () => {
-    const { model, files, file, fileInfos } = modelFixture();
+    const { model, files, file, info, fileInfos } = modelFixture();
     files.length = fileInfos.length = 0;
     expect(canManageDevices(model)).toBe(true);
-    fileInfos.length = 1;
+    fileInfos.push(info);
     expect(canPairDevice(model)).toBe(true);
     expect(canManageDevices(model)).toBe(false);
     for (const phase of ['securing', 'recovery-required', 'closed']) {
@@ -139,6 +148,34 @@ test('device management allows a blank profile but requires unlocking a remember
     access.state = 'securing';
     expect(canManageDevices(model)).toBe(false);
 });
+test('unrelated imports cannot expose previous pairings, including after a reload', () => {
+    const { model, files, file, fileInfos, info } = modelFixture();
+    file.db = Kdbx.create(new Credentials(null), 'Original');
+    rememberManagementVaults(model, true);
+    files.length = 0;
+    const replacement = { ...file, db: Kdbx.create(new Credentials(null), 'Original') } as FileModel;
+    files.push(replacement);
+    expect(canManageDevices(model)).toBe(false);
+    rememberManagementVaults(model, true);
+    files.length = 0;
+    const other = { ...replacement, id: 'other' } as FileModel;
+    files.push(other);
+    fileInfos.push({ ...info, id: other.id });
+    expect(canPairDevice(model)).toBe(true);
+    expect(canManageDevices(model)).toBe(false);
+    rememberManagementVaults(model, true);
+    const reloaded = { ...model } as AppModel;
+    expect(canManageDevices(reloaded)).toBe(false);
+    files.push(file);
+    expect(canManageDevices(reloaded)).toBe(true);
+    rememberManagementVaults(reloaded, true);
+    files.pop();
+    expect(canManageDevices(reloaded)).toBe(true);
+    files.length = fileInfos.length = 0;
+    rememberManagementVaults(reloaded, true);
+    expect(canManageDevices(reloaded)).toBe(true);
+});
+
 test('a demo alone cannot authorize device management', () => {
     const { model, file, fileInfos } = modelFixture();
     fileInfos.length = 0;

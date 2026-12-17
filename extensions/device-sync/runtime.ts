@@ -13,6 +13,7 @@ import { pair, type PairFailure, route } from '@keewebx/p2p/pairing';
 import { allowed, canManageDevices, canPairDevice, clean, eligible, ownsVault, vaultHost, reviewPlan } from './host';
 import { addDevice, Device, devices, removeDevice, deviceIdentity, Peer, grantSecret, state, stopGrant, update } from './store';
 import type { ConnectionState } from './progress';
+import { rememberManagementVaults } from './management';
 import { readPreferences, savedNetwork } from './services';
 import { RemovalDelivery, type GrantCheck, type Disconnected } from './removals';
 import { scope, enablePeer, seedBase, sourceDevice, syncGrant } from './enrollment';
@@ -39,6 +40,9 @@ const preferences = () => readPreferences(() => localStorage.getItem(preference)
 
 class Runtime {
     private current = preferences();
+    private cancelPairing?: () => void;
+    private pauseNotSaved = false;
+    get temporaryPause() { return this.pauseNotSaved; }
     get config() { return this.current; }
     get turn() { return this.current.network.turn; }
     private removals = new RemovalDelivery();
@@ -96,6 +100,7 @@ class Runtime {
         if (previous !== this.turn) previous?.revoke();
     }
     reloadPreferences() {
+        this.pauseNotSaved = false;
         this.replaceConfig(preferences());
         this.refresh();
     }
@@ -122,10 +127,19 @@ class Runtime {
         const next = { enabled, network: savedNetwork(network) };
         try {
             localStorage.setItem(preference, JSON.stringify(next));
+            this.pauseNotSaved = false;
             this.replaceConfig(next);
         } catch (error) {
             this.replaceConfig({ ...next, enabled: false });
-            throw error;
+            // A full store can still allow deletion. Never leave the user
+            // believing a previous opt-in was removed if storage is blocked.
+            try {
+                localStorage.removeItem(preference);
+                this.pauseNotSaved = localStorage.getItem(preference) !== null;
+            } catch {
+                this.pauseNotSaved = true;
+            }
+            if (enabled) throw error;
         } finally {
             this.refresh();
         }
@@ -153,8 +167,10 @@ class Runtime {
         check(!this.mutations.has(file), 'grant change in progress');
         this.mutations.add(file);
         this.detachVault(file);
-        try { await change(); }
-        finally {
+        try {
+            await change();
+            this.removals.wake();
+        } finally {
             this.mutations.delete(file);
             this.catalogEpoch++;
             this.tick();
@@ -165,6 +181,7 @@ class Runtime {
         this.generation++;
         this.catalogEpoch++;
         this.permissions.suspend();
+        this.cancelPairing?.();
         if (resetNotices) this.removals.reset();
         for (const link of this.links.values()) {
             clearTimeout(link.timer);
@@ -180,11 +197,24 @@ class Runtime {
         this.notify();
     }
     async revoke(device: Device) {
+        check(canManageDevices(this.model), 'locked');
         this.reset();
-        try { await removeDevice(device); } finally { this.refresh(); }
+        const current = this.generation;
+        try {
+            await removeDevice(device, () => current === this.generation && canManageDevices(this.model));
+        } finally { this.refresh(); }
     }
     catalogVersion() { return this.catalogEpoch; }
     async allowCopy(file: FileModel, device: Device, enabled: boolean) {
+        if (!enabled) {
+            // Revoke live send and apply permissions before the first storage
+            // read. Keep unrelated vaults and their signed receipts intact.
+            return this.changeGrants(file, () => this.setCopyGrant(file, device, false));
+        }
+        check(!this.mutations.has(file), 'grant change in progress');
+        await this.setCopyGrant(file, device, true);
+    }
+    private async setCopyGrant(file: FileModel, device: Device, enabled: boolean) {
         const version = this.catalogVersion();
         const root = vaultRoot(file);
         const id = await offerId(device, root);
@@ -206,12 +236,7 @@ class Runtime {
             }
             record.copyGrants = grants;
         });
-        if (!enabled) {
-            this.detachVault(file);
-            this.tick();
-            this.notify();
-            return;
-        }
+        if (!enabled) return;
         // Do not restart a catalog ICE negotiation to open the separate sync channel.
         if (selected && version === this.catalogVersion() && this.active(file)) this.connectPeer(file, selected);
         this.receiptVersions.set(file, (this.receiptVersions.get(file) ?? 0) + 1);
@@ -256,18 +281,24 @@ class Runtime {
             });
         });
     }
-    async pause(file: FileModel, peer: Peer) {
-        const device = (await devices()).find(d => d.key === peer.key);
-        check(device, 'device removed');
-        await this.share(file, device, false);
+    pause(file: FileModel, peer: Peer) {
+        return this.changePeer(file, { peer });
     }
-    async share(file: FileModel, device: Device, enabled: boolean) {
-        await this.changeGrants(file, async () => {
+    share(file: FileModel, device: Device, enabled: boolean) {
+        return this.changePeer(file, { device, enabled });
+    }
+    private changePeer(file: FileModel, target: { peer: Peer } | { device: Device; enabled: boolean }) {
+        return this.changeGrants(file, async () => {
             const generation = this.generation;
+            const installed = await devices();
+            const enabled = 'device' in target && target.enabled;
+            const device = 'device' in target ? target.device : installed.find(d => d.key === target.peer.key);
+            check(device, 'device removed');
             const grant = await syncGrant(file, device);
+            // A conflict dialog may still refer to an earlier pairing with this key.
+            if ('peer' in target) check(target.peer.secret === grant.secret, 'stale pairing');
             const source = this.model.fileInfos.get(file.id)?.shareSource;
             if (enabled && source) check(source.owner === await ownerTag(device, source.id), 'not the source device');
-            const installed = await devices();
             await update(file.id, (record, store) => {
                 check(generation === this.generation && eligible(this.model, file) &&
                     installed.some(d => d.key === device.key && d.secret === device.secret), 'stale device');
@@ -318,10 +349,10 @@ class Runtime {
     }) {
         const generation = this.generation;
         const valid = () => generation === this.generation && !this.stopped && this.config.enabled && !document.hidden &&
-            canPairDevice(this.model) && events.current();
+            navigator.onLine !== false && canPairDevice(this.model) && events.current();
         check(valid(), 'inactive');
         let installed: Device | undefined;
-        return pair(this.transport, await deviceIdentity(), 'device', this.config.network, invitation, {
+        const job = await pair(this.transport, await deviceIdentity(), 'device', this.config.network, invitation, {
             ...events, current: valid,
             paired: async peer => {
                 const device = { ...peer, name: name.trim().slice(0, 50) };
@@ -333,6 +364,20 @@ class Runtime {
                 this.refresh();
             }
         });
+        const stop = () => {
+            if (this.cancelPairing === cancel) this.cancelPairing = undefined;
+            job.stop();
+        };
+        const cancel = () => {
+            stop();
+            if (events.current()) events.failed('interrupted');
+        };
+        if (!valid()) cancel();
+        else {
+            this.cancelPairing?.();
+            this.cancelPairing = cancel;
+        }
+        return { stop, accept: job.accept };
     }
     private connectPeer(file: FileModel, peer: Peer) {
         const key = this.index(file, peer.key);
@@ -482,6 +527,15 @@ class Runtime {
         network?.addEventListener('change', changed);
         const invalidate = () => { this.forgetTurn(); suspend(); };
         const unsubscribe = getSessionAccess(this.model).subscribeInvalidation(invalidate);
+        let permitted = allowed(this.model);
+        const policyChanged = () => {
+            const next = allowed(this.model);
+            if (permitted === next) return;
+            permitted = next;
+            if (!next) invalidate();
+            else this.refresh();
+        };
+        this.model.settings.on('change', policyChanged);
         window.addEventListener('pagehide', invalidate);
         window.addEventListener('pageshow', resume);
         window.addEventListener('offline', suspend);
@@ -496,6 +550,7 @@ class Runtime {
             clearInterval(timer);
             network?.removeEventListener('change', changed);
             unsubscribe();
+            this.model.settings.off('change', policyChanged);
             window.removeEventListener('pagehide', invalidate);
             window.removeEventListener('pageshow', resume);
             window.removeEventListener('offline', suspend);
@@ -518,6 +573,9 @@ export function useDeviceSyncEnabled(model: AppModel) {
 export function useDeviceSync(model: AppModel) {
     const sync = runtime(model);
     const enabled = useDeviceSyncEnabled(model);
+    useEffect(() => {
+        if (allowed(model) && getSessionAccess(model).state === 'open') rememberManagementVaults(model, enabled);
+    });
     useEffect(() => {
         const changes = (event: StorageEvent) => {
             if (event.key === preference || !event.key) {

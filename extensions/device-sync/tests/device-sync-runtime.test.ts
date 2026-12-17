@@ -1,0 +1,209 @@
+import { afterEach, beforeEach, expect, mock, test } from 'bun:test';
+import { EventEmitter } from 'node:events';
+import { nonce } from '@keewebx/crypto';
+import { offerId } from '@keewebx/sync/catalog';
+import type { ReplicationOptions } from '@keewebx/sync/replication';
+import type { AppModel } from 'models/app-model';
+import type { FileModel } from 'models/file-model';
+import type { Device, Peer, Removal, VaultState } from '../store';
+
+const browser = Object.assign(new EventTarget(), { setTimeout, clearTimeout });
+const settings = Object.assign(new EventEmitter(), { disableOfflineStorage: false });
+const storage = { getItem: mock((): string | null => null), setItem: mock(() => {}), removeItem: mock(() => {}) };
+Object.assign(globalThis, { window: browser, document: new EventTarget(), localStorage: storage });
+const network = { relays: ['wss://example.org'], stun: [] };
+const identity = { publicKey: nonce() };
+const device: Device = { name: 'Phone', key: nonce(), secret: nonce() };
+const files = [{ id: 'work', active: true }, { id: 'travel', active: true }] as FileModel[];
+const records = new Map<string, VaultState>();
+const allowed = () => !settings.disableOfflineStorage;
+const guards = new Map<string, ReplicationOptions['guard']>();
+const rooms = new Set<symbol>();
+const pending: Removal[] = [];
+let holdWrite: Promise<void> | undefined;
+
+mock.module('app/vault-sync-host', () => ({ vaultRoot: (file: FileModel) => file.id }));
+mock.module('comp/app/session-access', () => ({
+    getSessionAccess: () => ({ state: 'open', subscribeInvalidation: () => () => {} })
+}));
+mock.module('../host', () => ({
+    allowed, canManageDevices: allowed, canPairDevice: allowed, eligible: allowed, clean: allowed,
+    ownsVault: allowed, vaultHost: mock(), reviewPlan: mock()
+}));
+mock.module('@keewebx/sync/replication', () => ({
+    retryDelay: () => undefined,
+    replicate({ vault, guard }: ReplicationOptions) {
+        guards.set(vault, guard);
+        return { close() {}, changed() {} };
+    }
+}));
+mock.module('@keewebx/p2p/browser', () => ({
+    trystero: {
+        open() {
+            const room = Symbol();
+            rooms.add(room);
+            return { async send() {}, async close() { rooms.delete(room); } };
+        }
+    }
+}));
+const scan = mock(async () => [...pending]);
+mock.module('../store', () => ({
+    state: async (id: string) => structuredClone(records.get(id)),
+    grantSecret: async (scope: string) => scope, removalId: mock(),
+    inbox: async (_device: Device, recipient: string) => recipient,
+    devices: async () => [device], deviceIdentity: async () => identity,
+    pendingRemovals: scan, clearRemoval: mock(), hasGrant: mock(), withdraw: mock(),
+    removeDevice: mock(), addDevice: mock(),
+    stopGrant(_store: unknown, peer: Peer, scope: string) {
+        peer.paused = true;
+        pending.push({ key: peer.key, scope, token: nonce(), expires: Date.now() + 60000 });
+    },
+    async update(id: string, edit: (record: VaultState) => void) {
+        await holdWrite;
+        edit(records.get(id)!);
+    }
+}));
+const { runtime } = await import('../runtime');
+const { scope } = await import('../enrollment');
+function profile() {
+    return runtime({ files, settings, fileInfos: { get: () => undefined } } as unknown as AppModel);
+}
+function turnInput() {
+    return {
+        kind: 'self-hosted' as const, url: 'turn:example.org?transport=udp',
+        username: String(Math.floor(Date.now() / 1000) + 180), credential: btoa('synthetic-test-value')
+    };
+}
+async function waitForRooms(count: number) {
+    const deadline = Date.now() + 2000;
+    while (rooms.size !== count && Date.now() < deadline) await Bun.sleep(5);
+    expect(rooms.size).toBe(count);
+}
+
+beforeEach(async () => {
+    guards.clear();
+    pending.length = 0;
+    scan.mockClear();
+    holdWrite = undefined;
+    settings.disableOfflineStorage = false;
+    storage.getItem.mockImplementation(() => JSON.stringify({ enabled: true, network }));
+    storage.setItem.mockImplementation(() => {});
+    storage.removeItem.mockImplementation(() => {});
+    for (const file of files) {
+        const vault = await scope(file);
+        records.set(file.id, {
+            peers: [{ ...device, secret: vault, scope: vault }],
+            copyGrants: [{ key: device.key, id: await offerId(device, file.id), sync: true }]
+        });
+    }
+});
+afterEach(() => {
+    expect(rooms.size).toBe(0);
+    expect(settings.listenerCount('change')).toBe(0);
+});
+
+test('withdrawal suspends the selected vault before persistence and wakes idle notice delivery', async () => {
+    const sync = profile();
+    const detach = sync.attach();
+    try {
+        await waitForRooms(1);
+        const guard = guards.get(await scope(files[0]))!;
+        const sibling = guards.get(await scope(files[1]))!;
+        expect(rooms.size).toBe(1);
+        expect(scan).toHaveBeenCalledTimes(1);
+        guard('send');
+        let commit!: () => void;
+        holdWrite = new Promise<void>(resolve => { commit = resolve; });
+        const withdrawal = sync.allowCopy(files[0], device, false);
+        expect(() => guard('send')).toThrow();
+        expect(() => guard('apply')).toThrow();
+        sibling('send');
+        commit();
+        await withdrawal;
+        await waitForRooms(2);
+        expect(scan).toHaveBeenCalledTimes(2);
+        expect(pending).toHaveLength(1);
+        expect(rooms.size).toBe(2);
+        sibling('apply');
+        expect(() => guard('send')).toThrow();
+    } finally { detach(); }
+});
+
+test('pausing from a conflict revokes the channel before device lookup and rejects an old pairing', async () => {
+    const sync = profile();
+    const detach = sync.attach();
+    const file = files[0], peer = records.get(file.id)!.peers[0];
+    try {
+        await waitForRooms(1);
+        const guard = guards.get(peer.scope!)!;
+        guard('send');
+        const stale = sync.pause(file, { ...peer, secret: nonce() });
+        expect(() => guard('send')).toThrow();
+        await expect(stale).rejects.toThrow('stale pairing');
+        expect(peer.paused).toBeUndefined();
+        expect(pending).toHaveLength(0);
+        await sync.pause(file, peer);
+        expect(peer.paused).toBe(true);
+        expect(pending).toHaveLength(1);
+    } finally { detach(); }
+});
+
+test('policy denial immediately ends pairing, notice listeners and the temporary TURN grant', async () => {
+    const sync = profile();
+    const detach = sync.attach();
+    try {
+        sync.allowTurn(turnInput());
+        const grant = sync.turn!;
+        const failed = mock(() => {});
+        await sync.request(undefined, 'Test', {
+            current: () => true, invite() {}, compare() {}, paired() {}, retrying() {}, failed
+        });
+        await waitForRooms(3);
+        settings.disableOfflineStorage = true;
+        settings.emit('change');
+        expect(grant.signal.aborted).toBe(true);
+        expect(failed).toHaveBeenCalledWith('interrupted');
+        expect(rooms.size).toBe(0);
+        browser.dispatchEvent(new Event('online'));
+        expect(rooms.size).toBe(0);
+        settings.disableOfflineStorage = false;
+        settings.emit('change');
+        await waitForRooms(1);
+        expect(sync.turn).toBeUndefined();
+    } finally { detach(); }
+});
+
+test('offline cancels both invitation rooms and reconnect starts only authorized listeners', async () => {
+    const sync = profile();
+    const detach = sync.attach();
+    const failed = mock(() => {});
+    const events = { current: () => true, invite() {}, compare() {}, paired() {}, retrying() {}, failed };
+    try {
+        await sync.request(undefined, 'Test', events);
+        await waitForRooms(3);
+        browser.dispatchEvent(new Event('offline'));
+        expect(rooms.size).toBe(0);
+        expect(failed).toHaveBeenCalledTimes(1);
+        browser.dispatchEvent(new Event('online'));
+        await waitForRooms(1);
+        const next = await sync.request(undefined, 'Test', events);
+        expect(rooms.size).toBe(3);
+        next.stop();
+    } finally { detach(); }
+});
+
+test('a failed pause write falls back to deletion or reports a tab-only pause', () => {
+    storage.setItem.mockImplementation(() => { throw Error('quota'); });
+    const cleared = profile();
+    storage.removeItem.mockImplementation(() => { storage.getItem.mockImplementation(() => null); });
+    cleared.configure(false, network);
+    expect(cleared.temporaryPause).toBe(false);
+    expect(profile().config.enabled).toBe(false);
+    storage.getItem.mockImplementation(() => JSON.stringify({ enabled: true, network }));
+    storage.removeItem.mockImplementation(() => { throw Error('denied'); });
+    const blocked = profile();
+    blocked.configure(false, network);
+    expect(blocked.config.enabled).toBe(false);
+    expect(blocked.temporaryPause).toBe(true);
+    expect(profile().config.enabled).toBe(true);
+});

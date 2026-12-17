@@ -48,3 +48,18 @@ test('stored network settings cannot authorize TURN or include credentials', () 
     expect(readPreferences(() => JSON.stringify({ enabled: true, network: extra }))).toEqual({ enabled: true, network });
     expect(savedNetwork(extra)).toEqual(network);
 });
+
+test('discovery and STUN reject ambiguous numeric hosts on input and preference reload', () => {
+    for (const host of ['127.1', '010.000.000.001', '0x7f000001', '2130706433', '127.0.0.01']) {
+        for (const fields of [
+            { relays: 'wss://' + host + ':443/ws', stun: '' },
+            { relays: 'wss://relay.test', stun: 'stun:' + host }
+        ]) {
+            expect(() => parseServices(fields)).toThrow();
+            const network = { relays: [fields.relays], stun: fields.stun ? [fields.stun] : [] };
+            expect(readPreferences(() => JSON.stringify({ enabled: true, network })).enabled).toBe(false);
+        }
+    }
+    const input = { relays: 'wss://192.0.2.4:443/relay\nwss://[::1]/test', stun: 'stun:127.0.0.1:3478' };
+    expect(serviceFields(parseServices(input))).toEqual(input);
+});

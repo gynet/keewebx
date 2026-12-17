@@ -16,6 +16,12 @@ export class RemovalDelivery {
     private listening = false;
     private sessions = new Map<string, () => void>();
 
+    // A grant transaction can enqueue an outbound notice while the inbound
+    // listeners are idle. Re-scan the queue without dropping those listeners.
+    wake() {
+        this.next = 0;
+    }
+
     reset() {
         this.generation++;
         this.listening = false;
