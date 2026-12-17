@@ -177,7 +177,8 @@ test.describe('New entry clone and sort', () => {
 
     test('all Classic sort choices use active query, retain selection/drafts, and never mutate encrypted data', async ({ page }) => {
         const source = await fixture(); await open(page, source); await row(page).click();
-        await page.getByRole('button', { name: 'Edit', exact: true }).click();
+        const edit = page.getByRole('button', { name: 'Edit', exact: true });
+        await edit.click();
         await page.locator('.entry-editor').getByLabel('Title', { exact: true }).fill('Keep this unsaved draft');
         const orders: Record<string, string[]> = {
             title: ['Alpha', 'Beta', 'needle'], '-title': ['needle', 'Beta', 'Alpha'],
@@ -189,20 +190,24 @@ test.describe('New entry clone and sort', () => {
         };
         for (const [sort, titles] of Object.entries(orders)) {
             await page.getByRole('combobox', { name: 'Sort entries', exact: true }).selectOption(sort);
-            await expect(page.locator('.entry-row__title')).toHaveText(titles);
+            await expect(page.locator('.entry-row__title'), `Sort by ${sort}`).toHaveText(titles);
             await expect(page.locator('.entry-row--on')).toHaveAttribute('data-entry', 'needle');
             await expect(page.locator('.entry-editor').getByLabel('Title', { exact: true })).toHaveValue('Keep this unsaved draft');
         }
         await page.locator('.entry-editor').getByRole('button', { name: 'Cancel', exact: true }).click();
-        await page.locator('#search').fill('needle');
+        // Cancel restores focus on the next frame, which can interrupt search input.
+        await expect(edit).toBeFocused();
+        const search = page.locator('#search');
+        await search.fill('needle');
+        await expect(search).toHaveValue('needle');
         await page.getByRole('combobox', { name: 'Sort entries', exact: true }).selectOption('-rank');
         // Shared weights: exact title 10*10 > exact user 10*5 > URL substring 3*8.
         await expect(page.locator('.entry-row__title')).toHaveText(['needle', 'Beta', 'Alpha']);
-        await page.locator('#search').fill('a');
+        await search.fill('a');
         await expect(page.locator('.entry-row__title')).toHaveText(['Alpha', 'Beta', 'needle']);
-        await page.locator('#search').fill('bravo');
+        await search.fill('bravo');
         await expect(page.locator('.entry-row__title')).toHaveText(['needle']);
-        await page.locator('#search').fill('');
+        await search.fill('');
         await expect(page.locator('.entry-row')).toHaveCount(3);
         const exported = (await download(page)).db;
         expect(entries(exported).map(semantic)).toEqual(entries(await decrypt(source.data)).map(semantic));
