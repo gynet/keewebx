@@ -10,7 +10,7 @@ export default defineConfig({
     testDir: '.',
     testMatch: 'exchange.spec.ts',
     projects: pair.projects?.filter(project => project.name === engine),
-    outputDir: '../../test-results/exchange-' + role,
+    outputDir: '../../test-results/exchange-' + role + '-' + (process.env.EXCHANGE_PAIR ?? 'local'),
     retries: 0,
     forbidOnly: true,
     workers: 1,

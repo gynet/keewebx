@@ -82,6 +82,7 @@ export async function verifyCopy({ other, target }: EditorStorage, current: Save
         versionCount: versions.length, payloadCount: new Set(versions.map(row => row.revision.contentHash)).size,
         taskCount: tasks.length, tasks: tasks.map(row => row.id).sort()
     });
+    return versions.map(({ revision }, index) => ({ revision, history: stored.history[index] }));
 }
 
 export async function verifyDownload(page: Page, branch: Pick<Saved, 'id' | 'history'>, kind: 'branch' | 'pending' = 'branch') {

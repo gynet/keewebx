@@ -13,6 +13,7 @@ export async function forward(page: Page, channel: Channel, steps: string[]) {
     const remaining = [...steps];
     const unexpected: string[] = [];
     let completed = 0;
+    let failure: Error | undefined;
     const send: StoreCopy = async request => {
         const step = remaining.shift();
         const kind = request.bytes ? 'save' : 'lookup';
@@ -29,9 +30,19 @@ export async function forward(page: Page, channel: Channel, steps: string[]) {
         completed++;
         return response ?? undefined;
     };
-    await page.exposeFunction('storeFixtureCopy', send);
+    await page.exposeFunction('storeFixtureCopy', async (request: Request) => {
+        try { return await send(request); }
+        catch (error) {
+            // The app keeps failed uploads queued. Retain the actual cause for the test.
+            failure ??= error instanceof Error ? error : Error('Delivery callback failed');
+            throw failure;
+        }
+    });
     return async () => {
-        await expect.poll(() => completed, { timeout: 180_000 }).toBe(steps.length);
+        await expect.poll(() => {
+            if (failure) throw failure;
+            return completed;
+        }, { timeout: 180_000 }).toBe(steps.length);
         expect(unexpected).toEqual([]);
     };
 }
@@ -81,5 +92,3 @@ export async function inbox(page: Page, channel: Channel) {
         stats: () => box?.stats
     };
 }
-
-export type Inbox = Awaited<ReturnType<typeof inbox>>;

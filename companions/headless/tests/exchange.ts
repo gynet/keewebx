@@ -47,7 +47,7 @@ try {
     const report = await backupStore(store, backups, 'copy');
     assert.equal(report.revisions, 4);
     assert.deepEqual(await storeVaultHistory(copy, vault), { heads: [ids[3]], pending: [], missing: [] });
-    for (const [index, title] of ['Common version', 'Left', 'Right', 'Left'].entries()) {
+    for (const [index, title] of ['Common version', 'Left', 'Right', 'Right'].entries()) {
         const file = join(root, index + '.kdbx');
         assert.deepEqual(await storeReceipt(copy, vault, ids[index]), receipts[index]);
         await exportRevision(copy, vault, file, index === 3 ? undefined : ids[index]);

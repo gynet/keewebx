@@ -18,12 +18,12 @@ const delivered = (app: EditorStorage, receipts: number) =>
 async function review(page: Page, app: EditorStorage, left: Saved, versions: Saved[]) {
     await verifyDownload(page, left);
     const cancel = await mergeDialog(page, 'Review branches');
-    await cancel.dialog.getByRole('radio', { name: /Right$/ }).check();
+    await cancel.dialog.getByRole('radio', { name: /Left$/ }).check();
     await cancel.dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
     await expect(cancel.dialog).toHaveCount(0);
     await verifyCopy(app, left, versions, []);
     const review = await mergeDialog(page, 'Review branches');
-    await review.dialog.getByRole('radio', { name: /Left$/ }).check();
+    await review.dialog.getByRole('radio', { name: /Right$/ }).check();
     await review.save.click();
     await expect(review.dialog).toHaveCount(0);
 }
@@ -102,6 +102,8 @@ test('independent editors recover a lost reply and converge across restarts', as
             heads, copied: [incoming.id], reads: [incoming.id], missing: [], pending: []
         });
         const [left, right] = host ? [own, incoming] : [incoming, own];
+        expect(left.revision.deviceId).toBe(base.revision.deviceId);
+        expect(right.revision.deviceId).not.toBe(left.revision.deviceId);
         const versions = [base, left, right];
         await verifyCopy(app, own, versions, []);
         await showBranches(page, 2);
@@ -110,7 +112,7 @@ test('independent editors recover a lost reply and converge across restarts', as
         if (host) {
             await review(page, app, left, versions);
             await delivered(app, 3);
-            merged = await checkSaved(app, 'Left', 4);
+            merged = await checkSaved(app, 'Right', 4);
         } else {
             merged = await local.accept('merge');
             expect(await completeFrom(app, [merged])).toEqual({
@@ -124,6 +126,7 @@ test('independent editors recover a lost reply and converge across restarts', as
         }
         await finish();
         expect(merged.revision.parents).toEqual(heads);
+        expect(merged.revision.deviceId).toBe(left.revision.deviceId);
         versions.push(merged);
         await verifyCopy(app, merged, versions, []);
         expect(local.stats()).toEqual(host ? { lookups: 1, payloads: 1, writes: 1 } : { lookups: 4, payloads: 3, writes: 3 });
@@ -133,12 +136,12 @@ test('independent editors recover a lost reply and converge across restarts', as
     const { versions, merged } = result;
     await runPair.withSender(async page => {
         const app = await resumeStorage(page, saved.client);
-        await resumeEditor(page, app, 'Left');
-        await verifyCopy(app, merged, versions, []);
+        const unexpected = await observeIdleReceiver(page);
+        await resumeEditor(page, app, 'Right');
+        const copies = await verifyCopy(app, merged, versions, []);
         expect(await completeFrom(app, versions)).toEqual({
             heads: [merged.id], copied: [], reads: [], pending: [], missing: []
         });
-        const unexpected = await observeIdleReceiver(page);
         await goOnline(page);
         await showBranches(page, 1);
         expect(await historyRows(app)).toEqual({ queued: 0, receipts: host ? 3 : 1, snapshots: 4 });
@@ -147,7 +150,6 @@ test('independent editors recover a lost reply and converge across restarts', as
         expect(await wire.receive('reopened')).toEqual(ids);
         expect(unexpected).toEqual([]);
         console.log('Both editors reopened the same four revisions, one tip and no queued edits');
-        const copies = versions.map(({ revision, history }) => ({ revision, history }));
         const report = execFileSync('bun', ['--no-install', 'companions/headless/tests/exchange.ts'], {
             input: JSON.stringify(copies), encoding: 'utf8', timeout: 90_000
         });
@@ -162,15 +164,16 @@ test('independent editors recover a lost reply and converge across restarts', as
             await removeFromSyncPanel(page);
             await expectRemoved(app);
         }
+        expect(unexpected).toEqual([]);
     });
 
     await runPair.withSender(async page => {
         const app = await resumeStorage(page, saved.client);
         if (host) {
             expect(await wire.receive('removed')).toEqual(merged.id);
-            await resumeEditor(page, app, 'Left');
+            await resumeEditor(page, app, 'Right');
             await verifyCopy(app, merged, versions, []);
-            const stored = await checkSaved(app, 'Left', 4);
+            const stored = await checkSaved(app, 'Right', 4);
             expect(stored.id).toEqual(merged.id);
             await openSyncPanel(page);
             await expect(stopControls(page).panel).toContainText('Queued uploads · 0');

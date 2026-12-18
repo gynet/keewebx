@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
@@ -28,6 +27,20 @@ function disk(directory: string): Transport {
 
 const command = { encoding: 'utf8', timeout: 30_000, maxBuffer: 1024 * 1024 } as const;
 
+function artifactReader(root: string, repo: string, run: string) {
+    const gh = (...args: string[]) => execFileSync('gh', args, command);
+    return (name: string) => {
+        const path = 'repos/' + repo + '/actions/runs/' + run + '/artifacts';
+        const { artifacts } = JSON.parse(gh('api', path + '?name=' + name));
+        if (artifacts.length === 0) return;
+        assert.equal(artifacts.length, 1);
+        assert.equal(artifacts[0].name, name);
+        const dir = join(root, 'artifacts', name);
+        gh('run', 'download', run, '-R', repo, '--name', name, '--dir', dir);
+        return readFileSync(join(dir, name), 'utf8');
+    };
+}
+
 // The host publishes only generated test inputs on a new, data-only ref.
 // The runner has read access and supplies its replies as short-lived artifacts.
 function host(root: string, repo: string, run: string, ref: string): Transport {
@@ -35,7 +48,6 @@ function host(root: string, repo: string, run: string, ref: string): Transport {
     const out = join(root, 'inputs');
     mkdirSync(out);
     const git = (...args: string[]) => execFileSync('git', args, { ...command, cwd: out, stdio: 'pipe' }).trim();
-    const gh = (...args: string[]) => execFileSync('gh', args, command);
     git('init', '--quiet', '--initial-branch=inputs');
     git('config', 'user.name', 'Storage fixtures');
     git('config', 'user.email', 'fixtures@example.invalid');
@@ -46,57 +58,55 @@ function host(root: string, repo: string, run: string, ref: string): Transport {
             git('commit', '--quiet', '-m', 'Add synthetic ' + name);
             git('push', '--quiet', url, 'HEAD:' + ref);
         },
-        read(name) {
-            const path = 'repos/' + repo + '/actions/runs/' + run + '/artifacts';
-            const { artifacts } = JSON.parse(gh('api', path + '?name=' + name));
-            if (artifacts.length === 0) return;
-            assert.equal(artifacts.length, 1);
-            assert.equal(artifacts[0].name, name);
-            const dir = join(root, 'artifacts', name);
-            gh('run', 'download', run, '-R', repo, '--name', name, '--dir', dir);
-            return readFileSync(join(dir, name), 'utf8');
-        }
+        read: artifactReader(root, repo, run)
     };
 }
 
-function runner(root: string, ref: string): Transport {
-    const sdk = process.env.EXCHANGE_ARTIFACT_SDK;
-    assert.ok(sdk && process.env.GITHUB_ACTIONS === 'true');
-    const { DefaultArtifactClient } = createRequire(join(sdk, 'package.json'))('@actions/artifact');
-    const client = new DefaultArtifactClient();
+function readInputs(ref: string): Transport['read'] {
     const git = (...args: string[]) => execFileSync('git', args, command).trim();
     let last: string | undefined;
+    return name => {
+        const tip = git('ls-remote', '--heads', 'origin', ref).split('\t')[0];
+        if (!tip) return;
+        if (tip !== last) {
+            git('fetch', '--quiet', '--no-tags', 'origin', ref);
+            last = git('rev-parse', 'FETCH_HEAD');
+        }
+        if (!git('ls-tree', '--name-only', last, '--', name)) return;
+        return git('show', last + ':' + name);
+    };
+}
+
+function runner(root: string, read: Transport['read']): Transport {
+    const sdk = process.env.EXCHANGE_ARTIFACT_SDK;
+    assert.ok(sdk && process.env.GITHUB_ACTIONS === 'true');
     return {
         async send(name, body) {
             const path = join(root, name);
             writeFileSync(path, body, { flag: 'wx' });
-            await client.uploadArtifact(name, [path], root, { retentionDays: 1 });
+            execFileSync(process.execPath, [join(sdk, 'upload.mjs'), name, root], {
+                timeout: 60_000, stdio: 'inherit'
+            });
         },
-        read(name) {
-            const tip = git('ls-remote', '--heads', 'origin', ref).split('\t')[0];
-            if (!tip) return;
-            if (tip !== last) {
-                git('fetch', '--quiet', '--no-tags', 'origin', ref);
-                last = git('rev-parse', 'FETCH_HEAD');
-            }
-            if (!git('ls-tree', '--name-only', last, '--', name)) return;
-            return git('show', last + ':' + name);
-        }
+        read
     };
 }
 
 export function channel(root: string, side: Side) {
     const { EXCHANGE_LOCAL: local, EXCHANGE_RUN: run, EXCHANGE_ATTEMPT: attempt, EXCHANGE_REPO: repo } = process.env;
+    const pair = process.env.EXCHANGE_PAIR ?? 'local';
+    assert.ok(local || ['x64', 'arm64', 'actions'].includes(pair));
     let transport: Transport;
     if (local) {
         transport = disk(local);
     } else {
         assert.ok(run && /^[1-9]\d*$/.test(run) && attempt && /^[1-9]\d*$/.test(attempt));
         assert.ok(repo && /^[\w.-]+\/[\w.-]+$/.test(repo));
-        const ref = 'refs/heads/ci/storage-input-' + run + '-' + attempt;
-        transport = side === 'host' ? host(root, repo, run, ref) : runner(root, ref);
+        const ref = 'refs/heads/ci/storage-input-' + run + '-' + attempt + '-' + pair;
+        if (pair === 'actions') transport = runner(root, artifactReader(root, repo, run));
+        else transport = side === 'host' ? host(root, repo, run, ref) : runner(root, readInputs(ref));
     }
-    const prefix = 'fixture-' + (attempt ?? 'local') + '-';
+    const prefix = 'fixture-' + (attempt ?? 'local') + '-' + pair + '-';
     function filename(sender: Side, stage: string) {
         assert.match(stage, /^[a-z0-9-]+$/);
         return prefix + sender + '-' + stage + '.json';

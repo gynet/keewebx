@@ -6,6 +6,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -13,8 +14,16 @@ concurrency:
 
 jobs:
   exchange:
-    name: Remote Firefox and SQLite
-    runs-on: ubuntu-24.04-arm
+    name: ${{ matrix.pair }} / ${{ matrix.side }} / ${{ matrix.browser }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { pair: x64, side: runner, browser: firefox, os: ubuntu-24.04 }
+          - { pair: arm64, side: runner, browser: firefox, os: ubuntu-24.04-arm }
+          - { pair: actions, side: host, browser: chromium, os: ubuntu-24.04-arm }
+          - { pair: actions, side: runner, browser: firefox, os: ubuntu-24.04 }
     timeout-minutes: 22
     steps:
       - uses: actions/checkout@v6
@@ -23,17 +32,21 @@ jobs:
       - uses: ./.github/actions/storage-tools
       - name: Install the remote browser and independent file reader
         run: |
-          bunx playwright install --with-deps firefox
+          bunx playwright install --with-deps ${{ matrix.browser }}
           sudo apt-get install -y --no-install-recommends keepassxc
       - name: Install the Actions artifact client outside the checkout
-        run: npm install --prefix "$RUNNER_TEMP/sdk" --ignore-scripts --no-audit --no-fund @actions/artifact@6.3.1
+        run: |
+          npm install --prefix "$RUNNER_TEMP/sdk" --ignore-scripts --no-audit --no-fund @actions/artifact@6.3.1
+          cp e2e/exchange/upload.mjs "$RUNNER_TEMP/sdk/"
       - run: bun run build:e2e:pair
       - name: Run the remote half of the storage test
         env:
-          EXCHANGE_SIDE: runner
+          EXCHANGE_SIDE: ${{ matrix.side }}
+          EXCHANGE_PAIR: ${{ matrix.pair }}
+          GH_TOKEN: ${{ github.token }}
           EXCHANGE_RUN: ${{ github.run_id }}
           EXCHANGE_ATTEMPT: ${{ github.run_attempt }}
           EXCHANGE_REPO: ${{ github.repository }}
           EXCHANGE_ARTIFACT_SDK: ${{ runner.temp }}/sdk
           KEEWEBX_E2E_PORT: '39582'
-        run: node node_modules/@playwright/test/cli.js test -c e2e/exchange/playwright.config.ts
+        uses: ./.github/actions/storage-exchange
