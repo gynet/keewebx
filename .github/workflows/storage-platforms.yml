@@ -3,6 +3,9 @@ name: Storage platforms
 on:
   push:
     branches: [ci/storage-platforms]
+    paths-ignore:
+      - .github/workflows/storage-platforms.yml
+      - .github/workflows/sqlite-runtime.yml
   workflow_dispatch:
 
 permissions:
