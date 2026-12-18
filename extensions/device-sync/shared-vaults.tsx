@@ -16,6 +16,7 @@ import { deviceName, shareMode, type ShareMode } from './vault-status';
 
 type Channel = Awaited<ReturnType<typeof openCatalog>>;
 type View = CatalogState & { matches: Map<string, FileModel | null>; channel: Channel };
+const retryMs = 4000;
 
 export function SharedVaults({ model, device, initialOpen, receive, connected }: {
     connected(key: string, ready: boolean): void;
@@ -68,9 +69,14 @@ export function SharedVaults({ model, device, initialOpen, receive, connected }:
             awaitingList.current = false;
             clearTimeout(deadline);
             setView(undefined);
-            if (current() && !timer) {
-                timer = window.setTimeout(() => refresh(n => n + 1), channel?.retryDelayMs ?? 4000);
-            }
+            if (current() && !timer) timer = window.setTimeout(() => refresh(n => n + 1), retryMs);
+        };
+        const restart = () => { channel?.stop(); retry(); };
+        const expire = () => {
+            // When only one side heard its peer, keep the other listening
+            // through the first retry. Never extend the same attempt twice.
+            if (current() && channel?.waitingForPeer) deadline = window.setTimeout(restart, 2 * retryMs);
+            else restart();
         };
         async function start() {
             const selected = new Map<string, ShareMode>();
@@ -83,7 +89,7 @@ export function SharedVaults({ model, device, initialOpen, receive, connected }:
             setShared(selected);
             // Do not contact a device merely because it appears in the paired list.
             if (!current() || (!browse && !selected.size)) return;
-            deadline = window.setTimeout(() => { channel?.stop(); retry(); }, 30000);
+            deadline = window.setTimeout(expire, 30000);
             awaitingList.current = true;
             channel = await openCatalog(model, sync.transport, config.network, device, {
                 current,

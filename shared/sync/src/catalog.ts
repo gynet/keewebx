@@ -104,13 +104,7 @@ export async function catalog(transport: PairTransport, me: Identity, network: N
         closed() { if (active) { active = false; events.closed(); } }
     });
     return {
-        // After a simultaneous resume only one side may hear its peer.
-        // Let that side reopen first so both timers don't repeat the same
-        // collision. A complete listing restores the regular retry interval.
-        get retryDelayMs() {
-            if (ready) return 4000;
-            return matched ? 3000 : 5000;
-        },
+        get waitingForPeer() { return active && !ready && !matched; },
         async request(offer: Offer) {
             guard();
             check(ready && !requested && remote.get(offer.id) === offer, 'stale offer');

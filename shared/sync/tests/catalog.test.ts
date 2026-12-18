@@ -74,17 +74,26 @@ test('knowing the catalog secret without the pinned key grants no listing', asyn
     expect(owner.reads).toEqual([]);
 });
 
-test('one-sided discovery staggers catalog retries and a completed listing clears the difference', async () => {
+test('only a catalog still waiting for its peer may listen through the opposite retry', async () => {
     const { wire, sender, receiver, owner, guest } = await catalogs([]);
+    expect(receiver.waitingForPeer).toBe(true);
     wire.endpoints[1].events.negotiating?.();
-    expect(receiver.retryDelayMs).toBe(3000);
-    expect(sender.retryDelayMs).toBe(5000);
+    expect(receiver.waitingForPeer).toBe(false);
+    expect(sender.waitingForPeer).toBe(true);
     expect(guest.state.ready).toBe(false);
     await wire.handshake();
     expect(owner.state.ready && guest.state.ready).toBe(true);
-    expect(sender.retryDelayMs).toBe(4000);
-    expect(receiver.retryDelayMs).toBe(4000);
+    expect(sender.waitingForPeer).toBe(false);
+    expect(receiver.waitingForPeer).toBe(false);
     sender.stop();
+    receiver.stop();
+});
+
+test('stopping before discovery ends the catalog wait immediately', async () => {
+    const { sender, receiver } = await catalogs([]);
+    expect(sender.waitingForPeer).toBe(true);
+    sender.stop();
+    expect(sender.waitingForPeer).toBe(false);
     receiver.stop();
 });
 
