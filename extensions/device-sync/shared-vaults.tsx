@@ -17,11 +17,17 @@ import { deviceName, shareMode, type ShareMode } from './vault-status';
 type Channel = Awaited<ReturnType<typeof openCatalog>>;
 type View = CatalogState & { matches: Map<string, FileModel | null>; channel: Channel };
 
-export function SharedVaults({ model, device, initialOpen, receive }: {
+export function SharedVaults({ model, device, initialOpen, receive, connected }: {
+    connected(key: string, ready: boolean): void;
     model: AppModel; device: Device; initialOpen: boolean; receive(copy: ReceivedVault): void;
 }) {
     const sync = runtime(model);
     const [view, setView] = useState<View>();
+    useLayoutEffect(() => {
+        if (!view?.ready) return;
+        connected(device.key, true);
+        return () => connected(device.key, false);
+    }, [connected, device.key, view?.ready]);
     const [shared, setShared] = useState<Map<string, ShareMode>>();
     const [error, setError] = useState(false);
     const [busy, setBusy] = useState(false);

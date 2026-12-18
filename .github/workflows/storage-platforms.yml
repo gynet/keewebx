@@ -43,6 +43,29 @@ jobs:
           bunx playwright test -c e2e/offline/storage.config.ts --forbid-only
           --retries=0 --shard=${{ matrix.shard }}/4
 
+  members:
+    name: Device sync / ${{ matrix.engine }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, firefox]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/storage-tools
+      - run: bunx playwright install --with-deps ${{ matrix.engine }}
+      - run: KEEWEBX_NEW_EXTENSION=1 bun run build
+      - run: bun run test
+        working-directory: extensions/device-sync
+      - name: Check device settings, pairing and shared vaults
+        run: >-
+          bunx playwright test -c e2e/core-ci.playwright.config.ts
+          --project=new-${{ matrix.engine }} --forbid-only --retries=0
+          --reporter=line next-device-sync.spec.ts
+
   records:
     name: Revision history, merge and local catalog checks
     runs-on: ubuntu-24.04

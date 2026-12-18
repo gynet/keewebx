@@ -100,6 +100,30 @@ async function pair(a: Page, b: Page, beforeConfirm?: () => Promise<void>, viaFi
     await expect(button(b, 'Remove device')).toBeVisible();
 }
 
+test('this device keeps a local name across reload and can reset it on a narrow screen', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 740 });
+    await visitApp(page);
+    await button(page, 'Pair a device').click();
+    await page.getByLabel('Enable P2P sync').check();
+    const self = page.locator('.device-sync__self');
+    const name = self.locator('strong');
+    const rename = async (value: string) => {
+        await button(page, 'Rename').click();
+        await self.getByLabel('This device name').fill(value);
+        await button(page, 'Save name').click();
+    };
+    await expect(name).toHaveText('Desktop browser');
+    const label = 'Workstation'.repeat(4);
+    await rename('  ' + label + '  ');
+    await expect(name).toHaveText(label);
+    await page.reload();
+    await button(page, 'Pair a device').click();
+    await expect(name).toHaveText(label);
+    expect(await self.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await rename('   ');
+    await expect(name).toHaveText('Desktop browser');
+});
+
 test('enabling uses the displayed services and changing them releases the old relay', async ({ browser, baseURL }) => {
     const server = relay();
     const context = await browser.newContext({ baseURL, serviceWorkers: 'block' });
@@ -513,13 +537,21 @@ test('one pairing, explicit vault consent, interruption, conflict review and loc
         await checkbox(b, 'Personal').click();
         await expect(checkbox(b, 'Personal')).toBeChecked();
         await confirmed();
+        const type = a.getByLabel('Device type for Phone', { exact: true });
+        await both(p => expect(p.getByText('1 of 1 online', { exact: true })).toBeVisible());
+        await expect(type).toHaveValue('');
+        await type.selectOption('mobile');
+        await expect(type).toHaveValue('mobile');
+        await confirmed();
         await enabled(false);
+        await both(p => expect(p.getByText('0 of 1 online', { exact: true })).toBeVisible());
         await expect.poll(() => server.clients.size).toBe(0);
         await back();
         await both(p => expect(p.locator('.vault-p2p')).toHaveCount(0));
         await Promise.all([edit(a, 'Personal Maps', 'Map A', false, 'synthetic-local'), edit(b, 'Personal Maps', 'Map B', false, 'synthetic-peer')]);
         await edit(a, 'Work Maps', 'Private map');
         await both(settings);
+        await expect(type).toHaveValue('mobile');
         await enabled(true);
         await back();
         await both(p => expect(button(p, 'Review changes')).toBeVisible({ timeout: 25000 }));
@@ -698,6 +730,7 @@ test('three profiles reconnect, protect an active draft and stop one sync on bot
         await tabletGrant.click();
         await checkbox(tablet, 'Travel').click();
         await confirmed(2);
+        await expect(laptop.getByText('2 of 2 online', { exact: true })).toBeVisible();
         await expect(button(phone, 'Remove device')).toHaveCount(1);
         await expect(button(tablet, 'Remove device')).toHaveCount(1);
         await Promise.all(pages.map(p => button(p, 'Back to vault').click()));
@@ -1016,6 +1049,8 @@ test('empty device can open a shared vault and sync with its owner but cannot fo
         const alreadyHere = async () => {
             await expect(share).toBeChecked();
             await expect(a.getByText('Shared with Phone', { exact: true })).toBeVisible();
+            await expect(a.getByRole('region', { name: 'Travel', exact: true })).toHaveAttribute('data-share', 'out');
+            await expect(b.getByRole('region', { name: 'Travel', exact: true })).toHaveAttribute('data-share', 'in');
             await expect(checkbox(a, 'Travel')).toHaveCount(0);
             await expect(b.getByText(/Already here/)).toBeVisible({ timeout: 30000 });
             await expect(openShared).toHaveCount(0);

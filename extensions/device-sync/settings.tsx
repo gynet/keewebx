@@ -18,7 +18,7 @@ import { runtime } from './runtime';
 import { defaultNetwork, parseServices, serviceFields } from './services';
 import { devices, Device, state } from './store';
 import { Icon } from 'ui-kit/mark';
-import { SharedVaults } from './shared-vaults';
+import { Members, ThisDevice } from './members';
 import { deviceName, DeviceReceipt, useVaultReport } from './vault-status';
 import { PauseVaultSync } from './vault-sync-method';
 import './settings.css';
@@ -62,8 +62,9 @@ function SyncVault({ model, file, list }: Props & { list: Device[] }) {
             download(label + '-previous.kdbx', record.previous);
         } catch { setError(true); }
     }
-    return <section class="device-sync__vault" aria-label={label}>
-        <h3><Icon name="browser" size={18} />{label}</h3>
+    return <section class="device-sync__vault" aria-label={label}
+        data-share={report.direction ? report.received ? 'in' : 'out' : undefined}>
+        <h3><Icon name={report.direction ? 'exchange-alt' : 'browser'} size={18} />{label}</h3>
         {report.description && <small class="muted">{report.description}</small>}
         {report.current && sharing && !selected.length && report.queued === undefined &&
             <small class="muted">{t('Browser storage · P2P off')}</small>}
@@ -178,6 +179,7 @@ export function DeviceSyncSettings({ model, onManageLocalFile }: { model: AppMod
             </label>
             {!enabled && !list.length && <p class="muted">{t('Devices connect directly by default. Turn on P2P sync to invite a device or scan a code. You choose which vaults to share.')}</p>}
         </div>
+        {enabled && canManage && <ThisDevice />}
         {sync.temporaryPause && <p role="alert">{t('Sync is paused only in this tab. Browser storage is blocked, so sync may resume on reload.')}</p>}
         {!enabled && list.length > 0 && <small class="muted">{t('P2P sync is paused. Your pairings are saved.')}</small>}
         {enabled && <ConnectionStatus grant={grant} stop={stopTurn} />}
@@ -186,23 +188,9 @@ export function DeviceSyncSettings({ model, onManageLocalFile }: { model: AppMod
             <p class="device-sync__paired" role="status"><Icon name="check" size={18} />{t('Paired with {}', deviceName(paired))}</p>}
         {draft && enabled && <small role="status">{t('Save your changes to use these settings for sync.')}</small>}
         {error && <p role="alert">{t('Check the server addresses and browser storage.')}</p>}
-        {canPair && list.length > 0 && <section class="device-sync__devices">
-            <h3>{t('Paired devices')}{canManage && ' (' + list.length + ')'}</h3>
-            {list.map(device => <div key={device.key} class="device-sync__peer">
-                <div class="cardlist__row">
-                    <strong><Icon name="user-lock" />{deviceName(device)}</strong>
-                    {canManage && <button type="button" class="link" onClick={() => {
-                        if (confirm(t('Unpair {}? Sharing and sync stop for all vaults. Both devices keep their copies.', deviceName(device)))) {
-                            void sync.revoke(device).then(() => {
-                                if (paired?.key === device.key) setPaired(undefined);
-                            }).catch(() => setError(true));
-                        }
-                    }}>{t('Remove device')}</button>}
-                </div>
-                {receive && enabled && <SharedVaults model={model} device={device}
-                    initialOpen={device.key === paired?.key || list.length === 1} receive={receive} />}
-            </div>)}
-        </section>}
+        {canPair && list.length > 0 && <Members model={model} list={list} files={files} paired={paired}
+            manage={canManage} receive={receive} failed={() => setError(true)}
+            removed={device => setPaired(previous => previous?.key === device.key ? undefined : previous)} />}
         {list.length > 0 && files.some(file => !file.storage) &&
             <div class="device-sync__heading">
                 <h3>{t('Vault sync')}</h3>

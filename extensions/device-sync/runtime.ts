@@ -14,7 +14,8 @@ import { offerId, ownerTag, type ShareSource } from '@keewebx/sync/catalog';
 import { replicate, retryDelay, type Replication } from '@keewebx/sync/replication';
 import { pair, type PairFailure, route } from '@keewebx/p2p/pairing';
 import { allowed, canManageDevices, canPairDevice, clean, eligible, ownsVault, vaultHost, reviewPlan } from './host';
-import { addDevice, cacheDb, Device, devices, removeDevice, deviceIdentity, Peer, grantSecret, state, stopGrants, update } from './store';
+import type { MemberKind } from './member-state';
+import { addDevice, saveDeviceKind, cacheDb, Device, devices, removeDevice, deviceIdentity, Peer, grantSecret, state, stopGrants, update } from './store';
 import type { networkSession } from './network/host';
 import { observeOutbox } from './revisions/resume';
 import type { ConnectionState } from './progress';
@@ -225,6 +226,13 @@ class Runtime {
         this.reset();
         this.tick();
         this.notify();
+    }
+    async labelDevice(device: Device, kind?: MemberKind) {
+        const generation = this.generation;
+        const current = () => generation === this.generation && !this.stopped && canManageDevices(this.model);
+        check(current(), 'locked');
+        await saveDeviceKind(device, kind, current);
+        if (current()) this.notify();
     }
     async revoke(device: Device) {
         check(canManageDevices(this.model), 'locked');

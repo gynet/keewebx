@@ -182,9 +182,9 @@ function PairingSession({ model, onPaired }: Props) {
                 <button type="button" class="link" onClick={() => picker.current?.click()}>{t('Choose QR photo or file')}</button>
                 <input ref={camera} type="file" hidden accept="image/*" capture="environment" onChange={e => selected(e.currentTarget)} />
                 <input ref={picker} type="file" hidden accept={invitationFileAccept(navigator)} onChange={e => selected(e.currentTarget)} />
-                <details>
+                <details open>
                     <summary>{t('Other device name (optional)')}<Icon name="chevron" /></summary>
-                    <input type="text" maxLength={50} aria-label={t('Other device name (optional)')} value={name}
+                    <input type="text" maxLength={50} autoComplete="off" placeholder={t('e.g. Work laptop')} aria-label={t('Other device name (optional)')} value={name}
                         onInput={e => setName(e.currentTarget.value)} />
                 </details>
             </div>

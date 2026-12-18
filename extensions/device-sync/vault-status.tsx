@@ -209,6 +209,9 @@ export function DeviceReceipt({ model, file, peer, status, confirmed, ready, las
 }
 
 function VaultStatus({ model, file }: { model: AppModel; file: FileModel }) {
+    // A remote update replaces file.db and briefly removes the disclosure
+    // while the new report loads. Keep the user's choice with this vault.
+    const [expanded, setExpanded] = useState(false);
     const { selected, confirmed, states, lastVersion, review, queued, hasStorage, ready, error, waiting,
         direction, description, received } = useVaultReport(model, file);
     if (error) return <small role="status">{error}</small>;
@@ -221,7 +224,8 @@ function VaultStatus({ model, file }: { model: AppModel; file: FileModel }) {
     const tasks = queued ? <small role="status">{t('Queued uploads · {}', String(queued))}</small> : null;
     if (!selected.length) return <>{badge}{tasks}</>;
     const status = review ? 'review' : confirmed.length === selected.length ? 'confirmed' : 'waiting';
-    return <>{badge}{tasks}<details class="vault-p2p" data-status={status}>
+    return <>{badge}{tasks}<details class="vault-p2p" data-status={status}
+        open={expanded} onToggle={event => setExpanded(event.currentTarget.open)}>
         <summary>
             <Icon name={review ? 'exclamation-triangle' : 'sync-alt'} size={15} />
             <span role="status">{review ? t('P2P · Review changes') :
@@ -240,5 +244,5 @@ function VaultStatus({ model, file }: { model: AppModel; file: FileModel }) {
 }
 
 export function VaultDeviceStatus({ model, file }: { model: AppModel; file: FileModel }) {
-    return eligible(model, file) ? <VaultStatus model={model} file={file} /> : null;
+    return eligible(model, file) ? <VaultStatus key={file.id} model={model} file={file} /> : null;
 }

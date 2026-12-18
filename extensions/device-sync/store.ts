@@ -4,6 +4,7 @@ import { notifyFileCommit } from 'storage/file-changes';
 import { conflictCopies } from './revisions/conflict-copies';
 import { Storage } from 'storage';
 import { check, generateIdentity, identity, Identity, isDigest, nonce, hash, encode } from '@keewebx/crypto';
+import type { MemberKind } from './member-state';
 import type { Pair } from '@keewebx/p2p/pairing';
 import { watchFileTransaction } from 'storage/file-records';
 import { fileTransaction, sameBytes, type Operation } from './revisions/transaction';
@@ -118,9 +119,23 @@ export async function update(id: string, edit: VaultEdit, expected?: ArrayBuffer
     });
 }
 
-export interface Device extends Pair { name: string; }
+export interface Device extends Pair {
+    name: string;
+    /** Local display label. Never interpreted as a capability of a peer. */
+    kind?: MemberKind;
+}
 const devicesKey = ['device-sync-devices', 1];
 export const devices = async (): Promise<Device[]> => await transaction<Device[]>(devicesKey) || [];
+
+export async function saveDeviceKind(device: Device, kind: MemberKind | undefined, current: () => boolean) {
+    await transaction<Device[]>(devicesKey, (list = [], store) => {
+        const paired = list.find(entry => entry.key === device.key && entry.secret === device.secret);
+        check(current() && paired, 'stale pairing');
+        if (kind) paired.kind = kind;
+        else delete paired.kind;
+        store.put(list, devicesKey);
+    });
+}
 
 export async function addDevice(device: Device, current: () => boolean) {
     await transaction<Device[]>(devicesKey, (list = [], store) => {

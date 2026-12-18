@@ -21,7 +21,7 @@ mock.module('@keewebx/p2p/browser', () => ({ trystero: {} }));
 mock.module('../store', () => ({
     cacheDb: mock(),
     state, pendingRemovals: mock(), clearRemoval: mock(), removalId: mock(), inbox: mock(), withdraw: mock(), grantSecret: mock(), hasGrant: mock(), stopGrants: mock(),
-    saved: mock(), openConflictCopies: mock(), addDevice: mock(), removeDevice: mock(), devices: mock(), deviceIdentity: mock(),
+    saved: mock(), openConflictCopies: mock(), addDevice: mock(), saveDeviceKind: mock(), removeDevice: mock(), devices: mock(), deviceIdentity: mock(),
     async update(id: string, edit: (record: VaultState) => void) {
         const record = await state(id);
         edit(record);

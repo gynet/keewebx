@@ -59,13 +59,13 @@
 
 .device-sync small, .device-sync time { font-size: 13px; line-height: 1.5; }
 .device-sync time { font-variant-numeric: tabular-nums; }
-.device-sync h3, .device-sync__peer > div > strong, .shared-vaults summary {
+.device-sync h3, .shared-vaults summary {
     display: flex;
     align-items: center;
     gap: 8px;
 }
 .device-sync h3 { font-size: 15px; }
-.device-sync h3 svg, .device-sync__peer strong svg, .shared-vaults summary svg { color: var(--kx-acc); flex: none; }
+.device-sync h3 svg, .shared-vaults summary svg { color: var(--kx-acc); flex: none; }
 .device-sync .device-sync__devices { gap: 8px; }
 .device-sync__peer {
     border: 1px solid var(--kx-line);
@@ -79,10 +79,52 @@
     min-height: 44px;
     gap: 8px;
 }
-.device-sync__peer > .cardlist__row button.link { font-weight: 400; font-size: 13px; color: var(--kx-muted); }
-.device-sync__peer > .cardlist__row button.link:hover { color: var(--kx-error); }
-.device-sync__peer > .cardlist__row:has(+ .shared-vaults), .device-sync__vault .cardlist__row:last-of-type {
-    border-bottom: 0;
+.device-sync__vault .cardlist__row:last-of-type { border-bottom: 0; }
+.device-sync__self, .device-sync__member {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 0 10px;
+    align-items: center;
+}
+.device-sync__self { min-height: 40px; }
+.device-sync__self small { margin-inline-start: 4px; }
+.device-sync__self form { display: grid; gap: 8px; grid-column: 2 / -1; }
+.device-sync__member { padding-block: 10px 6px; }
+.device-sync__member > svg, .device-sync__self > svg { color: var(--kx-acc); }
+.device-sync__member strong { min-width: 0; }
+.device-sync__member small { justify-self: end; color: var(--kx-muted); }
+.device-sync__member [data-presence="online"] { color: var(--kx-text); }
+.device-sync__member small::before {
+    content: "";
+    display: inline-block;
+    border: 1px solid currentColor;
+    width: 6px;
+    height: 6px;
+    margin-inline-end: 5px;
+    border-radius: 50%;
+}
+.device-sync__member [data-presence="online"]::before { background: var(--kx-success, #198754); border-color: transparent; }
+.device-sync__member select {
+    color: var(--kx-muted);
+    font: inherit;
+    font-size: 13px;
+    background-color: var(--kx-bg);
+    border: 0;
+    border-radius: 4px;
+    grid-column: 2;
+    width: fit-content;
+    max-width: 100%;
+    min-height: 36px;
+}
+.device-sync__member button.link { font-weight: 400; font-size: 13px; color: var(--kx-muted); justify-self: end; }
+.device-sync__member button.link:hover { color: var(--kx-error); }
+.device-sync__members-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px; }
+.device-sync__members-heading small { color: var(--kx-muted); }
+@media (max-width: 520px) {
+    .device-sync__member select, .device-sync__member button.link, .device-sync__self button.link { min-height: 44px; }
+    .device-sync__member { grid-template-columns: auto minmax(0, 1fr) minmax(0, auto); }
+    .device-sync__member select { grid-column: 1 / 3; }
+    .device-sync__self small { margin-inline-start: 0; display: block; }
 }
 .device-sync .device-sync__vault { gap: 4px; }
 .device-sync__history { display: grid; gap: 4px; font-variant-numeric: tabular-nums; }
@@ -268,3 +310,16 @@
 }
 .device-sync__diagnostics dt { color: var(--kx-muted); }
 .device-sync__diagnostics dd { margin: 0; text-align: end; }
+
+/* The existing direction badge supplies the text and stays visible without
+   color. Preserve the separate selected-vault indicator on multi-vault lists. */
+.side:has(> .side__content > .vault-share) > .side__vault,
+.open-vaults__item:has(> .vault-share) > .open-vaults__select,
+.device-sync__vault[data-share] > h3 {
+    border-radius: var(--kx-radius-control);
+    background-color: color-mix(in srgb, var(--kx-acc) 8%, transparent);
+    outline: 1px solid color-mix(in srgb, var(--kx-acc) 22%, transparent);
+    outline-offset: -1px;
+}
+.device-sync__vault[data-share] > h3 { padding: 8px 10px; }
+.device-sync__vault[data-share] > h3 svg { color: var(--kx-link, var(--kx-acc)); }
