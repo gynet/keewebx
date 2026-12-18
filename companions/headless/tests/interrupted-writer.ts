@@ -1,4 +1,5 @@
 // Run only as an isolated child. Stop after SQLite stages the insert, before COMMIT.
+import './spill-pages';
 import { generateIdentity, identity, nonce } from '@keewebx/crypto';
 import { signRevision } from '@keewebx/sync/revision';
 import { openStore } from '../src';

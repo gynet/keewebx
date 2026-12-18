@@ -1,5 +1,5 @@
 import {
-    closeSync, constants, fstatSync, fsyncSync, linkSync, lstatSync, mkdirSync, mkdtempSync, openSync,
+    closeSync, constants, fchmodSync, fstatSync, fsyncSync, linkSync, lstatSync, mkdirSync, mkdtempSync, openSync,
     readFileSync, realpathSync, rmdirSync, unlinkSync, writeFileSync, type BigIntStats, type Stats
 } from 'node:fs';
 import { basename, dirname, join, resolve, sep } from 'node:path';
@@ -103,6 +103,10 @@ function assertFile(path: string, written: BigIntStats) {
 
 function publishFile(pending: string, output: string, contents: string | Uint8Array, beforeLink?: () => void) {
     const written = exclusiveFile(pending, contents);
+    return publishLink(pending, output, written, beforeLink);
+}
+
+function publishLink(pending: string, output: string, written: BigIntStats, beforeLink?: () => void) {
     try {
         beforeLink?.();
         assertFile(pending, written);
@@ -112,6 +116,30 @@ function publishFile(pending: string, output: string, contents: string | Uint8Ar
         if (matchingStat(pending, written)) unlinkSync(pending);
     }
     return written;
+}
+
+// Apple's SQLite requires a nonexistent VACUUM INTO destination. Let SQLite
+// create the file in a fresh directory on the same volume, then install the
+// flushed snapshot without ever replacing another writer's database.
+function createSnapshot(database: string, snapshot: (file: string) => void) {
+    const staging = mkdtempSync(join(dirname(database), '.snapshot-'));
+    const sameStaging = trackPath(staging);
+    const pending = join(staging, 'copy');
+    try {
+        snapshot(pending);
+        if (!sameStaging()) throw new StorageError('store-changed');
+        const fd = openSync(pending, constants.O_RDWR | constants.O_NOFOLLOW);
+        let written: BigIntStats;
+        try {
+            written = fstatSync(fd, { bigint: true });
+            if (!written.isFile() || written.nlink !== 1n || written.size === 0n) throw new StorageError('io');
+            fchmodSync(fd, 0o600);
+            fsyncSync(fd);
+        } finally { closeSync(fd); }
+        return publishLink(pending, database, written);
+    } finally {
+        if (sameStaging() && !lstatSync(pending, { throwIfNoEntry: false })) rmdirSync(staging);
+    }
 }
 
 /** Publish complete bytes under a new name, never replacing an existing file. */
@@ -139,12 +167,13 @@ export function publishExport(location: StoreLocation, file: string, bytes: Uint
 }
 
 /** Publish the config last. An interrupted initialization cannot be opened or overwritten by init. */
-export function prepareDirectory(directory: StoreLocation) {
+export function prepareDirectory(directory: StoreLocation, snapshot?: (file: string) => void) {
     const { roots, database, config } = paths(directory, true);
-    const sameState = trackPath(dirname(config));
-    const created = exclusiveFile(database, '');
+    const sameRoots = Array.from(roots, root => trackPath(root));
+    const created = snapshot ? createSnapshot(database, snapshot) : exclusiveFile(database, '');
     assertFile(database, created);
-    const assertCurrent = trackFiles(() => !!matchingStat(database, created, false), sameState);
+    const assertCurrent = trackFiles(() => !!matchingStat(database, created, false), ...sameRoots);
+    assertCurrent();
     function publish(storeId: string) {
         assertCurrent();
         const written = publishFile(config + '.pending', config, JSON.stringify({ version: 1, storeId }) + '\n', () => {

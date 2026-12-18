@@ -3,9 +3,6 @@ name: Storage platforms
 on:
   push:
     branches: [ci/storage-platforms]
-    paths-ignore:
-      - .github/workflows/storage-platforms.yml
-      - .github/workflows/sqlite-runtime.yml
   workflow_dispatch:
 
 permissions:
@@ -85,7 +82,7 @@ jobs:
 
   simulator:
     name: iOS Simulator / Safari local copies
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v6

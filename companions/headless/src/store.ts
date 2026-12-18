@@ -523,11 +523,9 @@ export async function rebuildStore(source: StoreLocation, destination: StoreLoca
         }
         const { db, assertCurrent } = open(source, 'rebuild');
         try {
-            const target = prepareDirectory(destination);
             // SQLite takes a consistent snapshot. Concurrent commits after that snapshot
             // remain in the original store and are not part of this maintenance operation.
-            db.query('VACUUM INTO ?').run(target.database);
-            target.assertCurrent();
+            const target = prepareDirectory(destination, file => db.query('VACUUM INTO ?').run(file));
             const id = nonce();
             const rebuilt = connect(target.database, false);
             let report: IntegrityReport;
