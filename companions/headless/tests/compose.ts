@@ -10,7 +10,8 @@ import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { nonce } from '@keewebx/crypto';
 import type { RevisionSnapshot } from '@keewebx/sync/revision';
-import type { StorageReceipt } from '../src';
+import type { StorageReceipt, StoreLocation } from '../src';
+import { openDirectory, storeRoots } from '../src/files';
 import { snapshots } from './cli-fixture';
 
 const current = resolve(import.meta.dir, '..');
@@ -46,6 +47,14 @@ function format(path: string) {
     return db.query<{ user_version: number }, []>('PRAGMA user_version').get()?.user_version;
 }
 
+function contents(location: StoreLocation) {
+    const { state, data } = storeRoots(location);
+    return {
+        config: readFileSync(join(state, 'config.json')),
+        database: readFileSync(join(data, 'revisions.sqlite'))
+    };
+}
+
 function deployment(cleanup: DisposableStack, emulator: ReturnType<typeof options>['emulator']) {
     const root = mkdtempSync(join(realpathSync(tmpdir()), 'compose-'));
     cleanup.defer(() => rmSync(root, { recursive: true }));
@@ -53,6 +62,7 @@ function deployment(cleanup: DisposableStack, emulator: ReturnType<typeof option
     const override = join(root, 'override.json');
     const state = join(root, 'state'), data = join(root, 'data'), backups = join(root, 'backups');
     for (const path of [state, data, backups]) mkdirSync(path, { mode: 0o700 });
+    for (const name of ['rollback', 'recovery']) mkdirSync(join(backups, name), { mode: 0o700 });
     const env = {
         ...process.env, STORE_STATE: state, STORE_DATA: data, STORE_BACKUPS: backups,
         STORE_UID: String(process.getuid!()), STORE_GID: String(process.getgid!()), COMPOSE_BAKE: 'false'
@@ -77,31 +87,33 @@ function deployment(cleanup: DisposableStack, emulator: ReturnType<typeof option
     function prepare(checkout: string, stage: string) {
         const bundle = join(checkout, 'dist/cli.js');
         const bytes = readFileSync(bundle);
+        function configure(service: object) {
+            const manifest = JSON.stringify({ services: { monitor: service } });
+            writeFileSync(override, manifest);
+            return { bytes, manifest };
+        }
         console.log(stage, 'CLI SHA-256', new Bun.CryptoHasher('sha256').update(bytes).digest('hex'));
         if (emulator) {
             // The runtime and emulator are both preinstalled locally. This path
             // tests the ARM64 process, not an ARM64 image build or hardware.
             assert.equal(platform(emulator.image), 'linux/arm64');
-            const service = {
+            return configure({
                 image: emulator.image, platform: 'linux/arm64', entrypoint, command: monitor,
                 volumes: [emulator.qemu + ':/qemu:ro', bundle + ':/app/cli.js:ro']
-            };
-            writeFileSync(override, JSON.stringify({ services: { monitor: service } }));
-        } else {
-            const base = /^FROM (\S+)$/m.exec(readFileSync(join(checkout, 'Dockerfile'), 'utf8'))?.[1];
-            assert.ok(base, 'Cannot determine the required local base image');
-            assert.equal(platform(base), host);
-            const image = project + '-' + stage;
-            assert.equal(docker('image', 'ls', '-q', image), '');
-            const service = { image, platform: host, build: { context: checkout } };
-            writeFileSync(override, JSON.stringify({ services: { monitor: service } }));
-            compose('build', '--pull=false', 'monitor');
-            images.push(image);
-            assert.equal(platform(image), host);
+            });
         }
-        return bytes;
+        const base = /^FROM (\S+)$/m.exec(readFileSync(join(checkout, 'Dockerfile'), 'utf8'))?.[1];
+        assert.ok(base, 'Cannot determine the required local base image');
+        assert.equal(platform(base), host);
+        const image = project + '-' + stage;
+        assert.equal(docker('image', 'ls', '-q', image), '');
+        const release = configure({ image, platform: host, build: { context: checkout } });
+        compose('build', '--pull=false', 'monitor');
+        images.push(image);
+        assert.equal(platform(image), host);
+        return release;
     }
-    function start(bundle: Buffer) {
+    function start(release: ReturnType<typeof prepare>) {
         compose('up', '--detach', '--no-build', '--pull', 'never', '--force-recreate', 'monitor');
         const id = compose('ps', '--quiet', 'monitor');
         assert.ok(id);
@@ -110,14 +122,15 @@ function deployment(cleanup: DisposableStack, emulator: ReturnType<typeof option
         assert.equal(info.HostConfig.ReadonlyRootfs, true);
         assert.equal(info.HostConfig.NetworkMode, 'none');
         assert.deepEqual(info.Config.Cmd, monitor);
-        for (const [target, path] of Object.entries({ state, data, backups })) {
+        const expected = { state: env.STORE_STATE, data: env.STORE_DATA, backups: env.STORE_BACKUPS };
+        for (const [target, path] of Object.entries(expected)) {
             const mount = info.Mounts.find((item: { Destination: string }) => item.Destination === '/' + target);
             assert.equal(mount.Type, 'bind');
             assert.equal(mount.Source, path);
         }
         const running = join(root, 'running.js');
         docker('cp', id + ':/app/cli.js', running);
-        assert.deepEqual(readFileSync(running), bundle);
+        assert.deepEqual(readFileSync(running), release.bytes);
         return id;
     }
     function stop(id: string) {
@@ -146,7 +159,19 @@ function deployment(cleanup: DisposableStack, emulator: ReturnType<typeof option
     }
     const run = (...args: string[]) => compose('run', '--pull', 'never', '--rm', '-T', 'monitor', ...args);
     const exec = (...args: string[]) => compose('exec', '-T', 'monitor', ...entrypoint, ...args);
-    return { state, data, backups, prepare, start, stop, observed, restart, run, exec };
+    function restore(release: ReturnType<typeof prepare>, name: 'rollback' | 'recovery') {
+        // Expose only the selected copy. Neither the live store nor the other
+        // release's backup is mounted while rebuilding into empty directories.
+        env.STORE_STATE = join(root, name + '-state');
+        env.STORE_DATA = join(root, name + '-data');
+        env.STORE_BACKUPS = join(backups, name);
+        for (const dir of [env.STORE_STATE, env.STORE_DATA]) mkdirSync(dir, { mode: 0o700 });
+        writeFileSync(override, release.manifest);
+        run('rebuild', '/backups/copy', '/state/store', '--output-data-dir', '/data/store');
+        const location = { state: join(env.STORE_STATE, 'store'), data: join(env.STORE_DATA, 'store') };
+        return { id: start(release), location };
+    }
+    return { state, data, backups, prepare, start, stop, observed, restart, restore, run, exec };
 }
 
 export async function verifyDeployment(base: RevisionSnapshot, left: RevisionSnapshot, right: RevisionSnapshot) {
@@ -155,9 +180,10 @@ export async function verifyDeployment(base: RevisionSnapshot, left: RevisionSna
     const { vaultId } = base.revision;
     const vault = ['--vault', vaultId];
     const app = deployment(cleanup, emulator);
-    const config = () => readFileSync(join(app.state, 'store/config.json'));
-    const path = join(app.data, 'store/revisions.sqlite');
-    const database = () => readFileSync(path);
+    const live = { state: join(app.state, 'store'), data: join(app.data, 'store') };
+    const rollbackCopy = join(app.backups, 'rollback/copy');
+    const recoveryCopy = join(app.backups, 'recovery/copy');
+    const path = join(live.data, 'revisions.sqlite');
     const copy = (side: string) =>
         app.exec('complete', ...store, '/backups/' + side, ...vault, '--apply');
     function receipt(row: RevisionSnapshot, location = store): StorageReceipt {
@@ -166,22 +192,46 @@ export async function verifyDeployment(base: RevisionSnapshot, left: RevisionSna
         assert.deepEqual(result, { vaultId, revisionId, bytes: row.bytes.byteLength, recordedAt: result.recordedAt });
         return result;
     }
+    function readback(directory: string, records: RevisionSnapshot[], tips: RevisionSnapshot[]) {
+        const heads = tips.map(row => row.revision.revisionId).sort();
+        const revisions = records.map(({ revision: { revisionId, parents, timestamp } }) =>
+            ({ revisionId, parents, timestamp })).sort((a, b) => a.revisionId.localeCompare(b.revisionId));
+        assert.deepEqual(JSON.parse(app.exec('list', ...store, ...vault)), { heads, pending: [], missing: [], revisions });
+        if (heads.length > 1) {
+            assert.throws(() => app.exec('export', ...store, '/backups/ambiguous', ...vault), /\(ambiguous\)/);
+            assert.equal(existsSync(join(directory, 'ambiguous')), false);
+        }
+        return records.map(({ revision, bytes }, i) => {
+            const file = 'record-' + i;
+            const selection = heads.length === 1 && heads[0] === revision.revisionId
+                ? [] : ['--revision', revision.revisionId];
+            app.exec('export', ...store, '/backups/' + file, ...vault, ...selection);
+            const exported = readFileSync(join(directory, file));
+            assert.deepEqual(exported, Buffer.from(bytes));
+            return exported;
+        });
+    }
 
     await seed(previous, join(app.backups, 'left'), [base, left]);
     await seed(current, join(app.backups, 'right'), [base, right]);
     const first = app.prepare(previous, 'initial');
     app.run('init', ...store);
-    const before = config();
+    const before = contents(live).config;
     const old = app.start(first);
     assert.equal(copy('left'), 'Copied revisions: 2. Complete heads: 1.');
     await app.observed(2);
     app.stop(old);
-    const initial = database();
+    const initial = contents(live);
     const version = format(path);
     assert.ok(version === 1 || version === 2);
+    // A rebuild made by the replacement CLI would upgrade the copy too.
+    app.run('rebuild', ...store, '/backups/rollback/copy');
+    app.run('check', '/backups/rollback/copy');
+    assert.equal(format(join(rollbackCopy, 'revisions.sqlite')), version);
+    const earlier = contents(rollbackCopy);
 
     const next = app.prepare(current, 'replacement');
-    if (previous !== current) assert.ok(!first.equals(next), 'Expected two different CLI bundles');
+    if (previous !== current) assert.ok(!first.bytes.equals(next.bytes), 'Expected two different CLI bundles');
     app.run('check', ...store);
     const id = app.start(next);
     assert.notEqual(id, old);
@@ -189,7 +239,7 @@ export async function verifyDeployment(base: RevisionSnapshot, left: RevisionSna
     app.exec('export', ...store, '/backups/latest', ...vault);
     assert.deepEqual(readFileSync(join(app.backups, 'latest')), Buffer.from(left.bytes));
     if (version === 1) assert.throws(() => receipt(left), /\(receipt-unavailable\)/);
-    assert.deepEqual(database(), initial);
+    assert.deepEqual(contents(live), initial);
     assert.equal(copy('right'), 'Copied revisions: 1. Complete heads: 2.');
     await app.observed(3);
     assert.equal(format(path), 2);
@@ -199,31 +249,47 @@ export async function verifyDeployment(base: RevisionSnapshot, left: RevisionSna
     const saved = receipt(right);
     assert.ok(Number.isSafeInteger(saved.recordedAt));
     console.log('SQLite format', version, '→ 2. Verified both receipt timestamps.');
-    const final = database();
+    const final = contents(live);
+    assert.deepEqual(final.config, before);
     assert.equal(copy('right'), 'Copied revisions: 0. Complete heads: 2.');
-    app.exec('backup', ...store, 'copy', '--backup-dir', '/backups');
+    app.exec('backup', ...store, 'copy', '--backup-dir', '/backups/recovery');
+    const later = contents(recoveryCopy);
     app.restart(id);
     await app.observed(3, 2);
-    assert.equal(app.exec('check', '/backups/copy'), app.exec('check', ...store));
+    const report = app.exec('check', ...store);
+    assert.equal(app.exec('check', '/backups/recovery/copy'), report);
     assert.deepEqual(receipt(right), saved);
-    assert.deepEqual(receipt(right, ['/backups/copy']), saved);
-    assert.throws(() => app.exec('export', ...store, '/backups/ambiguous', ...vault), /\(ambiguous\)/);
-    assert.equal(existsSync(join(app.backups, 'ambiguous')), false);
-    const index = JSON.parse(app.exec('list', ...store, ...vault));
-    assert.deepEqual(index.heads, [left.revision.revisionId, right.revision.revisionId].sort());
-    assert.equal(index.revisions.length, 3);
-    const exported = [base, left, right].map((record, i) => {
-        const file = 'record-' + i;
-        app.exec('export', ...store, '/backups/' + file, ...vault, '--revision', record.revision.revisionId);
-        const bytes = readFileSync(join(app.backups, file));
-        assert.deepEqual(bytes, Buffer.from(record.bytes));
-        return bytes;
-    });
+    assert.deepEqual(receipt(right, ['/backups/recovery/copy']), saved);
+    const upgraded = readback(app.backups, [base, left, right], [left, right]);
     app.stop(id);
-    assert.deepEqual(database(), final);
-    assert.deepEqual(config(), before);
-    console.log('Verified redeployment, restart, two branch tips, receipt, backup and three exact exports.');
-    return exported;
+    assert.deepEqual(contents(live), final);
+
+    const prior = app.restore(first, 'rollback');
+    assert.notEqual(prior.id, id);
+    await app.observed(2);
+    assert.equal(format(join(prior.location.data, 'revisions.sqlite')), version);
+    assert.equal(app.exec('check', ...store), app.exec('check', '/backups/copy'));
+    const rollback = readback(join(app.backups, 'rollback'), [base, left], [left]);
+    app.stop(prior.id);
+    const rolledBack = contents(prior.location);
+    console.log('Restored the pre-upgrade copy with the original CLI in fresh state and data mounts.');
+
+    const fresh = app.restore(next, 'recovery');
+    assert.notEqual(fresh.id, prior.id);
+    await app.observed(3);
+    assert.equal(app.exec('check', ...store), report);
+    assert.deepEqual(receipt(left), legacy);
+    assert.deepEqual(receipt(right), saved);
+    const restored = readback(join(app.backups, 'recovery'), [base, left, right], [left, right]);
+    app.stop(fresh.id);
+    const locations = [live, rollbackCopy, recoveryCopy, prior.location, fresh.location];
+    assert.equal(new Set(locations.map(location => openDirectory(location).storeId)).size, locations.length);
+    assert.deepEqual(contents(live), final);
+    assert.deepEqual(contents(rollbackCopy), earlier);
+    assert.deepEqual(contents(recoveryCopy), later);
+    assert.deepEqual(contents(prior.location), rolledBack);
+    console.log('Restored both branches and receipts independently. Original store and both backups unchanged.');
+    return { upgraded, rollback, restored };
 }
 
 if (import.meta.main) {

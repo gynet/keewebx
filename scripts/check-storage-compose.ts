@@ -44,13 +44,15 @@ async function fixtures() {
 
 console.log('KeePassXC', execFileSync(cli, ['--version'], { encoding: 'utf8', timeout: 15_000 }).trim());
 const { base, left, right, entryId } = await fixtures();
-const restored = await verifyDeployment(base, left, right);
-assert.equal(restored.length, titles.length);
+const exportsByStage = await verifyDeployment(base, left, right);
 const directory = mkdtempSync(join(tmpdir(), 'storage-readback-'));
-try {
-    for (const [index, title] of titles.entries()) {
-        const file = join(directory, title + '.kdbx');
-        writeFileSync(file, restored[index], { flag: 'wx', mode: 0o600 });
+async function verifyCopies(stage: keyof typeof exportsByStage) {
+    const copies = exportsByStage[stage];
+    assert.equal(copies.length, stage === 'rollback' ? 2 : titles.length);
+    for (const [index, bytes] of copies.entries()) {
+        const title = titles[index];
+        const file = join(directory, stage + '-' + title + '.kdbx');
+        writeFileSync(file, bytes, { flag: 'wx', mode: 0o600 });
         const reopened = await Kdbx.load(await Bun.file(file).arrayBuffer(), credentials());
         assert.equal(reopened.header.versionMajor, 4);
         assert.equal(reopened.header.versionMinor, 1);
@@ -64,8 +66,13 @@ try {
             input: password + '\n', encoding: 'utf8', timeout: 30_000
         });
         assert.deepEqual(listing.trim().split(/\r?\n/).filter(line => !line.endsWith('/')), [title]);
-        console.log('Verified KDBX 4.1 history and matching KeeWebX and KeePassXC title', title);
+        console.log(stage, 'verified KDBX 4.1 history and matching KeeWebX and KeePassXC title', title);
     }
+}
+try {
+    await verifyCopies('upgraded');
+    await verifyCopies('rollback');
+    await verifyCopies('restored');
 } finally {
     rmSync(directory, { recursive: true, force: true });
 }

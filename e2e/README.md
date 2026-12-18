@@ -19,7 +19,7 @@ because the builds share output directories. CI uses independent machines.
 | --- | --- | --- | --- |
 | Smoke | `bun run test:e2e:smoke` | Catalog checks and the 12 focused queue scenarios in both browsers, using the regular client | Quick feedback on changes |
 | Bronze | `bun run test:e2e:bronze` | 13 scenarios in both browser directions with simulated delivery and independent export checks | Before merging storage changes |
-| Silver | `bun run test:e2e:silver` | Two directions of the [storage exchange](exchange/README.md), including process restarts, SQLite backup and independent readback | Longer integration runs |
+| Silver | `bun run test:e2e:silver` | [Storage exchange](exchange/README.md) in both directions plus three and four concurrent editors | Longer integration runs |
 
 All tiers require Chromium and Firefox. Bronze and Silver also need
 `keepassxc-cli` on PATH or in `KEEWEBX_KEEPASSXC_CLI`. Local Silver
@@ -28,12 +28,17 @@ Record this as a local rehearsal. The Silver jobs on Actions run on separate
 machines. Both use synthetic data and a test delivery callback.
 
 The **Storage E2E** workflow runs all three tiers on pushes to
-`ci/storage-exchange`. Smoke uses one job, Bronze uses three, and Silver
-uses two independent pairs of jobs. To include the two optional cloud
-peers, follow the [cloud instructions](exchange/README.md). Manual dispatch
-supports one tier or `all` once the workflow is on the default branch.
-There is no scheduled trigger. Keep the wider **Storage platforms**
-matrix and physical device trials separate from these results.
+`ci/storage-exchange`. Smoke uses one job and Bronze uses three. Silver
+uses four jobs for pairs, seven for concurrent editors and two for
+[Compose upgrades and recovery](../companions/headless/README.md#exercise-a-container-upgrade).
+The local Silver command covers browsers only. To include two additional
+cloud peers, follow the [cloud instructions](exchange/README.md).
+
+Manual dispatch accepts `smoke`, `bronze`, `silver` or `all`. The daily
+06:37 UTC GitHub schedule runs all 17 unattended jobs when the workflow is
+on the default branch. Scheduled runs never wait for a cloud peer. Keep
+the wider **Storage platforms** matrix and physical device trials separate
+from these results.
 
 ## Two simulated devices
 

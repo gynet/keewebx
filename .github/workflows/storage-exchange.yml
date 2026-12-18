@@ -3,6 +3,9 @@ name: Storage E2E
 on:
   push:
     branches: [ci/storage-exchange]
+  # Native scheduling takes over when this workflow reaches the default branch.
+  schedule:
+    - cron: '37 6 * * *'
   workflow_dispatch:
     inputs:
       tier:
@@ -21,12 +24,12 @@ permissions:
   actions: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.tier || 'all' }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}-${{ inputs.tier || 'all' }}
   cancel-in-progress: true
 
 jobs:
   smoke:
-    if: github.event_name == 'push' || inputs.tier == 'smoke' || inputs.tier == 'all'
+    if: github.event_name != 'workflow_dispatch' || inputs.tier == 'smoke' || inputs.tier == 'all'
     name: Smoke / local queue
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -39,11 +42,11 @@ jobs:
       - run: bun run test:e2e:smoke
 
   bronze:
-    if: github.event_name == 'push' || inputs.tier == 'bronze' || inputs.tier == 'all'
+    if: github.event_name != 'workflow_dispatch' || inputs.tier == 'bronze' || inputs.tier == 'all'
     uses: ./.github/workflows/storage-bronze.yml
 
   silver:
-    if: github.event_name == 'push' || inputs.tier == 'silver' || inputs.tier == 'all'
+    if: github.event_name != 'workflow_dispatch' || inputs.tier == 'silver' || inputs.tier == 'all'
     name: Silver / ${{ matrix.pair }} / ${{ matrix.side }} / ${{ matrix.browser }}
     runs-on: ${{ matrix.os }}
     strategy:
@@ -73,6 +76,8 @@ jobs:
         env:
           EXCHANGE_SIDE: ${{ matrix.side }}
           EXCHANGE_PAIR: ${{ matrix.pair }}
+          EXCHANGE_SIZE: ${{ matrix.size }}
+          EXCHANGE_INDEX: ${{ matrix.index }}
           GH_TOKEN: ${{ github.token }}
           EXCHANGE_RUN: ${{ github.run_id }}
           EXCHANGE_ATTEMPT: ${{ github.run_attempt }}
@@ -80,6 +85,28 @@ jobs:
           EXCHANGE_ARTIFACT_SDK: ${{ runner.temp }}/sdk
           KEEWEBX_E2E_PORT: '39582'
         uses: ./.github/actions/storage-exchange
+
+  editors:
+    if: github.event_name != 'workflow_dispatch' || inputs.tier == 'silver' || inputs.tier == 'all'
+    name: Silver / ${{ matrix.size }} editors / ${{ matrix.index }} / ${{ matrix.browser }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 22
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { size: 3, index: 0, browser: chromium, os: ubuntu-24.04 }
+          - { size: 3, index: 1, browser: firefox, os: ubuntu-24.04-arm }
+          - { size: 3, index: 2, browser: chromium, os: ubuntu-24.04-arm }
+          - { size: 4, index: 0, browser: chromium, os: ubuntu-24.04-arm }
+          - { size: 4, index: 1, browser: firefox, os: ubuntu-24.04 }
+          - { size: 4, index: 2, browser: chromium, os: ubuntu-24.04 }
+          - { size: 4, index: 3, browser: firefox, os: ubuntu-24.04-arm }
+    steps: *exchange-steps
+
+  deployment:
+    if: github.event_name != 'workflow_dispatch' || inputs.tier == 'silver' || inputs.tier == 'all'
+    uses: ./.github/workflows/storage-deploy.yml
 
   cloud:
     # Without a live partner these jobs would just wait for a missing file.

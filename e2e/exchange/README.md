@@ -1,6 +1,7 @@
-# Two-host storage trial
+# Multi-machine storage trials
 
-Silver runs two independent pairs of Actions machines by default. They
+Silver runs two independent pairs of Actions machines and two groups of
+three and four editors. The pairs
 exchange only artifacts and exercise both directions between ARM64 Chromium
 and x64 Firefox, taking turns as the editor that merges. Two optional pairs
 connect local Chromium profiles to Firefox on x64 and ARM64 Linux runners.
@@ -9,7 +10,28 @@ file, queue and IndexedDB history. The pair build replaces the delivery
 callback. This trial tests the application across machines using GitHub
 as a file intermediary. It does not exercise direct device connectivity.
 
-The host publishes only generated fixture JSON to a temporary, data-only
+## Concurrent editing
+
+Each group uses a separate runner per editor. One editor saves the common
+baseline. All participants check that their commit and baseline agree before
+editing the same entry offline. Each writes a different title, then imports
+all other branches. The first restart checks that each participant still
+has its own primary file and all concurrent branches.
+
+Editor zero reviews and merges one branch at a time. Every other editor
+imports each result, adopts the final version and restarts again. All
+participants check the same ordered IDs, a single tip, six or eight stored
+versions, no duplicate imports and the individual titles in the final file's
+history. These groups exchange immutable snapshots without acknowledging
+pending uploads. The two-editor tests exercise delivery and receipts.
+
+The runners exchange one-day artifacts named by run, attempt, group size,
+editor and stage. A group requires simultaneous runners. Rerun the whole
+workflow if a peer fails so that everyone uses the same attempt.
+
+## Optional cloud transport
+
+For each optional pair, the host publishes fixture JSON to a temporary, data-only
 branch named `ci/storage-input-RUN-ATTEMPT-PAIR`. The read-only runner returns
 one-day Actions artifacts. Both are visible in a public repository. Use
 only the built-in disposable fixture. Never supply a user file or profile.
@@ -56,8 +78,10 @@ test output. No runnable files or browser profiles are exchanged.
 ## Local preflight
 
 Run `bun run test:e2e:silver` from the repository root. This builds the
-client, runs both directions and checks both Playwright reports and the
-reopened history digests. It requires no Actions run.
+client and checks every Playwright report and reopened history digest.
+It requires no Actions run. To isolate a scenario after the build, run
+`bun --no-install e2e/exchange/local.ts` with `3` or `4` for that many
+editors, or without arguments for the two directions of the pair test.
 
 For manual debugging with an existing pair build, use the following setup.
 

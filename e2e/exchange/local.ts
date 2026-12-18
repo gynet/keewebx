@@ -1,5 +1,5 @@
-// Local two-process rehearsal. Keep the editors, reports and browser profiles
-// separate. Only the throwaway fixture directory is shared between sides.
+// Each local editor has its own server, report and temporary browser profiles.
+// Only the throwaway fixture directory is shared.
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { createServer } from 'node:net';
@@ -7,12 +7,11 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import type { JSONReport } from '@playwright/test/reporter';
 
-type Direction = 'forward' | 'reverse';
-type Side = 'host' | 'runner';
+type Scenario = 'forward' | 'reverse' | 3 | 4;
 
-async function ports() {
-    // Reserve both at once so the OS cannot recycle the first for the peer.
-    const servers = [createServer(), createServer()];
+async function ports(count: number) {
+    // Hold all listeners until the OS has assigned a distinct port to each.
+    const servers = Array.from({ length: count }, () => createServer());
     try {
         const result: number[] = [];
         for (const server of servers) {
@@ -30,19 +29,38 @@ async function ports() {
     }
 }
 
-function digest(path: string, direction: Direction, side: Side) {
+function editor(scenario: Scenario, index: number) {
+    const env = { ...process.env };
+    const chromium = scenario === 'reverse' ? index === 1 : index % 2 === 0;
+    const engine = chromium ? 'chromium' : 'firefox';
+    if (typeof scenario === 'number') {
+        delete env.EXCHANGE_SIDE;
+        delete env.EXCHANGE_PAIR;
+        env.EXCHANGE_SIZE = String(scenario);
+        env.EXCHANGE_INDEX = String(index);
+        return { name: 'editor-' + index, engine, env, file: 'multi.spec.ts' };
+    }
+    delete env.EXCHANGE_SIZE;
+    delete env.EXCHANGE_INDEX;
+    const name = index === 0 ? 'host' : 'runner';
+    env.EXCHANGE_SIDE = name;
+    env.EXCHANGE_PAIR = scenario;
+    return { name, engine, env, file: 'exchange.spec.ts' };
+}
+
+function digest(path: string, { engine, file, env }: ReturnType<typeof editor>, label: string) {
     const report: JSONReport = JSON.parse(readFileSync(path, 'utf8'));
-    const chromiumSide = direction === 'forward' ? 'host' : 'runner';
-    const engine = side === chromiumSide ? 'chromium' : 'firefox';
-    const label = [direction, side, engine].join(' / ');
     assert.deepEqual(report.errors, [], label);
     assert.equal(report.stats.expected, 1, label);
     assert.equal(report.stats.skipped + report.stats.flaky + report.stats.unexpected, 0, label);
     assert.equal(report.suites.length, 1, label);
     const [suite] = report.suites;
-    assert.equal(suite.file, 'exchange.spec.ts', label);
+    assert.equal(suite.file, file, label);
+    assert.equal(suite.suites?.length ?? 0, 0, label);
     assert.equal(suite.specs.length, 1, label);
     const [spec] = suite.specs;
+    assert.equal(spec.file, file, label);
+    assert.equal(spec.ok, true, label);
     assert.equal(spec.tests.length, 1, label);
     const [test] = spec.tests;
     assert.equal(test.projectName, engine, label);
@@ -53,14 +71,20 @@ function digest(path: string, direction: Direction, side: Side) {
     assert.equal(result.retry, 0, label);
     assert.equal(result.status, 'passed', label);
     const log = result.stdout.map(row => 'text' in row ? row.text : Buffer.from(row.buffer, 'base64').toString()).join('');
-    const hashes = [...log.matchAll(/^Reopened history digest ([a-f0-9]{64})$/gm)];
+    const hashes = [...log.matchAll(/^Reopened history digest (.*)$/gm)];
     assert.equal(hashes.length, 1, label + ' must report exactly one reopened history');
-    assert.match(log, /^Restart confirmed local removal and retention on the other machine$/m, label);
+    assert.match(hashes[0][1], /^[a-f0-9]{64}$/, label);
+    if (file === 'exchange.spec.ts') {
+        assert.match(log, /^Restart confirmed local removal and retention on the other machine$/m, label);
+    } else {
+        const size = Number(env.EXCHANGE_SIZE);
+        assert.ok(log.includes(`Multi-editor exchange verified ${size} editors ${2 * size} revisions`), label);
+    }
     return hashes[0][1];
 }
 
-async function run(direction: Direction) {
-    const [hostPort, runnerPort] = await ports();
+async function run(scenario: Scenario) {
+    const assigned = await ports(typeof scenario === 'number' ? scenario : 2);
     const root = mkdtempSync(join(realpathSync(tmpdir()), 'exchange-'));
     const local = join(root, 'messages');
     const children: Bun.Subprocess[] = [];
@@ -73,31 +97,35 @@ async function run(direction: Direction) {
             for (const child of children) if (child.exitCode === null) child.kill('SIGKILL');
         }, 10_000);
     };
-    async function start(side: Side, port: number) {
-        const report = join(root, side + '.json');
+    async function start(port: number, index: number) {
+        const worker = editor(scenario, index);
+        const label = [scenario, worker.name, worker.engine].join(' / ');
+        const directory = join(root, worker.name);
+        mkdirSync(directory);
+        const report = join(directory, 'report.json');
         const child = Bun.spawn(['node', 'node_modules/@playwright/test/cli.js', 'test',
-            '-c', 'e2e/exchange/playwright.config.ts', '--reporter=list,json', '--output', join(root, side)], {
+            '-c', 'e2e/exchange/playwright.config.ts', '--reporter=list,json', '--output', join(directory, 'results')], {
             cwd: resolve(import.meta.dir, '../..'), stdin: 'ignore', stdout: 'inherit', stderr: 'inherit',
             env: {
-                ...process.env, TMPDIR: root, EXCHANGE_LOCAL: local, EXCHANGE_RUN: 'local', EXCHANGE_ATTEMPT: '1',
-                EXCHANGE_SIDE: side, EXCHANGE_PAIR: direction, PLAYWRIGHT_JSON_OUTPUT_FILE: report,
+                ...worker.env, TMPDIR: directory, TMP: directory, TEMP: directory, PLAYWRIGHT_JSON_OUTPUT_FILE: report,
+                EXCHANGE_LOCAL: local, EXCHANGE_RUN: 'local', EXCHANGE_ATTEMPT: '1',
                 KEEWEBX_E2E_PORT: String(port), KEEWEBX_E2E_MIXED_BROWSERS: '0'
             }
         });
         children.push(child);
         const status = await child.exited;
-        assert.equal(status, 0, `${direction} / ${side} failed (${child.signalCode ?? status})`);
-        return digest(report, direction, side);
+        assert.equal(status, 0, `${label} failed (${child.signalCode ?? status})`);
+        return digest(report, worker, label);
     }
     process.on('SIGINT', stop);
     process.on('SIGTERM', stop);
     try {
         mkdirSync(local);
-        console.log('Starting local exchange', direction, hostPort, runnerPort);
-        const [host, runner] = await Promise.all([start('host', hostPort), start('runner', runnerPort)]);
+        console.log('Starting local exchange', scenario, ...assigned);
+        const histories = await Promise.all(assigned.map(start));
         if (stopping) throw Error('Local exchange interrupted');
-        assert.equal(host, runner, 'The two editors reopened different histories');
-        console.log('Verified local exchange', direction, host);
+        assert.equal(new Set(histories).size, 1, 'The editors reopened different histories');
+        console.log('Verified local exchange', scenario, histories[0]);
     } finally {
         stop();
         await Promise.allSettled(children.map(child => child.exited));
@@ -108,5 +136,13 @@ async function run(direction: Direction) {
     }
 }
 
-await run('forward');
-await run('reverse');
+const [size, ...extra] = process.argv.slice(2);
+if (extra.length || (size !== undefined && size !== 'all' && size !== '3' && size !== '4')) {
+    throw Error('Usage: bun --no-install e2e/exchange/local.ts [all|3|4]');
+}
+if (size === undefined || size === 'all') {
+    await run('forward');
+    await run('reverse');
+}
+if (size === '3' || size === 'all') await run(3);
+if (size === '4' || size === 'all') await run(4);

@@ -272,7 +272,23 @@ bun run build:cli
 bun --no-install tests/compose.ts --previous "$PREVIOUS_HEADLESS"
 ```
 
-Omit `--previous` to exercise a redeployment of the current bundle. The script creates a temporary Compose project, starts a background monitor, copies one branch, replaces the container, appends a second branch, backs up and restarts the monitor. It checks the running bundle, receipts, branch selection and all three exports, then removes the test project.
+Omit `--previous` to exercise a redeployment of the current bundle. The
+temporary Compose project first captures a copy with the old CLI. It then
+replaces the container on the same mounts, adds a second branch, backs up
+and restarts the monitor. The rollback starts the old CLI on fresh mounts
+rebuilt from the pre-upgrade copy. Only the new CLI reads the upgraded store.
+Restoring the newer backup into another pair of empty mounts must recover
+both branches and their receipts. The live store and both backups must
+remain byte-for-byte unchanged during recovery.
+
+For the Silver deployment check, install KeePassXC and run the following
+command from the repository root after building both CLI bundles. It also
+reads back three upgraded files, two rollback files and three restored
+files with both KeeWebX and KeePassXC.
+
+```sh
+bun --no-install scripts/check-storage-compose.ts --previous "$PREVIOUS_HEADLESS"
+```
 
 For emulation, supply a local Linux ARM64 Bun image and the host's static QEMU executable. This variant mounts the two bundles in the supplied image.
 

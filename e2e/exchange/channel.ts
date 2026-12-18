@@ -116,10 +116,8 @@ function runner(root: string, read: Transport['read']): Transport {
     };
 }
 
-export function channel(root: string, side: Side) {
+function mailbox(root: string, pair: string, sender: string) {
     const { EXCHANGE_LOCAL: local, EXCHANGE_RUN: run, EXCHANGE_ATTEMPT: attempt, EXCHANGE_REPO: repo } = process.env;
-    const pair = process.env.EXCHANGE_PAIR ?? 'local';
-    assert.ok(local || ['x64', 'arm64', 'actions', 'reverse'].includes(pair));
     let transport: Transport;
     if (local) {
         transport = disk(local);
@@ -127,34 +125,70 @@ export function channel(root: string, side: Side) {
         assert.ok(run && /^[1-9]\d*$/.test(run) && attempt && /^[1-9]\d*$/.test(attempt));
         assert.ok(repo && /^[\w.-]+\/[\w.-]+$/.test(repo));
         const ref = 'refs/heads/ci/storage-input-' + run + '-' + attempt + '-' + pair;
-        if (pair === 'actions' || pair === 'reverse') transport = runner(root, artifactReader(root, repo, run));
-        else transport = side === 'host' ? host(root, repo, run, ref) : runner(root, readInputs(ref));
+        if (pair === 'x64' || pair === 'arm64') {
+            transport = sender === 'host' ? host(root, repo, run, ref) : runner(root, readInputs(ref));
+        } else {
+            transport = runner(root, artifactReader(root, repo, run));
+        }
     }
     const prefix = 'fixture-' + (run ?? 'local') + '-' + (attempt ?? '1') + '-' + pair + '-';
-    function filename(sender: Side, stage: string) {
+    function filename(author: string, stage: string) {
         assert.match(stage, /^[a-z0-9-]+$/);
-        return prefix + sender + '-' + stage + '.json';
+        return prefix + author + '-' + stage + '.json';
     }
     return {
         async send(stage: string, value: unknown) {
             const body = JSON.stringify(value);
             assert.ok(body.length < 128 * 1024, 'Unexpected fixture size');
-            await transport.send(filename(side, stage), body);
-            console.log(side, 'sent', stage, body.length);
+            await transport.send(filename(sender, stage), body);
+            console.log(sender, 'sent', stage, body.length);
         },
-        async receive<T>(stage: string): Promise<T> {
-            const name = filename(side === 'host' ? 'runner' : 'host', stage);
+        async receive<T>(author: string, stage: string): Promise<T> {
+            const name = filename(author, stage);
             const deadline = Date.now() + (local ? 45_000 : 300_000);
             do {
                 const body = transport.read(name);
                 if (body !== undefined) {
                     assert.ok(body.length < 128 * 1024, 'Unexpected fixture size');
-                    console.log(side, 'received', stage, body.length);
+                    console.log(sender, 'received', stage, 'from', author, body.length);
                     return JSON.parse(body);
                 }
                 await delay(local ? 100 : 3_000);
             } while (Date.now() < deadline);
             throw Error('Timed out waiting for ' + name);
+        }
+    };
+}
+
+export function channel(root: string, side: Side) {
+    const pair = process.env.EXCHANGE_PAIR ?? 'local';
+    assert.ok(process.env.EXCHANGE_LOCAL || ['x64', 'arm64', 'actions', 'reverse'].includes(pair));
+    const box = mailbox(root, pair, side);
+    return {
+        send: box.send,
+        receive: <T>(stage: string) => box.receive<T>(side === 'host' ? 'runner' : 'host', stage)
+    };
+}
+
+export function groupMember() {
+    const { EXCHANGE_SIZE: size, EXCHANGE_INDEX: index } = process.env;
+    if (!size && !index) return;
+    assert.ok(size === '3' || size === '4', 'Expected three or four editors');
+    assert.ok(index && /^[0-3]$/.test(index) && Number(index) < Number(size), 'Invalid editor index');
+    return { size: Number(size), index: Number(index) };
+}
+
+export function groupChannel(root: string) {
+    const member = groupMember();
+    assert.ok(member, 'Missing group settings');
+    const { size, index } = member;
+    mkdirSync(root, { recursive: true });
+    const box = mailbox(root, 'group' + size, String(index));
+    return {
+        size, index, send: box.send,
+        receive<T>(author: number, stage: string) {
+            assert.ok(Number.isInteger(author) && author >= 0 && author < size && author !== index);
+            return box.receive<T>(String(author), stage);
         }
     };
 }

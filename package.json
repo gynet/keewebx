@@ -28,7 +28,7 @@
     "test:e2e": "bunx playwright test",
     "test:e2e:smoke": "bun run test:e2e:queue --forbid-only --retries=0",
     "test:e2e:bronze": "bun run build:e2e:pair && bun --no-install e2e/pair/ci.ts all",
-    "test:e2e:silver": "bun run build:e2e:pair && bun --no-install e2e/exchange/local.ts",
+    "test:e2e:silver": "bun run build:e2e:pair && bun --no-install e2e/exchange/local.ts all",
     "test:e2e:queue": "bun run build && bun test shared/mesh/tests/catalog-index.test.ts && bunx playwright test -c e2e/offline/queue.config.ts --grep @queue-smoke",
     "build:e2e:pair": "bun run check:boundaries && bun run --filter @keewebx/db build && cd core/ui && node_modules/.bin/tsc -p ../../e2e/pair && node_modules/.bin/webpack --mode production --config ../../e2e/pair/webpack.config.cjs",
     "test:e2e:pair": "bun run build:e2e:pair && bunx playwright test -c e2e/offline/pair.config.ts",
