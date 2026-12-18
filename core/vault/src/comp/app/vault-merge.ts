@@ -1,4 +1,6 @@
 import { Kdbx, KdbxBinaries, KdbxEntry, KdbxGroup, ProtectedValue } from 'kdbxweb';
+import { mergeNotes } from './merge-notes';
+
 function check(ok: unknown, message: string): asserts ok { if (!ok) throw Error(message); }
 
 // Only compare in memory. Never persist or transmit a hash of a password or entry.
@@ -255,6 +257,11 @@ function combineEntry(base: KdbxEntry, left: KdbxEntry, right: KdbxEntry,
         let selected = local;
         if (same(local, before)) selected = remote;
         else if (!same(remote, before) && !same(local, remote)) {
+            const notes = field === 'Notes' ? mergeNotes(before, local, remote) : undefined;
+            if (notes !== undefined) {
+                combined.fields.set(field, notes);
+                continue;
+            }
             const pick = picks[conflicts.length];
             conflicts.push({ entryId: base.uuid.id,
                 title: typeof title === 'string' ? title : '', field, original: before, local, remote,

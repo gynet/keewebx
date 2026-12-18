@@ -684,3 +684,74 @@ test('a one-sided reversal of nested folders on tied clocks restores the outer f
     expect(result.getGroup(inner.uuid)?.parentGroup?.uuid.id).toBe(result.getDefaultGroup().uuid.id);
     expect(plan.verify(result)).toBe(true);
 });
+
+async function multilineNotes(minor: number) {
+    const { base, open } = await fixture();
+    base.header.versionMinor = minor;
+    base.getDefaultGroup().entries[0].fields.set('Notes', 'alpha\nbeta\ngamma');
+    const original = await base.save();
+    async function branch(notes: string, title?: string) {
+        const db = await open(original);
+        const entry = db.getDefaultGroup().entries[0];
+        entry.pushHistory();
+        entry.fields.set('Notes', notes);
+        if (title !== undefined) entry.fields.set('Title', title);
+        entry.times.lastModTime = new Date(200000);
+        return db.save();
+    }
+    return { original, open, branch };
+}
+
+for (const minor of [0, 1]) {
+    test(`same-second changes to different Notes lines converge without duplicate history in KDBX 4.${minor}`, async () => {
+        const { original, open, branch } = await multilineNotes(minor);
+        const left = await branch('ALPHA\nbeta\ngamma');
+        const right = await branch('alpha\nbeta\nGAMMA');
+        async function merge(local: ArrayBuffer, remote: ArrayBuffer, reused?: 'local' | 'remote') {
+            const here = await open(local);
+            const plan = mergePlan(await open(original), here, await open(remote));
+            if (typeof plan === 'string') throw Error('expected a Notes merge');
+            expect(plan.conflicts).toEqual([]);
+            expect(plan.apply()).toBe(reused);
+            const result = await open(await here.save());
+            expect(plan.verify(result)).toBe(true);
+            const entry = result.getDefaultGroup().entries[0];
+            expect(entry.fields.get('Notes')).toBe('ALPHA\nbeta\nGAMMA');
+            expect(entry.history).toHaveLength(3);
+            return result;
+        }
+        const forward = await merge(left, right);
+        const reverse = await merge(right, left);
+        expect(mergePlan(undefined, forward, reverse)).toBe('equal');
+        const merged = await forward.save();
+        for (const old of [left, right]) {
+            expect(mergePlan(undefined, reverse, await merge(merged, old, 'local'))).toBe('equal');
+            expect(mergePlan(undefined, reverse, await merge(old, merged, 'remote'))).toBe('equal');
+        }
+    });
+
+    test(`divergent edits to the same Notes line require a choice in KDBX 4.${minor}`, async () => {
+        const { original, open, branch } = await multilineNotes(minor);
+        const left = await open(await branch('alpha\nleft\ngamma'));
+        const right = await open(await branch('alpha\nright\ngamma'));
+        const plan = mergePlan(await open(original), left, right);
+        if (typeof plan === 'string') throw Error('expected a Notes conflict');
+        expect(plan.conflicts.map(c => c.field)).toEqual(['Notes']);
+        expect(() => plan.apply()).toThrow('unresolved fields');
+    });
+
+    test(`choosing a conflicting Title retains both independent Notes edits in KDBX 4.${minor}`, async () => {
+        const { original, open, branch } = await multilineNotes(minor);
+        const left = await open(await branch('ALPHA\nbeta\ngamma', 'Left'));
+        const right = await open(await branch('alpha\nbeta\nGAMMA', 'Right'));
+        const plan = mergePlan(await open(original), left, right, ['remote']);
+        if (typeof plan === 'string') throw Error('expected a Title conflict');
+        expect(plan.conflicts.map(c => c.field)).toEqual(['Title']);
+        plan.apply();
+        const result = await open(await left.save());
+        expect(plan.verify(result)).toBe(true);
+        const entry = result.getDefaultGroup().entries[0];
+        expect(entry.fields.get('Title')).toBe('Right');
+        expect(entry.fields.get('Notes')).toBe('ALPHA\nbeta\nGAMMA');
+    });
+}
