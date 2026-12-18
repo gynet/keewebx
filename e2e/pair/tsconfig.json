@@ -1,0 +1,15 @@
+{
+  "extends": "../../core/ui/tsconfig.json",
+  "compilerOptions": {
+    "typeRoots": ["../../core/ui/node_modules/@types", "../../companions/headless/node_modules/@types"],
+    "types": ["node", "bun"]
+  },
+  "references": [{ "path": "./tsconfig.db.json" }],
+  "include": [
+    "./*.ts",
+    "../offline/pair.config.ts",
+    "../../core/vault/src/types.d.ts",
+    "../../core/vault/src/kdbxweb.d.ts",
+    "../../core/ui/src/raw-assets.d.ts"
+  ]
+}

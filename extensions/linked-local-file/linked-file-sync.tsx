@@ -8,7 +8,7 @@ import {
     linkedFileChangedDuringSave, linkedFileConflict, linkedFileIdentity, linkedFileMissing,
     linkedFilePermission, linkedFileStorage
 } from './contract';
-import { hasPendingDrafts, savePendingDrafts } from 'app/pending-drafts';
+import { blocksVaultReplacement, hasPendingDrafts } from 'app/pending-drafts';
 import { t } from 'app/i18n';
 
 const knownErrors = [
@@ -22,8 +22,8 @@ export function LinkedFileSync({ model }: { model: AppModel }) {
             if (!model.settings.autoSave || access.state !== 'open' || document.hidden) return;
             for (const file of model.files) {
                 if (file.storage !== linkedFileStorage || !file.active || file.syncing ||
-                    file.modified || file.dirty || hasPendingDrafts(file.id)) continue;
-                model.syncFile(file, { canContinue: () => !hasPendingDrafts(file.id) });
+                    file.modified || file.dirty || blocksVaultReplacement(file.id)) continue;
+                model.syncFile(file, { canMergeLinkedFile: () => !blocksVaultReplacement(file.id) });
             }
         };
         window.addEventListener('focus', refresh);
@@ -48,10 +48,11 @@ function LinkedFileError({ model, file }: { model: AppModel; file: FileModel }) 
     const authorize = error === linkedFilePermission;
     const info = model.getFileInfo(file);
     const hasDrafts = hasPendingDrafts(file.id);
+    const editing = blocksVaultReplacement(file.id);
     const waiting = file.modified || hasDrafts;
     const inMemory = file.dirty || hasDrafts;
     const retry = async () => {
-        if (running.current || file.syncing) return;
+        if (running.current || file.syncing || blocksVaultReplacement(file.id)) return;
         const access = getSessionAccess(model), epoch = access.epoch;
         const current = () => access.state === 'open' && access.isCurrent(epoch) &&
             file.active && model.files.get(file.id) === file && model.settings.canSaveTo !== false;
@@ -63,9 +64,11 @@ function LinkedFileError({ model, file }: { model: AppModel; file: FileModel }) 
             if (authorize && !await Storage[linkedFileStorage].requestAccess(file.path!)) {
                 setMessage(t(linkedFilePermission)); return;
             }
-            if (!current()) return;
-            savePendingDrafts(file.id);
-            await saveVault(model, file, { mergeLinkedFile: merge, canContinue: current });
+            if (!current() || blocksVaultReplacement(file.id)) return;
+            await saveVault(model, file, {
+                mergeLinkedFile: merge, canContinue: current,
+                canMergeLinkedFile: () => !blocksVaultReplacement(file.id)
+            });
         } catch {
             if (current()) setMessage(t('Check the file and any pending edits before retrying.'));
         } finally {
@@ -82,8 +85,9 @@ function LinkedFileError({ model, file }: { model: AppModel; file: FileModel }) 
         <p>{t(merge
             ? 'Merge combines the file on disk with your edits and saves the result to that file.'
             : 'You can download an encrypted backup in Database settings.')}</p>
+        {editing && <p>{t('Finish editing to review changes.')}</p>}
         {error !== linkedFileIdentity && error !== linkedFileMissing && model.settings.canSaveTo &&
-            <button type="button" class="pill" disabled={busy || file.syncing} onClick={() => void retry()}>
+            <button type="button" class="pill" disabled={busy || file.syncing || editing} onClick={() => void retry()}>
                 {t(merge ? 'Merge file changes' : authorize ? 'Allow file access' : 'Retry sync')}
             </button>}
         {message && <p>{message}</p>}

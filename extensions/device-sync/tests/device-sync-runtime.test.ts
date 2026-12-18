@@ -23,7 +23,19 @@ const pending: Removal[] = [];
 let holdWrite: Promise<void> | undefined;
 let invalidate: (() => void) | undefined;
 
-mock.module('app/vault-sync-host', () => ({ vaultRoot: (file: FileModel) => file.id }));
+type Delivery = (peerKey: string) => Promise<void>;
+const observers: { fileId: string; vaultId: string; signal: AbortSignal; deliver: Delivery }[] = [];
+const wakeOutbox = mock(async () => {});
+const publisher = mock(async (_db: unknown, _fileId: string, _owner: string,
+    _link: { vaultId: string; peer: { key: string }; signal: AbortSignal }) => ({ wake: wakeOutbox }));
+mock.module('../revisions/publisher', () => ({ browserRevisionPublisher: publisher }));
+mock.module('../revisions/resume', () => ({
+    observeOutbox(_db: unknown, fileId: string, vaultId: string, signal: AbortSignal, deliver: Delivery) {
+        observers.push({ fileId, vaultId, signal, deliver });
+    }
+}));
+
+mock.module('app/vault-sync-host', () => ({ isWritableLocalVault: allowed, vaultRoot: (file: FileModel) => file.id }));
 mock.module('comp/app/session-access', () => ({
     getSessionAccess: () => ({
         state: 'open',
@@ -92,6 +104,9 @@ async function waitForRooms(count: number) {
 
 beforeEach(async () => {
     guards.clear();
+    observers.length = 0;
+    publisher.mockClear();
+    wakeOutbox.mockClear();
     pending.length = 0;
     scan.mockClear();
     holdWrite = undefined;
@@ -281,4 +296,93 @@ test('legacy grants migrate once after unlock without changing a paused sibling'
             expect(guards.has(sibling.scope!)).toBe(false);
         } finally { detach(); }
     }
+});
+
+async function waitForObserver(index: number) {
+    const deadline = Date.now() + 2000;
+    while (observers.length <= index && Date.now() < deadline) await Bun.sleep(5);
+    expect(observers).toHaveLength(index + 1);
+    return observers[index];
+}
+
+test('normal vault peers do not start an outbox observer or publisher', async () => {
+    const detach = profile().attach();
+    try {
+        await waitForRooms(1);
+        // The profile listener can be ready while individual vault reads
+        // are still pending. Wait for both before asserting no outbox work.
+        const deadline = Date.now() + 2000;
+        while (guards.size < files.length && Date.now() < deadline) await Bun.sleep(5);
+        expect(guards.size).toBe(files.length);
+        expect(observers).toHaveLength(0);
+        expect(publisher).not.toHaveBeenCalled();
+    } finally { detach(); }
+});
+
+test('only a configured vault wakes its publisher and stale observers cannot resume after offline or detach', async () => {
+    const file = files[0];
+    const vault = await scope(file);
+    records.set(file.id, {
+        peers: [], storageGrants: [{ key: device.key, scope: vault, grantId: nonce() }]
+    });
+    const sync = profile();
+    const detach = sync.attach();
+    let last: (typeof observers)[number] | undefined;
+    try {
+        const first = await waitForObserver(0);
+        expect(first.fileId).toBe(file.id);
+        expect(first.vaultId).toBe(vault);
+        expect(first.signal.aborted).toBe(false);
+        expect(publisher).not.toHaveBeenCalled();
+        await first.deliver(device.key);
+        expect(publisher).toHaveBeenCalledTimes(1);
+        const [, id, , link] = publisher.mock.calls[0];
+        expect(id).toBe(file.id);
+        expect(link.vaultId).toBe(vault);
+        expect(link.peer.key).toBe(device.key);
+        expect(wakeOutbox).toHaveBeenCalledTimes(1);
+
+        browser.dispatchEvent(new Event('offline'));
+        expect(first.signal.aborted).toBe(true);
+        expect(link.signal.aborted).toBe(true);
+        browser.dispatchEvent(new Event('online'));
+        last = await waitForObserver(1);
+        expect(last.signal).not.toBe(first.signal);
+        expect(last.signal.aborted).toBe(false);
+        await expect(first.deliver(device.key)).rejects.toThrow('inactive outbox');
+        expect(publisher).toHaveBeenCalledTimes(1);
+        expect(wakeOutbox).toHaveBeenCalledTimes(1);
+        await last.deliver(device.key);
+        expect(publisher).toHaveBeenCalledTimes(2);
+        expect(wakeOutbox).toHaveBeenCalledTimes(2);
+    } finally { detach(); }
+
+    expect(last.signal.aborted).toBe(true);
+    await expect(last.deliver(device.key)).rejects.toThrow('inactive outbox');
+    expect(publisher).toHaveBeenCalledTimes(2);
+    expect(wakeOutbox).toHaveBeenCalledTimes(2);
+});
+
+test('going offline during outbox startup leaves pending work for a future session', async () => {
+    const file = files[0];
+    records.set(file.id, {
+        peers: [], storageGrants: [{ key: device.key, scope: await scope(file), grantId: nonce() }]
+    });
+    const opening = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    publisher.mockImplementationOnce(async () => {
+        opening.resolve();
+        await release.promise;
+        return { wake: wakeOutbox };
+    });
+    const detach = profile().attach();
+    try {
+        const initial = await waitForObserver(0);
+        const pending = initial.deliver(device.key);
+        await opening.promise;
+        browser.dispatchEvent(new Event('offline'));
+        release.resolve();
+        await expect(pending).rejects.toThrow('inactive outbox');
+        expect(wakeOutbox).not.toHaveBeenCalled();
+    } finally { detach(); }
 });

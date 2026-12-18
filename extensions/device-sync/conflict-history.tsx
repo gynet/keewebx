@@ -9,11 +9,13 @@ import { download } from './download';
 import { scope } from './enrollment';
 import { recoveryGuard } from './host';
 import type { ConflictCopy } from './revisions/conflict-copies';
-import { openConflictCopies } from './store';
+import { watchReport } from './revisions/report-changes';
+import { MissingFileError } from './revisions/transaction';
+import { cacheDb, openConflictCopies } from './store';
 
 interface History {
     entries: ConflictCopy[];
-    copies: Awaited<ReturnType<typeof openConflictCopies>>;
+    vaultId: string;
     current(): void;
     valid(): boolean;
 }
@@ -23,35 +25,54 @@ export function ConflictHistory({ model, file, revision }: { model: AppModel; fi
     const [error, setError] = useState(false);
     const [busy, setBusy] = useState(false);
     const access = getSessionAccess(model), epoch = access.epoch;
-    const database = file.db;
+    const { id, db: database } = file;
     useEffect(() => {
         let active = true;
-        const valid = () => active && access.isCurrent(epoch) && file.db === database;
-        async function load() {
+        let stop: (() => void) | undefined;
+        const valid = () => active && access.isCurrent(epoch) && file.id === id && file.db === database;
+        function failed(error: unknown) {
+            if (!valid()) return;
+            setHistory(undefined);
+            // The vault report already explains a missing primary file.
+            setError(!(error instanceof MissingFileError));
+        }
+        async function start() {
             const current = recoveryGuard(model, file, () => check(valid(), 'vault changed'));
-            const copies = await openConflictCopies(file.id, await scope(file), current);
-            const entries = await copies.list();
+            const [db, vaultId] = await Promise.all([cacheDb(), scope(file)]);
             current();
-            setHistory({ entries: entries.sort((a, b) => b.saved - a.saved), copies, current, valid });
+            // A second commit can arrive while a previous list is being read.
+            // Only the last requested view belongs to the current selection.
+            let version = 0;
+            async function refresh() {
+                const request = ++version;
+                try {
+                    const copies = await openConflictCopies(id, vaultId, current);
+                    const entries = await copies.list();
+                    current();
+                    if (request !== version) return;
+                    setHistory({ entries: entries.sort((a, b) => b.saved - a.saved), vaultId, current, valid });
+                    setError(false);
+                } catch (error) { if (request === version) failed(error); }
+            }
+            stop = watchReport(db, id, refresh, 'conflicts');
+            await refresh();
         }
         setBusy(false);
         setError(false);
-        void load().catch(() => {
-            if (valid()) {
-                setHistory(undefined);
-                setError(true);
-            }
-        });
-        return () => { active = false; };
-    }, [model, file, database, access, epoch, revision]);
+        void start().catch(failed);
+        return () => { active = false; stop?.(); };
+    }, [model, file, id, database, access, epoch, revision]);
 
     async function act(copy: ConflictCopy, action: 'download' | 'remove') {
         if (!history?.valid() || busy) return;
-        const { copies, current, valid } = history;
+        const { vaultId, current, valid } = history;
         try {
             current();
             setBusy(true);
             setError(false);
+            // A version change may have closed the connection used to list the copies.
+            const copies = await openConflictCopies(id, vaultId, current);
+            current();
             if (action === 'download') {
                 const bytes = await copies.read(copy);
                 current();
@@ -61,16 +82,16 @@ export function ConflictHistory({ model, file, revision }: { model: AppModel; fi
                 const removeAllowed = () => check(model.settings.canRemoveLatest, 'removal disabled');
                 removeAllowed();
                 if (!confirm(t('Delete this encrypted conflict copy from this browser? Your open vault will not change.'))) return;
+                // The commit notification reloads the full list, including
+                // copies another tab may have added during confirmation.
                 await copies.remove(copy, removeAllowed);
-                current();
-                setHistory({ ...history, entries: history.entries.filter(entry => entry.id !== copy.id) });
             }
         } catch { if (valid()) setError(true); }
         finally { if (valid()) setBusy(false); }
     }
 
     return <>
-        {!!history?.entries.length && <details class="device-sync__copies">
+        {history?.valid() && !!history.entries.length && <details class="device-sync__copies">
             <summary>{t('Conflict copies ({})', String(history.entries.length))}</summary>
             <small class="muted">{t('These copies stay in this browser. Download them before removing this vault or changing its storage. Older copies may need a previous password or key file.')}</small>
             {history.entries.map(copy => <div class="device-sync__copy" key={copy.id}>

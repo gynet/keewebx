@@ -1,4 +1,5 @@
 import { vaultRoot } from 'app/vault-sync-host';
+import { linkedFileStorage } from '@keewebx/linked-local-file/contract';
 import { useEffect, useState } from 'preact/hooks';
 import type { AppModel } from 'models/app-model';
 import type { FileModel } from 'models/file-model';
@@ -10,21 +11,33 @@ import { t } from 'app/i18n';
 import { PauseVaultSync } from './vault-sync-method';
 import { hasPendingDrafts } from 'app/pending-drafts';
 import { hasSavedVersion, eligible } from './host';
-import { progressFor, type Receipt } from './progress';
+import { confirmationDate, progressFor, type ConnectionState, type Receipt } from './progress';
 import { runtime } from './runtime';
-import { devices, saved, state, type VaultState } from './store';
+import { cacheDb, devices, state, type VaultState } from './store';
+import { scope } from './enrollment';
+import { queueReport, savedReport, unsavedReport, type StorageProgress } from './revisions/report';
+import { watchReport } from './revisions/report-changes';
+import { MissingFileError } from './revisions/transaction';
 import { offerId, ownerTag } from '@keewebx/sync/catalog';
 
 interface Report {
     file: FileModel;
+    fileId: string;
+    database: FileModel['db'];
     editSeq: number;
     syncDate: Date | null;
     revision: string;
     peers: Receipt[];
+    queued?: number;
+    storage?: StorageProgress;
+    hasStorage?: boolean;
+    linked: boolean;
+    ready: boolean;
+    reportVersion: number;
     head: string;
     previous: boolean;
     sharing?: { source?: string; names: string[]; linked: Set<string> };
-    error?: boolean;
+    error?: 'missing' | 'unavailable';
 }
 
 export function deviceName(device: Pick<Receipt, 'name' | 'key'>) {
@@ -63,25 +76,48 @@ export function DeviceSyncNotice({ model }: { model: AppModel }) {
     </div> : null;
 }
 
+async function hasStorageSelection(file: FileModel, record: VaultState) {
+    if (!record.storageGrants?.length) return false;
+    const vaultId = await scope(file);
+    return record.storageGrants.some(grant => grant.scope === vaultId);
+}
+
 // Both surfaces subscribe to runtime changes through their parent. Only read
 // IndexedDB when this vault's saved version, grants or receipts change.
 export function useVaultReport(model: AppModel, file: FileModel) {
     const sync = runtime(model);
     // Opening an untouched editor holds incoming writes but does not create a revision.
     const ready = hasSavedVersion(model, file) && !hasPendingDrafts(file.id);
+    const linked = file.storage === linkedFileStorage;
     const revision = sync.receiptVersion(file);
-    const { editSeq, syncDate } = file;
-    const received = model.fileInfos.get(file.id)?.shareSource;
+    const { id: fileId, db: database, editSeq, syncDate, created } = file;
+    const received = model.fileInfos.get(fileId)?.shareSource;
     const root = vaultRoot(file);
     const [report, setReport] = useState<Report>();
+    const [reportVersion, refreshReport] = useState(0);
     useEffect(() => {
         let active = true;
-        const stamp = { file, editSeq, syncDate, revision };
-        void state(file.id).then(async record => {
+        let stop: (() => void) | undefined;
+        const stamp = { file, fileId, database, editSeq, syncDate, revision, linked, ready, reportVersion };
+        async function read(): ReturnType<typeof savedReport> {
+            const db = await cacheDb();
+            if (active) stop = watchReport(db, fileId, () => refreshReport(n => n + 1));
+            if (linked) return queueReport(db, fileId, await scope(file));
+            if (!ready) return created ? { record: await state(fileId) } : unsavedReport(db, fileId);
+            return savedReport(db, fileId, await scope(file));
+        }
+        void read().then(async ({ record, bytes, queued, storage: receipts }) => {
             if (!active) return;
-            const peers = record.peers.map(({ name, key, head, confirmed, paused, removed, pending }) =>
-                ({ name, key, head, confirmed, paused, removed, pending: !!pending }));
-            const head = ready && peers.some(p => !p.paused && p.head) ? await saved(file.id).then(hash) : '';
+            if (linked) {
+                setReport({ ...stamp, peers: [], head: '', previous: false, queued, hasStorage: queued !== undefined });
+                return;
+            }
+            // Stopping a configured destination must remain possible when
+            // unsaved changes prevent a current-version report.
+            const hasStorage = ready ? queued !== undefined : await hasStorageSelection(file, record);
+            const peers = record.peers.map(({ name, key, head, confirmed, paused, removed, pending, pendingHead }) =>
+                ({ name, key, head, confirmed, paused, removed, pendingHead, pending: !!pending }));
+            const saved = receipts?.contentHash ?? (bytes && await hash(bytes));
             const sharing: Report['sharing'] = { names: [], linked: new Set() };
             if (received || record.copyGrants?.length) {
                 for (const device of await devices()) {
@@ -97,40 +133,74 @@ export function useVaultReport(model: AppModel, file: FileModel) {
                     sharing.names.push(deviceName(device));
                 }
             }
-            if (active) setReport({ ...stamp, peers, head, sharing, previous: !!record.previous });
-        }).catch(() => {
-            if (active) setReport({ ...stamp, peers: [], head: '', previous: false, error: true });
+            // Another tab can replace the saved file while this editor still
+            // holds the previous one. Dates and queue counts remain useful,
+            // but neither kind of receipt can describe the open version.
+            if (!active) return;
+            const matches = saved !== undefined && saved === await sync.openedContentHash(file);
+            const head = matches && bytes ? saved : '';
+            const storage = matches ? receipts : undefined;
+            if (active) setReport({ ...stamp, peers, head, queued, storage, hasStorage, sharing, previous: !!record.previous });
+        }).catch(async error => {
+            if (!active) return;
+            if (error instanceof MissingFileError) {
+                setReport({ ...stamp, peers: [], head: '', previous: false, error: 'missing' });
+                return;
+            }
+            // A damaged queue must not hide the controls for stopping it.
+            // Read the selection independently, without inferring any counts.
+            const fallback: Report = { ...stamp, peers: [], head: '', previous: false, error: 'unavailable' };
+            try {
+                const record = await state(fileId);
+                fallback.hasStorage = await hasStorageSelection(file, record);
+                fallback.previous = !!record.previous;
+            } catch { /* An unreadable selection leaves only the error visible. */ }
+            if (active) setReport(fallback);
         });
-        return () => { active = false; };
-    }, [file, editSeq, syncDate, ready, revision, received, root]);
-    const record = report?.file === file ? report : undefined;
-    const current = ready && record && record.editSeq === editSeq && record.syncDate === syncDate &&
-        record.revision === revision;
+        return () => { active = false; stop?.(); };
+    }, [sync, file, fileId, database, editSeq, syncDate, created, linked, ready, revision, received, root, reportVersion]);
+    const record = report?.file === file && report.fileId === fileId && report.database === database ? report : undefined;
+    const latest = record?.ready === ready && record.linked === linked && record.editSeq === editSeq &&
+        record.syncDate === syncDate && record.revision === revision && record.reportVersion === reportVersion;
+    const valid = latest && !record.error;
+    const current = ready && valid;
+    const hasStorage = latest && record.hasStorage;
+    const queued = (ready || linked) && valid ? record.queued : undefined;
+    const storage = current ? record.storage : undefined;
     const peers = record?.peers ?? [];
-    const progress = progressFor(peers, current ? record.head : '', peer => sync.status(file, peer));
+    const progress = progressFor(peers, current ? record.head : '', peer => sync.config.enabled ? sync.status(file, peer) : undefined);
     const names = record?.sharing?.names.join(', ');
     const direction = received ? t('Received') : names ? t('Shared') : '';
     const description = names ? received ? t('Received from {}', names) : t('Shared with {}', names) : direction;
-    return { ...progress, peers, ready, direction, description, received, sharing: record?.sharing, previous: record?.previous, error: record?.error };
+    return {
+        ...progress, peers, ready, current, queued, storage, hasStorage, direction, description, received,
+        sharing: record?.sharing, previous: record?.previous, missing: record?.error === 'missing',
+        error: record?.error === 'missing' ? t('The browser copy is missing. Save a separate copy before closing this vault.') :
+            record?.error ? t('Could not update sync data. Check browser storage and try again.') : undefined
+    };
 }
 
-export function DeviceReceipt({ model, file, peer, confirmed, ready }: {
-    model: AppModel; file: FileModel; peer: Receipt; confirmed: boolean; ready: boolean;
+export function DeviceReceipt({ model, file, peer, status, confirmed, ready, lastVersion }: {
+    model: AppModel; file: FileModel; peer: Receipt; status: ConnectionState | undefined;
+    confirmed: boolean; ready: boolean; lastVersion?: 'same' | 'different';
 }) {
     const sync = runtime(model);
-    const status = sync.status(file, peer);
-    const message = peer.removed ? t('Sync stopped on the other device') : peer.paused ? t('Paused') : peer.pending ? t('Review changes in the vault') :
+    const message = peer.removed ? t('Sync stopped on the other device') : peer.paused ? t('Paused') : status === 'review' ? t('Review changes in the vault') :
         !sync.config.enabled ? t('Paused') : !ready ? t('Unsaved changes') :
         confirmed ? t('Current version confirmed') :
         status === 'failed' ? t('Connection interrupted') :
         status === 'syncing' ? t('Syncing…') : t('Waiting for the other device');
-    const date = peer.confirmed ? new Date(peer.confirmed) : undefined;
+    const date = confirmationDate(peer.confirmed);
     const last = date && t('Last confirmed {}', date.toLocaleString());
     return <>
         <small class="muted">{message}</small>
-        {status === 'failed' && ready && !peer.pending && <button type="button" class="link"
+        {!confirmed && lastVersion && <small class="muted">
+            {lastVersion === 'same' ? t('Last confirmation matches this saved version') :
+                t('Last confirmation was for a different version')}
+        </small>}
+        {status === 'failed' && ready && !peer.pending && !peer.removed && !peer.paused && <button type="button" class="link"
             onClick={() => sync.retryFailed(file, peer)}>{t('Retry connection')}</button>}
-        {date && Number.isFinite(date.getTime()) && <time class="muted" title={last} aria-label={last} dateTime={date.toISOString()}>
+        {date && <time class="muted" title={last} aria-label={last} dateTime={date.toISOString()}>
             {date.toDateString() === new Date().toDateString()
                 ? date.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
                 : date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
@@ -139,17 +209,19 @@ export function DeviceReceipt({ model, file, peer, confirmed, ready }: {
 }
 
 function VaultStatus({ model, file }: { model: AppModel; file: FileModel }) {
-    const { selected, confirmed, review, ready, error, waiting, direction, description, received } = useVaultReport(model, file);
-    if (error) return <small role="status">{t('Could not update sync data. Check browser storage and try again.')}</small>;
+    const { selected, confirmed, states, lastVersion, review, queued, hasStorage, ready, error, waiting,
+        direction, description, received } = useVaultReport(model, file);
+    if (error) return <small role="status">{error}</small>;
     const badge = direction ? <span class="vault-share" data-direction={received ? 'in' : 'out'} title={description}>
         <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
             <path d="M3 13 13 3M4 3h9v9" />
         </svg>
         {direction}
     </span> : null;
-    if (!selected.length) return badge;
+    const tasks = queued ? <small role="status">{t('Queued uploads · {}', String(queued))}</small> : null;
+    if (!selected.length) return <>{badge}{tasks}</>;
     const status = review ? 'review' : confirmed.length === selected.length ? 'confirmed' : 'waiting';
-    return <>{badge}<details class="vault-p2p" data-status={status}>
+    return <>{badge}{tasks}<details class="vault-p2p" data-status={status}>
         <summary>
             <Icon name={review ? 'exclamation-triangle' : 'sync-alt'} size={15} />
             <span role="status">{review ? t('P2P · Review changes') :
@@ -157,11 +229,12 @@ function VaultStatus({ model, file }: { model: AppModel; file: FileModel }) {
         </summary>
         <div>
             {selected.map(peer => <div key={peer.key}>
-                <Icon name={peer.pending ? 'exclamation-triangle' : confirmed.includes(peer) ? 'check' : 'clock'} size={14} />
+                <Icon name={states.get(peer) === 'review' ? 'exclamation-triangle' : confirmed.includes(peer) ? 'check' : 'clock'} size={14} />
                 <strong>{deviceName(peer)}</strong>
-                <DeviceReceipt model={model} file={file} peer={peer} confirmed={confirmed.includes(peer)} ready={ready} />
+                <DeviceReceipt model={model} file={file} peer={peer} status={states.get(peer)}
+                    lastVersion={lastVersion.get(peer)} confirmed={confirmed.includes(peer)} ready={ready} />
             </div>)}
-            <PauseVaultSync model={model} file={file} />
+            <PauseVaultSync model={model} file={file} includesStorage={hasStorage} />
         </div>
     </details></>;
 }

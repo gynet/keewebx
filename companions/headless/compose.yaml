@@ -1,0 +1,23 @@
+services:
+  monitor:
+    build: .
+    user: "${STORE_UID:?Set STORE_UID}:${STORE_GID:?Set STORE_GID}"
+    network_mode: none
+    read_only: true
+    restart: unless-stopped
+    volumes:
+      - type: bind
+        source: ${STORE_STATE:?Set STORE_STATE}
+        target: /state
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${STORE_DATA:?Set STORE_DATA}
+        target: /data
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${STORE_BACKUPS:?Set STORE_BACKUPS}
+        target: /backups
+        bind:
+          create_host_path: false

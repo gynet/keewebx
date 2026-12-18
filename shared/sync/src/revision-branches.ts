@@ -13,9 +13,8 @@ export type RevisionPlan =
  * best common ancestor if none of its direct children are common ancestors.
  * No ordering of timestamps, authors or signatures can break a tie.
  */
-export function planBranches(records: ReadonlyMap<string, VaultRevision>,
-    children: ReadonlyMap<string, readonly string[]>, heads: readonly string[]): RevisionPlan {
-    if (heads.length > maxParents) return { kind: 'review', reason: 'too-many-heads' };
+export function commonBases(records: ReadonlyMap<string, VaultRevision>,
+    children: ReadonlyMap<string, readonly string[]>, heads: readonly string[]): string[] {
     function ancestors(head: string) {
         const seen = new Set<string>();
         const stack = [head];
@@ -28,22 +27,24 @@ export function planBranches(records: ReadonlyMap<string, VaultRevision>,
         return seen;
     }
 
-    if (!heads.length) return { kind: 'review', reason: 'unrelated' };
+    if (!heads.length) return [];
     const common = ancestors(heads[0]);
     for (const head of heads.slice(1)) {
         const branch = ancestors(head);
         for (const id of common) {
             if (!branch.has(id)) common.delete(id);
         }
-        if (!common.size) return { kind: 'review', reason: 'unrelated' };
+        if (!common.size) return [];
     }
 
-    let base: string | undefined;
-    for (const id of common) {
-        if (children.get(id)?.some(child => common.has(child))) continue;
-        if (base) return { kind: 'review', reason: 'ambiguous-base' };
-        base = id;
-    }
-    if (!base) return { kind: 'review', reason: 'unrelated' };
-    return { kind: 'merge', base, parents: heads };
+    return [...common].filter(id => !children.get(id)?.some(child => common.has(child)));
+}
+
+export function planBranches(records: ReadonlyMap<string, VaultRevision>,
+    children: ReadonlyMap<string, readonly string[]>, heads: readonly string[]): RevisionPlan {
+    if (heads.length > maxParents) return { kind: 'review', reason: 'too-many-heads' };
+    const bases = commonBases(records, children, heads);
+    if (!bases.length) return { kind: 'review', reason: 'unrelated' };
+    if (bases.length > 1) return { kind: 'review', reason: 'ambiguous-base' };
+    return { kind: 'merge', base: bases[0], parents: heads };
 }

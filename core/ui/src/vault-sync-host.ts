@@ -1,4 +1,5 @@
 import { Kdbx } from 'kdbxweb';
+import { matchesLocalSaveSource, rememberLocalSave, type LocalSaveSource } from 'hooks/local-save';
 import { getSessionAccess } from 'comp/app/session-access';
 import { mergePlan } from 'comp/app/vault-merge';
 import type { AppModel } from 'models/app-model';
@@ -33,10 +34,13 @@ export function vaultRoot(file: FileModel) {
     return file.db.getDefaultGroup().uuid.id;
 }
 
-export function canSyncVault(model: AppModel, file: FileModel) {
+export function isWritableLocalVault(model: AppModel, file: FileModel, source: LocalSaveSource = 'browser') {
     return file.active && !(file as FileModel & { readOnly?: boolean }).readOnly &&
-        !file.demo && !file.storage && !file.chalResp && model.files.get(file.id) === file &&
-        getSessionAccess(model).state === 'open';
+        !file.demo && matchesLocalSaveSource(file, source) && !file.chalResp && model.files.get(file.id) === file;
+}
+
+export function canSyncVault(model: AppModel, file: FileModel) {
+    return isWritableLocalVault(model, file) && getSessionAccess(model).state === 'open';
 }
 
 export function hasSavedVault(model: AppModel, file: FileModel) {
@@ -80,9 +84,10 @@ function bindVault(model: AppModel, file: FileModel, access: VaultSyncAccess) {
         check(db.getDefaultGroup().uuid.id === root, 'vault mismatch');
         return db;
     }
-    function publish(candidate: Kdbx) {
+    function publish(candidate: Kdbx, bytes: ArrayBuffer) {
         guard();
         file.db = database = candidate;
+        rememberLocalSave(model, file, bytes);
         file.set({ editSeq: ++seq, syncDate: new Date() });
         file.setOpenFile({ passwordLength: file.passwordLength });
         file.reload();
@@ -171,6 +176,13 @@ export function createVaultSyncHost(model: AppModel, file: FileModel, storage: V
         guard();
         return { bytes, head };
     }
+    // Two independent saves of the same database may differ on disk.
+    // Compare their full contents without using either as a merge base.
+    async function equivalentSnapshots(left: ArrayBuffer, right: ArrayBuffer) {
+        guard();
+        const first = copy(left), second = copy(right);
+        return mergePlan(undefined, await open(first), await open(second)) === 'equal';
+    }
     async function mergeSnapshots(expected: string, data: ArrayBuffer, base?: ArrayBuffer) {
         const local = revision(expected);
         const bytes = copy(data);
@@ -180,7 +192,11 @@ export function createVaultSyncHost(model: AppModel, file: FileModel, storage: V
         revision(expected);
         if (plan === 'equal') return { kind: 'equal' } as const;
         if (typeof plan === 'object' && !plan.conflicts.length) {
-            plan.apply();
+            // Saving again changes the file version even if the full planned
+            // result already exists on one side. Prefer the existing bytes.
+            const existing = plan.apply();
+            if (existing === 'local') return { kind: 'current' } as const;
+            if (existing === 'remote') return { kind: 'merged', bytes } as const;
             const merged = await here.save();
             const verified = plan.verify(await open(merged));
             revision(expected);
@@ -203,7 +219,7 @@ export function createVaultSyncHost(model: AppModel, file: FileModel, storage: V
             validate();
             check(await storage.hash(await storage.read()) === head, 'readback');
             validate();
-            publish(candidate);
+            publish(candidate, bytes);
             saved = { bytes, head };
             return { bytes: bytes.slice(0), head };
         } finally { finish(); }
@@ -214,7 +230,10 @@ export function createVaultSyncHost(model: AppModel, file: FileModel, storage: V
         await write(local.bytes.slice(0), validate);
         validate();
     }
-    return { assertCurrent: guard, getEncryptedSnapshot, verifySnapshot, mergeSnapshots, applySnapshot, updateMetadata, onVaultSaved };
+    return {
+        assertCurrent: guard, getEncryptedSnapshot, verifySnapshot, equivalentSnapshots,
+        mergeSnapshots, applySnapshot, updateMetadata, onVaultSaved
+    };
 }
 
 /** Field choices are only for the local review dialog, never an exchange result. */

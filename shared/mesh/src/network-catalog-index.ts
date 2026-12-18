@@ -24,10 +24,13 @@ function parse(input: CatalogIndex) {
 /** Predict the same union on both devices before requesting any signatures.
  * An index never authorizes a change. Only a verified delta can install it.
  */
-export async function compareCatalogs(roster: string, local: CatalogIndex, remoteDigest: string, input: CatalogIndex) {
+export async function compareCatalogs(roster: string, local: CatalogIndex, remoteDigest: string,
+    input: CatalogIndex, retainedCount = 0) {
+    // Snapshot both lists before yielding. A later local edit belongs to the
+    // next comparison and must not change the size or contents of this union.
+    const merged = new Map(parse(local));
     const remote = parse(input);
     check(await catalogDigest(roster, remote) === remoteDigest, 'catalog digest');
-    const merged = new Map(local);
     const send = new Set(merged.keys());
     const receive: string[] = [];
     for (const [key, value] of remote) {
@@ -39,7 +42,10 @@ export async function compareCatalogs(roster: string, local: CatalogIndex, remot
         receive.push(key);
         merged.set(key, value);
     }
-    check(merged.size <= maxShares, 'network catalog full');
+    // Only new keys grow the index. Local records outside it still occupy
+    // storage, but must not change the shared index or its digest.
+    check(Number.isSafeInteger(retainedCount) && retainedCount >= 0 && merged.size + retainedCount <= maxShares,
+        'network catalog full');
     const index = [...merged].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
     return { send, receive, digest: await catalogDigest(roster, index) };
 }

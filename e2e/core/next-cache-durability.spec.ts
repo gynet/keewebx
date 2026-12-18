@@ -157,6 +157,23 @@ async function connect(page: Page, url: string) {
     await expect(page.locator('.entry-row').first()).toBeVisible({ timeout }); await expect(page.locator('#sync-state')).toHaveText('Up to date', { timeout });
 }
 
+async function retryLocalSaveAndReopen(page: Page, id: string) {
+    await page.evaluate(() => (window as any).cacheFault.restore());
+    await settings(page);
+    const panel = page.getByRole('region', { name: 'Saving and content', exact: true });
+    await panel.getByRole('button', { name: 'Save now', exact: true }).click();
+    await page.locator('#settings-back').click();
+    await expect(page.locator('#sync-state')).toHaveText('Up to date', { timeout });
+    await activateVaultUtility(page, 'Lock');
+    await expect(page.locator('#password')).toBeVisible({ timeout });
+    await page.reload();
+    await page.locator('.vault-row').filter({ has: page.getByText(`${name}.kdbx`, { exact: true }) }).click();
+    await page.locator('#password').fill(password);
+    await page.locator('#unlock').click();
+    await expect(page.locator('.entry-row').first()).toBeVisible({ timeout });
+    recoveryContent(await download(page), id);
+}
+
 test.setTimeout(90_000);
 for (const mode of ['quota', 'abort', 'unavailable'] as const) test(`local ${mode}: failed durable save cannot close; encrypted recovery and retry preserve edits`, async ({ page }) => {
     const source = await fixture(); await open(page, source.bytes); await fault(page, mode); await edit(page);
@@ -165,13 +182,7 @@ for (const mode of ['quota', 'abort', 'unavailable'] as const) test(`local ${mod
     await activateVaultUtility(page, 'Lock'); await recover(page);
     await expect(page.locator('#sync-state')).not.toHaveText('Up to date');
     recoveryContent(await download(page), source.id);
-    await page.evaluate(() => (window as any).cacheFault.restore()); await settings(page);
-    await page.getByRole('region', { name: 'Saving and content', exact: true }).getByRole('button', { name: 'Save now', exact: true }).click();
-    await page.locator('#settings-back').click(); await expect(page.locator('#sync-state')).toHaveText('Up to date', { timeout });
-    await activateVaultUtility(page, 'Lock'); await expect(page.locator('#password')).toBeVisible({ timeout }); await page.reload();
-    await page.locator('.vault-row').filter({ has: page.getByText(`${name}.kdbx`, { exact: true }) }).click();
-    await page.locator('#password').fill(password); await page.locator('#unlock').click();
-    await expect(page.locator('.entry-row').first()).toBeVisible({ timeout }); recoveryContent(await download(page), source.id);
+    await retryLocalSaveAndReopen(page, source.id);
 });
 
 test('disabled optional cache still persists a newly imported local vault before lock', async ({ page }) => {
@@ -267,13 +278,14 @@ test('disabling remote cache keeps the only unsynchronized encrypted copy across
     } finally { await dav.close(); }
 });
 
-test('unavailable cache at local import retains the only live copy and blocks lock', async ({ page }) => {
+test('unavailable cache at local import retains the only live copy and allows retry after recovery', async ({ page }) => {
     const source = await fixture(); await page.goto('/next.html'); await fault(page, 'unavailable');
     await page.locator('#open-file-input').setInputFiles({ name: `${name}.kdbx`, mimeType: 'application/octet-stream', buffer: source.bytes });
     await page.locator('#password').fill(password); await page.locator('#unlock').click();
     await expect(page.locator('#sync-state')).toHaveText('Sync failed', { timeout });
     await activateVaultUtility(page, 'Lock'); await recover(page);
     await edit(page); recoveryContent(await download(page), source.id);
+    await retryLocalSaveAndReopen(page, source.id);
 });
 
 

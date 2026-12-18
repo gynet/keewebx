@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import { Events } from 'framework/events';
 import { t } from './i18n';
 
@@ -16,11 +16,11 @@ const pending = new Set<{ current: PendingDraft }>();
 export function usePendingDraft(dirty: boolean, save: PendingDraft['save'], discard: () => void, scope?: string, fileId?: string, editing = false): void {
     const reference = useRef<PendingDraft>({ dirty, save, discard, editing });
     reference.current = { dirty, save, discard, scope, fileId, editing };
-    useEffect(() => {
+    useLayoutEffect(() => {
         pending.add(reference);
         return () => { pending.delete(reference); Events.emit('draft-changed'); };
     }, []);
-    useEffect(() => { Events.emit('draft-changed'); }, [dirty, fileId]);
+    useEffect(() => { Events.emit('draft-changed'); }, [dirty, editing, fileId]);
 }
 
 export function hasPendingDrafts(fileId?: string): boolean {

@@ -385,9 +385,12 @@ test('a local revision must be present and complete before an advance can be pro
     expect(incomplete.plan(nonce())).toEqual({ kind: 'review', reason: 'unknown-local' });
     expect(incomplete.plan(localId)).toEqual({ kind: 'wait', missing: [intermediate.revision.revisionId] });
     expect(incomplete.plan(next.revision.revisionId).kind).toBe('wait');
+    expect(incomplete.mergeTargets(localId)).toEqual([]);
+    expect(incomplete.advanceTargets(localId)).toEqual([]);
     await node.put(bob.publicKey, nonce(), intermediate);
     const graph = await open().history(alice.publicKey);
     expect(graph.plan(localId)).toEqual({ kind: 'advance', target: next.revision.revisionId });
+    expect(graph.advanceTargets(localId)).toEqual([next.revision.revisionId]);
     expect(graph.plan(next.revision.revisionId)).toEqual({ kind: 'current' });
     expect(incomplete.plan(localId).kind).toBe('wait');
 });
@@ -413,6 +416,37 @@ test('offline branches select the nearest common ancestor and retain every head,
     expect(after.plan(right.revisionId)).toEqual({ kind: 'advance', target: merged.revisionId });
 });
 
+test('explicit branch review uses the nearest base of each pair and preserves the other heads', async () => {
+    const author = await device();
+    const root = (await snapshot(author, 1)).revision;
+    const closer = (await snapshot(author, 2, [root.revisionId])).revision;
+    const local = (await snapshot(author, 3, [closer.revisionId])).revision;
+    const sibling = (await snapshot(author, 4, [closer.revisionId])).revision;
+    const cousin = (await snapshot(author, 5, [root.revisionId])).revision;
+    const unrelated = (await snapshot(author, 6)).revision;
+    const rows = [sibling, local, root, closer, cousin, unrelated];
+    const options = [
+        { target: sibling.revisionId, base: closer.revisionId },
+        { target: cousin.revisionId, base: root.revisionId }
+    ].sort((a, b) => a.target < b.target ? -1 : 1);
+    for (const order of [rows, [...rows].reverse()]) {
+        const graph = await revisionGraph(vaultId, order);
+        expect(graph.mergeTargets(local.revisionId)).toEqual(options);
+        expect(graph.mergeTargets(closer.revisionId)).toEqual([]);
+        expect(graph.advanceTargets(closer.revisionId)).toEqual([local.revisionId, sibling.revisionId].sort());
+        expect(graph.advanceTargets(root.revisionId)).toEqual([local, sibling, cousin].map(row => row.revisionId).sort());
+        expect(graph.advanceTargets(local.revisionId)).toEqual([]);
+        expect(graph.advanceTargets(nonce())).toEqual([]);
+        expect(graph.mergeTargets(unrelated.revisionId)).toEqual([]);
+        expect(graph.mergeTargets(nonce())).toEqual([]);
+        expect(graph.heads).toEqual([local, sibling, cousin, unrelated].map(row => row.revisionId).sort());
+        expect(graph.plan(local.revisionId)).toEqual({ kind: 'review', reason: 'unrelated' });
+    }
+    const incomplete = await revisionGraph(vaultId, [...rows, (await snapshot(author, 7, [nonce()])).revision]);
+    expect(incomplete.mergeTargets(local.revisionId)).toEqual([]);
+    expect(incomplete.advanceTargets(closer.revisionId)).toEqual([]);
+});
+
 test('independent roots and concurrent merges never choose an arbitrary common base', async () => {
     const { alice, bob } = await setup();
     const root = (await snapshot(alice, 1)).revision;
@@ -426,7 +460,40 @@ test('independent roots and concurrent merges never choose an arbitrary common b
     const two = (await snapshot(bob, 5, parents, 999)).revision;
     const graph = await revisionGraph(vaultId, [left, root, one, two, right]);
     expect(graph.plan(one.revisionId)).toEqual({ kind: 'review', reason: 'ambiguous-base' });
+    expect(graph.mergeTargets(one.revisionId)).toEqual([]);
+    expect(graph.advanceTargets(root.revisionId)).toEqual([one.revisionId, two.revisionId].sort());
     expect(graph.heads).toEqual([one.revisionId, two.revisionId].sort());
+});
+
+test('paired bases survive uneven edit chains without authorizing an automatic merge', async () => {
+    const { alice, bob } = await setup();
+    const root = (await snapshot(alice, 1)).revision;
+    const left = (await snapshot(alice, 2, [root.revisionId])).revision;
+    const right = (await snapshot(bob, 3, [root.revisionId])).revision;
+    const fork = [left.revisionId, right.revisionId];
+    const one = (await snapshot(alice, 4, fork)).revision;
+    const two = (await snapshot(bob, 5, fork)).revision;
+    const bases = [one.revisionId, two.revisionId].sort();
+    const first = (await snapshot(alice, 6, bases)).revision;
+    const peer = (await snapshot(bob, 7, bases)).revision;
+    const latest = (await snapshot(alice, 8, [first.revisionId])).revision;
+    const rows = [root, left, right, one, two, first, peer, latest];
+    for (const order of [rows, [...rows].reverse()]) {
+        const graph = await revisionGraph(vaultId, order);
+        expect(graph.pairedBases()).toEqual(bases);
+        expect(graph.plan(latest.revisionId)).toEqual({ kind: 'review', reason: 'ambiguous-base' });
+        expect(graph.mergeTargets(peer.revisionId)).toEqual([]);
+    }
+    expect((await revisionGraph(vaultId, rows.slice(0, 3))).pairedBases()).toBeUndefined();
+    expect((await revisionGraph(vaultId, rows.slice(1))).pairedBases()).toBeUndefined();
+    const extra = (await snapshot(bob, 9, fork)).revision;
+    expect((await revisionGraph(vaultId, [...rows, extra])).pairedBases()).toBeUndefined();
+    const three = [...bases, extra.revisionId];
+    const a = (await snapshot(alice, 10, three)).revision;
+    const b = (await snapshot(bob, 11, three)).revision;
+    const triple = await revisionGraph(vaultId, [...rows.slice(0, 5), extra, a, b]);
+    expect(triple.heads).toHaveLength(2);
+    expect(triple.pairedBases()).toBeUndefined();
 });
 
 test('a branch count above the signed parent limit cannot cause a partial merge', async () => {
@@ -436,5 +503,7 @@ test('a branch count above the signed parent limit cannot cause a partial merge'
         snapshot(author, n + 2, [base.revisionId]).then(value => value.revision)));
     const graph = await revisionGraph(vaultId, [base, ...branches]);
     expect(graph.plan(base.revisionId)).toEqual({ kind: 'review', reason: 'too-many-heads' });
+    expect(graph.mergeTargets(branches[0].revisionId)).toEqual([]);
+    expect(graph.advanceTargets(base.revisionId)).toEqual([]);
     expect(graph.heads).toHaveLength(65);
 });

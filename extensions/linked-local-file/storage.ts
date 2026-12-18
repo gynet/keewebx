@@ -54,7 +54,9 @@ export class StorageLocalFile extends StorageBase {
     // Only encrypted revisions opened, exported or verified on disk in this session may
     // become a non-empty destination. Equal names and group UUIDs are insufficient.
     private readonly revisions = new WeakMap<Kdbx, {
-        opened?: Promise<string | undefined>; downloaded?: Promise<string | undefined>;
+        opened?: Promise<string | undefined>;
+        downloaded?: Promise<string | undefined>;
+        cached?: { revision: Promise<string | undefined>; verified: boolean };
     }>();
     private readonly pending = new Map<string, LinkedRecord & FileRevision & {
         empty: boolean; checkedVault?: string;
@@ -100,17 +102,33 @@ export class StorageLocalFile extends StorageBase {
         if (!this.canCreateLink) return;
         const known = this.revisions.get(database) ?? {};
         known[source] = revision(data).catch(() => undefined);
+        if (source === 'opened') known.cached = { revision: known[source], verified: true };
+        this.revisions.set(database, known);
+    }
+
+    // A browser save can be reused as the source of a clean link. It never
+    // makes another file eligible as a destination. An unverified save can
+    // detect another writer, but cannot supply the bytes for a link.
+    rememberBrowserSave(database: Kdbx, data: ArrayBuffer, verified: boolean): void {
+        if (!this.canCreateLink) return;
+        const known = this.revisions.get(database) ?? {};
+        known.cached = { revision: revision(data).catch(() => undefined), verified };
         this.revisions.set(database, known);
     }
 
     // A KDBX save uses fresh randomness. Retire the old snapshots only after
     // the new bytes have been read back or successfully opened from disk.
     rememberLinkedRevision(database: Kdbx, rev: string): void {
-        this.revisions.set(database, { opened: Promise.resolve(rev) });
+        const opened = Promise.resolve(rev);
+        this.revisions.set(database, { opened, cached: { revision: opened, verified: true } });
     }
 
-    async matchesLinkedRevision(database: Kdbx, data: ArrayBuffer): Promise<boolean> {
-        return (await this.revisions.get(database)?.opened) === await revision(data);
+    async cachedRevision(database: Kdbx, data: ArrayBuffer): Promise<'changed' | 'reusable' | 'unverified'> {
+        const cached = this.revisions.get(database)?.cached;
+        const expected = await cached?.revision;
+        if (!expected) return 'unverified';
+        if (expected !== await revision(data)) return 'changed';
+        return cached?.verified ? 'reusable' : 'unverified';
     }
 
     async checkDestination(database: Kdbx, target: LocalFileDestination): Promise<void> {

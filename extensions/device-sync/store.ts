@@ -1,9 +1,12 @@
 import { deviceKey, discardLegacyVisibility, revokeUploads, vaultStateKey, type StorageGrant } from './records';
+import { notifyReportCommit } from './revisions/report-changes';
+import { notifyFileCommit } from 'storage/file-changes';
 import { conflictCopies } from './revisions/conflict-copies';
 import { Storage } from 'storage';
 import { check, generateIdentity, identity, Identity, isDigest, nonce, hash, encode } from '@keewebx/crypto';
 import type { Pair } from '@keewebx/p2p/pairing';
-import { sameBytes } from 'comp/app/vault-merge';
+import { watchFileTransaction } from 'storage/file-records';
+import { fileTransaction, sameBytes, type Operation } from './revisions/transaction';
 
 export interface Peer extends Pair {
     name: string;
@@ -47,31 +50,17 @@ export async function openConflictCopies(fileId: string, vaultId: string, curren
     return conflictCopies(db, fileId, vaultId, current);
 }
 
-async function transaction<T>(key: IDBValidKey, update?: (value: T, store: IDBObjectStore) => void,
-    expected?: { id: string; bytes: ArrayBuffer; validate?: () => void }): Promise<T> {
+async function transaction<T>(key: IDBValidKey, update?: (value: T, store: IDBObjectStore) => void): Promise<T> {
     const db = await cacheDb();
     return new Promise((resolve, reject) => {
-        const tx = db.transaction(['files'], update ? 'readwrite' : 'readonly', { durability: 'strict' });
+        const tx = db.transaction('files', update ? 'readwrite' : 'readonly', { durability: 'strict' });
         const store = tx.objectStore('files');
-        const current = expected && store.get(expected.id);
         const req = store.get(key);
-        let failure: unknown;
-        req.onsuccess = () => {
-            try {
-                if (expected) check(current?.result instanceof ArrayBuffer &&
-                    sameBytes(new Uint8Array(current.result), new Uint8Array(expected.bytes)), 'changed on disk');
-                update?.(req.result, store);
-                if (expected?.validate) {
-                    // Recheck the lease after IndexedDB processed the writes, while
-                    // they can still be aborted together.
-                    store.getKey(expected.id).onsuccess = () => {
-                        try { expected.validate!(); } catch (e) { failure = e; tx.abort(); }
-                    };
-                }
-            } catch (e) { failure = e; tx.abort(); }
+        const abort = watchFileTransaction(tx, () => resolve(req.result), reject);
+        if (update) req.onsuccess = () => {
+            try { update(req.result, store); }
+            catch (error) { abort(error); }
         };
-        tx.onabort = () => reject(failure || tx.error || Error('storage'));
-        tx.oncomplete = () => resolve(req.result);
     });
 }
 
@@ -96,18 +85,37 @@ export async function saved(id: string) {
     check(bytes instanceof ArrayBuffer && bytes.byteLength, 'not saved');
     return bytes;
 }
-export async function update(id: string, edit: (record: VaultState, store: IDBObjectStore) => void, expected?: ArrayBuffer, next?: ArrayBuffer, validate?: () => void) {
+type VaultEdit = (record: VaultState, store: IDBObjectStore, read: Operation<void>['read']) => void;
+
+export async function update(id: string, edit: VaultEdit, expected?: ArrayBuffer, next?: ArrayBuffer,
+    validate: () => void = () => {}, change: 'update' | 'enqueue' = 'update') {
+    // Take ownership before opening IndexedDB. Callers may reuse or transfer
+    // their buffers as soon as this operation returns its promise.
+    check(!next || expected, 'missing baseline');
+    const baseline = expected?.slice(0);
+    const replacement = next?.slice(0);
     const key = vaultStateKey(id);
-    await transaction<VaultState>(key, (record = { peers: [] }, store) => {
-        discardLegacyVisibility(record);
-        edit(record, store);
-        if (next && expected) {
-            record.previous = expected;
-            store.put(next, id);
-        }
-        if (!record.peers.length && !record.copyGrants?.length && !record.storageGrants?.length) store.delete(key);
-        else store.put(record, key);
-    }, expected && { id, bytes: expected, validate });
+    await fileTransaction<void>(await cacheDb(), id, 'readwrite', validate, ({ store, read, finish }) => {
+        const current = baseline && store.get(id);
+        read(store.get(key), (record: VaultState = { peers: [] }) => {
+            if (baseline) check(sameBytes(current?.result, baseline), 'changed on disk');
+            discardLegacyVisibility(record);
+            edit(record, store, read);
+            // Retrying an identical save must not evict the last distinct copy.
+            if (replacement && baseline && !sameBytes(replacement, baseline)) {
+                record.previous = baseline;
+                store.put(replacement, id);
+                notifyFileCommit(store, id, 'primary');
+            }
+            if (record.peers.length || record.copyGrants?.length || record.storageGrants?.length || record.previous) {
+                store.put(record, key);
+            } else {
+                store.delete(key);
+            }
+            notifyReportCommit(store, id, change);
+            finish(undefined);
+        });
+    });
 }
 
 export interface Device extends Pair { name: string; }

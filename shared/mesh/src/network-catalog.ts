@@ -109,7 +109,8 @@ export function networkCatalog(roster: NetworkRoster, shares: readonly ShareEven
             shareKey(event), event.kind === 'stopped' ? null : await hash(message(roster.list, event).buffer)
         ] as const)));
         const index = Object.freeze(entries);
-        return Object.freeze({ digest: await catalogDigest(roster.digest, index), index, events });
+        const retainedCount = indexed.size - index.length;
+        return Object.freeze({ digest: await catalogDigest(roster.digest, index), index, events, retainedCount });
     }
     let summary: ReturnType<typeof summarize> | undefined;
 

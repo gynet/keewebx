@@ -1,5 +1,6 @@
 /** No vault open: recent vaults on the left, an unlock card or a way to add one on the right. */
-import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { Fragment } from 'preact';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { ByteUtils, Consts } from 'kdbxweb';
 import type { AppModel } from 'models/app-model';
 import { canOpenProvider } from 'comp/app/vault-policy';
@@ -26,7 +27,7 @@ import { classifyStartFiles } from './start-files';
 import { databaseFileAccept } from './database-file-accept';
 import { readStartLink } from './start-link';
 import { StartTools } from './start-tools';
-import { removeRecent } from './recent-removal';
+import { pendingRecentRemovals, RecentRemovalChanged, removeRecent, type PendingRemoval } from './recent-removal';
 import { webDavAddress } from '@keewebx/webdav/address';
 import type { BrowserAuth } from '@keewebx/browser-auth';
 import { savedAuth, SignInLinks, useWebDavFields, webDavError, WebDavConnectionHelp } from '@keewebx/webdav';
@@ -57,6 +58,32 @@ type Pane =
     | { kind: 'none' };
 
 const kdbxName = (name: string) => (/\.kdbx$/i.test(name) ? name : `${name}.kdbx`);
+
+function confirmRemoval(file: RecentFile): boolean {
+    const name = kdbxName(file.name);
+    const message = file.storage === linkedFileStorage
+        ? t('Forget the link to {} and its browser copy? The original file will stay on disk.', name)
+        : file.storage
+            ? t('Forget {} on this browser? Its cached copy and saved connection details will be removed. The remote database will not be deleted.', name)
+            : t('Remove {} from this browser? This deletes the local copy and stops sync for this vault. Paired devices keep their copies. Back up your vault first if this is your only copy.', name);
+    const details = t('This also deletes the local version history, recovery copies and queued uploads for this vault.');
+    return window.confirm(`${message}\n\n${details}`);
+}
+
+function RemovalNotice({ file, remaining, busy, retry }: {
+    file: RecentFile; remaining: PendingRemoval['remaining']; busy: boolean; retry: () => void;
+}) {
+    const description = useId();
+    const link = remaining === 'link';
+    return <div class="start__removal" role="alert">
+        <p id={description} class="error">{link
+            ? t('The browser copy of {} was removed, but the link remains. The file on disk is unchanged.', kdbxName(file.name))
+            : t('The browser copy of {} was removed, but the recent vault list could not be saved.', kdbxName(file.name))}</p>
+        <button type="button" class="link" aria-describedby={description} disabled={busy} onClick={retry}>
+            {link ? t('Retry removing link') : t('Retry updating vault list')}
+        </button>
+    </div>;
+}
 
 function where(file: RecentFile): string {
     if (file.storage === 'webdav') {
@@ -122,7 +149,11 @@ export function Unlock({ model, showForm = true, extensionRequest = false, onCan
     const setupIntent = useRef(0);
     const demoStarting = useRef(false);
     const [readingFile, setReadingFile] = useState(false);
-    const [fileError, setFileError] = useState<{ message: string; retry?: { file: File; key?: File } } | null>(() =>
+    const [fileError, setFileError] = useState<{
+        message: string;
+        retry?: { file: File; key?: File };
+        removalId?: string;
+    } | null>(() =>
         startup?.kind === 'error' ? { message: t(startup.message) } : startup?.kind === 'webdav' && !remoteAllowed()
             ? { message: t('Opening remote databases is disabled.') } : null);
     useEffect(() => () => { ++readVersion.current; }, []);
@@ -142,6 +173,57 @@ export function Unlock({ model, showForm = true, extensionRequest = false, onCan
         if (next.kind === 'recent' && next.file.storage && !canOpenProvider(next.file.storage)) return;
         cancelFileRead();
         setPane(next);
+    };
+    // A new file selection cancels reads, but each partly removed vault
+    // still needs its own retry until the last cleanup step commits.
+    const [cleanups, setCleanups] = useState<ReadonlyMap<string, PendingRemoval>>();
+    useEffect(() => {
+        if (additional) return;
+        let active = true;
+        // Block the full removal action until the initial lookup settles.
+        // An unreadable cache gives no evidence of a previous deletion.
+        void pendingRecentRemovals(model).catch(() => new Map<string, PendingRemoval>()).then(restored => {
+            if (active) setCleanups(restored);
+        });
+        return () => { active = false; };
+    }, [model, additional]);
+    const updateCleanup = (id: string, pending?: PendingRemoval) => {
+        setCleanups(previous => {
+            const next = new Map(previous);
+            if (pending) next.set(id, pending);
+            else next.delete(id);
+            return next;
+        });
+    };
+    const removeVault = async (file: RecentFile, pending?: PendingRemoval) => {
+        if (!cleanups || !model.settings.canRemoveLatest || busy || removal.current) return;
+        removal.current = true;
+        setRemoving(true);
+        const selected = pane.kind === 'recent' ? pane.file : pane.kind === 'file' ? pane.match : undefined;
+        const original = selected && model.fileInfos.get(selected.id);
+        const access = getSessionAccess(model), epoch = access.epoch;
+        try {
+            const result = pending ? await pending.retry() : await removeRecent(model, file.id, () => confirmRemoval(file));
+            if (result === 'cancelled') return;
+            if (result === 'removed' && !file.storage) vaultSync?.refresh(model);
+            if (access.state !== 'open' || !access.isCurrent(epoch)) return;
+            setFileError(previous => previous?.removalId === file.id ? null : previous);
+            if (result === 'removed') {
+                updateCleanup(file.id);
+                if (selected && (!original || model.fileInfos.get(selected.id) !== original)) selectPane({ kind: 'none' });
+            } else {
+                updateCleanup(file.id, result);
+            }
+        } catch (error) {
+            if (access.state !== 'open' || !access.isCurrent(epoch)) return;
+            if (error instanceof RecentRemovalChanged) updateCleanup(file.id);
+            setFileError({ removalId: file.id, message: error instanceof RecentRemovalChanged
+                ? t('The vault changed during removal. Check its local copy before retrying.')
+                : t('The local copy could not be removed. Its recent entry is retained. Retry, or unlock and download a backup before removing it.') });
+        } finally {
+            removal.current = false;
+            setRemoving(false);
+        }
     };
     const canDeselect = showForm && !additional && pane.kind === 'recent';
     const deselect = () => {
@@ -291,59 +373,46 @@ export function Unlock({ model, showForm = true, extensionRequest = false, onCan
                 </div>}
                 {recent.map((file) => {
                     const on = pane.kind === 'recent' && pane.file.id === file.id;
-                    return (
-                        <SwipeVaultRow key={file.id}>
-                        <button
-                            class={on ? 'vault-row vault-row--on' : 'vault-row'}
-                            disabled={busy}
-                            data-vault={file.name}
-                            aria-current={on ? 'true' : undefined}
-                            onClick={() => selectPane({ kind: 'recent', file })}
-                            onKeyDown={event => {
-                                if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
-                                    || !['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;
-                                const rows = [...event.currentTarget.closest('.start')!.querySelectorAll<HTMLButtonElement>('.vault-row[data-vault]:not(:disabled)')]
-                                    .filter(row => row.getClientRects().length);
-                                const index = rows.indexOf(event.currentTarget);
-                                if (index < 0) return;
-                                event.preventDefault();
-                                const next = event.key === 'Home' ? 0 : event.key === 'End' ? rows.length - 1
-                                    : Math.max(0, Math.min(rows.length - 1, index + (event.key === 'ArrowDown' ? 1 : -1)));
-                                rows[next]?.focus();
-                            }}
-                        >
-                            <span class="vault-row__icon">
-                                <Icon name={vaultLocationIcon(file.storage)} size={18} />
-                            </span>
-                            <span class="vault-row__text">
-                                <span class="vault-row__name">{kdbxName(file.name)}</span>
-                                <span class="vault-row__where">{where(file)}</span>
-                            </span>
-                        </button>
-                        {!additional && model.settings.canRemoveLatest && <button class="round vault-row__remove"
-                            aria-label={t('Remove {} from this browser', kdbxName(file.name))}
-                            title={t(file.storage ? 'Forget this vault' : 'Remove local copy')}
-                            disabled={busy} onClick={async () => {
-                                if (!model.settings.canRemoveLatest || busy || removal.current) return;
-                                const message = file.storage === linkedFileStorage
-                                    ? 'Forget the link to {} and its browser copy? The original file will stay on disk.'
-                                    : file.storage
-                                    ? 'Forget {} on this browser? Its cached copy and saved connection details will be removed. The remote database will not be deleted.'
-                                    : 'Remove {} from this browser? This deletes the local copy and stops sync for this vault. Paired devices keep their copies. Back up your vault first if this is your only copy.';
-                                if (!window.confirm(t(message, kdbxName(file.name)))) return;
-                                if (!model.settings.canRemoveLatest) return;
-                                removal.current = true; setRemoving(true);
-                                const access = getSessionAccess(model), epoch = access.epoch;
-                                try {
-                                    await removeRecent(model, file.id);
-                                    if (!file.storage) vaultSync?.refresh(model);
-                                    if (access.state === 'open' && access.isCurrent(epoch)) selectPane({ kind: 'none' });
-                                } catch {
-                                    if (access.state === 'open' && access.isCurrent(epoch)) setFileError({ message: t('The local copy could not be removed. Its recent entry is retained. Retry, or unlock and download a backup before removing it.') });
-                                } finally { removal.current = false; setRemoving(false); }
-                            }}><Icon name="trash" size={16} /></button>}
+                    const pending = cleanups?.get(file.id);
+                    const retryable = pending && pending.isCurrent();
+                    return <Fragment key={file.id}>
+                        <SwipeVaultRow>
+                            <button
+                                class={on ? 'vault-row vault-row--on' : 'vault-row'}
+                                disabled={busy}
+                                data-vault={file.name}
+                                aria-current={on ? 'true' : undefined}
+                                onClick={() => selectPane({ kind: 'recent', file })}
+                                onKeyDown={event => {
+                                    if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
+                                        || !['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;
+                                    const rows = [...event.currentTarget.closest('.start')!.querySelectorAll<HTMLButtonElement>('.vault-row[data-vault]:not(:disabled)')]
+                                        .filter(row => row.getClientRects().length);
+                                    const index = rows.indexOf(event.currentTarget);
+                                    if (index < 0) return;
+                                    event.preventDefault();
+                                    const next = event.key === 'Home' ? 0 : event.key === 'End' ? rows.length - 1
+                                        : Math.max(0, Math.min(rows.length - 1, index + (event.key === 'ArrowDown' ? 1 : -1)));
+                                    rows[next]?.focus();
+                                }}
+                            >
+                                <span class="vault-row__icon">
+                                    <Icon name={vaultLocationIcon(file.storage)} size={18} />
+                                </span>
+                                <span class="vault-row__text">
+                                    <span class="vault-row__name">{kdbxName(file.name)}</span>
+                                    <span class="vault-row__where">{where(file)}</span>
+                                </span>
+                            </button>
+                            {!additional && model.settings.canRemoveLatest && <button class="round vault-row__remove"
+                                aria-label={t('Remove {} from this browser', kdbxName(file.name))}
+                                title={t(file.storage ? 'Forget this vault' : 'Remove local copy')}
+                                disabled={busy || !cleanups || retryable}
+                                onClick={() => void removeVault(file)}><Icon name="trash" size={16} /></button>}
                         </SwipeVaultRow>
-                    );
+                        {retryable && <RemovalNotice file={file} remaining={pending.remaining} busy={busy}
+                            retry={() => void removeVault(file, pending)} />}
+                    </Fragment>;
                 })}
                 <h2 class={recent.length ? 'start__heading start__gap' : 'start__heading'}>{t('Add a vault')}</h2>
                 {model.settings.canOpen && <><input ref={fileInput} type="file" accept={databaseFileAccept(navigator)} disabled={busy} hidden onChange={chooseFile} id="open-file-input" />

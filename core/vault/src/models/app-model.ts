@@ -23,6 +23,7 @@ import { Locale } from 'util/locale';
 import { Logger } from 'util/logger';
 import { debounce, noop } from 'util/fn';
 import { runBeforeOpen, runBeforeSync } from 'hooks/storage-guards';
+import { prepareLinkCache, rememberLocalSave, saveLocalFile, type LinkCache } from 'hooks/local-save';
 import { getRegisteredFileInfoFields } from 'hooks/data-registry';
 import { SyncScheduler } from 'comp/app/sync-scheduler';
 import { getSessionAccess } from 'comp/app/session-access';
@@ -189,6 +190,8 @@ interface SyncOptions {
     /** Explicit local-to-WebDAV migration; never use remote merge on a destination conflict. */
     saveAs?: { etag: string | null; signal: AbortSignal };
     mergeLinkedFile?: boolean;
+    /** Check again before applying a disk revision, even after an explicit merge request. */
+    canMergeLinkedFile?: () => boolean;
     resumeWebDav?: boolean;
     localFileChange?: { kind: 'link'; id: string; rev: string } | { kind: 'unlink' };
 }
@@ -219,6 +222,10 @@ type AppFilter = EntryFilter & {
     textLowerParts?: string[] | null;
     advanced?: AdvancedSearch;
 };
+
+// A linked-file conflict belongs to the open vault, not the recent-file
+// record. Reopening must establish a new pair of revisions before review.
+const linkedConflicts = new WeakMap<FileModel, { rev: string; editSeq: number }>();
 
 class AppModel {
     static instance: AppModel;
@@ -1088,6 +1095,9 @@ class AppModel {
                 const db = file.db, editSeq = file.editSeq;
                 // Imported local bytes are primary storage even when remote caching is off.
                 if (localData) file.dirty = true;
+                // addFile and the open callback may start a synchronous edit.
+                const confirmImport = !file.storage || file.storage === linkedFileStorage ?
+                    rememberLocalSave(this, file, data, !!localData) : undefined;
                 this.addToLastOpenFiles(file, rev, !!file.storage && !!updateCacheOnSuccess, params.shareSource);
                 if (updateCacheOnSuccess && file.storage && !this.settings.disableOfflineStorage) {
                     logger.info('Save loaded file to cache');
@@ -1103,6 +1113,7 @@ class AppModel {
                 // synchronously. Never capture their newer edit sequence for these old bytes.
                 if (localData && file.dirty && !file.syncing && file.db === db && file.editSeq === editSeq) {
                     Storage.cache.save(file.id, null, localData, (error) => {
+                        if (!error) confirmImport?.();
                         if (!file.active || this.files.get(file.id) !== file || file.db !== db ||
                             file.editSeq !== editSeq || file.syncing || !file.dirty) return;
                         file.set({ dirty: !!error, syncError: error
@@ -1437,6 +1448,7 @@ class AppModel {
                     callback?.('The database changed before saving completed.');
                     return;
                 }
+                if (!err && linked) linkedConflicts.delete(file);
                 if (!err && verified && !file.dirty) Events.emit('save-verify-passed', { file });
                 this.getStoreOpts(file).then((storeOpts) => {
                     resolvedFileInfo.set({
@@ -1494,13 +1506,10 @@ class AppModel {
                     const unused = () => !this.fileInfos.some(info => info.storage === linkedFileStorage && info.path === id);
                     if (unused()) void Storage[linkedFileStorage].forget(id, unused).catch((err) => logger.error('Error releasing file access', err));
                 };
-                // A clean unlink can keep the exact encrypted bytes already
-                // verified on disk. A fresh serialization would break relinking
-                // after a reload. Never reuse stale or missing cache data.
-                const cleanUnlink = () => !target && !file.dirty && !file.modified && !file.passwordChanged &&
+                const canReuseCache = () => file.db === syncDb && !file.dirty && !file.modified && !file.passwordChanged &&
                     !file.keyFileChanged && !resolvedFileInfo.cacheInvalid && !resolvedFileInfo.modified &&
                     file.editSeq === file.syncStartEditSeq;
-                const getLinkData = (done: Parameters<typeof getVerifiedData>[0]) => {
+                const getFreshData = (done: Parameters<typeof getVerifiedData>[0]) => {
                     // An initial import can still be waiting for the browser cache.
                     // A pending format repair alone must not overwrite the original.
                     if (target && pendingFormatFixes(syncDb) && !file.modified && !resolvedFileInfo.modified &&
@@ -1512,22 +1521,26 @@ class AppModel {
                         }, complete);
                         return;
                     }
-                    if (!cleanUnlink()) return getVerifiedData(done);
-                    Storage.cache.load(resolvedFileInfo.id, null, (err, cached) => {
-                        if (!continueOrFail()) return;
-                        if (err || !(cached instanceof ArrayBuffer)) return getVerifiedData(done);
-                        void Storage[linkedFileStorage].matchesLinkedRevision(syncDb, cached).then(matches => {
-                            if (!continueOrFail()) return;
-                            if (matches && cleanUnlink()) done(cached);
-                            else getVerifiedData(done);
-                        }, complete);
-                    });
+                    getVerifiedData(done);
                 };
-                getLinkData((data, error) => {
+                const getLinkData = (done: (data?: ArrayBuffer, error?: unknown, cache?: LinkCache) => void) => {
+                    if (!canReuseCache()) return getFreshData(done);
+                    void prepareLinkCache(this, file, resolvedFileInfo.id, localFileChange.kind).then(cache => {
+                        if (!continueOrFail()) return;
+                        if (!canReuseCache()) return complete('Save destination request expired');
+                        if (cache.bytes) done(cache.bytes, undefined, cache);
+                        else getFreshData((data, error) => done(data, error, cache));
+                    }).catch(complete);
+                };
+                getLinkData((data, error, cache) => {
                     if (!data || error) return complete(error || 'No file data');
+                    if (cache && !canReuseCache()) return complete('Save destination request expired');
                     const editState = file.getLocalEditState();
-                    Storage.cache.save(resolvedFileInfo.id, null, data, (cacheError) => {
+                    const savingChanges = file.dirty || file.modified || resolvedFileInfo.modified;
+                    const afterCache = (cacheError?: unknown) => {
                         if (cacheError || !current()) return complete(cacheError || 'Save destination request expired');
+                        if (!savingChanges && !cache?.bytes) rememberLocalSave(this, file, data);
+                        if (verified) Storage[linkedFileStorage].rememberBrowserSave(syncDb, data, true);
                         void (async () => {
                             const rev = target ? await Storage[linkedFileStorage].saveDestination(target.id, data, target.rev,
                                 syncDb, current) : null;
@@ -1556,7 +1569,16 @@ class AppModel {
                             if (target) forgetUnused(target.id);
                             complete(err);
                         });
-                    }, current);
+                    };
+                    // A change of destination may also be the only save of
+                    // a pending edit. A clean switch should never add history.
+                    if (cache?.bytes) {
+                        afterCache();
+                    } else if (savingChanges) {
+                        saveLocalFile(this, file, resolvedFileInfo.id, data, current, afterCache, target ? 'browser' : 'unlink');
+                    } else {
+                        Storage.cache.save(resolvedFileInfo.id, null, data, afterCache, current, cache?.beforeWrite);
+                    }
                 });
                 return;
             }
@@ -1618,8 +1640,10 @@ class AppModel {
                     if (err || !data) {
                         return complete(err || 'No file data');
                     }
-                    Storage.cache.save(resolvedFileInfo.id, null, data, (saveErr) => {
+                    const current = () => canContinue() && file.db === syncDb;
+                    saveLocalFile(this, file, resolvedFileInfo.id, data, current, (saveErr) => {
                         logger.info('Saved to cache', saveErr || 'no error');
+                        if (!saveErr) Storage[linkedFileStorage]?.rememberBrowserSave(syncDb, data, verified);
                         complete(saveErr);
                         if (!saveErr) {
                             this.scheduleBackupFile(file, data);
@@ -1640,6 +1664,7 @@ class AppModel {
                         if (!continueOrFail()) return;
                         if (file.db !== cacheDb) return complete('The database changed before saving completed.');
                         if (!cacheErr) {
+                            if (linked) rememberLocalSave(this, file, data);
                             resolvedFileInfo.cacheInvalid = false;
                             if (file.editSeq === file.syncStartEditSeq) file.dirty = false;
                         }
@@ -1647,12 +1672,21 @@ class AppModel {
                     });
                 });
             };
-            const loadFromStorageAndMerge = (): void => {
+            const finishLinkedConflict = (rev?: string | null): void => {
+                if (rev) linkedConflicts.set(file, { rev, editSeq: file.editSeq });
+                else linkedConflicts.delete(file);
+                finishStorageError(linkedFileConflict);
+            };
+            const loadFromStorageAndMerge = (observedRev?: string | null): void => {
                 if (!continueOrFail()) return;
-                if (linked && file.modified && (!syncOptions.mergeLinkedFile || loadLoops !== 0)) {
-                    return finishStorageError(linkedFileConflict);
+                if (linked && (!observedRev || (file.modified && !syncOptions.mergeLinkedFile))) {
+                    return finishLinkedConflict(observedRev);
                 }
-                const allowsMerge = () => !linked || syncOptions.mergeLinkedFile === true || !file.modified;
+                const allowsMerge = () => !linked || (
+                    file.editSeq === file.syncStartEditSeq &&
+                    (syncOptions.mergeLinkedFile === true || !file.modified) &&
+                    (syncOptions.canMergeLinkedFile?.() ?? true)
+                );
                 if (++loadLoops === maxLoadLoops) {
                     return complete('Too many load attempts');
                 }
@@ -1669,6 +1703,9 @@ class AppModel {
                     if (!data) {
                         return complete('No file data');
                     }
+                    // A native editor can save again between stat and load. A merge
+                    // request only covers the revision observed by this sync.
+                    if (linked && stat?.rev !== observedRev) return finishLinkedConflict(stat?.rev);
                     file.mergeOrUpdate(
                         data,
                         syncOptions.remoteKey ?? null,
@@ -1676,7 +1713,7 @@ class AppModel {
                             logger.info('Merge complete', mergeErr || 'no error');
                             this.refresh();
                             if (mergeErr) {
-                                if (canContinue() && !allowsMerge()) return finishStorageError(linkedFileConflict);
+                                if (canContinue() && !allowsMerge()) return finishLinkedConflict(observedRev);
                                 if (
                                     (mergeErr as StorageError).code === 'InvalidKey'
                                 ) {
@@ -1720,6 +1757,7 @@ class AppModel {
                                         if (cacheErr) {
                                             return complete(cacheErr);
                                         }
+                                        if (linked) rememberLocalSave(this, file, data);
                                         resolvedFileInfo.cacheInvalid = false;
                                         if (file.editSeq === file.syncStartEditSeq) file.dirty = false;
                                         logger.info(
@@ -1756,6 +1794,7 @@ class AppModel {
                         if (!continueOrFail()) return;
                         if (file.db !== dataDb) return complete('The database changed before saving completed.');
                         if (err && (err as StorageError).revConflict) {
+                            if (linked) return finishLinkedConflict();
                             logger.info('Save rev conflict, reloading from storage');
                             loadFromStorageAndMerge();
                         } else if (err) {
@@ -1819,6 +1858,7 @@ class AppModel {
                                 if (file.db !== cacheDb) return complete('The database changed before saving completed.');
                                 cached = !cacheErr;
                                 if (!cacheErr) {
+                                    if (linked) rememberLocalSave(this, file, data);
                                     resolvedFileInfo.cacheInvalid = false;
                                     if (file.editSeq === file.syncStartEditSeq) file.dirty = false;
                                 }
@@ -1854,7 +1894,17 @@ class AppModel {
                     } else {
                         finishStorageError(err);
                     }
-                } else if (stat && stat.rev === resolvedFileInfo.rev) {
+                    return;
+                }
+                if (linked && syncOptions.mergeLinkedFile) {
+                    // A later external save (including a revert to the original)
+                    // needs a new decision before applying or writing anything.
+                    const conflict = linkedConflicts.get(file);
+                    if (!conflict || conflict.rev !== stat?.rev || conflict.editSeq !== file.editSeq) {
+                        return finishLinkedConflict(stat?.rev);
+                    }
+                }
+                if (stat && stat.rev === resolvedFileInfo.rev) {
                     if (file.modified) {
                         logger.info('Stat found same version, modified, saving');
                         saveToCacheAndStorage();
@@ -1864,7 +1914,7 @@ class AppModel {
                     }
                 } else {
                     logger.info('Found new version, loading from storage');
-                    loadFromStorageAndMerge();
+                    loadFromStorageAndMerge(stat?.rev);
                 }
             });
             }
@@ -1896,8 +1946,11 @@ class AppModel {
 
     deleteAllCachedFiles(callback?: (error?: unknown) => void): void {
         const eligible = (fileInfo: FileInfoModel) => {
+            // A linked local file needs the exact browser copy to preserve
+            // its history parent when the user switches back to local saves.
+            if (!fileInfo.storage || fileInfo.storage === linkedFileStorage) return false;
             const file = this.files.get(fileInfo.id);
-            return this.fileInfos.get(fileInfo.id) === fileInfo && !!fileInfo.storage && !fileInfo.modified &&
+            return this.fileInfos.get(fileInfo.id) === fileInfo && !fileInfo.modified &&
                 !(file && (file.dirty || file.modified || file.syncing));
         };
         const files = this.fileInfos.filter(eligible);
@@ -1913,7 +1966,7 @@ class AppModel {
                 if (--pending === 0) callback?.(failure);
             };
             if (!eligible(fileInfo)) { done(); continue; }
-            try { Storage.cache.remove(fileInfo.id, null, done, () => eligible(fileInfo)); }
+            try { Storage.cache.evict(fileInfo.id, done, () => eligible(fileInfo)); }
             catch (error) { done(error); }
         }
     }

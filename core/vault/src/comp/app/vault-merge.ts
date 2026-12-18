@@ -4,6 +4,7 @@ function check(ok: unknown, message: string): asserts ok { if (!ok) throw Error(
 // Only compare in memory. Never persist or transmit a hash of a password or entry.
 function same(left: unknown, right: unknown): boolean {
     if (left === right) return true;
+    if (left instanceof HistoryBatch && right instanceof HistoryBatch) return left.equals(right);
     if (left instanceof ProtectedValue && right instanceof ProtectedValue) {
         const a = left.getBinary(), b = right.getBinary();
         try { return sameBytes(a, b); } finally { a.fill(0); b.fill(0); }
@@ -42,7 +43,7 @@ function ancestry(parent: KdbxGroup | undefined) {
 // A field change must not silently restore a deleted item, move credentials to a
 // different group, modify attachments, or change auto-type or expiry settings.
 function shape(entry: KdbxEntry) {
-    const { parentGroup, times, fields, history, _editState, ...rest } = entry;
+    const { parentGroup, times, fields, binaries, history, _editState, ...rest } = entry;
     const { lastModTime, lastAccessTime, usageCount, ...dates } = times;
     // Empty and absent DefaultSequence both inherit from the group. KdbxWeb
     // omits the empty element on save, including in historical entries.
@@ -52,10 +53,43 @@ function shape(entry: KdbxEntry) {
     return { parents: ancestry(parentGroup), dates, rest };
 }
 
+// KDBX timestamps have second precision. Neither branch has priority within
+// a tie, but every occurrence must match and distinct times stay ordered.
+class HistoryBatch {
+    readonly versions: unknown[] = [];
+
+    constructor(readonly time: number) {}
+
+    equals(other: HistoryBatch): boolean {
+        if (this.time !== other.time || this.versions.length !== other.versions.length) return false;
+        if (this.versions.length === 1) return same(this.versions[0], other.versions[0]);
+        const remaining = other.versions.slice();
+        for (const version of this.versions) {
+            const index = remaining.findIndex(candidate => same(version, candidate));
+            if (index < 0) return false;
+            remaining.splice(index, 1);
+        }
+        return true;
+    }
+}
+
+function historySnapshot(history: KdbxEntry[]) {
+    const batches: HistoryBatch[] = [];
+    for (const version of history) {
+        let batch = batches[batches.length - 1];
+        if (!batch || batch.time !== version.lastModTime) {
+            batch = new HistoryBatch(version.lastModTime);
+            batches.push(batch);
+        }
+        batch.versions.push(item(version));
+    }
+    return batches;
+}
+
 function item(value: KdbxEntry | KdbxGroup): unknown {
     if (value instanceof KdbxEntry) {
-        return { entry: shape(value), fields: value.fields, lastModTime: value.times.lastModTime,
-            history: value.history.map(item) };
+        return { entry: shape(value), fields: value.fields, binaries: value.binaries, lastModTime: value.times.lastModTime,
+            history: historySnapshot(value.history) };
     }
     const { parentGroup, times, groups, entries, expanded, lastTopVisibleEntry, ...group } = value;
     const { lastAccessTime, usageCount, ...dates } = times;
@@ -97,6 +131,7 @@ function snapshot(db: Kdbx) {
 }
 
 export type FieldConflict = {
+    entryId: string;
     title: string;
     field: string;
     original?: string | ProtectedValue;
@@ -105,19 +140,101 @@ export type FieldConflict = {
     localTime: number;
     remoteTime: number;
 };
-type Pick = 'local' | 'remote';
-function entries(db: Kdbx) {
-    const out = new Map<string, KdbxEntry>();
-    function add(group: KdbxGroup) {
-        for (const entry of group.entries) out.set(entry.uuid.id, entry);
-        group.groups.forEach(add);
+type FieldChoice = 'local' | 'remote';
+function objects(db: Kdbx) {
+    const out = new Map<string, KdbxEntry | KdbxGroup>();
+    for (const root of db.groups) {
+        for (const object of root.allGroupsAndEntries()) out.set(object.uuid.id, object);
     }
-    db.groups.forEach(add);
     return out;
 }
 
-function combineFields(base: KdbxEntry, left: KdbxEntry, right: KdbxEntry,
-    conflicts: FieldConflict[], picks: Pick[]) {
+type PlannedMove = { id: string; parentId: string; depth: number };
+
+// A clock tie or regression can leave an object in its old container. Apply
+// the selected parent after merge, without generating a fresh move timestamp.
+function restoreMoves(db: Kdbx, moves: PlannedMove[]) {
+    if (!moves.length) return;
+    const current = objects(db);
+    // Move ancestors first, including when a branch rearranged nested folders.
+    for (const { id, parentId } of moves.sort((a, b) => a.depth - b.depth)) {
+        const child = current.get(id), parent = current.get(parentId);
+        check(child?.parentGroup && parent instanceof KdbxGroup, 'missing move target');
+        const previous = child.parentGroup;
+        if (previous === parent) continue;
+        if (child instanceof KdbxGroup) {
+            check(!ancestry(parent).includes(id), 'cyclic group');
+            const index = previous.groups.indexOf(child);
+            check(index >= 0, 'missing group');
+            previous.groups.splice(index, 1);
+            parent.groups.push(child);
+        } else {
+            const index = previous.entries.indexOf(child);
+            check(index >= 0, 'missing entry');
+            previous.entries.splice(index, 1);
+            parent.entries.push(child);
+        }
+        child.parentGroup = parent;
+    }
+}
+
+// KdbxGroup.copyFrom omits optional properties. Leave children and the
+// parent pointer alone so the library can still assemble the group tree.
+function copyGroup(target: KdbxGroup, source: KdbxGroup) {
+    target.copyFrom(source);
+    target.tags = source.tags.slice();
+    target.customData = source.customData && new Map(source.customData);
+    target.previousParentGroup = source.previousParentGroup;
+    return target;
+}
+
+// Match occurrences once per branch. Index by timestamp so unrelated
+// revisions never need a deep comparison.
+function unmatchedHistory(source: KdbxEntry[], reference: KdbxEntry[]) {
+    const available = new Map<number, unknown[]>();
+    for (const version of reference) {
+        const bucket = available.get(version.lastModTime) ?? [];
+        bucket.push(item(version));
+        available.set(version.lastModTime, bucket);
+    }
+    return source.filter(version => {
+        const bucket = available.get(version.lastModTime);
+        if (!bucket?.length) return true;
+        const snapshot = item(version);
+        const index = bucket.findIndex(candidate => same(candidate, snapshot));
+        if (index < 0) return true;
+        bucket.splice(index, 1);
+        return false;
+    });
+}
+
+function copyRevision(entry: KdbxEntry) {
+    const copy = new KdbxEntry();
+    copy.copyFrom(entry);
+    // KdbxEntry.copyFrom omits these optional properties.
+    if (entry.customData) copy.customData = new Map(entry.customData);
+    copy.previousParentGroup = entry.previousParentGroup;
+    copy.qualityCheck = entry.qualityCheck;
+    return copy;
+}
+
+// Only merge by attachment name when both branches kept the entry fields.
+// Competing replacements and delete-vs-replace need explicit review.
+function mergeAttachments(base: KdbxEntry, left: KdbxEntry, right: KdbxEntry, combined: KdbxEntry) {
+    if (same(base.binaries, left.binaries) && same(base.binaries, right.binaries)) return true;
+    if (!same(base.fields, left.fields) || !same(base.fields, right.fields)) return false;
+    for (const name of new Set([...base.binaries.keys(), ...right.binaries.keys()])) {
+        const before = base.binaries.get(name), local = left.binaries.get(name), remote = right.binaries.get(name);
+        if (same(remote, before) || same(remote, local)) continue;
+        if (!same(local, before)) return false;
+        if (remote === undefined) combined.binaries.delete(name);
+        else combined.binaries.set(name, remote);
+    }
+    return true;
+}
+
+function combineEntry(base: KdbxEntry, left: KdbxEntry, right: KdbxEntry,
+    conflicts: FieldConflict[], picks: readonly FieldChoice[]) {
     if (!same(shape(base), shape(left)) || !same(shape(base), shape(right))) return;
     // Never silently send a credential changed on one branch to a URL or
     // account changed independently on the other branch.
@@ -125,12 +242,12 @@ function combineFields(base: KdbxEntry, left: KdbxEntry, right: KdbxEntry,
     const destinationChanged = (side: KdbxEntry) => changed(side, 'URL') || changed(side, 'UserName');
     if ((changed(left, 'Password') && destinationChanged(right)) ||
         (changed(right, 'Password') && destinationChanged(left))) return;
-    const combined = new KdbxEntry();
-    combined.copyFrom(left);
+    if (unmatchedHistory(base.history, left.history).length ||
+        unmatchedHistory(base.history, right.history).length) return;
+    const combined = copyRevision(left);
+    if (!mergeAttachments(base, left, right, combined)) return;
     combined.parentGroup = left.parentGroup;
-    combined.customData = left.customData;
-    combined.previousParentGroup = left.previousParentGroup;
-    combined.qualityCheck = left.qualityCheck;
+    const priorConflicts = conflicts.length;
     const title = base.fields.get('Title');
     const names = new Set([...base.fields.keys(), ...left.fields.keys(), ...right.fields.keys()]);
     for (const field of [...names].sort()) {
@@ -139,33 +256,39 @@ function combineFields(base: KdbxEntry, left: KdbxEntry, right: KdbxEntry,
         if (same(local, before)) selected = remote;
         else if (!same(remote, before) && !same(local, remote)) {
             const pick = picks[conflicts.length];
-            conflicts.push({ title: typeof title === 'string' ? title : '', field, original: before, local, remote,
+            conflicts.push({ entryId: base.uuid.id,
+                title: typeof title === 'string' ? title : '', field, original: before, local, remote,
                 localTime: left.lastModTime, remoteTime: right.lastModTime });
             if (pick === 'remote') selected = remote;
         }
         if (selected === undefined) combined.fields.delete(field);
         else combined.fields.set(field, selected);
     }
-    // Retain both edits in history. Never infer an intentional history deletion.
-    const history: KdbxEntry[] = [];
-    for (const version of [...left.history, ...right.history]) {
-        if (!history.some(h => same(item(h), item(version)))) history.push(version);
+    // A retry can present one of the branches already retained by an earlier
+    // merge. Reuse the newer entry only if it contains the full other branch
+    // and applying the changes would leave both fields and attachments intact.
+    const newer = left.lastModTime > right.lastModTime ? left : right;
+    const older = newer === left ? right : left;
+    if (conflicts.length === priorConflicts && newer.lastModTime > older.lastModTime &&
+        same(combined.fields, newer.fields) && same(combined.binaries, newer.binaries) &&
+        !unmatchedHistory([...older.history, copyRevision(older)], newer.history).length) {
+        const retained = copyRevision(newer);
+        retained.parentGroup = newer.parentGroup;
+        retained.history = newer.history.slice();
+        return retained;
     }
-    if (base.history.some(old => [left, right].some(
-        branch => !branch.history.some(h => same(item(h), item(old)))))) return;
-    for (const entry of [left, right]) {
-        const version = new KdbxEntry();
-        version.copyFrom(entry);
-        history.push(version);
-    }
-    combined.history = history.sort((a, b) => a.lastModTime - b.lastModTime);
+    // Keep the larger occurrence count for every shared revision, plus both edits.
+    combined.history = [
+        ...left.history, ...unmatchedHistory(right.history, left.history),
+        copyRevision(left), copyRevision(right)
+    ].sort((a, b) => a.lastModTime - b.lastModTime);
     combined.times.lastModTime = new Date(Math.max(left.lastModTime, right.lastModTime) + 1000);
     return combined;
 }
 
 /** Only disjoint edits with a verified base may be merged automatically. Validate the
  * re-opened result too. KDBX's time-based merge can miss edits within the same second. */
-export function mergePlan(base: Kdbx | undefined, here: Kdbx, there: Kdbx, picks: Pick[] = []) {
+export function mergePlan(base: Kdbx | undefined, here: Kdbx, there: Kdbx, picks: readonly FieldChoice[] = []) {
     const root = here.getDefaultGroup().uuid.id;
     check(root === there.getDefaultGroup().uuid.id && (!base || root === base.getDefaultGroup().uuid.id), 'wrong vault');
     const a = snapshot(here), b = snapshot(there);
@@ -175,36 +298,59 @@ export function mergePlan(base: Kdbx | undefined, here: Kdbx, there: Kdbx, picks
     const ancestor = snapshot(base);
     const conflicts: FieldConflict[] = [];
     const merged = new Map<string, KdbxEntry>();
-    const lhs = entries(here), rhs = entries(there), originals = entries(base);
+    const lhs = objects(here), rhs = objects(there), originals = objects(base);
+    const groups = new Map<string, KdbxGroup>();
+    const groupEdits = new Map<string, KdbxGroup>();
+    const parents = new Set<KdbxGroup>();
+    const moves: PlannedMove[] = [];
+    const history = new Map<string, KdbxEntry[]>();
     const result = new Map<string, unknown>();
     for (const id of new Set([...ancestor.keys(), ...a.keys(), ...b.keys()])) {
         const before = ancestor.get(id), local = a.get(id), remote = b.get(id);
         const localEdit = !same(before, local);
-        if (localEdit && !same(before, remote) && !same(local, remote)) {
+        const remoteEdit = !same(before, remote);
+        if (localEdit && remoteEdit && !same(local, remote)) {
             const l = lhs.get(id), r = rhs.get(id), initial = originals.get(id);
-            if (!l || !r || !initial) return 'review';
-            const entry = combineFields(initial, l, r, conflicts, picks);
+            if (!(l instanceof KdbxEntry && r instanceof KdbxEntry && initial instanceof KdbxEntry)) return 'review';
+            const entry = combineEntry(initial, l, r, conflicts, picks);
             if (!entry) return 'review';
             result.set(id, item(entry));
             merged.set(id, entry);
             continue;
         }
         const expected = localEdit ? local : remote;
-        if (expected !== undefined) result.set(id, expected);
-    }
-    // KDBX does not serialize history edit tombstones. After reopening a saved
-    // fork the two-way merger can treat one-sided history additions as deletions.
-    // Preserve the selected branch's history for each unambiguous UUID.
-    const history = new Map<string, KdbxEntry[]>();
-    function collect(group: KdbxGroup, source: Map<string, unknown>) {
-        for (const entry of group.entries) {
-            const id = entry.uuid.id;
-            if (result.get(id) === source.get(id)) history.set(id, entry.history.slice());
+        if (expected === undefined) continue;
+        result.set(id, expected);
+        const selected = (localEdit ? lhs : rhs).get(id);
+        if (!selected) continue; // Vault metadata or a deletion record.
+        if (selected.parentGroup) {
+            parents.add(selected.parentGroup);
+            const other = (localEdit ? rhs : lhs).get(id);
+            const parentId = selected.parentGroup.uuid.id;
+            if (other?.parentGroup && other.parentGroup.uuid.id !== parentId) {
+                moves.push({ id, parentId, depth: ancestry(selected.parentGroup).length });
+            }
         }
-        group.groups.forEach(child => collect(child, source));
+        // A single changed branch wins even if its clock is equal to or
+        // behind the base. Save it before the time-based merge mutates it.
+        if (selected instanceof KdbxGroup) {
+            groups.set(id, selected);
+            if (localEdit !== remoteEdit) groupEdits.set(id, copyGroup(new KdbxGroup(), selected));
+        } else if (localEdit !== remoteEdit) {
+            const replacement = copyRevision(selected);
+            replacement.history = selected.history.slice();
+            merged.set(id, replacement);
+        } else {
+            // The two-way merger can prune history after a saved fork reopens.
+            history.set(id, selected.history.slice());
+        }
     }
-    collect(here.getDefaultGroup(), a);
-    collect(there.getDefaultGroup(), b);
+    // A new child can be absent from the base and from a branch that moved
+    // or deleted its parent. Never relocate or drop it during automatic merge.
+    for (const parent of parents) {
+        const selected = groups.get(parent.uuid.id);
+        if (!selected || (selected !== parent && !same(ancestry(parent), ancestry(selected)))) return 'review';
+    }
     // Kdbx.merge() prunes binaries used only by versions it discarded.
     // Restore the references for the history we actually keep before saving.
     function restoreBinaries(entry: KdbxEntry) {
@@ -215,6 +361,9 @@ export function mergePlan(base: Kdbx | undefined, here: Kdbx, there: Kdbx, picks
         }
     }
     function restore(group: KdbxGroup) {
+        // Restore metadata only after evaluating moves in both containers.
+        const selected = groupEdits.get(group.uuid.id);
+        if (selected) copyGroup(group, selected);
         for (const [index, entry] of group.entries.entries()) {
             const replacement = merged.get(entry.uuid.id);
             if (replacement) {
@@ -229,13 +378,25 @@ export function mergePlan(base: Kdbx | undefined, here: Kdbx, there: Kdbx, picks
         }
         group.groups.forEach(restore);
     }
+    // combineEntry already used these choices. Validate against the dense conflict
+    // list now, before callers can change the selection or reuse a preview.
+    const decided = picks.length === conflicts.length &&
+        conflicts.every((_, index) => picks[index] === 'local' || picks[index] === 'remote');
+    let applied = false;
     return {
         conflicts,
-        apply() {
-            check(picks.length === conflicts.length && picks.every(p => p === 'local' || p === 'remote'), 'unresolved fields');
+        // An unchanged input is reusable only if the underlying merge agrees
+        // with the plan. A missing entry need not be a recorded deletion.
+        apply(): 'local' | 'remote' | undefined {
+            check(decided, 'unresolved fields');
+            check(!applied, 'merge already applied');
+            applied = true;
+            const existing = same(result, a) ? 'local' : same(result, b) ? 'remote' : undefined;
             here.merge(there);
+            restoreMoves(here, moves);
             restore(here.getDefaultGroup());
             here.cleanup({ binaries: true });
+            if (existing && same(result, snapshot(here))) return existing;
         },
         verify(merged: Kdbx) { return same(result, snapshot(merged)); }
     };

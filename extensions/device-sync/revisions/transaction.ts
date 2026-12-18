@@ -3,6 +3,10 @@ import { watchFileTransaction } from 'storage/file-records';
 
 export type Guard = () => void;
 
+export class MissingFileError extends Error {
+    constructor() { super('file no longer stored'); }
+}
+
 export function sameBytes(left: unknown, right: ArrayBuffer) {
     if (!(left instanceof ArrayBuffer) || left.byteLength !== right.byteLength) return false;
     const saved = new Uint8Array(left);
@@ -17,6 +21,19 @@ export interface Operation<T> {
     store: IDBObjectStore;
     read<V>(request: IDBRequest<V>, next: (value: V) => void): void;
     finish(value: T): void;
+}
+
+export function requestReader(current: Guard, abort: (error: unknown) => void) {
+    return function read<V>(request: IDBRequest<V>, next: (value: V) => void) {
+        request.onsuccess = () => {
+            try {
+                current();
+                next(request.result);
+            } catch (error) {
+                abort(error);
+            }
+        };
+    };
 }
 
 // Anchor writes to the existing primary file or network record.
@@ -39,16 +56,7 @@ export function fileTransaction<T>(db: IDBDatabase, anchor: string | string[], m
                 reject(error);
             }
         }, reject);
-        function read<V>(request: IDBRequest<V>, next: (value: V) => void) {
-            request.onsuccess = () => {
-                try {
-                    current();
-                    next(request.result);
-                } catch (error) {
-                    abort(error);
-                }
-            };
-        }
+        const read = requestReader(current, abort);
         function finish(value: T) {
             result = value;
             if (mode === 'readonly') {
@@ -63,6 +71,7 @@ export function fileTransaction<T>(db: IDBDatabase, anchor: string | string[], m
         }
         // A removal committed before us must never recreate orphaned history.
         read(store.getKey(anchor), key => {
+            if (key === undefined && typeof anchor === 'string') throw new MissingFileError();
             check(key !== undefined && indexedDB.cmp(key, anchor) === 0, 'file no longer stored');
             work({ store, read, finish });
         });

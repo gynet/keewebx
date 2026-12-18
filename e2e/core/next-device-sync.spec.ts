@@ -534,7 +534,7 @@ test('one pairing, explicit vault consent, interruption, conflict review and loc
         await expect(save).toBeDisabled();
         await expect(secret).not.toContainText('synthetic-');
         await title.getByText('This device', { exact: true }).click();
-        await expect(review).toContainText('1 of 2 selected');
+        await expect(review).toContainText('1 of 2 selected · 1 remaining');
         await expect(save).toBeDisabled();
         await button(a, 'Show values').click();
         await expect(secret).toContainText('synthetic-local');
@@ -542,11 +542,13 @@ test('one pairing, explicit vault consent, interruption, conflict review and loc
         await a.evaluate(() => window.dispatchEvent(new Event('blur')));
         await expect(secret).not.toContainText('synthetic-');
         await secret.getByText('Phone', { exact: true }).click();
+        await expect(review.locator('.conflict-choices__entry')).toHaveCount(1);
+        await expect(review).toContainText('2 of 2 selected · 0 remaining');
         await expect(save).toBeEnabled();
         await button(a, 'Cancel').click();
         await expect(review).toHaveCount(0);
         await button(a, 'Review changes').click();
-        await expect(review).toContainText('0 of 2 selected');
+        await expect(review).toContainText('0 of 2 selected · 2 remaining');
         await expect(secret).not.toContainText('synthetic-');
         await title.getByText('This device', { exact: true }).click();
         await secret.getByText('Phone', { exact: true }).click();

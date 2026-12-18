@@ -36,7 +36,17 @@ function getStorage(): Storage | null {
     return null;
 }
 
+// A list update can read the current value and write its replacement in
+// the same turn, without yielding to another action in this page.
+function readStored(key: string): unknown {
+    const storage = getStorage();
+    if (!storage) return null;
+    const raw = storage[storageKey(StringFormat.camelCase(key))];
+    return raw == null || raw === '' ? null : JSON.parse(raw);
+}
+
 const SettingsStore = {
+    readStored,
     /** Security decisions must report unavailable or failed persistent storage. */
     saveRequired(key: string, data: unknown): void {
         const storage = getStorage();
@@ -54,15 +64,7 @@ const SettingsStore = {
      */
     async load(key: string): Promise<unknown> {
         try {
-            const storage = getStorage();
-            if (!storage) {
-                return null;
-            }
-            const raw = storage[storageKey(StringFormat.camelCase(key))];
-            if (raw == null || raw === '') {
-                return null;
-            }
-            return JSON.parse(raw);
+            return readStored(key);
         } catch (err) {
             logger.error(`Error loading ${key}`, err);
             return null;

@@ -1,6 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { Credentials, CryptoEngine, Kdbx, ProtectedValue } from '../../core/db/lib';
 import { mockLinkPicker } from './local-file-picker';
+import { revisionFixture } from './revision-fixture';
 import { argon2 } from '../../core/db/test/test-support/argon2';
 
 const credentials = () => new Credentials(ProtectedValue.fromString('compatibility fixture'));
@@ -66,8 +67,7 @@ test('old KDBX opens without an edit and an explicit save repairs the stored cop
     expect(entry.parentGroup!.enableSearching).toBeNull();
 });
 
-test('linking an old original waits for an explicit repair before writing', async ({ page, browserName }) => {
-    test.skip(browserName !== 'chromium', 'Requires a writable file handle.');
+async function prepareOldLink(page: Page) {
     const name = 'Archive.kdbx';
     const original = await oldFile();
     await mockLinkPicker(page, name);
@@ -83,6 +83,12 @@ test('linking an old original waits for an explicit repair before writing', asyn
         const handle = await (await navigator.storage.getDirectory()).getFileHandle(name);
         return Array.from(new Uint8Array(await (await handle.getFile()).arrayBuffer()));
     }, name));
+    return { original, disk };
+}
+
+test('linking an old original waits for an explicit repair before writing', async ({ page, browserName }) => {
+    test.skip(browserName !== 'chromium', 'Requires a writable file handle.');
+    const { original, disk } = await prepareOldLink(page);
     await page.getByRole('checkbox', { name: 'Link to local file' }).click();
     await unlock(page);
     await expect(page.locator('.side__vault-location')).toHaveText('Linked local file');
@@ -97,4 +103,61 @@ test('linking an old original waits for an explicit repair before writing', asyn
     await page.reload();
     await unlock(page);
     await expect(notice).toHaveCount(0);
+});
+
+test.describe('concurrent browser saves', () => {
+    // Keep the app shell from intercepting the other tab's storage fixture.
+    test.use({ serviceWorkers: 'block' });
+
+    test('linking an unrepaired original preserves a newer browser copy and the repair notice',
+        async ({ page, context, browserName }) => {
+            test.skip(browserName !== 'chromium', 'Requires a writable file handle.');
+            const { original, disk } = await prepareOldLink(page);
+            await unlock(page);
+            const notice = page.getByRole('region', { name: 'KDBX compatibility' });
+            await expect(notice).toBeVisible();
+            await expect(page.locator('#sync-state')).toHaveText('Up to date');
+
+            const updated = await Kdbx.load(Uint8Array.from(original).buffer, credentials());
+            const entry = updated.getDefaultGroup().allEntries().next().value!;
+            entry.fields.set('Title', 'Saved in another tab');
+            const replacement = Buffer.from(await updated.save());
+            const writer = await context.newPage();
+            await revisionFixture('storage', new URL(page.url()).origin)(writer);
+            const { id, previous } = await writer.evaluate(async data => {
+                const cache = await window.revisionTest.open('FilesCache');
+                try {
+                    const ids = (await cache.keys()).filter((key): key is string => typeof key === 'string');
+                    if (ids.length !== 1) throw Error('expected one synthetic file');
+                    const [id] = ids;
+                    const [bytes] = await cache.values(IDBKeyRange.only(id));
+                    if (!(bytes instanceof ArrayBuffer)) throw Error('missing browser copy');
+                    await cache.edit(store => store.put(Uint8Array.from(data).buffer, id));
+                    return { id, previous: Array.from(new Uint8Array(bytes)) };
+                } finally { cache.db.close(); }
+            }, Array.from(replacement));
+            expect(Buffer.from(previous).equals(original)).toBe(true);
+
+            await page.bringToFront();
+            const link = page.getByRole('checkbox', { name: 'Link to local file' });
+            await link.click();
+            await expect(page.locator('.vault-file-link [role="alert"]')).toHaveText(
+                'The browser copy changed. Reopen this vault before changing the linked file.');
+            await expect(link).not.toBeChecked();
+            await expect(notice).toBeVisible();
+            expect((await disk()).equals(original)).toBe(true);
+            const saved = await writer.evaluate(async id => {
+                const cache = await window.revisionTest.open('FilesCache');
+                try {
+                    const [bytes] = await cache.values(IDBKeyRange.only(id));
+                    if (!(bytes instanceof ArrayBuffer)) throw Error('missing browser copy after linking');
+                    return Array.from(new Uint8Array(bytes));
+                } finally { cache.db.close(); }
+            }, id);
+            expect(Buffer.from(saved).equals(replacement)).toBe(true);
+            await writer.close();
+            await page.reload();
+            await unlock(page);
+            await expect(page.locator('.entry-row').filter({ hasText: 'Saved in another tab' })).toBeVisible();
+        });
 });

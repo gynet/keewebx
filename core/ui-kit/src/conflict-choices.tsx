@@ -11,6 +11,7 @@ interface Candidate {
 }
 
 interface Comparison {
+    entryId: string;
     title: string;
     field: string;
     sensitive: boolean;
@@ -55,31 +56,42 @@ export function ConflictChoices({ items, choices, select, disabled, labels }: Pr
             document.removeEventListener('visibilitychange', conceal);
         };
     }, []);
+    // Preserve the plan indices used by the caller even when entries have identical titles.
+    const entries = new Map<string, number[]>();
+    items.forEach(({ entryId }, index) => {
+        const indices = entries.get(entryId);
+        if (indices) indices.push(index);
+        else entries.set(entryId, [index]);
+    });
     const chosen = items.filter((_, i) => !!choices[i]).length;
     return <div class="conflict-choices">
         <p role="status">{labels.progress(chosen, items.length)}</p>
-        {items.map((item, i) => {
-            const visible = !item.sensitive || (!disabled && i === revealed);
-            return <fieldset key={i} disabled={disabled}>
-                <legend><bdi>{item.title}</bdi> · <bdi>{item.field}</bdi></legend>
-                <div class="conflict-choices__reference">
-                    {item.original && <div>{item.original.label} · {value(item.original, visible, labels)}</div>}
-                    {item.sensitive && <button type="button" class="link" aria-pressed={visible}
-                        onClick={() => setRevealed(visible ? undefined : i)}>{visible ? labels.hide : labels.show}</button>}
-                </div>
-                <div class="conflict-choices__options">
-                    {(['local', 'remote'] as const).map(side => {
-                        const candidate = item[side];
-                        return <label key={side} class={choices[i] === side ? 'is-selected' : ''}>
-                            <input type="radio" name={group + '-' + i} checked={choices[i] === side}
-                                onChange={() => select(i, side)} />
-                            <strong><bdi>{candidate.label}</bdi></strong>
-                            {candidate.timestamp && <small>{candidate.timestamp}</small>}
-                            <span>{value(candidate, visible, labels)}</span>
-                        </label>;
-                    })}
-                </div>
-            </fieldset>;
-        })}
+        {[...entries].map(([id, indices], position) => <div class="conflict-choices__entry" key={id}>
+            <strong>{entries.size > 1 && (position + 1) + '. '}<bdi>{items[indices[0]].title}</bdi></strong>
+            {indices.map(i => {
+                const item = items[i];
+                const visible = !item.sensitive || (!disabled && i === revealed);
+                return <fieldset key={i} disabled={disabled} aria-label={item.title + ' · ' + item.field}>
+                    <legend><bdi>{item.field}</bdi></legend>
+                    <div class="conflict-choices__reference">
+                        {item.original && <div>{item.original.label} · {value(item.original, visible, labels)}</div>}
+                        {item.sensitive && <button type="button" class="link" aria-pressed={visible}
+                            onClick={() => setRevealed(visible ? undefined : i)}>{visible ? labels.hide : labels.show}</button>}
+                    </div>
+                    <div class="conflict-choices__options">
+                        {(['local', 'remote'] as const).map(side => {
+                            const candidate = item[side];
+                            return <label key={side} class={choices[i] === side ? 'is-selected' : ''}>
+                                <input type="radio" name={group + '-' + i} checked={choices[i] === side}
+                                    onChange={() => select(i, side)} />
+                                <strong><bdi>{candidate.label}</bdi></strong>
+                                {candidate.timestamp && <small>{candidate.timestamp}</small>}
+                                <span>{value(candidate, visible, labels)}</span>
+                            </label>;
+                        })}
+                    </div>
+                </fieldset>;
+            })}
+        </div>)}
     </div>;
 }

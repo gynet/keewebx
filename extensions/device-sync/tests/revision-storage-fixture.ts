@@ -1,11 +1,12 @@
 import { networkStorage } from '../network/storage';
 import { fileTransaction } from '../revisions/transaction';
 import { networkReplicas } from '../network/replicas';
-import { generateIdentity, hash, identity, nonce } from '@keewebx/crypto';
+import { encode, generateIdentity, hash, identity, nonce } from '@keewebx/crypto';
 import { approveEnrollment, openNetwork, proveNetworkMember, vaultMembership } from '@keewebx/mesh';
 import { browserIntroductions } from '../membership/introductions';
 import { browserMembership } from '../membership/registry';
 import { revisionGraph, revisionNode, signRevision } from '@keewebx/sync/revision';
+import { completeLocalHistory } from '@keewebx/sync/revision-history';
 import { revisionQueue } from '@keewebx/sync/revision-queue';
 import { revokeUploads, vaultStateKey } from '../records';
 import type { QueuedRevision } from '@keewebx/sync/revision-queue';
@@ -13,8 +14,14 @@ import { fileRecords } from 'storage/file-records';
 import { IoBrowserCache, type CacheCallback } from 'storage/io-browser-cache';
 import { Logger } from 'util/logger';
 import { browserRevisionQueue } from '../revisions/queue';
+import { observeOutbox } from '../revisions/resume';
+import { notifyReportCommit, watchReport } from '../revisions/report-changes';
+import { pendingDestinations, savedReport } from '../revisions/report';
+import { scheduleDestinationQueue, scheduleVaultQueue } from '../revisions/schedule';
+import { completeBrowserHistory } from '../revisions/local-history';
 import { browserSnapshots } from '../revisions/snapshots';
 import { conflictCopies } from '../revisions/conflict-copies';
+import { localUpload } from './local-upload';
 
 const file = 'synthetic-file';
 const vault = 'a'.repeat(64);
@@ -39,7 +46,7 @@ function request<T>(req: IDBRequest<T>) {
 
 async function open(cacheName = 'revision-tests') {
     const cache = new IoBrowserCache({
-        cacheName, logger: new Logger('test', undefined, Logger.Level.Off)
+        cacheName, trackFileChanges: true, logger: new Logger('test', undefined, Logger.Level.Off)
     });
     await complete(done => cache.initDb(done));
     const db = cache.db;
@@ -56,6 +63,7 @@ async function open(cacheName = 'revision-tests') {
             return this.edit(store => store.put({ peers: [], storageGrants }, vaultStateKey(id)));
         },
         save: (id = file) => complete(done => cache.save(id, new Uint8Array([1]).buffer, done)),
+        evict: (id: string, canEvict?: () => boolean) => complete(done => cache.evict(id, done, canEvict)),
         remove: (id: string, hook?: (store: IDBObjectStore) => void) =>
             complete(done => cache.remove(id, done, undefined, hook)),
         stores: (id = file, vaultId = vault, current = allow, membershipDigest?: string) => ({
@@ -112,7 +120,11 @@ async function networkGroup() {
 }
 
 export const revisionTest = {
-    open, snapshot, signer, file, vault, allow, failure, nonce, hash, fileRecords, revokeUploads, vaultStateKey,
+    localUpload,
+    completeBrowserHistory, notifyReportCommit, scheduleDestinationQueue,
+    completeLocalHistory,
+    vaultScope: (root: string) => hash(encode('vault', root).buffer),
+    observeOutbox, watchReport, pendingDestinations, savedReport, scheduleVaultQueue, open, snapshot, signer, file, vault, allow, failure, nonce, hash, fileRecords, revokeUploads, vaultStateKey,
     networkStorage, fileTransaction, networkReplicas, openNetwork, proveNetworkMember, networkGroup,
     revisionGraph, revisionNode, revisionQueue, signRevision, vaultMembership, approveEnrollment, browserMembership, browserIntroductions, browserSnapshots
 };

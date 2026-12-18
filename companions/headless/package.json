@@ -8,6 +8,7 @@
     ".": "./src/index.ts"
   },
   "scripts": {
+    "build:cli": "bun build src/cli.ts --target=bun --outfile=dist/cli.js",
     "test": "bun test ./tests",
     "headless": "bun ./src/cli.ts"
   },

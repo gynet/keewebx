@@ -10,6 +10,172 @@ bunx playwright test --ui # Interactive UI mode
 bunx playwright test --list  # List all discovered tests
 ```
 
+## Two simulated devices
+
+Install both Playwright Chromium and Firefox. From the repository root run
+`bun run test:e2e:pair`. The command checks package boundaries, builds the
+database, type-checks the suite and builds a separate client in `tmp/pair`.
+It starts a loopback server, runs each scenario in both directions with no
+automatic retries, then closes the browser processes. Each test has two
+temporary disk profiles. Restarts within a test reuse those profiles.
+
+For a test-only change, reuse that build. Rebuild after changing client code,
+the local delivery adapter or the shared upload fixture.
+
+```sh
+bun run build:e2e:pair
+bunx playwright test -c e2e/offline/pair.config.ts delivery.spec.ts --workers=1
+bunx playwright test -c e2e/offline/pair.config.ts --project=firefox
+```
+
+The project selects the first editor. Its peer uses the other engine.
+Set `KEEWEBX_E2E_PORT` to change port 8085. The usual
+`KEEWEBX_CHROMIUM_EXECUTABLE` and `KEEWEBX_FIREFOX_EXECUTABLE` overrides
+also apply to restarted processes.
+
+| Scenario | What the test checks |
+| --- | --- |
+| Delivery | Offline save, cold start, reconnect, lost and duplicate replies, per-vault counts and independent readback |
+| Catalog | Empty and partial histories, repeated reads, the 1,024-row limit and rejection of an oversized union |
+| Conflict | Concurrent edits, cancellation, explicit selection, adoption and convergence after restart |
+| Tabs | Single-editor UI, a competing local writer, a recoverable file and one committed edit |
+| Stop and removal | Per-vault stop, an unaffected second vault, local removal, interrupted list updates and an independent file |
+
+The test build replaces the delivery callback at the outbox observer.
+Startup, online events, local saves, scheduling, queue transactions and
+receipt handling run in the client. A Playwright callback carries synthetic
+copies to a separate IndexedDB store. Tests control the delivery order for
+the interrupted reply, invoke history completion and simulate the second
+writer through the local save adapter. The regular client build has no
+callback. Keep these results separate from actual device and storage tests.
+
+## Focused queue checks
+
+With Bun and Playwright's Chromium and Firefox installed, run `bun run test:e2e:queue`
+from the repository root. This builds the app once, checks the catalog limits,
+then runs the cases tagged `@queue-smoke` on both engines. Each browser has
+one worker and its own temporary profiles. Neither project retries a failure.
+Use `KEEWEBX_E2E_PORT` to override the local server port (8085).
+
+For changes to the tests alone, reuse the current production build. Run the
+commands separately so both checks use the same assets and port in turn.
+
+```sh
+bunx playwright test -c e2e/offline/queue.config.ts --grep @queue-smoke
+KEEWEBX_E2E_MIXED_BROWSERS=1 bunx playwright test -c e2e/offline/queue.config.ts 'next-queue-restart(-delivery)?\.spec\.ts$'
+```
+
+The first command covers duplicate saves, missing parents, late confirmations,
+two-tab contention, branch convergence, stopping a queue and retrying removal.
+Add `--workers=1` to serialize the same checks on a smaller computer.
+The second command restarts the browser processes with Chromium and Firefox
+in both roles. It includes an interrupted confirmation, an offline fork and
+an interrupted recent-list update. Both commands use synthetic files and
+local fixtures. Run the broader suites below before release. Record actual
+device delivery and confirmation separately.
+
+For changes to local scheduling, also run the queue observer, status and
+lock tests. These use synthetic IndexedDB rows and control when each
+attempt can proceed.
+
+```sh
+bun test extensions/device-sync/tests/revision-resume.test.ts
+bunx playwright test -c e2e/offline/queue.config.ts 'next-queue-(resume|report|schedule)\.spec\.ts$'
+```
+
+During a retry delay, another destination or a local history repair can
+use the vault. The same destination must wait across tabs. Each attempt
+reacquires the vault and reads the current queue. The tests also exercise
+cancellation with Web Locks unavailable, where ordering is local to a page.
+
+Run the editor and storage fixture together to check late results.
+
+```sh
+bunx playwright test -c e2e/offline/queue.config.ts next-queue-inflight.spec.ts
+```
+
+The storage tab holds the reply while the editor saves another version,
+stops the queue or removes its browser copy. These checks include the
+lookup before a write, the first write and a retry after losing the first
+confirmation. They count writes and inspect both stores before and after
+reopening the editor.
+
+## Local version history
+
+Run the branch and recovery tests from the repository root with Bun and
+Playwright's Chromium and Firefox installed. The SQLite test also needs a
+local POSIX temporary directory with file locking and directory fsync support.
+
+```sh
+bunx playwright test --project=chromium --project=firefox --workers=1 \
+  next-queue-forks.spec.ts next-queue-parallel.spec.ts \
+  next-queue-sqlite.spec.ts next-state-commit.spec.ts \
+  next-queue-commit.spec.ts next-queue-report.spec.ts
+```
+
+The tests open synthetic files in independent browser profiles. The fixture
+supplies storage destinations and moves immutable versions between profiles.
+Each editor keeps its own active file, queue and confirmation state. The SQLite
+case stages versions in temporary stores and runs the local CLI in separate
+processes. It checks that `repair` adds only a missing common ancestor while
+`complete` keeps both editors' branches. Copying a version must leave pending
+uploads unconfirmed.
+
+When a browser still holds the common version, open **Local version history**
+and choose **Use branch** next to the desired descendant. Check its identifier
+before confirming. Cancelling must leave the file, history and queue unchanged.
+Adopting a branch reuses its saved bytes. After reopening, **Review branches**
+can merge the other branch into a new version. The tests check parent IDs,
+saved bytes and queue entries after reopening. Device delivery and confirmation
+require separate end-to-end checks.
+
+If two editors independently merged the same branches, use **Compare merge
+results**. Matching decisions can become parents of the next edit. After both
+editors continue, one editor may save several times before the other saves
+again. The test reopens both copies and checks that the editor can still
+review their latest changes when the two nearest common versions are
+equivalent. Cancelling preserves both local copies. Confirming the field
+choices creates one version whose parents are the two latest edits.
+
+For a stopped queue, the two-tab test checks that an older copy cannot replace
+a newer saved file. Reopening the latest file allows a local save with no
+new uploads. The report tests also interrupt channel creation during
+subscription and commit, and check that each local listener receives one
+update for the relevant change.
+
+### Cross-tab saves and removal
+
+Run these cases against a local build with synthetic files.
+
+```sh
+bunx playwright test --project=chromium --project=firefox --workers=1 \
+  next-queue-settings.spec.ts next-queue-linked.spec.ts \
+  next-queue-removal.spec.ts next-queue-conflicts.spec.ts \
+  next-local-removal.spec.ts next-queue-report.spec.ts
+```
+
+One full editor can run per browser profile. The second tab uses the same
+IndexedDB adapters to change the browser copy while the first tab stays
+open. The tests check the visible status and read back the committed rows.
+The Chromium file tests substitute a local picker and keep the test file in
+the browser's origin-private file system. Firefox skips those picker cases.
+
+- **Stop syncing this vault** clears pending tasks and confirmations.
+  It keeps the current file, local history, conflict copies and any file link.
+- **Remove from this browser** clears the browser copy and associated records.
+  A failed link cleanup or recent-list write can be retried from the same
+  screen. The retry runs only the unfinished steps. The original linked
+  file stays on disk. For a browser copy with a valid opening date, a pending
+  list update also survives a browser restart. A replacement file cancels
+  that retry. Eviction alone never creates a removal notice.
+- An editor still open after removal warns that the browser copy is missing.
+  Unsaved edits stay available for export. A stale save cannot recreate
+  the removed file. If only the primary bytes change, check that old
+  confirmations and outdated review actions disappear.
+- A rolled-back transaction must not refresh the report or wake the queue.
+  A committed removal refreshes the report, version list and conflict copies
+  without starting an upload.
+
 ## iOS Simulator
 
 From **Actions → iOS Simulator → Run workflow**, select the ref, iPhone and
@@ -104,6 +270,20 @@ bunx playwright test -c e2e/offline/preview.config.ts
 
 The preview test checks absent worker/manifest artifacts, no service worker registration, independent vault records, and exclusion from the normal offline cache.
 `KEEWEBX_PREVIEW_DIST` optionally overrides the preview build directory.
+
+### Test an extracted web release
+
+Install the [development dependencies](../README.md#development), Playwright browsers and KeePassXC CLI. Extract a `keewebx-new` release archive. From the repository root, point the test at the directory containing both `WEB-PACKAGE.json` and `index.html`.
+
+```sh
+export KEEWEBX_RELEASE_DIR=/path/to/keewebx-new-v0.4.19
+KEEWEBX_KEEPASSXC_CLI="$(command -v keepassxc-cli)" || exit 1
+export KEEWEBX_KEEPASSXC_CLI
+KEEWEBX_RELEASE_HTTP=0 bunx playwright test -c e2e/offline/roundtrip.config.ts --project=firefox
+KEEWEBX_RELEASE_HTTP=1 bunx playwright test -c e2e/offline/roundtrip.config.ts
+```
+
+The first run opens the extracted file offline in Firefox. The second starts a local server on port 8085 (override with `KEEWEBX_E2E_PORT`) and runs Chromium and Firefox. Both use the extracted files without rebuilding. Each browser runs the [round trip](../docs/kdbx-round-trip.md#what-the-automated-check-covers) once per KDBX version, for two offline cases and four hosted cases per archive. Repeat with a separate directory for each archive. Record any restrictions on opening local files separately from the hosted results.
 
 Cache unit tests run with:
 

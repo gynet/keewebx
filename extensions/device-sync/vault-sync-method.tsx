@@ -43,19 +43,28 @@ export async function checkLocalFileChange(model: AppModel, file: FileModel, lin
     await runtime(model).pauseVault(file);
 }
 
-export function PauseVaultSync({ model, file }: { model: AppModel; file: FileModel }) {
+export function PauseVaultSync({ model, file, includesStorage }: {
+    model: AppModel; file: FileModel; includesStorage?: boolean;
+}) {
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState(false);
     async function pause() {
-        if (busy || !confirm(t('Stop syncing {} with all paired devices? Each device keeps its copy and stays paired.',
-            vaultDisplayName(model, file)))) return;
+        if (busy) return;
+        const name = vaultDisplayName(model, file);
+        // Every entry point stops the entire vault, even if another tab
+        // changed its destinations after the last report.
+        const message = t('Stop syncing {} with all devices and storage destinations?', name) + '\n\n' +
+            t('This cancels queued uploads and clears local storage receipts. Saved files, version history and device pairings are kept.');
+        if (!confirm(message)) return;
         setBusy(true);
         try { await runtime(model).pauseVault(file); }
         catch { setError(true); }
         finally { setBusy(false); }
     }
     return <>
-        <button type="button" class="link" disabled={busy} onClick={() => void pause()}>{t('Stop P2P for this vault')}</button>
+        <button type="button" class="link" disabled={busy} onClick={() => void pause()}>
+            {includesStorage ? t('Stop syncing this vault') : t('Stop P2P for this vault')}
+        </button>
         {error && <small role="alert">{t('Could not update sync data. Check browser storage and try again.')}</small>}
     </>;
 }

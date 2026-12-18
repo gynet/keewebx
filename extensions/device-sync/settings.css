@@ -85,6 +85,7 @@
     border-bottom: 0;
 }
 .device-sync .device-sync__vault { gap: 4px; }
+.device-sync__history { display: grid; gap: 4px; font-variant-numeric: tabular-nums; }
 .device-sync__heading { padding-top: 8px; }
 .device-sync__vault .cardlist__row > span { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
 .device-sync__vault .cardlist__row small { grid-column: 1 / -1; }

@@ -364,8 +364,17 @@ test('exhaustion leaves the exact pending entry intact and does not loop', async
     let connections = 0;
     const transport = unavailable(() => { connections++; });
     const waits: number[] = [];
-    const publisher = revisionPublisher({ ...f.from, transport }, f.queue(), async delay => { waits.push(delay); });
+    const order: string[] = [];
+    const publisher = revisionPublisher({ ...f.from, transport }, f.queue(), async delay => {
+        order.push('wait');
+        waits.push(delay);
+    }, async attempt => {
+        order.push('acquire');
+        try { await attempt(); }
+        finally { order.push('release'); }
+    });
     await expect(publisher.wake()).rejects.toThrow('revision link closed');
+    expect(order).toEqual([...Array(6).fill(['acquire', 'release', 'wait']).flat(), 'acquire', 'release']);
     expect(waits).toHaveLength(6);
     expect(waits.at(-1)).toBeLessThan(62000);
     expect(connections).toBe(7);

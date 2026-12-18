@@ -1,0 +1,8 @@
+{
+  "extends": "../../core/db/conf/tsconfig.build-prod.json",
+  "compilerOptions": {
+    "composite": true,
+    "rootDir": "../../core/db/lib",
+    "typeRoots": ["../../core/db/node_modules/@types"]
+  }
+}

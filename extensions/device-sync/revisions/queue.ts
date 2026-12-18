@@ -3,7 +3,9 @@ import {
     verifyRevision, verifyRevisionSnapshot, verifyStoredReceipt, type RevisionReceipt, type RevisionSnapshot, type VaultRevision
 } from '@keewebx/sync/revision';
 import type { QueuedRevision, RevisionQueueStore } from '@keewebx/sync/revision-queue';
-import { revisionQueueRecords, storageReceipts, vaultStateKey, type StorageGrant } from '../records';
+import { notifyReportCommit } from './report-changes';
+import { queueRows } from './queue-rows';
+import { storageReceipts, vaultStateKey, type StorageGrant } from '../records';
 import type { VaultState } from '../store';
 import { snapshotRecords } from './snapshots';
 import { fileTransaction, listRecords, sameBytes, type Guard } from './transaction';
@@ -21,26 +23,9 @@ export function browserRevisionQueue(db: IDBDatabase, fileId: string, vaultId: s
     membershipDigest?: string): BrowserOutbox {
     check(isDigest(vaultId), 'vault id');
     check(membershipDigest === undefined || isDigest(membershipDigest), 'membership digest');
-    const records = revisionQueueRecords(fileId, vaultId);
+    const { records, target, copy, readRow } = queueRows(fileId, vaultId);
     const receipts = storageReceipts(fileId, vaultId);
     const snapshots = snapshotRecords(fileId, vaultId);
-
-    function target(id: string, peer: string) {
-        check(id === vaultId && typeof peer === 'string' && /^04[0-9a-f]{128}$/.test(peer), 'queue target');
-    }
-
-    // Detach caller-owned objects before the first asynchronous request.
-    function copy({ vaultId: id, peer, revisionId, grantId, entryId }: QueuedRevision): QueuedRevision {
-        target(id, peer);
-        check(isDigest(revisionId) && isDigest(grantId) && isDigest(entryId), 'queue entry');
-        return Object.freeze({ vaultId, peer, revisionId, grantId, entryId });
-    }
-
-    function readRow(cursor: IDBCursorWithValue) {
-        const row = copy(cursor.value);
-        check(indexedDB.cmp(cursor.key, records.key(row.peer, row.revisionId)) === 0, 'wrong queue key');
-        return row;
-    }
 
     // Read the persisted authorization in the same transaction as the row.
     // A suspended tab can still believe a previous grant is active.
@@ -94,6 +79,7 @@ export function browserRevisionQueue(db: IDBDatabase, fileId: string, vaultId: s
                         if (row?.grantId === grantId || proof?.grantId === grantId) return finish(false);
                         if (row) store.put(entry, key);
                         else store.add(entry, key);
+                        notifyReportCommit(store, fileId, 'enqueue');
                         finish(true);
                     };
                     if (!candidate) return enqueue();
@@ -143,6 +129,7 @@ export function browserRevisionQueue(db: IDBDatabase, fileId: string, vaultId: s
                         store.put({ grantId, requestId, revisionId, signature }, receipts.key(peer, revisionId));
                     }
                     store.delete(key);
+                    notifyReportCommit(store, fileId);
                 }
                 finish(matches);
             });

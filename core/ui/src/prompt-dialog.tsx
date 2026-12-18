@@ -7,11 +7,12 @@ import './prompt-dialog.css';
 
 const rowStyle = { display: 'flex', alignItems: 'center', gap: '10px', minHeight: '44px' };
 
-export function PromptDialog({ title, icon, cancel, children, confirm, confirmLabel, disabled = false, focusSearch = false, focusHeading = false, getReturnFocus, closeLabel }: {
+export function PromptDialog({ title, icon, cancel, children, confirm, confirmLabel, disabled = false, cancelDisabled = false,
+    focusSearch = false, focusHeading = false, getReturnFocus, closeLabel }: {
     title: string; icon: string; cancel: () => void; children: ComponentChildren;
     confirm?: () => void; confirmLabel?: string; disabled?: boolean; focusSearch?: boolean; focusHeading?: boolean;
     getReturnFocus?: () => HTMLElement | null;
-    closeLabel?: string;
+    closeLabel?: string; cancelDisabled?: boolean;
 }) {
     const dialog = useRef<HTMLDialogElement>(null);
     const cancelButton = useRef<HTMLButtonElement>(null);
@@ -47,7 +48,7 @@ export function PromptDialog({ title, icon, cancel, children, confirm, confirmLa
         <Icon name={icon} /><span>{title}</span>
     </h2>;
     return <dialog ref={dialog} class={closeLabel ? 'prompt-dialog--closable' : undefined} data-extension-prompt aria-labelledby={titleId} aria-modal="true"
-        onCancel={(event) => { event.preventDefault(); cancel(); }}
+        onCancel={(event) => { event.preventDefault(); if (!cancelDisabled) cancel(); }}
         onKeyDown={(event) => { IdleTracker.regUserAction(); event.stopPropagation(); }}
         onClick={(event) => { IdleTracker.regUserAction(); event.stopPropagation(); }}
         style={{ width: 'min(520px, calc(100vw - 24px))', maxHeight: 'calc(100dvh - 24px)',
@@ -58,12 +59,13 @@ export function PromptDialog({ title, icon, cancel, children, confirm, confirmLa
             {closeLabel ? <>
                 <header class="prompt-dialog__header">
                     {titleNode}
-                    <button ref={cancelButton} type="button" class="icon-btn prompt-dialog__close" aria-label={closeLabel} title={closeLabel} onClick={cancel}>×</button>
+                    <button ref={cancelButton} type="button" class="icon-btn prompt-dialog__close" aria-label={closeLabel}
+                        title={closeLabel} disabled={cancelDisabled} onClick={cancel}>×</button>
                 </header>
                 <div class="prompt-dialog__body">{children}</div>
             </> : <>{titleNode}{children}</>}
             {(!closeLabel || confirm) && <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: '8px', marginTop: '20px' }}>
-                {!closeLabel && <button ref={cancelButton} type="button" class="pill" onClick={cancel}>{t('Cancel')}</button>}
+                {!closeLabel && <button ref={cancelButton} type="button" class="pill" disabled={cancelDisabled} onClick={cancel}>{t('Cancel')}</button>}
                 {confirm && <button type="submit" class="pill pill--primary" disabled={disabled}>{confirmLabel ?? t('Allow')}</button>}
             </div>}
         </form>

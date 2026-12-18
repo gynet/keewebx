@@ -1,6 +1,7 @@
 import { Logger } from 'util/logger';
 import { storageKey } from 'comp/settings/storage-namespace';
 import { fileRecords, watchFileTransaction } from './file-records';
+import { notifyFileCommit } from './file-changes';
 
 const idb: IDBFactory | undefined =
     typeof window !== 'undefined'
@@ -13,7 +14,10 @@ const idb: IDBFactory | undefined =
 interface IoBrowserCacheConfig {
     cacheName: string;
     logger: Logger;
+    trackFileChanges?: boolean;
 }
+
+export type BeforeCacheWrite = (store: IDBObjectStore, abort: (error: unknown) => void) => void;
 
 type CacheCallback = (err?: unknown, data?: unknown) => void;
 
@@ -21,6 +25,7 @@ class IoBrowserCache {
     db: IDBDatabase | null = null;
     cacheName: string;
     logger: Logger;
+    private readonly trackFileChanges: boolean;
     private opening: CacheCallback[] | null = null;
 
     static readonly enabled: boolean = !!idb;
@@ -28,6 +33,7 @@ class IoBrowserCache {
     constructor(config: IoBrowserCacheConfig) {
         this.cacheName = storageKey(config.cacheName);
         this.logger = config.logger;
+        this.trackFileChanges = !!config.trackFileChanges;
     }
 
     initDb(callback?: CacheCallback): void {
@@ -63,13 +69,19 @@ class IoBrowserCache {
         }
     }
 
-    save(id: string, data: unknown, callback?: CacheCallback, canWrite?: () => boolean): void {
+    save(id: string, data: unknown, callback?: CacheCallback, canWrite?: () => boolean, beforeWrite?: BeforeCacheWrite): void {
         this.logger.debug('Save', id);
-        this.write(id, (store) => store.put(data, id), callback, canWrite);
+        this.write(id, 'update', (store, abort) => {
+            // Queue related reads before the put so they observe the previous
+            // file. Any failed check rolls back all changes in this transaction.
+            beforeWrite?.(store, abort);
+            store.put(data, id);
+        }, callback, canWrite);
     }
 
     /** A request may succeed and still roll back. Only the transaction commits bytes. */
-    private write(id: string, operation: (store: IDBObjectStore) => void, callback?: CacheCallback, canWrite?: () => boolean): void {
+    private write(id: string, change: 'update' | 'removed', operation: BeforeCacheWrite,
+        callback?: CacheCallback, canWrite?: () => boolean): void {
         let completed = false;
         const finish = (error?: unknown) => {
             if (completed) return;
@@ -85,9 +97,14 @@ class IoBrowserCache {
                 const tx = this.db!.transaction(['files'], 'readwrite', { durability: 'strict' });
                 const abort = watchFileTransaction(tx, () => finish(), finish);
                 try {
-                    operation(tx.objectStore('files'));
+                    const store = tx.objectStore('files');
+                    if (this.trackFileChanges) {
+                        notifyFileCommit(store, id, change);
+                        if (change === 'update') notifyFileCommit(store, id, 'primary');
+                    }
+                    operation(store, abort);
                 } catch (error) {
-                    // A removal hook may have already queued writes in this transaction.
+                    // A hook may have already queued writes in this transaction.
                     abort(error);
                 }
             } catch (error) { finish(error); }
@@ -121,9 +138,15 @@ class IoBrowserCache {
         });
     }
 
+    /** Drop only the replaceable file bytes. A storage preference change
+     * must not delete independent history, pending work or recovery data. */
+    evict(id: string, callback?: CacheCallback, canEvict?: () => boolean): void {
+        this.write(id, 'update', store => store.delete(id), callback, canEvict);
+    }
+
     remove(id: string, callback?: CacheCallback, canRemove?: () => boolean, beforeDelete?: (store: IDBObjectStore) => void): void {
         this.logger.debug('Remove', id);
-        this.write(id, (store) => {
+        this.write(id, 'removed', (store) => {
             beforeDelete?.(store);
             // Removing a vault also removes its pair grants and encrypted recovery copies.
             store.delete(['device-sync', id]);

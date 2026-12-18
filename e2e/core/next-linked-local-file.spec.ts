@@ -1,3 +1,5 @@
+import { execFileSync } from 'node:child_process';
+import { readFile, writeFile } from 'node:fs/promises';
 import { test, expect, type Page } from '@playwright/test';
 import * as kdbx from '../../core/db/lib';
 import { argon2 } from '../../core/db/test/test-support/argon2';
@@ -257,14 +259,7 @@ test('linked local file auto-saves, reopens from a durable handle and can be for
     expect(await readDisk(page)).toBe(saved);
 });
 
-test('concurrent external edits leave the original intact until the user merges the same vault', async ({ page, browserName }) => {
-    test.skip(browserName !== 'chromium', 'Exercises Chromium writable handles with an in-origin file in place of the native picker.');
-    const initial = await createVault();
-    await openLinked(page, initial);
-    const external = await decodeVault(initial);
-    external.createEntry(external.getDefaultGroup()).fields.set('Title', 'Added outside KeeWebX');
-    const changed = Buffer.from(await external.save()).toString('base64');
-    await writeDisk(page, changed);
+async function pauseExternalRead(page: Page) {
     // Hold the changed file open between the foreground stat and the merge.
     let releaseRead!: () => void;
     const pendingRead = new Promise<void>(resolve => { releaseRead = resolve; });
@@ -284,6 +279,81 @@ test('concurrent external edits leave the original intact until the user merges 
         window.dispatchEvent(new Event('focus'));
     });
     await expect(page.locator('body')).toHaveAttribute('data-waiting-for-linked-read', 'true');
+    return releaseRead;
+}
+
+test('an editor opened during a linked file read keeps its draft until explicitly dismissed', async ({ page, browserName }) => {
+    test.skip(browserName !== 'chromium', 'Requires writable file handles.');
+    const initial = await createVault();
+    await openLinked(page, initial);
+    const external = await decodeVault(initial);
+    external.createEntry(external.getDefaultGroup()).fields.set('Title', 'Outside edit');
+    const changed = Buffer.from(await external.save()).toString('base64');
+    await writeDisk(page, changed);
+    const releaseRead = await pauseExternalRead(page);
+    const editor = page.locator('.entry-editor');
+    try {
+        await page.locator('.entry-row').filter({ hasText: originalTitle }).click();
+        await page.getByRole('button', { name: 'Edit', exact: true }).click();
+        await expect(editor).toBeVisible();
+    } finally {
+        releaseRead();
+    }
+    const alert = page.getByRole('alert', { name: 'Linked file sync failed' });
+    await expect(alert).toContainText('Finish editing to review changes.');
+    await expect(page.locator('.entry-row').filter({ hasText: 'Outside edit' })).toHaveCount(0);
+    const merge = alert.getByRole('button', { name: 'Merge file changes' });
+    await expect(merge).toBeDisabled();
+    const title = editor.getByLabel('Title', { exact: true });
+    await title.fill('Local draft');
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await expect(title).toHaveValue('Local draft');
+    await expect(merge).toBeDisabled();
+    expect(await readDisk(page)).toBe(changed);
+    await editor.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(merge).toBeEnabled();
+    await merge.click();
+    await expect(alert).toHaveCount(0);
+    await expect(page.locator('.entry-row').filter({ hasText: 'Outside edit' })).toBeVisible();
+    expect(await readDisk(page)).toBe(changed);
+});
+
+test('a second disk revision during a refresh requires a fresh merge request', async ({ page, browserName }) => {
+    test.skip(browserName !== 'chromium', 'Requires writable file handles.');
+    const initial = await createVault();
+    await openLinked(page, initial);
+    const external = await decodeVault(initial);
+    external.createEntry(external.getDefaultGroup()).fields.set('Title', 'First disk edit');
+    await writeDisk(page, Buffer.from(await external.save()).toString('base64'));
+    external.createEntry(external.getDefaultGroup()).fields.set('Title', 'Second disk edit');
+    const latest = Buffer.from(await external.save()).toString('base64');
+    const releaseRead = await pauseExternalRead(page);
+    try {
+        await writeDisk(page, latest);
+    } finally {
+        releaseRead();
+    }
+    const alert = page.getByRole('alert', { name: 'Linked file sync failed' });
+    await expect(alert).toContainText('The linked file changed outside KeeWebX.');
+    const diskEntries = page.locator('.entry-row').filter({ hasText: 'disk edit' });
+    await expect(diskEntries).toHaveCount(0);
+    await expect(page.locator('.entry-row').filter({ hasText: originalTitle })).toBeVisible();
+    expect(await readDisk(page)).toBe(latest);
+    await alert.getByRole('button', { name: 'Merge file changes' }).click();
+    await expect(alert).toHaveCount(0);
+    await expect(diskEntries).toHaveCount(2);
+    expect(await readDisk(page)).toBe(latest);
+});
+
+test('concurrent external edits leave the original intact until the user merges the same vault', async ({ page, browserName }) => {
+    test.skip(browserName !== 'chromium', 'Exercises Chromium writable handles with an in-origin file in place of the native picker.');
+    const initial = await createVault();
+    await openLinked(page, initial);
+    const external = await decodeVault(initial);
+    external.createEntry(external.getDefaultGroup()).fields.set('Title', 'Added outside KeeWebX');
+    const changed = Buffer.from(await external.save()).toString('base64');
+    await writeDisk(page, changed);
+    const releaseRead = await pauseExternalRead(page);
     await editTitle(page, 'Edited inside KeeWebX');
     releaseRead();
 
@@ -522,3 +592,114 @@ test('a browser without writable file handles keeps the browser storage workflow
     await expect(page.locator('.side__vault-location')).toHaveText('Browser storage');
     await expect(localFileLink(page)).toHaveCount(0);
 });
+
+test('reopening an edit after 90 simulated offline days preserves both copies until review', async ({ page, browserName }) => {
+    test.skip(browserName !== 'chromium', 'Requires writable file handles.');
+    const initial = await createVault();
+    await openLinked(page, initial);
+    const external = await decodeVault(await readDisk(page));
+    external.createEntry(external.getDefaultGroup()).fields.set('Title', 'First external change');
+    const first = Buffer.from(await external.save()).toString('base64');
+    await writeDisk(page, first);
+    await editTitle(page, 'Pending local change');
+    const conflict = page.getByRole('alert', { name: 'Linked file sync failed' });
+    await expect(conflict).toContainText('The linked file changed outside KeeWebX.');
+    expect(await readDisk(page)).toBe(first);
+
+    // Exercise age-sensitive recovery on an actual reload without waiting
+    // in real time or changing the machine clock.
+    const later = Date.now() + 90 * 24 * 60 * 60 * 1000;
+    await page.clock.setFixedTime(later);
+    await page.reload();
+    expect(await page.evaluate(() => Date.now())).toBe(later);
+    await expect(page.getByText('Unlock to recover changes waiting to be saved to the linked file.')).toBeVisible();
+    external.createEntry(external.getDefaultGroup()).fields.set('Title', 'Second external change');
+    const latest = Buffer.from(await external.save()).toString('base64');
+    await writeDisk(page, latest);
+    await unlock(page);
+    await expect(page.locator('.entry-row').filter({ hasText: 'Pending local change' })).toBeVisible();
+    await expect(conflict).toContainText('The linked file changed outside KeeWebX.');
+    await expect(page.locator('.entry-row').filter({ hasText: 'external change' })).toHaveCount(0);
+    expect(await readDisk(page)).toBe(latest);
+
+    await conflict.getByRole('button', { name: 'Merge file changes' }).click();
+    await expect(page.locator('#sync-state')).toHaveText('Up to date');
+    await expect(conflict).toHaveCount(0);
+    const merged = await decodeVault(await readDisk(page));
+    expect(merged.getDefaultGroup().entries.map(entry => entry.fields.get('Title')).sort())
+        .toEqual(['First external change', 'Pending local change', 'Second external change']);
+});
+
+for (const change of ['save', 'revert'] as const) {
+    test(`an external ${change} after the conflict notice invalidates the pending merge request`, async ({ page, browserName }) => {
+        test.skip(browserName !== 'chromium', 'Requires writable file handles.');
+        await openLinked(page, await createVault());
+        const original = await readDisk(page);
+        const external = await decodeVault(original);
+        external.createEntry(external.getDefaultGroup()).fields.set('Title', 'First external change');
+        await writeDisk(page, Buffer.from(await external.save()).toString('base64'));
+        await editTitle(page, 'Local change');
+        const conflict = page.getByRole('alert', { name: 'Linked file sync failed' });
+        const merge = conflict.getByRole('button', { name: 'Merge file changes' });
+        await expect(merge).toBeEnabled();
+
+        external.createEntry(external.getDefaultGroup()).fields.set('Title', 'Second external change');
+        const latest = change === 'save' ? Buffer.from(await external.save()).toString('base64') : original;
+        await writeDisk(page, latest);
+        await merge.click();
+        await expect(conflict).toContainText('Check the file and any pending edits before retrying.');
+        expect(await readDisk(page)).toBe(latest);
+        await expect(page.locator('.entry-row').filter({ hasText: 'external change' })).toHaveCount(0);
+        await expect(page.locator('.entry-row').filter({ hasText: 'Local change' })).toBeVisible();
+
+        await merge.click();
+        await expect(conflict).toHaveCount(0);
+        const merged = await decodeVault(await readDisk(page));
+        expect(merged.getDefaultGroup().entries.map(entry => entry.fields.get('Title')).sort()).toEqual(
+            change === 'save' ? ['First external change', 'Local change', 'Second external change'] : ['Local change']);
+    });
+}
+
+for (const minor of [0, 1]) {
+    test(`KeePassXC and KeeWebX both reopen independent edits to KDBX 4.${minor}`, async ({ page, browserName }, testInfo) => {
+        test.skip(browserName !== 'chromium', 'Requires writable file handles.');
+        const cli = process.env.KEEWEBX_KEEPASSXC_CLI;
+        if (!cli) return test.skip(true, 'Set KEEWEBX_KEEPASSXC_CLI to the local keepassxc-cli executable.');
+        const run = (...args: string[]) => execFileSync(cli, args, {
+            input: password + '\n', encoding: 'utf8', timeout: 10000, stdio: 'pipe'
+        }).trim();
+        const externalPath = testInfo.outputPath('external.kdbx');
+        const mergedPath = testInfo.outputPath('merged.kdbx');
+        const base = await decodeVault(await createVault());
+        base.header.versionMinor = minor;
+        base.createEntry(base.getDefaultGroup()).fields.set('Title', 'Other entry');
+        // Both edits must be newer than the base, even on a fast machine.
+        for (const entry of base.getDefaultGroup().entries) entry.times.lastModTime = new Date(100000);
+        await openLinked(page, Buffer.from(await base.save()).toString('base64'));
+
+        // Chromium's storage directory is private to the browser. Copy the exact
+        // linked bytes out for the CLI, then publish its result via the real handle.
+        await writeFile(externalPath, Buffer.from(await readDisk(page), 'base64'));
+        run('edit', '--quiet', '--title', 'Changed in KeePassXC', externalPath, 'Other entry');
+        const external = (await readFile(externalPath)).toString('base64');
+        await writeDisk(page, external);
+        await editTitle(page, 'Changed in KeeWebX');
+        const conflict = page.getByRole('alert', { name: 'Linked file sync failed' });
+        await expect(conflict).toContainText('The linked file changed outside KeeWebX.');
+        expect(await readDisk(page)).toBe(external);
+        await expect(page.locator('.entry-row').filter({ hasText: 'Changed in KeePassXC' })).toHaveCount(0);
+
+        await conflict.getByRole('button', { name: 'Merge file changes' }).click();
+        await expect(conflict).toHaveCount(0);
+        await expect(page.locator('#sync-state')).toHaveText('Up to date');
+        const merged = await readDisk(page);
+        await writeFile(mergedPath, Buffer.from(merged, 'base64'));
+        await page.reload();
+        await unlock(page);
+        for (const title of ['Changed in KeePassXC', 'Changed in KeeWebX']) {
+            expect(run('show', '--quiet', '--attributes', 'Title', mergedPath, title)).toBe(title);
+            await expect(page.locator('.entry-row').filter({ hasText: title })).toBeVisible();
+        }
+        expect(await readDisk(page)).toBe(merged);
+    });
+}

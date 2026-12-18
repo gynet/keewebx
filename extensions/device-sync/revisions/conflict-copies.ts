@@ -3,6 +3,7 @@ import { maxBytes } from '@keewebx/p2p/transport';
 import { fileRecords } from 'storage/file-records';
 import { discardLegacyVisibility, vaultStateKey } from '../records';
 import type { VaultState } from '../store';
+import { notifyReportCommit } from './report-changes';
 import { fileTransaction, listRecords, sameBytes, type Guard } from './transaction';
 
 export interface ConflictCopy {
@@ -58,9 +59,11 @@ export function conflictCopies(db: IDBDatabase, fileId: string, vaultId: string,
                     discardLegacyVisibility(record);
                     edit(record, there);
                     store.put(record, vaultStateKey(fileId));
+                    notifyReportCommit(store, fileId);
 
                     const saved = Date.now();
                     let remaining = 2;
+                    let added = false;
                     function retain({ head, bytes }: Candidate, source: ConflictCopy['source']) {
                         const info = store.openCursor(meta(head));
                         read(store.get(payload(head)), value => {
@@ -71,8 +74,12 @@ export function conflictCopies(db: IDBDatabase, fileId: string, vaultId: string,
                                 check(value === undefined, 'orphaned conflict copy');
                                 store.add({ head, source, saved, id: nonce() }, meta(head));
                                 store.add(bytes, payload(head));
+                                added = true;
                             }
-                            if (--remaining === 0) finish();
+                            if (--remaining === 0) {
+                                if (added) notifyReportCommit(store, fileId, 'conflicts');
+                                finish();
+                            }
                         });
                     }
                     retain(here, 'local');
@@ -102,6 +109,7 @@ export function conflictCopies(db: IDBDatabase, fileId: string, vaultId: string,
                     check(cursor && stored(cursor).id === id, 'stale conflict copy');
                     cursor.delete();
                     store.delete(payload(head));
+                    notifyReportCommit(store, fileId, 'conflicts');
                     finish();
                 });
             });

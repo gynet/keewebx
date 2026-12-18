@@ -1,4 +1,7 @@
-import { vaultRoot } from 'app/vault-sync-host';
+import { isWritableLocalVault, vaultRoot } from 'app/vault-sync-host';
+import { openedLocalHash, registerLocalSaves } from 'hooks/local-save';
+import { prepareLocalRevision } from './revisions/local-save';
+import { hasLocalVersions } from './revisions/snapshots';
 import { useEffect, useState } from 'preact/hooks';
 import { getSessionAccess } from 'comp/app/session-access';
 import { storageKey } from 'comp/settings/storage-namespace';
@@ -13,6 +16,7 @@ import { pair, type PairFailure, route } from '@keewebx/p2p/pairing';
 import { allowed, canManageDevices, canPairDevice, clean, eligible, ownsVault, vaultHost, reviewPlan } from './host';
 import { addDevice, cacheDb, Device, devices, removeDevice, deviceIdentity, Peer, grantSecret, state, stopGrants, update } from './store';
 import type { networkSession } from './network/host';
+import { observeOutbox } from './revisions/resume';
 import type { ConnectionState } from './progress';
 import { rememberManagementVaults } from './management';
 import { readPreferences, savedNetwork } from './services';
@@ -21,6 +25,7 @@ import { scope, enablePeer, seedBase, sourceDevice, syncGrant } from './enrollme
 
 // Loading the app offline or viewing a paused vault must not initialize WebRTC.
 declare function require(module: '@keewebx/p2p/browser'): typeof import('@keewebx/p2p/browser');
+declare function require(module: './revisions/publisher'): typeof import('./revisions/publisher');
 declare function require(module: './network/host'): typeof import('./network/host');
 const browserTransport: PairTransport = {
     open: (...args) => require('@keewebx/p2p/browser').trystero.open(...args)
@@ -65,6 +70,7 @@ class Runtime {
     private stopped = false;
     private loading = new Map<FileModel, symbol>();
     private loaded = new Set<FileModel>();
+    private outboxes = new Map<FileModel, AbortController>();
     private index(file: FileModel, key: string) { return file.id + '/' + key; }
     private notify() { this.listeners.forEach(listener => listener()); }
     constructor(private model: AppModel, readonly transport: PairTransport) {}
@@ -172,6 +178,8 @@ class Runtime {
         this.catalogEpoch++;
         this.loading.delete(file);
         this.loaded.delete(file);
+        this.outboxes.get(file)?.abort();
+        this.outboxes.delete(file);
         this.receiptVersions.set(file, (this.receiptVersions.get(file) ?? 0) + 1);
         for (const [key, link] of this.links) {
             if (link.file !== file) continue;
@@ -208,6 +216,8 @@ class Runtime {
             void link.session?.close();
         }
         this.links.clear();
+        for (const outbox of this.outboxes.values()) outbox.abort();
+        this.outboxes.clear();
         this.loaded.clear();
         this.loading.clear();
     }
@@ -400,6 +410,31 @@ class Runtime {
         }
         return { stop, accept: job.accept };
     }
+    // Resume only previously staged history. Live peers never populate this
+    // queue, and an empty queue must not open a publisher.
+    private resumeOutbox(db: IDBDatabase, file: FileModel, vaultId: string) {
+        if (this.outboxes.has(file)) return;
+        const fileId = file.id, root = vaultRoot(file);
+        const controller = new AbortController();
+        const { signal } = controller;
+        const current = () => check(!signal.aborted && this.active(file) && ownsVault(this.model, file) &&
+            file.id === fileId && vaultRoot(file) === root, 'inactive outbox');
+        this.outboxes.set(file, controller);
+        observeOutbox(db, fileId, vaultId, signal, async key => {
+            current();
+            const peer = (await devices()).find(device => device.key === key);
+            current();
+            check(peer, 'unknown destination');
+            const identity = await deviceIdentity();
+            current();
+            const publisher = await require('./revisions/publisher').browserRevisionPublisher(db, fileId,
+                identity.publicKey, {
+                    vaultId, identity, peer, signal, transport: this.transport, network: this.config.network
+                }, current);
+            current();
+            await publisher.wake();
+        });
+    }
     private connectPeer(file: FileModel, peer: Peer) {
         const key = this.index(file, peer.key);
         if (this.mutations.has(file) || peer.paused || peer.removed || this.links.has(key)) return;
@@ -529,14 +564,58 @@ class Runtime {
             if (this.loading.has(file)) continue;
             const attempt = Symbol();
             this.loading.set(file, attempt);
-            void state(file.id).then(record => {
-                if (this.loading.get(file) !== attempt || !this.active(file)) return;
+            const current = () => this.loading.get(file) === attempt && this.active(file);
+            void state(file.id).then(async record => {
+                if (!current()) return;
+                if (record.storageGrants?.length && ownsVault(this.model, file)) {
+                    const [db, vaultId] = await Promise.all([cacheDb(), scope(file)]);
+                    if (!current()) return;
+                    if (record.storageGrants.some(g => g.scope === vaultId)) this.resumeOutbox(db, file, vaultId);
+                }
                 this.loaded.add(file);
                 for (const peer of record.peers) this.connectPeer(file, peer);
                 this.notify();
             }).catch(() => this.notify()).finally(() => { if (this.loading.get(file) === attempt) this.loading.delete(file); });
         }
     };
+    openedContentHash(file: FileModel) {
+        return openedLocalHash(this.model, file);
+    }
+    observeLocalSaves() {
+        return registerLocalSaves(this.model, {
+            hasHistory: async file => {
+                const database = file.db, id = file.id;
+                const [db, vaultId] = await Promise.all([cacheDb(), scope(file)]);
+                // A restored history exists before the first edit establishes
+                // a local head. Preserve its exact baseline across link changes.
+                return hasLocalVersions(db, id, vaultId, () => {
+                    check(file.db === database && file.id === id && this.model.files.get(id) === file, 'local vault changed');
+                });
+            },
+            prepare: async (file, bytes, validSave, source) => {
+                const enabled = () => !this.stopped && this.config.enabled && allowed(this.model) &&
+                    isWritableLocalVault(this.model, file, source) && ownsVault(this.model, file);
+                if (file.created || !enabled()) return;
+                const fileId = file.id, database = file.db;
+                const current = () => {
+                    validSave();
+                    check(enabled() && file.id === fileId && file.db === database, 'local vault changed');
+                };
+                current();
+                const [db, vaultId, opened] = await Promise.all([cacheDb(), scope(file), this.openedContentHash(file)]);
+                current();
+                return prepareLocalRevision({
+                    db, fileId, vaultId, bytes, opened, author: deviceIdentity, current,
+                    // A destination may have been configured after opening.
+                    // Only a committed task needs an outbox observer.
+                    onEnqueued: () => {
+                        if (enabled() && this.active(file) && file.id === fileId && file.db === database &&
+                            this.loaded.has(file)) this.resumeOutbox(db, file, vaultId);
+                    }
+                });
+            }
+        });
+    }
     attach() {
         this.stopped = false;
         const suspend = () => { this.reset(); this.notify(); };
@@ -613,6 +692,7 @@ export function useDeviceSync(model: AppModel) {
         window.addEventListener('storage', changes);
         return () => window.removeEventListener('storage', changes);
     }, [sync]);
+    useEffect(() => sync.observeLocalSaves(), [sync]);
     useEffect(() => enabled ? sync.attach() : undefined, [sync, enabled]);
     return enabled;
 }

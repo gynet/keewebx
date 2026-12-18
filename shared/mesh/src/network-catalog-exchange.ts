@@ -81,7 +81,7 @@ export function exchangeCatalog(endpoint: Endpoint, network: PrivateNetwork, pee
                 return endpoint.send(['index'], pack(local.index, indexLimit));
             }
             if (phase === 'index') {
-                plan = await compareCatalogs(digest, local.index, remote, unpack(bytes, indexLimit));
+                plan = await compareCatalogs(digest, local.index, remote, unpack(bytes, indexLimit), local.retainedCount);
                 current();
                 const { send } = plan;
                 const delta = local.events.filter(event => send.has(shareKey(event)));

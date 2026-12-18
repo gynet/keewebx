@@ -1,22 +1,140 @@
-import { checkStore, initStore, StorageError } from './index';
+import { parseArgs } from 'node:util';
+import { isDigest } from '@keewebx/crypto';
+import { StorageError } from './errors';
+import type { StoreLocation } from './files';
+import {
+    checkStore, initStore, recoverStore, rebuildStore, storeStatus, storeHistory, watchStore,
+    copyHistory, exportRevision, previewHistory, storeVaultIds, storeRevisionIndex, type StoreStatus
+} from './store';
+
+function printStatus({ vaults, revisions, bytes }: StoreStatus) {
+    const vaultLabel = vaults === 1 ? 'vault' : 'vaults';
+    const revisionLabel = revisions === 1 ? 'revision' : 'revisions';
+    const byteLabel = bytes === 1 ? 'byte' : 'bytes';
+    console.log(`Stored: ${vaults} ${vaultLabel}, ${revisions} ${revisionLabel}, ${bytes} ciphertext ${byteLabel}.`);
+}
+
+async function start(directory: StoreLocation) {
+    const controller = new AbortController();
+    const stop = () => controller.abort();
+    process.on('SIGINT', stop);
+    process.on('SIGTERM', stop);
+    try {
+        for await (const status of watchStore(directory, controller.signal)) printStatus(status);
+    } finally {
+        process.off('SIGINT', stop);
+        process.off('SIGTERM', stop);
+    }
+}
+
+function parseCommand(args: string[]) {
+    const { values, positionals } = parseArgs({
+        args, allowPositionals: true,
+        options: {
+            'data-dir': { type: 'string', multiple: true },
+            'output-data-dir': { type: 'string', multiple: true },
+            'source-data-dir': { type: 'string', multiple: true },
+            vault: { type: 'string', multiple: true },
+            revision: { type: 'string', multiple: true },
+            apply: { type: 'boolean', multiple: true }
+        }
+    });
+    const [command, state, other] = positionals;
+    if (Object.values(values).some(entries => entries.length > 1)) return;
+    const data = values['data-dir']?.[0];
+    const outputData = values['output-data-dir']?.[0];
+    const sourceData = values['source-data-dir']?.[0];
+    const directories = [...positionals.slice(1), data, outputData, sourceData];
+    if (directories.some(path => path !== undefined && (!path.trim() || path.startsWith('-')))) return;
+    const directory = data ? { state, data } : state;
+    const vault = values.vault?.[0];
+    if (vault !== undefined && !isDigest(vault)) return;
+    if (command === 'export') {
+        const revision = values.revision?.[0];
+        if (positionals.length !== 3 || outputData !== undefined || sourceData !== undefined || values.apply ||
+            !vault || (revision !== undefined && !isDigest(revision))) return;
+        return { command, directory, vault, revision, file: other } as const;
+    }
+    if (values.revision) return;
+    if (command === 'complete' || command === 'repair') {
+        if (positionals.length !== 3 || outputData !== undefined || !vault) return;
+        const source = sourceData ? { state: other, data: sourceData } : other;
+        return { command, directory, source, vault, apply: values.apply?.[0] === true } as const;
+    }
+    if (values.apply || sourceData !== undefined) return;
+    if (command === 'list' && positionals.length === 2 && outputData === undefined) {
+        return { command, directory, vault } as const;
+    }
+    if (vault !== undefined) return;
+    if (command === 'rebuild' && positionals.length === 3) {
+        const destination = outputData ? { state: other, data: outputData } : other;
+        return { command, directory, destination } as const;
+    }
+    if (positionals.length !== 2 || outputData !== undefined) return;
+    if (command === 'init' || command === 'check' || command === 'status' ||
+        command === 'start' || command === 'recover' || command === 'history') {
+        return { command, directory } as const;
+    }
+}
 
 async function main(args: string[]): Promise<number> {
-    const [command, directory] = args;
-    if (args.length !== 2 || !directory || directory.startsWith('-') || (command !== 'init' && command !== 'check')) {
-        console.error('Usage: bun src/cli.ts <init|check> <directory>');
+    let request: ReturnType<typeof parseCommand>;
+    try { request = parseCommand(args); }
+    catch (error) {
+        if (!(error instanceof TypeError)) throw error;
+    }
+    if (!request) {
+        console.error('Usage: bun src/cli.ts <init|status|history|check|recover|start> <directory> [--data-dir <path>]');
+        console.error('       bun src/cli.ts list <directory> [--vault <id>] [--data-dir <path>]');
+        console.error('       bun src/cli.ts rebuild <directory> <new-directory> [--data-dir <path>] [--output-data-dir <path>]');
+        console.error('       bun src/cli.ts export <directory> <new-file> --vault <id> [--revision <id>] [--data-dir <path>]');
+        console.error('       bun src/cli.ts <repair|complete> <target> <source> --vault <id> [--data-dir <path>] [--source-data-dir <path>] [--apply]');
         return 2;
     }
+    const { command, directory } = request;
     try {
         if (command === 'init') {
             initStore(directory);
             console.log('Initialized private revision storage.');
+        } else if (command === 'status') {
+            printStatus(storeStatus(directory));
+        } else if (command === 'list') {
+            const result = request.vault
+                ? await storeRevisionIndex(directory, request.vault)
+                : { vaults: await storeVaultIds(directory) };
+            console.log(JSON.stringify(result, null, 2));
+        } else if (command === 'history') {
+            const { vaults, forkedVaults, heads, pending, missing } = await storeHistory(directory);
+            console.log(`Vaults: ${vaults}. Forked vaults: ${forkedVaults}. Complete heads: ${heads}. ` +
+                `Pending revisions: ${pending}. Missing parents: ${missing}.`);
+        } else if (command === 'export') {
+            const bytes = await exportRevision(directory, request.vault, request.file, request.revision);
+            console.log(`Exported ${bytes} bytes.`);
+        } else if (command === 'complete' || command === 'repair') {
+            const { source, vault, apply } = request;
+            const scope = command === 'repair' ? 'ancestors' : 'all-branches';
+            if (apply) {
+                const { copied, heads } = await copyHistory(directory, source, vault, () => {}, scope);
+                console.log(`Copied revisions: ${copied.length}. Complete heads: ${heads.length}.`);
+            } else {
+                const { required, unavailable } = await previewHistory(directory, source, vault, scope);
+                console.log(`Required revisions: ${required.length}. Unavailable ancestors: ${unavailable.length}.`);
+            }
+        } else if (command === 'rebuild') {
+            const { revisions, bytes } = await rebuildStore(directory, request.destination);
+            console.log(`Rebuilt and verified ${revisions} revisions and ${bytes} ciphertext bytes.`);
+        } else if (command === 'start') {
+            await start(directory);
         } else {
-            const { revisions, bytes } = await checkStore(directory);
+            const { revisions, bytes } = await (command === 'recover' ? recoverStore : checkStore)(directory);
             console.log(`Verified ${revisions} signed revisions and ${bytes} ciphertext bytes.`);
         }
         return 0;
     } catch (error) {
         console.error('Storage operation failed (%s).', error instanceof StorageError ? error.code : 'io');
+        if (error instanceof StorageError && error.code === 'recovery-required') {
+            console.error('Stop writers and run bun src/cli.ts recover <directory> with the same directory options before retrying.');
+        }
         return 1;
     }
 }

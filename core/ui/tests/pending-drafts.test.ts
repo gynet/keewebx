@@ -2,7 +2,8 @@ import { expect, mock, test } from 'bun:test';
 
 const unmount: (() => void)[] = [];
 mock.module('preact/hooks', () => ({
-    useEffect(effect: () => (() => void) | undefined) {
+    useEffect(effect: () => void) { effect(); },
+    useLayoutEffect(effect: () => (() => void) | undefined) {
         const cleanup = effect();
         if (cleanup) unmount.push(cleanup);
     },

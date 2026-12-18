@@ -51,7 +51,7 @@ function grant({ key, secret, grantId, pendingHead, conflictBase }: Peer, resolv
     };
 }
 
-function vaultAccess(model: AppModel, id: string, current: () => void) {
+export function vaultAccess(model: AppModel, id: string, current: () => void) {
     return {
         hash, maxBytes, read: () => saved(id),
         current() {
@@ -184,7 +184,7 @@ export function vaultHost(model: AppModel, file: FileModel, pair: Peer, current:
             const peer = await activePeer();
             const base = sharedBase && peer.base && await hash(peer.base) === local.base ? peer.base : undefined;
             const result = await vault.mergeSnapshots(local.head, bytes, base);
-            if (result.kind === 'equal') {
+            if (result.kind === 'equal' || result.kind === 'current') {
                 await activePeer();
                 return local;
             }

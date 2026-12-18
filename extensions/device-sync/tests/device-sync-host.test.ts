@@ -595,3 +595,134 @@ test('re-enrollment with the same pairing and branch invalidates old reads, inst
     await active.confirm(latest);
     expect(record.peers[0].head).toBe(local.head);
 });
+
+test('replaying an incorporated branch preserves the exact saved version without another write', async () => {
+    const { file, model, host, local, remote, current } = await fork(false);
+    const merged = await host.reconcile(local, remote, true);
+    if (!merged) throw Error('expected a merge');
+    const previous = record.previous!.slice(0);
+    const writes = mock(() => {});
+    beforeCommit = writes;
+    for (const incoming of [remote, local.bytes, remote]) {
+        const resumed = vaultHost(model, file, record.peers[0], current);
+        const saved = await resumed.read();
+        const result = await resumed.reconcile(saved, incoming, true);
+        expect(result?.head).toBe(merged.head);
+        expect(disk).toEqual(merged.bytes);
+        expect(record.previous).toEqual(previous);
+    }
+    expect(writes).not.toHaveBeenCalled();
+});
+
+test('a stale copy can adopt the exact merged version without minting another revision', async () => {
+    const { file, model, host, local, remote, current, credentials } = await fork(false);
+    const merged = await host.reconcile(local, remote, true);
+    if (!merged) throw Error('expected a merge');
+    disk = remote.slice(0);
+    file.db = await Kdbx.load(disk.slice(0), credentials);
+    const resumed = vaultHost(model, file, record.peers[0], current);
+    const stale = await resumed.read();
+    const result = await resumed.reconcile(stale, merged.bytes, true);
+    expect(result?.head).toBe(merged.head);
+    expect(disk).toEqual(merged.bytes);
+    expect(record.previous).toEqual(remote);
+});
+
+test('the same branch with additional history is not a replay', async () => {
+    const { file, model, host, local, remote, current, credentials } = await fork(false);
+    const merged = await host.reconcile(local, remote, true);
+    if (!merged) throw Error('expected a merge');
+    const branch = await Kdbx.load(remote.slice(0), credentials);
+    const entry = branch.getDefaultGroup().entries[0];
+    entry.pushHistory();
+    entry.history[0].fields.set('Title', 'Recovered old version');
+    const resumed = vaultHost(model, file, record.peers[0], current);
+    const saved = await resumed.read();
+    const result = await resumed.reconcile(saved, await branch.save(), true);
+    if (!result) throw Error('expected a merge with recovered history');
+    expect(result.head).not.toBe(merged.head);
+    const reopened = await Kdbx.load(disk.slice(0), credentials);
+    const history = reopened.getDefaultGroup().entries[0].history;
+    expect(history.filter(item => item.fields.get('Title') === 'Recovered old version')).toHaveLength(1);
+});
+
+test('a competing change on a replayed clock still opens review', async () => {
+    const { file, model, host, local, remote, current, credentials } = await fork(false);
+    const merged = await host.reconcile(local, remote, true);
+    if (!merged) throw Error('expected a merge');
+    const branch = await Kdbx.load(remote.slice(0), credentials);
+    branch.getDefaultGroup().entries[0].fields.set('Title', 'Different edit');
+    const resumed = vaultHost(model, file, record.peers[0], current);
+    const saved = await resumed.read();
+    const replacement = await branch.save();
+    expect(await resumed.reconcile(saved, replacement, true)).toBeUndefined();
+    expect(record.peers[0].pending).toEqual(replacement);
+    expect(disk).toEqual(merged.bytes);
+});
+
+for (const missing of ['entry', 'custom metadata']) {
+    test(`reusing an existing version cannot silently discard ${missing} without a deletion record`, async () => {
+        const { file, model, pair, current, credentials } = await hostFixture();
+        file.db.meta.customData.set('label', { value: 'Original' });
+        disk = await file.db.save();
+        const peer = record.peers[0];
+        peer.head = await hash(disk);
+        peer.base = disk.slice(0);
+        const branch = await Kdbx.load(disk.slice(0), credentials);
+        if (missing === 'entry') branch.getDefaultGroup().entries.splice(0, 1);
+        else branch.meta.customData.delete('label');
+        const incoming = await branch.save();
+        const host = vaultHost(model, file, pair, current);
+        const local = await host.read();
+        expect(await host.reconcile(local, incoming, true)).toBeUndefined();
+        expect(record.peers[0].pending).toEqual(incoming);
+        expect(disk).toEqual(local.bytes);
+    });
+}
+
+test('three offline copies converge after overlapping merges and replay in either direction', async () => {
+    const { local: base, credentials, pair, current } = await hostFixture();
+    async function edit(field: string, value: string) {
+        const db = await Kdbx.load(base.bytes.slice(0), credentials);
+        db.getDefaultGroup().entries[0].fields.set(field, value);
+        return db.save();
+    }
+
+    // Each restart uses its own saved copy and the last mutually confirmed
+    // base. No intermediate confirmation or in-memory merge state survives.
+    async function reopenAndMerge(saved: ArrayBuffer, incoming: ArrayBuffer) {
+        const { file, model } = modelFixture();
+        disk = saved.slice(0);
+        file.db = await Kdbx.load(disk.slice(0), credentials);
+        record = { peers: [{ ...pair, base: base.bytes.slice(0), head: base.head }] };
+        const host = vaultHost(model, file, record.peers[0], current);
+        const result = await host.reconcile(await host.read(), incoming, true);
+        if (!result) throw Error('unexpected review of independent edits');
+        expect(result.bytes).toEqual(disk);
+        return result.bytes;
+    }
+
+    const a = await edit('Title', 'Desk');
+    const b = await edit('Notes', 'Travel');
+    const c = await edit('Project', 'Family');
+    const ab = await reopenAndMerge(a, b);
+    const bc = await reopenAndMerge(b, c);
+    const merged = await reopenAndMerge(ab, bc);
+    const db = await Kdbx.load(merged.slice(0), credentials);
+    const entry = db.getDefaultGroup().entries[0];
+    expect(entry.fields.get('Title')).toBe('Desk');
+    expect(entry.fields.get('Notes')).toBe('Travel');
+    expect(entry.fields.get('Project')).toBe('Family');
+    // The common middle edit should appear only once among A, B, C, AB and BC.
+    const branches = [a, b, c, ab, bc];
+    expect(entry.history).toHaveLength(branches.length);
+    const history = entry.history.map(version => version.fields);
+    for (const old of branches) {
+        const original = await Kdbx.load(old.slice(0), credentials);
+        expect(history).toContainEqual(original.getDefaultGroup().entries[0].fields);
+        expect(await reopenAndMerge(merged, old)).toEqual(merged);
+        expect(record.previous).toBeUndefined();
+        expect(await reopenAndMerge(old, merged)).toEqual(merged);
+        expect(record.previous).toEqual(old);
+    }
+}, 15000);

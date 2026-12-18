@@ -5,6 +5,7 @@ import { revisionQueue } from '@keewebx/sync/revision-queue';
 import { receiveRevisions, type RevisionLink } from '@keewebx/sync/revision-transfer';
 import { browserMembership } from '../membership/registry';
 import { browserRevisionQueue } from './queue';
+import { scheduleDestinationQueue } from './schedule';
 import { browserSnapshots } from './snapshots';
 import type { Guard } from './transaction';
 
@@ -41,10 +42,11 @@ export async function browserRevisionPublisher(db: IDBDatabase, fileId: string, 
     const snapshots = browserSnapshots(db, fileId, vaultId, guard);
     const queue = revisionQueue(records, snapshots, publicKey, authorize);
     const membership = registry.policy(membershipDigest);
-    const publisher = revisionPublisher({ ...pinned, grant: authorize, membership }, queue);
+    const wake = scheduleDestinationQueue(db.name, fileId, vaultId, key, signal, attempt =>
+        revisionPublisher({ ...pinned, grant: authorize, membership }, queue, undefined, attempt).wake);
     return {
         stage: (snapshot: RevisionSnapshot) => records.stage(destination, publicKey, snapshot, guard),
-        wake: publisher.wake,
+        wake,
         async pending() {
             const rows = await queue.pending(vaultId, key);
             guard();

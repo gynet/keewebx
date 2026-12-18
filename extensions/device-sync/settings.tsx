@@ -4,6 +4,7 @@ import { useContext, useEffect, useState } from 'preact/hooks';
 import { Pairing } from './pairing';
 import { NetworkDiagnostics } from './network-diagnostics';
 import { ConflictHistory } from './conflict-history';
+import { LocalVersionHistory } from './local-version-history';
 import { ConnectionStatus, TurnSettings } from './turn-settings';
 import { useLinkedFileName } from 'app/database-details';
 import { linkedFilePermission, linkedFileStorage } from '@keewebx/linked-local-file/contract';
@@ -19,10 +20,31 @@ import { devices, Device, state } from './store';
 import { Icon } from 'ui-kit/mark';
 import { SharedVaults } from './shared-vaults';
 import { deviceName, DeviceReceipt, useVaultReport } from './vault-status';
+import { PauseVaultSync } from './vault-sync-method';
 import './settings.css';
 import './pairing.css';
 
 type Props = { model: AppModel; file: FileModel };
+
+function StorageStatus({ model, file, report }: Props & { report: ReturnType<typeof useVaultReport> }) {
+    return <>
+        {report.queued !== undefined && <small role="status">
+            {t('Queued uploads · {}', String(report.queued))}
+        </small>}
+        {report.storage && <small role="status">
+            {t('Storage receipts for this version · {} of {}', String(report.storage.confirmed), String(report.storage.total))}
+        </small>}
+        {report.hasStorage && <PauseVaultSync model={model} file={file} includesStorage />}
+    </>;
+}
+
+function LinkedQueue({ model, file }: Props) {
+    const report = useVaultReport(model, file);
+    return <>
+        <StorageStatus model={model} file={file} report={report} />
+        {report.error && <p role="alert">{report.error}</p>}
+    </>;
+}
 
 function SyncVault({ model, file, list }: Props & { list: Device[] }) {
     const sync = runtime(model);
@@ -43,19 +65,31 @@ function SyncVault({ model, file, list }: Props & { list: Device[] }) {
     return <section class="device-sync__vault" aria-label={label}>
         <h3><Icon name="browser" size={18} />{label}</h3>
         {report.description && <small class="muted">{report.description}</small>}
-        {sharing && (!selected.length ? <small class="muted">{t('Browser storage · P2P off')}</small> :
-            <small role="status">{t('{} selected · {} synced before · {} confirmed this version', String(selected.length), String(synced), String(confirmed.length))}</small>)}
-        {!ready && <p>{t('Save changes in browser storage before syncing.')}</p>}
+        {report.current && sharing && !selected.length && report.queued === undefined &&
+            <small class="muted">{t('Browser storage · P2P off')}</small>}
+        {sharing && selected.length > 0 &&
+            <small role="status">{t('{} selected · {} synced before · {} confirmed this version', String(selected.length), String(synced), String(confirmed.length))}</small>}
+        <StorageStatus model={model} file={file} report={report} />
+        {report.current && selected.length > 0 && <small class="muted">
+            {t('Saved locally · Awaiting confirmation on {} · Review needed on {}',
+                String(report.awaiting), String(report.reviewCount))}
+        </small>}
+        {report.current && report.review && <small class="muted">
+            {report.branchCount === undefined ? t('Unmerged version count unavailable') :
+                t('Distinct unmerged versions · {}', String(report.branchCount))}
+        </small>}
+        {!ready && !report.missing && <p>{t('Save changes in browser storage before syncing.')}</p>}
         {sharing && list.map(device => {
             const peer = report.peers.find(p => p.key === device.key);
-            const checked = !!peer && !peer.paused;
+            const checked = !!peer && selected.includes(peer);
             if (report.received && sharing.source !== device.key && !checked) return null;
             const linked = checked && sharing.linked.has(device.key);
-            const Row = linked || (peer && sync.status(file, peer) === 'failed') ? 'div' : 'label';
+            const status = peer && report.states.get(peer);
+            const Row = linked || status === 'failed' ? 'div' : 'label';
             return <Row class="cardlist__row" key={device.key}>
                 <span>{deviceName(device)}
-                    {peer && <DeviceReceipt model={model} file={file} peer={peer}
-                        confirmed={confirmed.includes(peer)} ready={ready} />}
+                    {peer && <DeviceReceipt model={model} file={file} peer={peer} status={status}
+                        lastVersion={report.lastVersion.get(peer)} confirmed={confirmed.includes(peer)} ready={ready} />}
                     {linked && sync.config.enabled && <small class="muted">{t('To stop syncing, uncheck this vault under Shared vaults.')}</small>}
                 </span>
                 {!linked && <input type="checkbox" aria-label={t('Sync {} with {}', label, deviceName(device))}
@@ -71,8 +105,9 @@ function SyncVault({ model, file, list }: Props & { list: Device[] }) {
         {report.previous && <button type="button" class="link" onClick={() => void downloadPrevious()}>
             {t('Download previous encrypted copy')}
         </button>}
-        <ConflictHistory model={model} file={file} revision={sync.receiptVersion(file)} />
-        {(report.error || error) && <p role="alert">{t('Could not update sync data. Check browser storage and try again.')}</p>}
+        {!report.missing && !file.created && <LocalVersionHistory model={model} file={file} />}
+        {!report.missing && <ConflictHistory model={model} file={file} revision={sync.receiptVersion(file)} />}
+        {(report.error || error) && <p role="alert">{report.error || t('Could not update sync data. Check browser storage and try again.')}</p>}
     </section>;
 }
 
@@ -86,6 +121,7 @@ function ExistingStorage({ model, file, onManageLocalFile }: Props & { onManageL
             {file.syncError === linkedFilePermission && <p role="status">{t('Allow file access')}</p>}
             <small class="muted">{t('Unlink to use P2P. Your browser copy and the file on disk are kept.')}</small>
             <button type="button" class="link" onClick={onManageLocalFile}>{t('Manage linked file')}</button>
+            <LinkedQueue model={model} file={file} />
         </>}
     </section>;
 }

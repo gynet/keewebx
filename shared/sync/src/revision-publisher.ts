@@ -27,7 +27,8 @@ function waitForRetry(delay: number, signal: AbortSignal) {
  * Always read confirmations from the durable outbox, never from wake().
  */
 export function revisionPublisher(link: RevisionLink, queue: ReturnType<typeof revisionQueue>,
-    wait: (delay: number, signal: AbortSignal) => Promise<void> = waitForRetry) {
+    wait: (delay: number, signal: AbortSignal) => Promise<void> = waitForRetry,
+    schedule: (attempt: () => Promise<void>) => Promise<void> = attempt => attempt()) {
     const pinned = pinLink(link);
     const { vaultId, peer, signal, grant, grantId } = pinned;
     let running: Promise<void> | undefined;
@@ -44,7 +45,12 @@ export function revisionPublisher(link: RevisionLink, queue: ReturnType<typeof r
                 current();
                 requested = false;
                 try {
-                    await uploadRevisions(pinned, queue);
+                    // Reacquire the host's write slot on every attempt, then
+                    // read the durable queue again. Backoff holds no such slot.
+                    await schedule(async () => {
+                        current();
+                        await uploadRevisions(pinned, queue);
+                    });
                     failures = 0;
                 } catch (error) {
                     // A concurrent save cancelled this revision and requested

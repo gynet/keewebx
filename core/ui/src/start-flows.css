@@ -20,6 +20,8 @@
 .start__vaults-heading .start__heading { margin: 0; }
 .start__vaults-heading .link { min-height: 36px; font-size: 13px; }
 .start__vaults-heading .link:hover { text-decoration: underline; }
+.start__removal { margin: 0 10px 4px; overflow-wrap: anywhere; }
+.start__removal .link { min-height: 44px; max-width: 100%; text-align: start; }
 .start__side .add-row { min-height: 48px; overflow-wrap: anywhere; }
 .start__side .add-row__icon svg { width: 18px; height: 18px; }
 .start__side #open-demo { color: var(--kx-muted); }

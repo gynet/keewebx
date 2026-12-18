@@ -42,6 +42,8 @@ Some older KeeWeb vaults contain empty fields that can stop other apps from open
 
 Our [compatibility tests](core/db/README.md#checking-the-kdbx-writer) check saved files against the [official KDBX 4.1 XML schema](https://keepass.info/help/download/KDBX_XML.xsd) and reopen them with an independent reader to verify the edits.
 
+Taking a browser copy back to your desktop? [Download the edited KDBX file and check its history and attachments](docs/kdbx-round-trip.md) before replacing your original.
+
 ## Run KeeWebX offline or self-host it
 
 Download `keewebx-new-<version>.zip` or `.tar.gz` from [Releases](https://github.com/gynet/keewebx/releases/latest), verify its accompanying SHA-256 checksum, and extract the complete archive.

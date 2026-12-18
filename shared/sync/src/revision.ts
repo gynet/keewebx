@@ -1,6 +1,6 @@
 import { check, hash, isDigest, nonce, verify, type Identity } from '@keewebx/crypto';
 import { maxBytes } from '@keewebx/p2p/transport';
-import { maxParents, planBranches, type RevisionPlan } from './revision-branches';
+import { commonBases, maxParents, planBranches, type RevisionPlan } from './revision-branches';
 
 export type { RevisionPlan } from './revision-branches';
 
@@ -66,11 +66,13 @@ export async function verifyRevision(vaultId: string, input: VaultRevision): Pro
 export type RevisionRelation = 'same' | 'ancestor' | 'descendant' | 'fork' | 'missing';
 
 /** Rebuild from previously admitted metadata. Incomplete branches cannot hide complete heads. */
-export async function revisionGraph(vaultId: string, revisions: readonly VaultRevision[]) {
+export async function revisionGraph(vaultId: string, revisions: readonly VaultRevision[], current?: () => void) {
+    current?.();
     const records = new Map<string, VaultRevision>();
     const children = new Map<string, string[]>();
     for (const input of revisions) {
         const revision = await verifyRevision(vaultId, input);
+        current?.();
         const { revisionId, parents } = revision;
         if (records.has(revisionId)) continue;
         records.set(revisionId, revision);
@@ -122,6 +124,35 @@ export async function revisionGraph(vaultId: string, revisions: readonly VaultRe
                 return target === local ? { kind: 'current' } : { kind: 'advance', target };
             }
             return planBranches(records, children, heads);
+        },
+        /** Two equally close bases are candidates for explicit comparison
+         * only. Neither can be used as an automatic merge base. */
+        pairedBases(): readonly [string, string] | undefined {
+            if (missing.length || heads.length !== 2) return;
+            const bases = commonBases(records, children, heads);
+            if (bases.length !== 2) return;
+            const [first, second] = bases.sort();
+            return [first, second];
+        },
+        /** Only descendants of this exact saved revision can replace it.
+         * Walk the shared paths once, regardless of the number of tips. */
+        advanceTargets(local: string) {
+            if (missing.length || heads.length > maxParents || !records.has(local) || heads.includes(local)) return [];
+            const reachable = new Set([local]);
+            for (const id of reachable) {
+                for (const child of children.get(id) ?? []) reachable.add(child);
+            }
+            return heads.filter(id => reachable.has(id));
+        },
+        /** Explicit two-branch review only. The common ancestor of every
+         * head can be older than the nearest base for the chosen pair. */
+        mergeTargets(local: string) {
+            if (missing.length || heads.length > maxParents || !heads.includes(local)) return [];
+            return heads.flatMap(target => {
+                if (target === local) return [];
+                const plan = planBranches(records, children, [local, target]);
+                return plan.kind === 'merge' ? [{ target, base: plan.base }] : [];
+            });
         },
         compare(a: string, b: string): RevisionRelation {
             if (!records.has(a) || !records.has(b) || pending.has(a) || pending.has(b)) return 'missing';
