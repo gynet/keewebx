@@ -28,7 +28,7 @@ function comparison(conflict: FieldConflict, device: string) {
     return {
         entryId: conflict.entryId,
         title: conflict.title || t('Untitled'),
-        field,
+        field: conflict.line === undefined ? field : t('Notes · line {}', String(conflict.line)),
         sensitive: field !== 'Title' || [local, remote, original].some(value => typeof value === 'object'),
         original: { label: t('Original'), read: read(original ?? t('Not set')) },
         local: { label: t('This device'), timestamp: new Date(conflict.localTime).toLocaleString(), read: read(local) },

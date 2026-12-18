@@ -61,3 +61,20 @@ test('notes beyond the line limit fall back to review without truncating the las
     expect(mergeNotes(base, left, right)).toBe(['first', ...lines.slice(1, -1), 'last'].join('\n'));
     expect(mergeNotes(base + '\nend', left + '\nend', base + '\nchanged')).toBeUndefined();
 });
+
+test('review sees only the conflicting rows and preserves line endings and independent replacements', () => {
+    const decisions: number[] = [];
+    const merged = mergeNotes('a\r\nb\r\nc\r\nd\r\n', 'a1\r\n\r\nc\r\nd1\r\n',
+        'a\r\nb2\r\nc2\r\nd2\r\n', conflict => {
+            decisions.push(conflict.line);
+            return conflict.line === 2 ? 'local' : 'remote';
+        });
+    expect(decisions).toEqual([2, 4]);
+    expect(merged).toBe('a1\r\n\r\nc2\r\nd2\r\n');
+});
+
+test('a later structural mismatch leaves no partial line choices behind', () => {
+    const choose = (): never => { throw Error('must review the whole note'); };
+    expect(mergeNotes('a\nb\nc', 'left\nb\nc', 'right\nc\nb', choose)).toBeUndefined();
+    expect(mergeNotes('a\nb\nc', 'left\nb\nc', 'right\nb\nc\nd', choose)).toBeUndefined();
+});

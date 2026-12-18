@@ -136,6 +136,8 @@ export type FieldConflict = {
     entryId: string;
     title: string;
     field: string;
+    /** One-based line in a positionally aligned note. Omitted for whole fields. */
+    line?: number;
     original?: string | ProtectedValue;
     local?: string | ProtectedValue;
     remote?: string | ProtectedValue;
@@ -251,22 +253,21 @@ function combineEntry(base: KdbxEntry, left: KdbxEntry, right: KdbxEntry,
     combined.parentGroup = left.parentGroup;
     const priorConflicts = conflicts.length;
     const title = base.fields.get('Title');
+    function choose(field: string, values: Pick<FieldConflict, 'line' | 'original' | 'local' | 'remote'>) {
+        const pick = picks[conflicts.length];
+        conflicts.push({ entryId: base.uuid.id, title: typeof title === 'string' ? title : '',
+            field, ...values, localTime: left.lastModTime, remoteTime: right.lastModTime });
+        return pick;
+    }
     const names = new Set([...base.fields.keys(), ...left.fields.keys(), ...right.fields.keys()]);
     for (const field of [...names].sort()) {
         const before = base.fields.get(field), local = left.fields.get(field), remote = right.fields.get(field);
         let selected = local;
         if (same(local, before)) selected = remote;
         else if (!same(remote, before) && !same(local, remote)) {
-            const notes = field === 'Notes' ? mergeNotes(before, local, remote) : undefined;
-            if (notes !== undefined) {
-                combined.fields.set(field, notes);
-                continue;
-            }
-            const pick = picks[conflicts.length];
-            conflicts.push({ entryId: base.uuid.id,
-                title: typeof title === 'string' ? title : '', field, original: before, local, remote,
-                localTime: left.lastModTime, remoteTime: right.lastModTime });
-            if (pick === 'remote') selected = remote;
+            const notes = field === 'Notes' ? mergeNotes(before, local, remote, line => choose(field, line)) : undefined;
+            if (notes !== undefined) selected = notes;
+            else if (choose(field, { original: before, local, remote }) === 'remote') selected = remote;
         }
         if (selected === undefined) combined.fields.delete(field);
         else combined.fields.set(field, selected);

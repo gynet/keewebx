@@ -1499,6 +1499,7 @@
   "Choose which value to keep. All other changes merge automatically.": "Choisissez la valeur à conserver. Les autres modifications sont fusionnées automatiquement.",
   "This device": "Cet appareil",
   "Hide values": "Masquer les valeurs",
+  "Notes · line {}": "Notes · ligne {}",
   "Show values": "Afficher les valeurs",
   "{} has conflicting changes": "Modifications en conflit dans {}",
   "Review changes": "Vérifier les modifications",

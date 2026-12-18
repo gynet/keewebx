@@ -1499,6 +1499,7 @@
   "Choose which value to keep. All other changes merge automatically.": "Wählen Sie den Wert aus, den Sie behalten möchten. Alle anderen Änderungen werden automatisch zusammengeführt.",
   "This device": "Dieses Gerät",
   "Hide values": "Werte ausblenden",
+  "Notes · line {}": "Notizen · Zeile {}",
   "Show values": "Werte anzeigen",
   "{} has conflicting changes": "Änderungskonflikte in {}",
   "Review changes": "Änderungen prüfen",

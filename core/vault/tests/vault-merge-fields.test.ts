@@ -685,10 +685,10 @@ test('a one-sided reversal of nested folders on tied clocks restores the outer f
     expect(plan.verify(result)).toBe(true);
 });
 
-async function multilineNotes(minor: number) {
+async function multilineNotes(minor: number, notes = 'alpha\nbeta\ngamma') {
     const { base, open } = await fixture();
     base.header.versionMinor = minor;
-    base.getDefaultGroup().entries[0].fields.set('Notes', 'alpha\nbeta\ngamma');
+    base.getDefaultGroup().entries[0].fields.set('Notes', notes);
     const original = await base.save();
     async function branch(notes: string, title?: string) {
         const db = await open(original);
@@ -738,6 +738,64 @@ for (const minor of [0, 1]) {
         if (typeof plan === 'string') throw Error('expected a Notes conflict');
         expect(plan.conflicts.map(c => c.field)).toEqual(['Notes']);
         expect(() => plan.apply()).toThrow('unresolved fields');
+    });
+
+    test(`mixed Notes lines and Title resolve independently in both directions in KDBX 4.${minor}`, async () => {
+        const initial = 'a\nb\nc\nd\ne';
+        const first = 'A\nB1\nc\nD1\ne', second = 'a\nB2\nC\nD2\ne';
+        const { original, open, branch } = await multilineNotes(minor, initial);
+        const left = await branch(first, 'Left'), right = await branch(second, 'Right');
+        const ancestor = await open(original);
+        async function resolve(reverse: boolean) {
+            const local = await open(reverse ? right : left), remote = await open(reverse ? left : right);
+            const plan = mergePlan(ancestor, local, remote, reverse
+                ? ['remote', 'local', 'remote'] : ['local', 'remote', 'local']);
+            if (typeof plan === 'string') throw Error('expected line review');
+            expect(plan.conflicts.map(({ field, line, original, local, remote }) =>
+                [field, line, original, ...(reverse ? [remote, local] : [local, remote])])).toEqual([
+                ['Notes', 2, 'b', 'B1', 'B2'],
+                ['Notes', 4, 'd', 'D1', 'D2'],
+                ['Title', undefined, 'one', 'Left', 'Right']
+            ]);
+            plan.apply();
+            const result = await open(await local.save());
+            expect(plan.verify(result)).toBe(true);
+            const entry = result.getDefaultGroup().entries[0];
+            expect(entry.fields.get('Title')).toBe('Left');
+            expect(entry.fields.get('Notes')).toBe('A\nB1\nC\nD2\ne');
+            expect(entry.history.map(v => v.fields.get('Notes')).sort()).toEqual([initial, first, second].sort());
+            return result;
+        }
+        const merged = await resolve(false);
+        expect(mergePlan(undefined, merged, await resolve(true))).toBe('equal');
+
+        // A third editor still has the common ancestor and changed only the last line.
+        const late = await open(await branch('a\nb\nc\nd\nE'));
+        const plan = mergePlan(ancestor, merged, late);
+        if (typeof plan === 'string') throw Error('expected independent late edit');
+        expect(plan.conflicts).toEqual([]);
+        plan.apply();
+        const result = await open(await merged.save());
+        expect(plan.verify(result)).toBe(true);
+        expect(result.getDefaultGroup().entries[0].fields.get('Notes')).toBe('A\nB1\nC\nD2\nE');
+    });
+
+    test(`mixed Notes lines reject incomplete or outdated choices in KDBX 4.${minor}`, async () => {
+        const { original, open, branch } = await multilineNotes(minor, 'a\nb\nc\nd');
+        const ancestor = await open(original);
+        const left = await open(await branch('A\nB1\nc\nD1'));
+        const right = await open(await branch('a\nB2\nC\nD2'));
+        const choices: ('local' | 'remote')[] = ['local'];
+        const partial = mergePlan(ancestor, left, right, choices);
+        if (typeof partial === 'string') throw Error('expected line review');
+        choices.push('remote');
+        expect(() => partial.apply()).toThrow('unresolved fields');
+        const changed = await open(await branch('a\nB2\nC\nd'));
+        const stale = mergePlan(ancestor, left, changed, choices);
+        if (typeof stale === 'string') throw Error('expected one remaining conflict');
+        expect(stale.conflicts).toHaveLength(1);
+        expect(() => stale.apply()).toThrow('unresolved fields');
+        expect(left.getDefaultGroup().entries[0].fields.get('Notes')).toBe('A\nB1\nc\nD1');
     });
 
     test(`choosing a conflicting Title retains both independent Notes edits in KDBX 4.${minor}`, async () => {
