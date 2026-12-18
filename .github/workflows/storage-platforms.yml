@@ -100,7 +100,7 @@ jobs:
   native:
     name: Native storage / ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 16
+    timeout-minutes: ${{ matrix.os == 'macos-26' && 45 || 16 }}
     strategy:
       fail-fast: false
       matrix:

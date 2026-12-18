@@ -66,10 +66,16 @@ done
 curl -fsS --retry 15 --retry-connrefused --retry-delay 1 http://127.0.0.1:8085/next.html >/dev/null
 kill -0 "$server" "$driver"
 
-xcrun simctl io "$udid" recordVideo --codec=h264 "$out/demo.mp4" &
-recorder=$!
+# The storage workflow keeps only its checkpoint log. Avoid running a video
+# encoder while Safari starts on a cold simulator.
+if [[ ${IOS_SCENARIO:-demo} == demo ]]; then
+    xcrun simctl io "$udid" recordVideo --codec=h264 "$out/demo.mp4" &
+    recorder=$!
+fi
 node e2e/ios/demo.mjs "$udid"
-kill -INT "$recorder"
-wait "$recorder" || true
-recorder=''
-test -s "$out/demo.mp4"
+if [[ -n ${recorder:-} ]]; then
+    kill -INT "$recorder"
+    wait "$recorder" || true
+    recorder=''
+    test -s "$out/demo.mp4"
+fi

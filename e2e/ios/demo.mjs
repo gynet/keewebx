@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { setTimeout as delay } from 'node:timers/promises';
 import { Builder, By, error, until } from 'selenium-webdriver';
 import { runStorage } from './storage.mjs';
 
@@ -15,13 +16,18 @@ const builder = new Builder().disableEnvironmentOverrides()
     });
 
 async function connect() {
-    try {
-        return await builder.build();
-    } catch (cause) {
-        // A newly booted simulator can expose Safari before its inspector is ready.
-        if (!(cause instanceof error.SessionNotCreatedError) || !cause.message.includes('RWIApplication')) throw cause;
-        console.warn('Safari inspector still starting, retrying session creation once');
-        return builder.build();
+    // A successful simctl launch and WebDriver status check can precede
+    // discovery of Safari's inspector by several minutes on a cold Intel Mac.
+    const attempts = scenario === 'storage' ? 5 : 2;
+    for (let attempt = 1; ; attempt++) {
+        try {
+            return await builder.build();
+        } catch (cause) {
+            if (attempt >= attempts || !(cause instanceof error.SessionNotCreatedError) ||
+                !cause.message.includes('RWIApplication')) throw cause;
+            console.warn(`Waiting for the Safari inspector before session attempt ${attempt + 1}/${attempts}`);
+            await delay(5000);
+        }
     }
 }
 
