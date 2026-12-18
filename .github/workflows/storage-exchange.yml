@@ -81,7 +81,7 @@ jobs:
 
   silver:
     if: inputs.tier == '' || inputs.tier == 'silver' || inputs.tier == 'all'
-    name: Silver / ${{ matrix.pair }} / ${{ matrix.side }} / ${{ matrix.browser }}
+    name: Silver / ${{ matrix.pair }} / ${{ matrix.side }} / ${{ matrix.browser || 'Bun' }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -91,19 +91,29 @@ jobs:
           - { pair: actions, side: runner, browser: firefox, os: ubuntu-24.04 }
           - { pair: reverse, side: host, browser: firefox, os: ubuntu-24.04 }
           - { pair: reverse, side: runner, browser: chromium, os: ubuntu-24.04-arm }
+          - { pair: headless-chromium, side: host, browser: chromium, os: ubuntu-24.04 }
+          - { pair: headless-chromium, side: runner, os: ubuntu-24.04-arm }
+          - { pair: headless-firefox, side: host, browser: firefox, os: ubuntu-24.04-arm }
+          - { pair: headless-firefox, side: runner, os: ubuntu-24.04 }
     timeout-minutes: 22
     steps: &exchange-steps
       - *source
       - uses: ./.github/actions/storage-tools
-      - name: Install the remote browser and independent file reader
-        run: |
-          bunx playwright install --with-deps ${{ matrix.browser }}
-          sudo apt-get install -y --no-install-recommends keepassxc
+      - name: Install the remote browser
+        if: matrix.browser != ''
+        run: bunx playwright install --with-deps ${{ matrix.browser }}
+      - name: Refresh package lists on the browserless receiver
+        if: matrix.browser == ''
+        run: sudo apt-get update
+      - name: Install the independent file reader
+        if: matrix.side == 'runner' || !startsWith(matrix.pair, 'headless-')
+        run: sudo apt-get install -y --no-install-recommends keepassxc
       - name: Install the Actions artifact client outside the checkout
         run: |
           npm install --prefix "$RUNNER_TEMP/sdk" --ignore-scripts --no-audit --no-fund @actions/artifact@6.3.1
           cp e2e/exchange/upload.mjs "$RUNNER_TEMP/sdk/"
-      - run: bun run build:e2e:pair
+      - if: matrix.browser != ''
+        run: bun run build:e2e:pair
       - name: Run the remote half of the storage test
         env:
           EXCHANGE_SIDE: ${{ matrix.side }}

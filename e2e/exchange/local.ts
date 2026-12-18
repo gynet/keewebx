@@ -6,8 +6,9 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import type { JSONReport } from '@playwright/test/reporter';
+import { headlessBrowser, headlessBrowsers } from './channel';
 
-type Scenario = 'forward' | 'reverse' | 3 | 4;
+type Scenario = 'forward' | 'reverse' | 3 | 4 | `headless-${typeof headlessBrowsers[number]}`;
 
 async function ports(count: number) {
     // Hold all listeners until the OS has assigned a distinct port to each.
@@ -29,7 +30,7 @@ async function ports(count: number) {
     }
 }
 
-function editor(scenario: Scenario, index: number) {
+function participant(scenario: Scenario, index: number) {
     const env = { ...process.env };
     const chromium = scenario === 'reverse' ? index === 1 : index % 2 === 0;
     const engine = chromium ? 'chromium' : 'firefox';
@@ -45,10 +46,16 @@ function editor(scenario: Scenario, index: number) {
     const name = index === 0 ? 'host' : 'runner';
     env.EXCHANGE_SIDE = name;
     env.EXCHANGE_PAIR = scenario;
+    const browser = headlessBrowser(scenario);
+    if (browser) {
+        if (name === 'host') return { name, engine: browser, env, file: 'headless.spec.ts' };
+        env.KEEWEBX_KEEPASSXC_CLI ??= Bun.which('keepassxc-cli') ?? undefined;
+        return { name, engine: 'bun', env, file: 'companions/headless/tests/receive-browser.ts' };
+    }
     return { name, engine, env, file: 'exchange.spec.ts' };
 }
 
-function digest(path: string, { engine, file, env }: ReturnType<typeof editor>, label: string) {
+function checkReport(path: string, { engine, file, env }: ReturnType<typeof participant>, label: string) {
     const report: JSONReport = JSON.parse(readFileSync(path, 'utf8'));
     assert.deepEqual(report.errors, [], label);
     assert.equal(report.stats.expected, 1, label);
@@ -71,6 +78,11 @@ function digest(path: string, { engine, file, env }: ReturnType<typeof editor>, 
     assert.equal(result.retry, 0, label);
     assert.equal(result.status, 'passed', label);
     const log = result.stdout.map(row => 'text' in row ? row.text : Buffer.from(row.buffer, 'base64').toString()).join('');
+    // The browser and the SQLite receiver compare all three IDs in the test.
+    if (file === 'headless.spec.ts') {
+        assert.match(log, /^PASS three editor restarts, two fresh confirmations, no repeated upload$/m, label);
+        return;
+    }
     const hashes = [...log.matchAll(/^Reopened history digest (.*)$/gm)];
     assert.equal(hashes.length, 1, label + ' must report exactly one reopened history');
     assert.match(hashes[0][1], /^[a-f0-9]{64}$/, label);
@@ -98,13 +110,16 @@ async function run(scenario: Scenario) {
         }, 10_000);
     };
     async function start(port: number, index: number) {
-        const worker = editor(scenario, index);
+        const worker = participant(scenario, index);
         const label = [scenario, worker.name, worker.engine].join(' / ');
         const directory = join(root, worker.name);
         mkdirSync(directory);
         const report = join(directory, 'report.json');
-        const child = Bun.spawn(['node', 'node_modules/@playwright/test/cli.js', 'test',
-            '-c', 'e2e/exchange/playwright.config.ts', '--reporter=list,json', '--output', join(directory, 'results')], {
+        const command = worker.engine === 'bun'
+            ? [process.execPath, '--no-install', worker.file]
+            : ['node', 'node_modules/@playwright/test/cli.js', 'test', '-c', 'e2e/exchange/playwright.config.ts',
+                '--reporter=list,json', '--output', join(directory, 'results')];
+        const child = Bun.spawn(command, {
             cwd: resolve(import.meta.dir, '../..'), stdin: 'ignore', stdout: 'inherit', stderr: 'inherit',
             env: {
                 ...worker.env, TMPDIR: directory, TMP: directory, TEMP: directory, PLAYWRIGHT_JSON_OUTPUT_FILE: report,
@@ -115,7 +130,7 @@ async function run(scenario: Scenario) {
         children.push(child);
         const status = await child.exited;
         assert.equal(status, 0, `${label} failed (${child.signalCode ?? status})`);
-        return digest(report, worker, label);
+        if (worker.engine !== 'bun') return checkReport(report, worker, label);
     }
     process.on('SIGINT', stop);
     process.on('SIGTERM', stop);
@@ -124,8 +139,11 @@ async function run(scenario: Scenario) {
         console.log('Starting local exchange', scenario, ...assigned);
         const histories = await Promise.all(assigned.map(start));
         if (stopping) throw Error('Local exchange interrupted');
-        assert.equal(new Set(histories).size, 1, 'The editors reopened different histories');
-        console.log('Verified local exchange', scenario, histories[0]);
+        if (typeof scenario === 'number' || !headlessBrowser(scenario)) {
+            assert.ok(histories[0], 'Missing reopened history');
+            assert.equal(new Set(histories).size, 1, 'The editors reopened different histories');
+        }
+        console.log('Verified local exchange', scenario, histories[0] ?? '');
     } finally {
         stop();
         await Promise.allSettled(children.map(child => child.exited));
@@ -137,8 +155,8 @@ async function run(scenario: Scenario) {
 }
 
 const [size, ...extra] = process.argv.slice(2);
-if (extra.length || (size !== undefined && size !== 'all' && size !== '3' && size !== '4')) {
-    throw Error('Usage: bun --no-install e2e/exchange/local.ts [all|3|4]');
+if (extra.length || (size !== undefined && !['all', 'headless', '3', '4'].includes(size))) {
+    throw Error('Usage: bun --no-install e2e/exchange/local.ts [all|headless|3|4]');
 }
 if (size === undefined || size === 'all') {
     await run('forward');
@@ -146,3 +164,6 @@ if (size === undefined || size === 'all') {
 }
 if (size === '3' || size === 'all') await run(3);
 if (size === '4' || size === 'all') await run(4);
+if (size === 'headless' || size === 'all') {
+    for (const browser of headlessBrowsers) await run(`headless-${browser}`);
+}

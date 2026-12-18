@@ -7,6 +7,12 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 type Side = 'host' | 'runner';
 
+export const headlessBrowsers = ['chromium', 'firefox'] as const;
+
+export function headlessBrowser(pair: string) {
+    return headlessBrowsers.find(engine => pair === 'headless-' + engine);
+}
+
 interface Transport {
     send(name: string, body: string): Promise<void>;
     read(name: string): string | undefined;
@@ -121,7 +127,8 @@ function runner(root: string, read: Transport['read']): Transport {
         async send(name, body) {
             const path = join(root, name);
             writeFileSync(path, body, { flag: 'wx' });
-            execFileSync(process.execPath, [join(sdk, 'upload.mjs'), name, root], {
+            // A Headless receiver runs under Bun. The Actions SDK still runs under Node.
+            execFileSync('node', [join(sdk, 'upload.mjs'), name, root], {
                 timeout: 60_000, stdio: 'inherit'
             });
         },
@@ -175,7 +182,7 @@ function mailbox(root: string, pair: string, sender: string) {
 
 export function channel(root: string, side: Side) {
     const pair = process.env.EXCHANGE_PAIR ?? 'local';
-    assert.ok(process.env.EXCHANGE_LOCAL || ['x64', 'arm64', 'actions', 'reverse'].includes(pair));
+    assert.ok(process.env.EXCHANGE_LOCAL || headlessBrowser(pair) || ['x64', 'arm64', 'actions', 'reverse'].includes(pair));
     const box = mailbox(root, pair, side);
     return {
         send: box.send,

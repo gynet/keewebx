@@ -1,7 +1,7 @@
 # Multi-machine storage trials
 
-Silver runs two independent pairs of Actions machines and two groups of
-three and four editors. The pairs
+Silver runs two browser pairs, two browser-to-SQLite pairs and groups of
+three and four editors on independent Actions machines. The browser pairs
 exchange only artifacts and exercise both directions between ARM64 Chromium
 and x64 Firefox, taking turns as the editor that merges. Two optional pairs
 connect local Chromium profiles to Firefox on x64 and ARM64 Linux runners.
@@ -9,6 +9,27 @@ The editors share a synthetic KDBX baseline. Each profile owns its own
 file, queue and IndexedDB history. The pair build replaces the delivery
 callback. This trial tests the application across machines using GitHub
 as a file intermediary. It does not exercise direct device connectivity.
+
+## Browser to headless storage
+
+Chromium on x64 sends to Bun on ARM64. Firefox on ARM64 sends to Bun on
+x64. Each receiver keeps a single temporary session, opens SQLite per
+request and returns application confirmations. The receiver discards the
+first reply. For the second version a separate SQLite writer exits abruptly
+after commit. Each time the browser restarts, the pending task must finish
+with one lookup and a new confirmation. The receiver checks that the local
+receipt and database bytes stay unchanged during recovery.
+
+The third version must arrive normally. Another browser restart checks the
+saved receipts and empty queue. Both sides compare the three version IDs.
+The receiver compares every export with the original bytes and uses
+KeePassXC to check the titles. The session stays alive across writer exits.
+This test does not cover a device reboot or a power outage.
+
+After `bun run build:e2e:pair`, run
+`bun --no-install e2e/exchange/local.ts headless` from the repository root.
+Install `keepassxc-cli` on PATH or set `KEEWEBX_KEEPASSXC_CLI` for the
+independent reader. Actions always requires this check.
 
 ## Concurrent editing
 

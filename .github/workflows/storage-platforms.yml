@@ -86,45 +86,4 @@ jobs:
         run: bash e2e/ios/run.sh
 
   native:
-    name: Native storage / ${{ matrix.os }}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: ${{ matrix.os == 'macos-26' && 45 || 16 }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-26, macos-15-intel]
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/storage-tools
-      - name: Check the SQLite runtime and TypeScript
-        run: |
-          bun -e 'import { Database } from "bun:sqlite"; const db = new Database(":memory:"); console.log(process.platform, process.arch, db.query("SELECT sqlite_version(), octet_length(42)").get())'
-          core/ui/node_modules/.bin/tsc -p companions/headless/tsconfig.json
-      - name: Exercise local persistence and interrupted writes
-        working-directory: companions/headless
-        run: bun test --timeout 30000 ./tests
-      - name: Verify an independent copy after a process restart
-        working-directory: companions/headless
-        shell: bash
-        run: |
-          set -euo pipefail
-          bun run build:cli
-          bun build tests/volume.ts --target=bun --outfile=dist/volume.js
-          parent=$(mktemp -d "$RUNNER_TEMP/volume.XXXXXXXX")
-          parent=$(cd "$parent" && pwd -P)
-          bun --no-install dist/volume.js prepare "$parent"
-          trials=("$parent"/keewebx-volume-*)
-          test "${#trials[@]}" -eq 1
-          bun --no-install dist/volume.js verify "${trials[0]}"
-          bun --no-install dist/cli.js check "${trials[0]}/backups/copy"
-      - name: Restore KDBX records, history and branches in a new process
-        working-directory: companions/headless
-        shell: bash
-        run: |
-          set -euo pipefail
-          bun run build:volume
-          parent=$(mktemp -d "$RUNNER_TEMP/volume-kdbx.XXXXXXXX")
-          trial=$(bun --no-install dist/volume-kdbx.js prepare "$parent")
-          bun --no-install dist/volume-kdbx.js verify "$trial"
+    uses: ./.github/workflows/headless-node.yml

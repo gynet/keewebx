@@ -1,6 +1,27 @@
 # Local revision storage
 
-This Bun package implements the shared `RevisionStore` for encrypted snapshots. It runs locally, opens no network ports and holds no vault passwords or device keys.
+This Bun package implements the shared `RevisionStore` for encrypted snapshots. The CLI runs locally, opens no network ports and holds no vault passwords or device keys.
+
+## Receiving a batch
+
+An application with an existing `RevisionLink` can call
+`await receiveHeadlessRevisions(location, link)` from `@keewebx/headless`.
+Initialize the store before the first batch. The call opens a fresh handle
+and closes it on completion or interruption. The application owns the link,
+device identity and reconnect policy. The CLI's `start` command remains a
+local monitor.
+
+On a retry, the receiver checks the saved revision and its local receipt
+before confirming delivery. A missing or mismatched format 2 receipt is
+an integrity error. A concurrent commit during the check requires a retry.
+Reading a format 1 record leaves its original format intact. Application
+confirmations belong to individual requests, even when the stored copy
+has stayed the same.
+
+Run the [Silver receiver trial](../../e2e/exchange/README.md#browser-to-headless-storage)
+to exercise browser restarts and recovery after a writer exits. The
+**Headless storage** workflow on `ci/headless-node` runs the native suite
+and recovery trials on Linux and macOS, each on x64 and ARM64.
 
 ## Local commands
 

@@ -1,14 +1,17 @@
 import { defineConfig } from '@playwright/test';
 import pair from '../offline/pair.config';
-import { groupMember } from './channel';
+import { groupMember, headlessBrowser } from './channel';
 
 const member = groupMember();
 const role = process.env.EXCHANGE_SIDE;
 if (!member && role !== 'host' && role !== 'runner') throw Error('Select host or runner');
-const chromiumRole = process.env.EXCHANGE_PAIR === 'reverse' ? 'runner' : 'host';
+const scenario = process.env.EXCHANGE_PAIR ?? 'local';
+const headless = headlessBrowser(scenario);
+if (headless && (member || role !== 'host')) throw Error('Only the Headless host runs Playwright');
+const chromiumRole = scenario === 'reverse' ? 'runner' : 'host';
 const chromium = member ? member.index % 2 === 0 : role === chromiumRole;
-const engine = chromium ? 'chromium' : 'firefox';
-const label = member ? 'group' + member.size + '-' + member.index : role + '-' + (process.env.EXCHANGE_PAIR ?? 'local');
+const engine = headless ?? (chromium ? 'chromium' : 'firefox');
+const label = member ? 'group' + member.size + '-' + member.index : role + '-' + scenario;
 
 export default defineConfig({
     ...pair,
@@ -16,7 +19,7 @@ export default defineConfig({
     // uses a second profile of the one browser available on this runner.
     metadata: { mixedBrowsers: false },
     testDir: '.',
-    testMatch: member ? 'multi.spec.ts' : 'exchange.spec.ts',
+    testMatch: headless ? 'headless.spec.ts' : member ? 'multi.spec.ts' : 'exchange.spec.ts',
     projects: pair.projects?.filter(project => project.name === engine),
     outputDir: '../../test-results/exchange-' + label,
     retries: 0,
