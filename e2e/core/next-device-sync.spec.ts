@@ -1487,7 +1487,14 @@ for (const mode of ['live camera', 'iOS Files']) {
                 await p.goto('/next.html');
                 await configure(p, '', true);
                 await expect(p.getByText('Private network', { exact: true })).toBeVisible();
-                await expect(p.getByLabel('Other device name')).toBeHidden();
+                await expect(p.locator('.device-sync__self strong')).toHaveText(
+                    ctx === mobile ? 'Mobile browser' : 'Desktop browser');
+                const name = p.getByLabel('Other device name');
+                await expect(name).toBeVisible();
+                await expect(name).toHaveAttribute('placeholder', 'e.g. Work laptop');
+                await expect(name).toHaveValue('');
+                await p.locator('.device-sync__options details summary').click();
+                await expect(name).toBeHidden();
                 return p;
             }));
             const capture = await b.evaluateHandle((deny) => {
