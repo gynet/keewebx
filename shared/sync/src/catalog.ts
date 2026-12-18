@@ -46,6 +46,9 @@ export async function catalog(transport: PairTransport, me: Identity, network: N
     const local = new Map<string, Offer>(), remote = new Map<string, Offer>();
     let requested: Offer | undefined, ready = false;
     const notify = (declined = false) => events.changed({ available: [...remote.values()], requested, declined, ready });
+    // Both sides can reopen the same catalog immediately after a pause.
+    // Send a complete offer and answer, as on a pairing retry, instead of
+    // announcing the candidates separately while the old room closes.
     const session = connect(transport, address, me, 'catalog-v1', peer.key, {
         check: guard,
         async ready() {
@@ -101,7 +104,7 @@ export async function catalog(transport: PairTransport, me: Identity, network: N
             events.received(offer, bytes);
         },
         closed() { if (active) { active = false; events.closed(); } }
-    });
+    }, 'bundled');
     return {
         async request(offer: Offer) {
             guard();

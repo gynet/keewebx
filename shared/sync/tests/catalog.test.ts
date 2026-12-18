@@ -74,6 +74,25 @@ test('knowing the catalog secret without the pinned key grants no listing', asyn
     expect(owner.reads).toEqual([]);
 });
 
+test('reopening both catalogs after withdrawal exchanges complete listings without restoring an offer', async () => {
+    const wire = link(), secret = nonce();
+    const [a, b] = await Promise.all([me(), me()]);
+    const offered = { id: nonce(), name: 'Work' };
+    for (const offers of [[offered], [], []]) {
+        const owner = catalogHost(offers), guest = catalogHost();
+        const sender = await catalog(wire.transport, a, network, { key: b.publicKey, secret }, owner);
+        const receiver = await catalog(wire.transport, b, network, { key: a.publicKey, secret }, guest);
+        expect(wire.endpoints.slice(-2).map(endpoint => endpoint.mode)).toEqual(['bundled', 'bundled']);
+        await wire.handshake();
+        expect(owner.state.ready && guest.state.ready).toBe(true);
+        expect(guest.state.available).toEqual(offers);
+        expect(owner.reads).toEqual([]);
+        sender.stop();
+        receiver.stop();
+        expect(wire.endpoints.every(endpoint => endpoint.closed)).toBe(true);
+    }
+});
+
 test('listing alone sends no bytes and one click gets only the selected encrypted copy', async () => {
     const { wire, owner, guest, receiver, offer } = await catalogs([
         { id: nonce(), name: 'Work' }, { id: nonce(), name: 'Personal' }
