@@ -44,8 +44,7 @@ export function testReceiver(page: Page) {
 
 type Receiver = Awaited<ReturnType<typeof testReceiver>>;
 
-async function selectStorage(other: Page, db: kdbx.Kdbx, receiver: Receiver) {
-    const peer = await receiver.evaluate(reader => reader.publicKey);
+async function selectStorage(other: Page, db: kdbx.Kdbx, peer: string) {
     const target = await other.evaluate(async ({ peer, root }) => {
         const { open, vaultScope, nonce } = window.revisionTest;
         const cache = await open('FilesCache');
@@ -59,7 +58,7 @@ async function selectStorage(other: Page, db: kdbx.Kdbx, receiver: Receiver) {
             cache.db.close();
         }
     }, { peer, root: db.getDefaultGroup().uuid.id });
-    return { receiver, target };
+    return target;
 }
 
 export async function reopen(page: Page, password: string, title: string) {
@@ -102,7 +101,7 @@ interface EditorOptions {
     receiver?: Receiver;
 }
 
-export async function offlineEditor(page: Page, options: EditorOptions = {}) {
+async function prepareEditor(page: Page, options: EditorOptions) {
     await simulateOffline(page);
     if (options.autoSave === false) {
         await page.goto('/next.html');
@@ -112,10 +111,25 @@ export async function offlineEditor(page: Page, options: EditorOptions = {}) {
     // Only the synthetic profile has this destination. There is no delivery endpoint.
     const other = await page.context().newPage();
     await revisionFixture('storage', new URL(page.url()).origin)(other);
-    const { receiver, target } = await selectStorage(other, db, options.receiver ?? await testReceiver(other));
-    await page.bringToFront();
-    await enabled.check();
-    return { other, target, receiver, password, enabled };
+    return {
+        other,
+        async select(peer: string) {
+            const target = await selectStorage(other, db, peer);
+            await page.bringToFront();
+            await enabled.check();
+            return { other, target, password, enabled };
+        }
+    };
+}
+
+export async function offlineEditor(page: Page, options: EditorOptions = {}) {
+    const editor = await prepareEditor(page, options);
+    const receiver = options.receiver ?? await testReceiver(editor.other);
+    return { ...await editor.select(await receiver.evaluate(reader => reader.publicKey)), receiver };
+}
+
+export async function remoteEditor(page: Page, peer: string, initial?: InitialCopy) {
+    return (await prepareEditor(page, { initial })).select(peer);
 }
 
 export type OfflineEditor = Awaited<ReturnType<typeof offlineEditor>>;

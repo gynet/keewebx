@@ -47,7 +47,7 @@ function persistentPair(playwright: PlaywrightWorkerArgs['playwright'], browserN
         return withSender(left => withProfile('right', peer, right => work(left, right)));
     }
     // Keep the receiving process alive while the editor exits and restarts.
-    return Object.assign(run, { withReceiver });
+    return Object.assign(run, { withReceiver, withSender });
 }
 
 export const test = base.extend<{ runPair: ReturnType<typeof persistentPair> }>({
@@ -64,7 +64,7 @@ export const test = base.extend<{ runPair: ReturnType<typeof persistentPair> }>(
 
 // Only the fixture description survives a restart. The actual files, history
 // and queued work must come from the browser's own on-disk profile.
-export function checkpoint({ other, target, password }: OfflineEditor) {
+export function checkpoint({ other, target, password }: Pick<OfflineEditor, 'other' | 'target' | 'password'>) {
     return { origin: new URL(other.url()).origin, target, password };
 }
 

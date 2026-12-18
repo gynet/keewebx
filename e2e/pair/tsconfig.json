@@ -7,6 +7,7 @@
   "references": [{ "path": "./tsconfig.db.json" }],
   "include": [
     "./*.ts",
+    "../exchange/*.ts",
     "../offline/pair.config.ts",
     "../../core/vault/src/types.d.ts",
     "../../core/vault/src/kdbxweb.d.ts",

@@ -1,0 +1,39 @@
+name: Two-host storage exchange
+
+on:
+  push:
+    branches: [ci/storage-exchange]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  exchange:
+    name: Remote Firefox and SQLite
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/storage-tools
+      - name: Install the remote browser and independent file reader
+        run: |
+          bunx playwright install --with-deps firefox
+          sudo apt-get install -y --no-install-recommends keepassxc
+      - name: Install the Actions artifact client outside the checkout
+        run: npm install --prefix "$RUNNER_TEMP/sdk" --ignore-scripts --no-audit --no-fund @actions/artifact@6.3.1
+      - run: bun run build:e2e:pair
+      - name: Run the remote half of the storage test
+        env:
+          EXCHANGE_SIDE: runner
+          EXCHANGE_RUN: ${{ github.run_id }}
+          EXCHANGE_ATTEMPT: ${{ github.run_attempt }}
+          EXCHANGE_REPO: ${{ github.repository }}
+          EXCHANGE_ARTIFACT_SDK: ${{ runner.temp }}/sdk
+          KEEWEBX_E2E_PORT: '39582'
+        run: node node_modules/@playwright/test/cli.js test -c e2e/exchange/playwright.config.ts
