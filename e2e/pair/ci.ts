@@ -95,8 +95,10 @@ function run(name: keyof typeof suites) {
 
 if (import.meta.main) {
     const [suite, ...extra] = process.argv.slice(2);
-    if (extra.length || (suite !== 'delivery' && suite !== 'history' && suite !== 'controls')) {
-        throw Error('Usage: bun e2e/pair/ci.ts <delivery|history|controls>');
+    const names = Object.keys(suites) as (keyof typeof suites)[];
+    const selected = names.filter(name => suite === 'all' || suite === name);
+    if (extra.length || !selected.length) {
+        throw Error('Usage: bun e2e/pair/ci.ts <all|delivery|history|controls>');
     }
-    run(suite);
+    for (const name of selected) run(name);
 }

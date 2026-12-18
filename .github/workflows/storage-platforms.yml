@@ -14,27 +14,7 @@ concurrency:
 
 jobs:
   paired:
-    name: Two-browser simulation / ${{ matrix.suite }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 22
-    strategy:
-      fail-fast: false
-      matrix:
-        suite: [delivery, history, controls]
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/storage-tools
-      - run: bunx playwright install --with-deps chromium firefox
-      - name: Install the independent reader
-        if: matrix.suite == 'controls'
-        run: sudo apt-get install -y --no-install-recommends keepassxc
-      - run: bun run build:e2e:pair
-      - name: Run both directions and verify the result set
-        env:
-          KEEWEBX_KEEPASSXC_CLI: keepassxc-cli
-        run: bun --no-install e2e/pair/ci.ts ${{ matrix.suite }}
+    uses: ./.github/workflows/storage-bronze.yml
 
   offline:
     name: Offline app / shard ${{ matrix.shard }}

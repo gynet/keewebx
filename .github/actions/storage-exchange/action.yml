@@ -1,5 +1,5 @@
 name: Storage exchange runner
-description: Run Firefox with the Actions artifact client available for synthetic replies.
+description: Run the selected browser with the Actions artifact client available for synthetic replies.
 runs:
   using: node24
   main: run.cjs

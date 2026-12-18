@@ -10,6 +10,31 @@ bunx playwright test --ui # Interactive UI mode
 bunx playwright test --list  # List all discovered tests
 ```
 
+## Storage E2E tiers
+
+Each command selects one suite. Run them one at a time in a single checkout
+because the builds share output directories. CI uses independent machines.
+
+| Tier | Local command | Coverage | Suggested use |
+| --- | --- | --- | --- |
+| Smoke | `bun run test:e2e:smoke` | Catalog checks and the 12 focused queue scenarios in both browsers, using the regular client | Quick feedback on changes |
+| Bronze | `bun run test:e2e:bronze` | 13 scenarios in both browser directions with simulated delivery and independent export checks | Before merging storage changes |
+| Silver | `bun run test:e2e:silver` | Two directions of the [storage exchange](exchange/README.md), including process restarts, SQLite backup and independent readback | Longer integration runs |
+
+All tiers require Chromium and Firefox. Bronze and Silver also need
+`keepassxc-cli` on PATH or in `KEEWEBX_KEEPASSXC_CLI`. Local Silver
+launches isolated processes and exchanges files in a temporary directory.
+Record this as a local rehearsal. The Silver jobs on Actions run on separate
+machines. Both use synthetic data and a test delivery callback.
+
+The **Storage E2E** workflow runs all three tiers on pushes to
+`ci/storage-exchange`. Smoke uses one job, Bronze uses three, and Silver
+uses two independent pairs of jobs. To include the two optional cloud
+peers, follow the [cloud instructions](exchange/README.md). Manual dispatch
+supports one tier or `all` once the workflow is on the default branch.
+There is no scheduled trigger. Keep the wider **Storage platforms**
+matrix and physical device trials separate from these results.
+
 ## Two simulated devices
 
 Install both Playwright Chromium and Firefox. From the repository root run

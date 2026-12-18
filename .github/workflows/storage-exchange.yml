@@ -1,33 +1,61 @@
-name: Two-host storage exchange
+name: Storage E2E
 
 on:
   push:
     branches: [ci/storage-exchange]
+  workflow_dispatch:
+    inputs:
+      tier:
+        description: Storage suite to run
+        type: choice
+        options: [smoke, bronze, silver, all]
+        default: smoke
+        required: true
+      cloud:
+        description: Include both externally operated peers in Silver
+        type: boolean
+        default: false
 
 permissions:
   contents: read
   actions: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.tier || 'all' }}
   cancel-in-progress: true
 
 jobs:
-  exchange:
-    name: ${{ matrix.pair }} / ${{ matrix.side }} / ${{ matrix.browser }}
+  smoke:
+    if: github.event_name == 'push' || inputs.tier == 'smoke' || inputs.tier == 'all'
+    name: Smoke / local queue
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/storage-tools
+      - run: bunx playwright install --with-deps chromium firefox
+      - run: bun run test:e2e:smoke
+
+  bronze:
+    if: github.event_name == 'push' || inputs.tier == 'bronze' || inputs.tier == 'all'
+    uses: ./.github/workflows/storage-bronze.yml
+
+  silver:
+    if: github.event_name == 'push' || inputs.tier == 'silver' || inputs.tier == 'all'
+    name: Silver / ${{ matrix.pair }} / ${{ matrix.side }} / ${{ matrix.browser }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { pair: x64, side: runner, browser: firefox, os: ubuntu-24.04 }
-          - { pair: arm64, side: runner, browser: firefox, os: ubuntu-24.04-arm }
           - { pair: actions, side: host, browser: chromium, os: ubuntu-24.04-arm }
           - { pair: actions, side: runner, browser: firefox, os: ubuntu-24.04 }
           - { pair: reverse, side: host, browser: firefox, os: ubuntu-24.04 }
           - { pair: reverse, side: runner, browser: chromium, os: ubuntu-24.04-arm }
     timeout-minutes: 22
-    steps:
+    steps: &exchange-steps
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
@@ -52,3 +80,19 @@ jobs:
           EXCHANGE_ARTIFACT_SDK: ${{ runner.temp }}/sdk
           KEEWEBX_E2E_PORT: '39582'
         uses: ./.github/actions/storage-exchange
+
+  cloud:
+    # Without a live partner these jobs would just wait for a missing file.
+    if: >-
+      (github.event_name == 'push' && contains(github.event.head_commit.message, '[cloud-pair]')) ||
+      (inputs.cloud && (inputs.tier == 'silver' || inputs.tier == 'all'))
+    name: Silver / cloud / ${{ matrix.pair }} / ${{ matrix.browser }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { pair: x64, side: runner, browser: firefox, os: ubuntu-24.04 }
+          - { pair: arm64, side: runner, browser: firefox, os: ubuntu-24.04-arm }
+    timeout-minutes: 22
+    steps: *exchange-steps

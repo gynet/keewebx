@@ -1,9 +1,9 @@
 # Two-host storage trial
 
-Run four pairs in parallel. Two connect local Chromium profiles to Firefox
-on x64 and ARM64 Linux runners. The other two use four additional Actions
-runners and exchange only artifacts. They exercise both directions between
-ARM64 Chromium and x64 Firefox, taking turns as the editor that merges.
+Silver runs two independent pairs of Actions machines by default. They
+exchange only artifacts and exercise both directions between ARM64 Chromium
+and x64 Firefox, taking turns as the editor that merges. Two optional pairs
+connect local Chromium profiles to Firefox on x64 and ARM64 Linux runners.
 The editors share a synthetic KDBX baseline. Each profile owns its own
 file, queue and IndexedDB history. The pair build replaces the delivery
 callback. This trial tests the application across machines using GitHub
@@ -14,12 +14,13 @@ branch named `ci/storage-input-RUN-ATTEMPT-PAIR`. The read-only runner returns
 one-day Actions artifacts. Both are visible in a public repository. Use
 only the built-in disposable fixture. Never supply a user file or profile.
 
-## Run both halves
+## Include the optional cloud peers
 
 1. Use the same checkout on both hosts. Install the workspace dependencies,
    Chromium and KeePassXC CLI locally. Run `bun run build:e2e:pair`.
-2. Push the test code to `ci/storage-exchange`. Use the ID and attempt
-   of the resulting **Two-host storage exchange** run. The host needs
+2. Push the test code to `ci/storage-exchange` with `[cloud-pair]` in the
+   tip commit message. For a manual **Storage E2E** run, select `silver` or
+   `all` and enable `cloud`. Use the run ID and attempt number. The host needs
    Git push access to the fixture branch, GitHub CLI and unzip for downloads.
 3. Start the host from the repository root while the runner is building.
 
@@ -53,6 +54,12 @@ attempt after verifying its tip matches the local `inputs` checkout in the
 test output. No runnable files or browser profiles are exchanged.
 
 ## Local preflight
+
+Run `bun run test:e2e:silver` from the repository root. This builds the
+client, runs both directions and checks both Playwright reports and the
+reopened history digests. It requires no Actions run.
+
+For manual debugging with an existing pair build, use the following setup.
 
 Set `EXCHANGE_LOCAL` to the same fresh empty directory for both processes.
 Run `node node_modules/@playwright/test/cli.js test -c e2e/exchange/playwright.config.ts` twice with distinct local ports, one using
