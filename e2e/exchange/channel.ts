@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -30,6 +30,7 @@ const command = { encoding: 'utf8', timeout: 30_000, maxBuffer: 1024 * 1024 } as
 
 function artifactReader(root: string, repo: string, run: string) {
     const api = 'repos/' + repo + '/actions/';
+    const misses = new Map<number, number>();
     return (name: string) => {
         const path = api + 'runs/' + run + '/artifacts?name=' + name;
         const { artifacts } = JSON.parse(execFileSync('gh', ['api', path], command));
@@ -40,7 +41,22 @@ function artifactReader(root: string, repo: string, run: string) {
         assert.ok(Number.isSafeInteger(artifact.id));
         // Listing all artifacts a second time can miss a newly published reply.
         const url = api + 'artifacts/' + artifact.id + '/zip';
-        const zip = execFileSync('gh', ['api', url], { ...command, encoding: 'buffer' });
+        const result = spawnSync('gh', ['api', url], { ...command, encoding: 'buffer' });
+        if (result.error) throw result.error;
+        if (result.status !== 0) {
+            // The list can also become visible before the archive. Let the
+            // normal receive loop wait between attempts, without resending.
+            const message = result.stderr.toString().trim();
+            const count = misses.get(artifact.id) ?? 0;
+            if (message.includes('(HTTP 404)') && count < 4) {
+                misses.set(artifact.id, count + 1);
+                console.log('Waiting for listed artifact', name, count + 1);
+                return;
+            }
+            throw Error('Cannot download ' + name + ': ' + message);
+        }
+        misses.delete(artifact.id);
+        const zip = result.stdout;
         assert.equal('sha256:' + createHash('sha256').update(zip).digest('hex'), artifact.digest);
         const archive = join(root, name + '.zip');
         writeFileSync(archive, zip, { flag: 'wx' });
