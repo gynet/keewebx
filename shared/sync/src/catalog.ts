@@ -44,10 +44,11 @@ export async function catalog(transport: PairTransport, me: Identity, network: N
     const guard = () => check(active && events.current(), 'inactive');
     guard();
     const local = new Map<string, Offer>(), remote = new Map<string, Offer>();
-    let requested: Offer | undefined, ready = false;
+    let requested: Offer | undefined, ready = false, matched = false;
     const notify = (declined = false) => events.changed({ available: [...remote.values()], requested, declined, ready });
     const session = connect(transport, address, me, 'catalog-v1', peer.key, {
         check: guard,
+        negotiating() { matched = true; },
         async ready() {
             const offers = await events.list();
             guard();
@@ -103,6 +104,13 @@ export async function catalog(transport: PairTransport, me: Identity, network: N
         closed() { if (active) { active = false; events.closed(); } }
     });
     return {
+        // After a simultaneous resume only one side may hear its peer.
+        // Let that side reopen first so both timers don't repeat the same
+        // collision. A complete listing restores the regular retry interval.
+        get retryDelayMs() {
+            if (ready) return 4000;
+            return matched ? 3000 : 5000;
+        },
         async request(offer: Offer) {
             guard();
             check(ready && !requested && remote.get(offer.id) === offer, 'stale offer');

@@ -68,7 +68,9 @@ export function SharedVaults({ model, device, initialOpen, receive, connected }:
             awaitingList.current = false;
             clearTimeout(deadline);
             setView(undefined);
-            if (current() && !timer) timer = window.setTimeout(() => refresh(n => n + 1), 4000);
+            if (current() && !timer) {
+                timer = window.setTimeout(() => refresh(n => n + 1), channel?.retryDelayMs ?? 4000);
+            }
         };
         async function start() {
             const selected = new Map<string, ShareMode>();

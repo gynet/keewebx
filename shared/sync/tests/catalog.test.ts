@@ -74,6 +74,20 @@ test('knowing the catalog secret without the pinned key grants no listing', asyn
     expect(owner.reads).toEqual([]);
 });
 
+test('one-sided discovery staggers catalog retries and a completed listing clears the difference', async () => {
+    const { wire, sender, receiver, owner, guest } = await catalogs([]);
+    wire.endpoints[1].events.negotiating?.();
+    expect(receiver.retryDelayMs).toBe(3000);
+    expect(sender.retryDelayMs).toBe(5000);
+    expect(guest.state.ready).toBe(false);
+    await wire.handshake();
+    expect(owner.state.ready && guest.state.ready).toBe(true);
+    expect(sender.retryDelayMs).toBe(4000);
+    expect(receiver.retryDelayMs).toBe(4000);
+    sender.stop();
+    receiver.stop();
+});
+
 test('listing alone sends no bytes and one click gets only the selected encrypted copy', async () => {
     const { wire, owner, guest, receiver, offer } = await catalogs([
         { id: nonce(), name: 'Work' }, { id: nonce(), name: 'Personal' }
