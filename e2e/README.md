@@ -18,7 +18,7 @@ because the builds share output directories. CI uses independent machines.
 | Tier | Local command | Coverage | Suggested use |
 | --- | --- | --- | --- |
 | Smoke | `bun run test:e2e:smoke` | Catalog checks and the 12 focused queue scenarios in both browsers, using the regular client | Quick feedback on changes |
-| Bronze | `bun run test:e2e:bronze` | 13 scenarios in both browser directions with simulated delivery and independent export checks | Before merging storage changes |
+| Bronze | `bun run test:e2e:bronze` | 13 simulated delivery and export scenarios plus interrupted storage recovery, each in both browser directions | Before merging storage changes |
 | Silver | `bun run test:e2e:silver` | [Storage exchange](exchange/README.md) in both directions plus three and four concurrent editors | Longer integration runs |
 
 All tiers require Chromium and Firefox. Bronze and Silver also need
@@ -39,6 +39,18 @@ Manual dispatch accepts `smoke`, `bronze`, `silver` or `all`. The daily
 on the default branch. Scheduled runs never wait for a cloud peer. Keep
 the wider **Storage platforms** matrix and physical device trials separate
 from these results.
+
+## Interrupted storage recovery
+
+Run `bun run test:e2e:recovery` for this part of Bronze alone. The regular
+client saves two revisions offline. A separate SQLite writer exits abruptly
+after committing the first revision. The test reads back its bytes and local
+receipt in new processes. After restarting twice, the editor must have
+confirmed only the first revision, with no repeated upload or write.
+
+The receiving browser fixture stays open and supplies the protocol receipt.
+The local receipt is independent evidence of persistence. This test does
+not cover a standalone receiver or a host losing power.
 
 ## Two simulated devices
 

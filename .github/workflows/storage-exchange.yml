@@ -75,6 +75,9 @@ jobs:
         env:
           KEEWEBX_KEEPASSXC_CLI: keepassxc-cli
         run: bun --no-install e2e/pair/ci.ts ${{ matrix.suite }}
+      - name: Recover a lost confirmation after a committed write in both browser directions
+        if: matrix.suite == 'delivery'
+        run: bun run test:e2e:recovery
 
   silver:
     if: inputs.tier == '' || inputs.tier == 'silver' || inputs.tier == 'all'
