@@ -603,14 +603,23 @@ test('one pairing, explicit vault consent, interruption, conflict review and loc
         await expect(copies).toHaveCount(2);
         const titles: string[] = [];
         for (const copy of await copies.all()) {
-            const response = a.waitForEvent('download');
-            await copy.click();
-            const bytes = await readFile(await (await response).path());
+            const [download] = await Promise.all([
+                a.waitForEvent('download', { timeout: 15000 }), copy.click({ timeout: 10000 })
+            ]);
+            const bytes = await readFile(await download.path());
             const db = await kdbx.Kdbx.load(Uint8Array.from(bytes).buffer,
                 new kdbx.Credentials(kdbx.ProtectedValue.fromString(password)));
             titles.push(...db.getDefaultGroup().entries.map(entry => String(entry.fields.get('Title'))));
         }
         expect(titles.sort()).toEqual(['Map A', 'Map B', 'Personal Transit', 'Personal Transit']);
+        // A change of connection refreshes receipts, but both local copies
+        // must remain available without reopening the disclosure.
+        await a.context().setOffline(true);
+        await expect(a.getByText('This browser is offline', { exact: true })).toBeVisible();
+        await expect(copies).toHaveCount(2);
+        await a.context().setOffline(false);
+        await expect(a.getByText('1 of 1 online', { exact: true })).toBeVisible({ timeout: 25000 });
+        await expect(copies).toHaveCount(2);
         await expect(a.getByRole('region', { name: 'Work', exact: true }).getByText(/Conflict copies/)).toHaveCount(0);
         await back();
         await both(p => activateVaultUtility(p, 'Lock'));

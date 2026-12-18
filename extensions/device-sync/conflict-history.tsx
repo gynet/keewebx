@@ -22,6 +22,9 @@ interface History {
 
 export function ConflictHistory({ model, file, revision }: { model: AppModel; file: FileModel; revision: string }) {
     const [history, setHistory] = useState<History>();
+    // The parent is keyed by vault. Keep its disclosure state when a new
+    // receipt temporarily invalidates the list, but never reuse stale entries.
+    const [expanded, setExpanded] = useState(false);
     const [error, setError] = useState(false);
     const [busy, setBusy] = useState(false);
     const access = getSessionAccess(model), epoch = access.epoch;
@@ -91,7 +94,8 @@ export function ConflictHistory({ model, file, revision }: { model: AppModel; fi
     }
 
     return <>
-        {history?.valid() && !!history.entries.length && <details class="device-sync__copies">
+        {history?.valid() && !!history.entries.length && <details class="device-sync__copies"
+            open={expanded} onToggle={event => setExpanded(event.currentTarget.open)}>
             <summary>{t('Conflict copies ({})', String(history.entries.length))}</summary>
             <small class="muted">{t('These copies stay in this browser. Download them before removing this vault or changing its storage. Older copies may need a previous password or key file.')}</small>
             {history.entries.map(copy => <div class="device-sync__copy" key={copy.id}>
