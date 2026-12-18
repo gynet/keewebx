@@ -114,7 +114,9 @@ interface CheckedCopy {
     check(): void;
 }
 
-function adapter({ db, assertCurrent, checkSchema }: ReturnType<typeof open>, copy?: CheckedCopy): HeadlessStore {
+function adapter({ db, assertCurrent, checkSchema }: ReturnType<typeof open>,
+    purpose?: CheckedCopy | 'receiver'): HeadlessStore {
+    const copy = purpose === 'receiver' ? undefined : purpose;
     let closed = false;
     function current() {
         if (closed) throw new StorageError('closed');
@@ -122,6 +124,23 @@ function adapter({ db, assertCurrent, checkSchema }: ReturnType<typeof open>, co
         if (db.inTransaction) throw new StorageError('busy');
         assertCurrent();
         return db;
+    }
+
+    // A receiver can confirm a prior delivery from this read alone. Check
+    // exactly that revision and distinguish an absent pair from an orphan.
+    function readForConfirmation(vaultId: string, revisionId: string) {
+        return scanConnection({ db: current(), assertCurrent: current }, async (db, check) => {
+            const snapshot = await read(db, vaultId, revisionId);
+            check();
+            // Format 1 predates local receipts. A lookup must not upgrade it.
+            if (checkSchema() === 1) return snapshot;
+            if (snapshot) {
+                readReceipt(db, vaultId, revisionId, snapshot.bytes.byteLength);
+            } else if (db.query('SELECT 1 FROM receipts WHERE vaultId=? AND revisionId=?').get(vaultId, revisionId)) {
+                throw new StorageError('integrity');
+            }
+            return snapshot;
+        });
     }
 
     // Keep asynchronous verification outside the lock. A different connection
@@ -193,6 +212,7 @@ function adapter({ db, assertCurrent, checkSchema }: ReturnType<typeof open>, co
 
         async read(vaultId, revisionId) {
             try {
+                if (purpose === 'receiver') return await readForConfirmation(vaultId, revisionId);
                 const snapshot = await read(current(), vaultId, revisionId);
                 current();
                 return snapshot;
@@ -219,15 +239,24 @@ function adapter({ db, assertCurrent, checkSchema }: ReturnType<typeof open>, co
     };
 }
 
-export function openStore(directory: StoreLocation): HeadlessStore {
+function openWriter(directory: StoreLocation, purpose?: 'receiver'): HeadlessStore {
     let connection: ReturnType<typeof open> | undefined;
     try {
         connection = open(directory, 'write');
-        return adapter(connection);
+        return adapter(connection, purpose);
     } catch (error) {
         connection?.db.close();
         throw storageError(error);
     }
+}
+
+export function openStore(directory: StoreLocation): HeadlessStore {
+    return openWriter(directory);
+}
+
+/** Provide stricter reads for the application receiver's delivery confirmations. */
+export function openReceiverStore(directory: StoreLocation): HeadlessStore {
+    return openWriter(directory, 'receiver');
 }
 
 export interface StoreStatus {
@@ -263,9 +292,12 @@ function dataVersion(db: Database): number {
     return result.data_version;
 }
 
+type Reader = Pick<ReturnType<typeof open>, 'db' | 'assertCurrent'>;
+type Scan<T> = (db: Database, check: () => void) => Promise<T>;
+
 // Avoid holding a long-lived transaction across asynchronous checks.
 // SQLite data_version changes only for commits by other connections.
-function stableReader({ db, assertCurrent }: ReturnType<typeof open>) {
+function stableReader({ db, assertCurrent }: Reader) {
     const version = dataVersion(db);
     return () => {
         assertCurrent();
@@ -273,22 +305,25 @@ function stableReader({ db, assertCurrent }: ReturnType<typeof open>) {
     };
 }
 
-async function scanStore<T>(directory: StoreLocation,
-    scan: (db: Database, check: () => void) => Promise<T>, mode: 'readonly' | 'recover' = 'readonly'): Promise<T> {
+async function scanConnection<T>(connection: Reader, scan: Scan<T>): Promise<T> {
+    const check = stableReader(connection);
+    const report = await scan(connection.db, check).catch(error => {
+        // Rows can change between listing keys and reading bodies.
+        // Diagnose damage only if the failed read was stable.
+        if (error instanceof StorageError && error.code === 'integrity') check();
+        throw error;
+    });
+    check();
+    return report;
+}
+
+async function scanStore<T>(directory: StoreLocation, scan: Scan<T>,
+    mode: 'readonly' | 'recover' = 'readonly'): Promise<T> {
     try {
         // Recovery needs a writable open for SQLite to roll back an interrupted transaction.
         const connection = open(directory, mode === 'readonly' ? 'readonly' : 'write');
-        try {
-            const check = stableReader(connection);
-            const report = await scan(connection.db, check).catch(error => {
-                // Rows can change between listing keys and reading bodies.
-                // Diagnose damage only if the failed read was stable.
-                if (error instanceof StorageError && error.code === 'integrity') check();
-                throw error;
-            });
-            check();
-            return report;
-        } finally { connection.db.close(); }
+        try { return await scanConnection(connection, scan); }
+        finally { connection.db.close(); }
     } catch (error) { throw storageError(error); }
 }
 
