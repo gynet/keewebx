@@ -194,6 +194,15 @@ the browser's origin-private file system. Firefox skips those picker cases.
 
 ## iOS Simulator
 
+The **Storage platforms** workflow runs a local-copy scenario on a fresh
+iPhone simulator. After building the app, run it on a Mac with
+`IOS_SCENARIO=storage MODEL='iPhone 16' IOS=latest bash e2e/ios/run.sh`.
+It supplies a synthetic file to the import handler, simulates an offline
+event and checks that the edited copy survives a reload. It cancels removal
+once, confirms it on the second attempt, then reopens the original file.
+File selection and confirmation responses are scripted. The four checkpoints
+are logged in the job. This workflow does not upload screenshots or video.
+
 From **Actions → iOS Simulator → Run workflow**, select the ref, iPhone and
 iOS version. The workflow runs only on demand. It builds the selected source,
 runs the KDBX checks and serves the resulting app on loopback. Safari WebDriver

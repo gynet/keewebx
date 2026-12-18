@@ -49,20 +49,24 @@ export function initStore(directory: StoreLocation): void {
     } catch (error) { throw storageError(error); }
 }
 
+function checkStoreId(db: Database, storeId: string) {
+    const stores = db.query<{ matches: number }, [string]>('SELECT id = ? AS matches FROM store LIMIT 2').all(storeId);
+    if (stores.length !== 1 || stores[0].matches !== 1) throw new StorageError('invalid-config');
+}
+
 function open(directory: StoreLocation, mode: 'readonly' | 'write' | 'rebuild') {
     const { database, storeId, assertCurrent } = openDirectory(directory);
     const db = connect(database, mode !== 'write');
     function checkSchema() {
         const format = storageFormat(db);
-        const stores = db.query<{ matches: number }, [string]>('SELECT id = ? AS matches FROM store LIMIT 2').all(storeId);
-        if (stores.length !== 1 || stores[0].matches !== 1) throw new StorageError('invalid-config');
+        checkStoreId(db, storeId);
         if (!hasRevisionKey(db) && mode !== 'rebuild') throw new StorageError('integrity');
         return format;
     }
     try {
         checkSchema();
         assertCurrent();
-        return { db, assertCurrent, checkSchema };
+        return { db, storeId, assertCurrent, checkSchema };
     } catch (error) {
         db.close();
         throw error;
@@ -521,30 +525,37 @@ export async function rebuildStore(source: StoreLocation, destination: StoreLoca
         if (targets.some(target => sources.some(root => target.startsWith(root + sep)))) {
             throw new StorageError('unsafe-path');
         }
-        const { db, assertCurrent } = open(source, 'rebuild');
+        const { db, storeId, assertCurrent } = open(source, 'rebuild');
         try {
             // SQLite takes a consistent snapshot. Concurrent commits after that snapshot
             // remain in the original store and are not part of this maintenance operation.
             const target = prepareDirectory(destination, file => db.query('VACUUM INTO ?').run(file));
             const id = nonce();
             const rebuilt = connect(target.database, false);
-            let report: IntegrityReport;
             try {
+                const version = dataVersion(rebuilt);
                 rebuilt.transaction(() => {
+                    checkStoreId(rebuilt, storeId);
                     restoreRevisionKey(rebuilt);
                     if (storageFormat(rebuilt) === 1) createReceiptIndex(rebuilt);
                     const result = rebuilt.query('UPDATE store SET id=?').run(id);
                     if (result.changes !== 1) throw new StorageError('integrity');
                 }).immediate();
-                // Another connection must not change the staged rows while the
-                // asynchronous readback is checking an earlier set of keys.
-                const version = dataVersion(rebuilt);
-                report = await inspect(rebuilt);
-                if (dataVersion(rebuilt) !== version) throw new StorageError('store-changed');
+                const report = await inspect(rebuilt);
+                target.assertCurrent();
+                // Allow concurrent changes to be detected during readback, then
+                // exclude other writers from the final check through publication.
+                rebuilt.transaction(() => {
+                    if (dataVersion(rebuilt) !== version) throw new StorageError('store-changed');
+                    assertCurrent();
+                    target.publish(id);
+                }).immediate();
+                return report;
+            } catch (error) {
+                // System SQLite may report I/O failure on a moved database.
+                target.assertCurrent();
+                throw error;
             } finally { rebuilt.close(); }
-            assertCurrent();
-            target.publish(id);
-            return report;
         } finally { db.close(); }
     } catch (error) { throw storageError(error); }
 }

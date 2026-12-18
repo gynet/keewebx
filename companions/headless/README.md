@@ -170,7 +170,7 @@ bun src/cli.ts rebuild "$HOME/.keewebx-revisions" "$HOME/.keewebx-rebuilt"
 bun src/cli.ts check "$HOME/.keewebx-rebuilt"
 ```
 
-`rebuild` opens the source read-only. SQLite's `VACUUM INTO` rebuilds the tables and indexes from a consistent snapshot. Any later writes stay in the source. The tool assigns the copy its own store ID, checks SQLite integrity and reads back every revision before publishing the new configuration. The original and running processes keep using their existing paths.
+`rebuild` opens the source read-only. SQLite's `VACUUM INTO` rebuilds the tables and indexes from a consistent snapshot in a fresh directory on the destination volume. Any later writes stay in the source. The tool verifies the original store ID before assigning the copy its own ID, checks SQLite integrity and reads back every revision. It reserves the destination for writing during the final change check and configuration publication. The original and running processes keep using their existing paths.
 
 A migration using `CREATE TABLE AS SELECT` can preserve all four revision columns but lose the primary key on `(vaultId, revisionId)`. Ordinary opens, including `check` and `recover`, report `integrity` in this case. Run `rebuild` into a fresh destination. For a store containing only the tables in its format, the tool can recreate the missing key in the copy. Allow space for an extra copy of the revision table during this operation. Duplicate keys, even for identical rows, stop the rebuild. Additional unique constraints that could displace a stored revision also cause an integrity error.
 
