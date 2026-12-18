@@ -1,12 +1,13 @@
 import { expect, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import {
     checkSaved, editEntry, expectRemoved, goOnline, historyRows, openSyncPanel, remoteEditor,
     removeFromSyncPanel, reopen, stopControls, type EditorStorage
 } from '../core/queue-editor';
 import { completeFrom, mergeDialog, showBranches, verifyCopy, verifyDownload, type Saved } from '../core/queue-forks';
-import { checkpoint, pendingTasks, resumeEditor, resumeStorage, test } from '../core/queue-restart';
+import { checkpoint, duplicateConfirmation, pendingTasks, resumeEditor, resumeStorage, test } from '../core/queue-restart';
 import { loadStorage } from '../core/revision-fixture';
 import { observeIdleReceiver } from '../pair/receiver';
 import { channel } from './channel';
@@ -89,6 +90,11 @@ test('independent editors recover a lost reply and converge across restarts', as
         await expect.poll(() => pendingTasks(app)).toHaveLength(1);
         const own = await checkSaved(app, title, 2);
         expect(own.parents).toEqual([base.id]);
+        if (host) {
+            expect(await duplicateConfirmation(app, saved.pending[0])).toBe(false);
+            await verifyCopy(app, own, [base, own], [own]);
+            console.log('Duplicate receipt left the new edit queued');
+        }
         await wire.send('edited', own.id);
         const remoteId = await wire.receive<string>('edited');
         expect(remoteId).not.toBe(own.id);
@@ -148,6 +154,7 @@ test('independent editors recover a lost reply and converge across restarts', as
         const ids = versions.map(copy => copy.id);
         await wire.send('reopened', ids);
         expect(await wire.receive('reopened')).toEqual(ids);
+        console.log('Reopened history digest', createHash('sha256').update(JSON.stringify(ids)).digest('hex'));
         expect(unexpected).toEqual([]);
         console.log('Both editors reopened the same four revisions, one tip and no queued edits');
         const report = execFileSync('bun', ['--no-install', 'companions/headless/tests/exchange.ts'], {

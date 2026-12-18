@@ -2,8 +2,6 @@ import { expect, type Page } from '@playwright/test';
 import * as kdbx from '../../core/db/lib';
 import { addQueuedControl, resumePrimary } from './control';
 import { connectDelivery } from '../core/queue-delivery';
-import type { RevisionReceipt } from '../../shared/sync/src/revision';
-import type { QueuedRevision } from '../../shared/sync/src/revision-queue';
 import { enableDelivery, observeIdleReceiver } from './receiver';
 import {
     checkSaved, editEntry, goOnline, historyRows, offlineEditor, openSavedEditor, openSettings, openSyncPanel,
@@ -11,7 +9,7 @@ import {
 } from '../core/queue-editor';
 import { verifyCopy, type Saved } from '../core/queue-forks';
 import { readInboxes } from './inboxes';
-import { checkpoint, pendingTasks, resumeEditor, resumeStorage, test } from '../core/queue-restart';
+import { checkpoint, duplicateConfirmation, pendingTasks, resumeEditor, resumeStorage, test } from '../core/queue-restart';
 import { loadStorage } from '../core/revision-fixture';
 
 type Client = EditorStorage & Pick<OfflineEditor, 'password'>;
@@ -89,19 +87,6 @@ for (const startup of [false, true]) {
             });
         });
     });
-}
-
-async function duplicateConfirmation(client: Client, row: QueuedRevision) {
-    return client.other.evaluate(async ({ target: { id, vaultId, peer }, row }) => {
-        const { open, allow, fileRecords } = window.revisionTest;
-        const cache = await open('FilesCache');
-        try {
-            const proofs = fileRecords(id, 'revisions', vaultId, 'stored');
-            const [proof] = await cache.values(IDBKeyRange.only(proofs.key(peer, row.revisionId)));
-            if (!proof) throw Error('missing persisted receipt');
-            return await cache.stores(id, vaultId).queue.acknowledge(row, proof as RevisionReceipt, allow);
-        } finally { cache.db.close(); }
-    }, { target: client.target, row });
 }
 
 async function interruptParent(page: Page, receiver: OfflineEditor['receiver']) {

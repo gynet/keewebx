@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -28,16 +29,23 @@ function disk(directory: string): Transport {
 const command = { encoding: 'utf8', timeout: 30_000, maxBuffer: 1024 * 1024 } as const;
 
 function artifactReader(root: string, repo: string, run: string) {
-    const gh = (...args: string[]) => execFileSync('gh', args, command);
+    const api = 'repos/' + repo + '/actions/';
     return (name: string) => {
-        const path = 'repos/' + repo + '/actions/runs/' + run + '/artifacts';
-        const { artifacts } = JSON.parse(gh('api', path + '?name=' + name));
+        const path = api + 'runs/' + run + '/artifacts?name=' + name;
+        const { artifacts } = JSON.parse(execFileSync('gh', ['api', path], command));
         if (artifacts.length === 0) return;
         assert.equal(artifacts.length, 1);
-        assert.equal(artifacts[0].name, name);
-        const dir = join(root, 'artifacts', name);
-        gh('run', 'download', run, '-R', repo, '--name', name, '--dir', dir);
-        return readFileSync(join(dir, name), 'utf8');
+        const [artifact] = artifacts;
+        assert.equal(artifact.name, name);
+        assert.ok(Number.isSafeInteger(artifact.id));
+        // Listing all artifacts a second time can miss a newly published reply.
+        const url = api + 'artifacts/' + artifact.id + '/zip';
+        const zip = execFileSync('gh', ['api', url], { ...command, encoding: 'buffer' });
+        assert.equal('sha256:' + createHash('sha256').update(zip).digest('hex'), artifact.digest);
+        const archive = join(root, name + '.zip');
+        writeFileSync(archive, zip, { flag: 'wx' });
+        assert.equal(execFileSync('unzip', ['-Z1', archive], command).trim(), name);
+        return execFileSync('unzip', ['-p', archive, name], command);
     };
 }
 
@@ -58,7 +66,7 @@ function host(root: string, repo: string, run: string, ref: string): Transport {
             git('commit', '--quiet', '-m', 'Add synthetic ' + name);
             git('push', '--quiet', url, 'HEAD:' + ref);
         },
-        read: artifactReader(root, repo, run)
+        read: process.env.EXCHANGE_REPLIES ? disk(process.env.EXCHANGE_REPLIES).read : artifactReader(root, repo, run)
     };
 }
 
@@ -106,7 +114,7 @@ export function channel(root: string, side: Side) {
         if (pair === 'actions') transport = runner(root, artifactReader(root, repo, run));
         else transport = side === 'host' ? host(root, repo, run, ref) : runner(root, readInputs(ref));
     }
-    const prefix = 'fixture-' + (attempt ?? 'local') + '-' + pair + '-';
+    const prefix = 'fixture-' + (run ?? 'local') + '-' + (attempt ?? '1') + '-' + pair + '-';
     function filename(sender: Side, stage: string) {
         assert.match(stage, /^[a-z0-9-]+$/);
         return prefix + sender + '-' + stage + '.json';

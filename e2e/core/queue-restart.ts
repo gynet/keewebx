@@ -1,3 +1,5 @@
+import type { RevisionReceipt } from '../../shared/sync/src/revision';
+import type { QueuedRevision } from '../../shared/sync/src/revision-queue';
 import { test as base, type Page, type PlaywrightWorkerArgs, type PlaywrightWorkerOptions,
     type TestInfo } from '@playwright/test';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -88,4 +90,17 @@ export async function pendingTasks({ other, target }: EditorStorage) {
             return await cache.stores(id, vaultId).queue.list(vaultId, peer);
         } finally { cache.db.close(); }
     }, target);
+}
+
+export async function duplicateConfirmation(client: EditorStorage, row: QueuedRevision) {
+    return client.other.evaluate(async ({ target: { id, vaultId, peer }, row }) => {
+        const { open, allow, fileRecords } = window.revisionTest;
+        const cache = await open('FilesCache');
+        try {
+            const proofs = fileRecords(id, 'revisions', vaultId, 'stored');
+            const [proof] = await cache.values(IDBKeyRange.only(proofs.key(peer, row.revisionId)));
+            if (!proof) throw Error('missing persisted receipt');
+            return await cache.stores(id, vaultId).queue.acknowledge(row, proof as RevisionReceipt, allow);
+        } finally { cache.db.close(); }
+    }, { target: client.target, row });
 }

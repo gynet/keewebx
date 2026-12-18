@@ -33,6 +33,13 @@ wait "$second" || result=1
 test "$result" = 0
 ```
 
+Where the host uses an external Actions artifact downloader, set
+`EXCHANGE_REPLIES` to a fresh directory. While the jobs run, use that downloader
+to unpack completed runner artifacts from this run and attempt into the
+directory, preserving the JSON filenames. Publish each complete file by
+rename. The host still sends its inputs via Git. The Actions-only pair needs
+no external downloader.
+
 Each side verifies the source commit and uses fresh browser profiles.
 Compare both test results. Remove only the temporary input branch for this
 attempt after verifying its tip matches the local `inputs` checkout in the
