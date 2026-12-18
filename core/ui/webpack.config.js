@@ -140,6 +140,7 @@ module.exports = (env, argv) => {
                 __KEEWEBX_CONNECT_INSTALLER_VERSION__: JSON.stringify(connectInstallerVersion),
                 __KEEWEBX_HOSTED_APP_UPDATES__: process.env.KEEWEBX_HOSTED_APP_UPDATES === '1',
                 __KEEWEBX_TEST_APP_UPDATES__: process.env.KEEWEBX_TEST_APP_UPDATES === '1',
+                __KEEWEBX_APP_UPDATE_ORIGINS__: JSON.stringify(process.env.KEEWEBX_APP_UPDATE_ORIGINS || ''),
                 __KEEWEBX_BUILD_SHA__: JSON.stringify(gitSha),
                 __KEEWEBX_BUILD_SHA_SHORT__: JSON.stringify(gitSha.slice(0, 7)),
                 __KEEWEBX_BUILD_TIME__: JSON.stringify(buildTime)
@@ -159,6 +160,9 @@ module.exports = (env, argv) => {
                 publicPath: ''
             })),
             new CopyWebpackPlugin({ patterns: [
+                // Default runtime self-update config; the container entrypoint
+                // overwrites it, an empty file avoids 404s in dev servers.
+                { from: path.join(rootDir, 'src/runtime-config.js'), to: 'runtime-config.js', toType: 'file' },
                 { from: path.join(rootDir, 'assets/icons'), to: 'icons' },
                 { from: path.join(rootDir, 'assets/manifest/browserconfig.xml'), to: 'browserconfig.xml' },
                 ...(offlineEnabled ? [
