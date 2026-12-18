@@ -138,7 +138,8 @@ module.exports = (env, argv) => {
                 __KW_THEME_PACK_IMPORT__: process.env.KEEWEBX_THEME_PACK_IMPORT === '1',
                 __KW_THEME_DIRECTORY_KEYS__: JSON.stringify(themeDirectoryKeys),
                 __KEEWEBX_CONNECT_INSTALLER_VERSION__: JSON.stringify(connectInstallerVersion),
-                __KEEWEBX_HOSTED_APP_UPDATES__: process.env.KEEWEBX_HOSTED_APP_UPDATES === '1',
+				/* by default, hosted app have app update activated (or else cache won't work)*/
+                __KEEWEBX_HOSTED_APP_UPDATES__: process.env.KEEWEBX_HOSTED_APP_UPDATES === undefined || process.env.KEEWEBX_HOSTED_APP_UPDATES === '1',
                 __KEEWEBX_TEST_APP_UPDATES__: process.env.KEEWEBX_TEST_APP_UPDATES === '1',
                 __KEEWEBX_APP_UPDATE_ORIGINS__: JSON.stringify(process.env.KEEWEBX_APP_UPDATE_ORIGINS || ''),
                 __KEEWEBX_BUILD_SHA__: JSON.stringify(gitSha),
