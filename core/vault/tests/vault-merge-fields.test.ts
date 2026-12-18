@@ -778,6 +778,58 @@ for (const minor of [0, 1]) {
         const result = await open(await merged.save());
         expect(plan.verify(result)).toBe(true);
         expect(result.getDefaultGroup().entries[0].fields.get('Notes')).toBe('A\nB1\nC\nD2\nE');
+
+        // Retaining a reviewed note does not decide a separate Title conflict.
+        const replay = mergePlan(ancestor, result, await open(right), ['remote']);
+        if (typeof replay === 'string') throw Error('expected title review');
+        expect(replay.conflicts.map(c => c.field)).toEqual(['Title']);
+        replay.apply();
+        const entry = result.getDefaultGroup().entries[0];
+        expect(entry.fields.get('Title')).toBe('Right');
+        expect(entry.fields.get('Notes')).toBe('A\nB1\nC\nD2\nE');
+    });
+
+    test(`a reviewed Notes branch replays in either direction only with complete history in KDBX 4.${minor}`, async () => {
+        const { original, open, branch } = await multilineNotes(minor, 'a\nb\nc\nd');
+        const base = await open(original);
+        const left = await branch('A\nB1\nc\nD1'), right = await branch('a\nB2\nC\nD2');
+        const here = await open(left);
+        const review = mergePlan(base, here, await open(right), ['local', 'remote']);
+        if (typeof review === 'string') throw Error('expected a Notes conflict');
+        review.apply();
+        const saved = await here.save();
+        for (const old of [left, right]) {
+            for (const side of ['local', 'remote'] as const) {
+                const local = await open(side === 'local' ? saved : old);
+                const remote = await open(side === 'local' ? old : saved);
+                const plan = mergePlan(base, local, remote);
+                if (typeof plan === 'string') throw Error('expected a replay');
+                expect(plan.conflicts).toEqual([]);
+                expect(plan.apply()).toBe(side);
+                expect(plan.verify(await open(await local.save()))).toBe(true);
+            }
+        }
+        const expectReview = (newer: Kdbx, older: Kdbx) => {
+            const plan = mergePlan(base, newer, older);
+            if (typeof plan === 'string') throw Error('expected an explicit choice');
+            expect(plan.conflicts.map(c => c.line)).toEqual([2]);
+            expect(() => plan.apply()).toThrow('unresolved fields');
+        };
+        const fresh = await open(saved);
+        const older = await open(right);
+        const entry = older.getDefaultGroup().entries[0];
+        const latest = fresh.getDefaultGroup().entries[0];
+        // A missing duplicate, missing base, or tied clock is not a proven replay.
+        entry.history.push(entry.history[0]);
+        expectReview(fresh, older);
+        entry.history.length = 0;
+        expectReview(fresh, older);
+        entry.history.push(latest.history[0]);
+        entry.times.lastModTime = latest.times.lastModTime;
+        expectReview(fresh, older);
+        // The old branch also contains an independent line missing from this result.
+        latest.fields.set('Notes', 'A\nB1\nc\nD2');
+        expectReview(fresh, await open(right));
     });
 
     test(`mixed Notes lines reject incomplete or outdated choices in KDBX 4.${minor}`, async () => {

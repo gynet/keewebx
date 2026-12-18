@@ -726,3 +726,74 @@ test('three offline copies converge after overlapping merges and replay in eithe
         expect(record.previous).toEqual(old);
     }
 }, 15000);
+
+test('four offline Notes edits retain reviewed lines when old branches arrive after reconnect', async () => {
+    const { file, credentials, current } = await hostFixture();
+    const initial = 'a\nb\nc\nd\ne\nf';
+    const desk = 'A\nB1\nc\nD1\ne\nf', phone = 'a\nB2\nC\nD2\ne\nf';
+    const tablet = 'a\nb\nc\nd\nE\nf', laptop = 'a\nb\nc\nd\ne\nF';
+    const reviewed = 'A\nB1\nC\nD2\ne\nf', withTablet = 'A\nB1\nC\nD2\nE\nf';
+    const expected = 'A\nB1\nC\nD2\nE\nF';
+    file.db.getDefaultGroup().entries[0].fields.set('Notes', initial);
+    const base = await file.db.save(), head = await hash(base);
+    record = { peers: ['Phone', 'Tablet', 'Laptop'].map(name =>
+        ({ key: nonce(), secret: nonce(), name, head, base: base.slice(0) })) };
+    async function edit(notes: string) {
+        const branch = await Kdbx.load(base.slice(0), credentials);
+        const entry = branch.getDefaultGroup().entries[0];
+        entry.pushHistory();
+        entry.fields.set('Notes', notes);
+        entry.times.lastModTime = new Date(entry.lastModTime + 1000);
+        return branch.save();
+    }
+    // Restart with only the persisted vault and peer records. No peer has
+    // acknowledged the new revision yet, so each still shares the first base.
+    async function reconnect(index: number, resolving = false) {
+        const { model, file } = modelFixture();
+        file.db = await Kdbx.load(disk.slice(0), credentials);
+        const peer = record.peers[index];
+        return { model, file, peer, host: vaultHost(model, file, peer, current, resolving) };
+    }
+
+    disk = await edit(desk);
+    const incoming = [await edit(phone), await edit(tablet), await edit(laptop)];
+    const first = await reconnect(0);
+    expect(await first.host.reconcile(await first.host.read(), incoming[0], true)).toBeUndefined();
+    const pending = await reconnect(0, true);
+    const local = await pending.host.read();
+    const plan = await reviewPlan(pending.model, pending.file, pending.peer, local, current, ['local', 'remote']);
+    expect(plan.conflicts.map(c => [c.field, c.line])).toEqual([['Notes', 2], ['Notes', 4]]);
+    await pending.host.install(local, await plan.apply());
+    expect(pending.file.db.getDefaultGroup().entries[0].fields.get('Notes')).toBe(reviewed);
+
+    for (const index of [1, 2]) {
+        const { host } = await reconnect(index);
+        const merged = await host.reconcile(await host.read(), incoming[index], true);
+        expect(merged?.bytes).toEqual(disk);
+    }
+    const reopened = await Kdbx.load(disk.slice(0), credentials);
+    const entry = reopened.getDefaultGroup().entries[0];
+    expect(entry.fields.get('Notes')).toBe(expected);
+    expect(entry.history.map(v => v.fields.get('Notes')).sort()).toEqual(
+        [initial, desk, phone, reviewed, tablet, withTablet, laptop].sort());
+
+    const final = disk.slice(0);
+    const writes = mock(() => {});
+    beforeCommit = writes;
+    for (const index of [2, 1, 0]) {
+        const { host } = await reconnect(index);
+        const saved = await host.read();
+        const replay = await host.reconcile(saved, incoming[index], true);
+        expect(replay?.head).toBe(saved.head);
+        expect(record.peers[index].pendingHead).toBeUndefined();
+        expect(disk).toEqual(final);
+    }
+    expect(writes).not.toHaveBeenCalled();
+
+    // A different value at the same timestamp still needs a choice.
+    const competing = await edit('a\nB3\nC\nD2\ne\nf');
+    const { host } = await reconnect(0);
+    expect(await host.reconcile(await host.read(), competing, true)).toBeUndefined();
+    expect(record.peers[0].pending).toEqual(competing);
+    expect(disk).toEqual(final);
+}, 15000);

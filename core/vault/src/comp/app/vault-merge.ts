@@ -222,6 +222,11 @@ function copyRevision(entry: KdbxEntry) {
     return copy;
 }
 
+function retainsRevision(entry: KdbxEntry, previous: KdbxEntry) {
+    return entry.history.length > previous.history.length &&
+        !unmatchedHistory([...previous.history, copyRevision(previous)], entry.history).length;
+}
+
 // Only merge by attachment name when both branches kept the entry fields.
 // Competing replacements and delete-vs-replace need explicit review.
 function mergeAttachments(base: KdbxEntry, left: KdbxEntry, right: KdbxEntry, combined: KdbxEntry) {
@@ -251,6 +256,9 @@ function combineEntry(base: KdbxEntry, left: KdbxEntry, right: KdbxEntry,
     const combined = copyRevision(left);
     if (!mergeAttachments(base, left, right, combined)) return;
     combined.parentGroup = left.parentGroup;
+    const newer = left.lastModTime > right.lastModTime ? left : right;
+    const older = newer === left ? right : left;
+    const retainedBranch = newer.lastModTime > older.lastModTime && retainsRevision(newer, older);
     const priorConflicts = conflicts.length;
     const title = base.fields.get('Title');
     function choose(field: string, values: Pick<FieldConflict, 'line' | 'original' | 'local' | 'remote'>) {
@@ -265,6 +273,16 @@ function combineEntry(base: KdbxEntry, left: KdbxEntry, right: KdbxEntry,
         let selected = local;
         if (same(local, before)) selected = remote;
         else if (!same(remote, before) && !same(local, remote)) {
+            // A reviewed note can intentionally differ from both inputs. Skip
+            // its old choices only if we have the full chain and replaying all
+            // independent lines would reproduce the newer note exactly.
+            if (field === 'Notes' && retainedBranch && older.lastModTime >= base.lastModTime && retainsRevision(older, base)) {
+                const replay = mergeNotes(before, local, remote, () => newer === left ? 'local' : 'remote');
+                if (replay !== undefined && replay === newer.fields.get(field)) {
+                    combined.fields.set(field, replay);
+                    continue;
+                }
+            }
             const notes = field === 'Notes' ? mergeNotes(before, local, remote, line => choose(field, line)) : undefined;
             if (notes !== undefined) selected = notes;
             else if (choose(field, { original: before, local, remote }) === 'remote') selected = remote;
@@ -275,11 +293,8 @@ function combineEntry(base: KdbxEntry, left: KdbxEntry, right: KdbxEntry,
     // A retry can present one of the branches already retained by an earlier
     // merge. Reuse the newer entry only if it contains the full other branch
     // and applying the changes would leave both fields and attachments intact.
-    const newer = left.lastModTime > right.lastModTime ? left : right;
-    const older = newer === left ? right : left;
-    if (conflicts.length === priorConflicts && newer.lastModTime > older.lastModTime &&
-        same(combined.fields, newer.fields) && same(combined.binaries, newer.binaries) &&
-        !unmatchedHistory([...older.history, copyRevision(older)], newer.history).length) {
+    if (conflicts.length === priorConflicts && retainedBranch &&
+        same(combined.fields, newer.fields) && same(combined.binaries, newer.binaries)) {
         const retained = copyRevision(newer);
         retained.parentGroup = newer.parentGroup;
         retained.history = newer.history.slice();
