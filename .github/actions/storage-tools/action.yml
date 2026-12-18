@@ -1,0 +1,20 @@
+name: Storage test tools
+description: Install the same toolchain for the browser and local storage jobs.
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v6
+      with:
+        node-version: '22'
+    - uses: oven-sh/setup-bun@v2.2.0
+      with:
+        bun-version: 1.3.11
+    - shell: bash
+      run: |
+        set -euo pipefail
+        bun install --frozen-lockfile
+        {
+          printf 'Commit `%s`\n' "$GITHUB_SHA"
+          echo
+          echo "Runner $RUNNER_OS $RUNNER_ARCH, Bun $(bun --version), Node $(node --version)"
+        } >> "$GITHUB_STEP_SUMMARY"

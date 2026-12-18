@@ -33,6 +33,22 @@ Set `KEEWEBX_E2E_PORT` to change port 8085. The usual
 `KEEWEBX_CHROMIUM_EXECUTABLE` and `KEEWEBX_FIREFOX_EXECUTABLE` overrides
 also apply to restarted processes.
 
+To reproduce an individual CI job after `bun run build:e2e:pair`, choose
+one command below. Each job needs both browsers. The controls job also
+uses `keepassxc-cli` to check six synthetic exports independently.
+Set `KEEWEBX_KEEPASSXC_CLI` to override its executable path.
+
+```sh
+bun --no-install e2e/pair/ci.ts delivery
+bun --no-install e2e/pair/ci.ts history
+bun --no-install e2e/pair/ci.ts controls
+```
+
+The jobs cover delivery (8 tests), catalog and conflict (10), and tabs,
+stop and removal (8). Each scenario must pass once per direction without
+skips or retries. Playwright writes `test-results/pair-<job>/report.json`.
+Keep the file and case counts in `e2e/pair/ci.ts` current when adding tests.
+
 | Scenario | What the test checks |
 | --- | --- |
 | Delivery | Offline save, cold start, reconnect, lost and duplicate replies, per-vault counts and independent readback |

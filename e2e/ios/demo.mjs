@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { Builder, By, error, until } from 'selenium-webdriver';
+import { runStorage } from './storage.mjs';
 
 const udid = process.argv[2];
 assert.match(udid, /^[0-9a-f-]{36}$/i);
+const scenario = process.env.IOS_SCENARIO || 'demo';
+assert.ok(['demo', 'storage'].includes(scenario), 'Unsupported simulator scenario');
 const builder = new Builder().disableEnvironmentOverrides()
     .usingServer('http://localhost:4444')
     .withCapabilities({
@@ -46,14 +49,7 @@ function capture(name) {
     console.log(name);
 }
 
-let driver;
-try {
-    driver = await connect();
-    await driver.get('http://127.0.0.1:8085/next.html');
-    const info = await driver.executeScript('return [navigator.userAgent, innerWidth, innerHeight]');
-    console.log('Safari', info);
-    assert.match(info[0], /iPhone/);
-    assert.ok(info[1] > 0 && info[1] < 760, 'Expected the phone viewport');
+async function runDemo() {
     const demo = await visible('#open-demo');
     capture('01-start');
     await activate(demo);
@@ -91,6 +87,18 @@ try {
     await activate(toggle);
     await driver.wait(until.stalenessOf(actions[0]), 10000);
     assert.equal(await toggle.isSelected(), false);
+}
+
+let driver;
+try {
+    driver = await connect();
+    await driver.get('http://127.0.0.1:8085/next.html');
+    const info = await driver.executeScript('return [navigator.userAgent, innerWidth, innerHeight]');
+    console.log('Safari', info, scenario);
+    assert.match(info[0], /iPhone/);
+    assert.ok(info[1] > 0 && info[1] < 760, 'Expected the phone viewport');
+    if (scenario === 'storage') await runStorage({ driver, visible, activate, capture });
+    else await runDemo();
 } catch (error) {
     try { capture('failure'); } catch (captureError) { console.error(captureError); }
     throw error;

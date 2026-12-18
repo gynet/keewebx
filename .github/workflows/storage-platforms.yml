@@ -1,0 +1,176 @@
+name: Storage platforms
+
+on:
+  push:
+    branches: [ci/storage-platforms]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: storage-platforms-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  paired:
+    name: Two-browser simulation / ${{ matrix.suite }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [delivery, history, controls]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/storage-tools
+      - run: bunx playwright install --with-deps chromium firefox
+      - name: Install the independent reader
+        if: matrix.suite == 'controls'
+        run: sudo apt-get install -y --no-install-recommends keepassxc
+      - run: bun run build:e2e:pair
+      - name: Run both directions and verify the result set
+        env:
+          KEEWEBX_KEEPASSXC_CLI: keepassxc-cli
+        run: bun --no-install e2e/pair/ci.ts ${{ matrix.suite }}
+
+  offline:
+    name: Offline app / shard ${{ matrix.shard }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/storage-tools
+      - run: bunx playwright install --with-deps chromium firefox
+      - run: bun run build
+      - name: Exercise the regular client with independent browser profiles
+        env:
+          KEEWEBX_E2E_MIXED_BROWSERS: '1'
+        run: >-
+          bunx playwright test -c e2e/offline/storage.config.ts --forbid-only
+          --retries=0 --shard=${{ matrix.shard }}/4
+
+  records:
+    name: Revision history, merge and local catalog checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/storage-tools
+      - run: bun run check:boundaries
+      - run: bun run --filter @keewebx/db build
+      - run: |
+          bun test shared/mesh/tests/catalog-index.test.ts shared/sync/tests/revision-history.test.ts extensions/device-sync/tests/revision-resume.test.ts
+          (cd core/vault && bun test tests/vault-merge-fields.test.ts)
+          (cd core/ui && bun test tests/recent-removal.test.ts)
+      - name: Type-check the editor and vault
+        working-directory: core/ui
+        run: |
+          node_modules/.bin/tsc --noEmit
+          node_modules/.bin/tsc --noEmit -p ../vault
+          node_modules/.bin/tsc --noEmit -p ../../extensions
+
+  simulator:
+    name: iOS Simulator / Safari local copies
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/storage-tools
+      - run: bun run build
+      - name: Run the local storage scenario in Safari
+        env:
+          IOS_SCENARIO: storage
+          MODEL: iPhone 16
+          IOS: latest
+        run: bash e2e/ios/run.sh
+
+  native:
+    name: Native storage / ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 16
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15, macos-15-intel]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/storage-tools
+      - name: Check the SQLite runtime and TypeScript
+        run: |
+          bun -e 'import { Database } from "bun:sqlite"; const db = new Database(":memory:"); console.log(process.platform, process.arch, db.query("SELECT sqlite_version(), octet_length(42)").get())'
+          core/ui/node_modules/.bin/tsc -p companions/headless/tsconfig.json
+      - name: Exercise local persistence and interrupted writes
+        working-directory: companions/headless
+        run: bun test --timeout 30000 ./tests
+      - name: Verify an independent copy after a process restart
+        working-directory: companions/headless
+        shell: bash
+        run: |
+          set -euo pipefail
+          bun run build:cli
+          bun build tests/volume.ts --target=bun --outfile=dist/volume.js
+          parent=$(mktemp -d "$RUNNER_TEMP/volume.XXXXXXXX")
+          parent=$(cd "$parent" && pwd -P)
+          bun --no-install dist/volume.js prepare "$parent"
+          trials=("$parent"/keewebx-volume-*)
+          test "${#trials[@]}" -eq 1
+          bun --no-install dist/volume.js verify "${trials[0]}"
+          bun --no-install dist/cli.js check "${trials[0]}/backups/copy"
+
+  containers:
+    name: Compose upgrade and capacity / ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/storage-tools
+      - name: Check out the last single-format CLI
+        uses: actions/checkout@v6
+        with:
+          ref: fceff24bc43988015150c7d2fef9bd7416676f3a
+          path: previous
+          persist-credentials: false
+      - name: Prepare the native runtime
+        run: |
+          base=$(awk '$1=="FROM" {print $2; exit}' companions/headless/Dockerfile)
+          docker pull "$base"
+          echo "BUN_IMAGE=$base" >> "$GITHUB_ENV"
+          docker compose version
+      - name: Verify storage-full rollback in a 2 MiB filesystem
+        shell: bash
+        run: |
+          set -euo pipefail
+          bun build companions/headless/tests/capacity.ts --target=bun |
+            docker run --rm --pull never -i --network none --user 1000:1000 \
+              --tmpfs /trial:size=2m,mode=1777 "$BUN_IMAGE" bun -
+      - name: Build old and new CLI bundles
+        run: |
+          (cd previous && bun install --frozen-lockfile)
+          (cd previous/companions/headless && bun run build:cli)
+          (cd companions/headless && bun run build:cli)
+      - name: Verify both branches after upgrade and container restart
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends keepassxc
+          bun --no-install scripts/check-storage-compose.ts --previous "$GITHUB_WORKSPACE/previous/companions/headless"
