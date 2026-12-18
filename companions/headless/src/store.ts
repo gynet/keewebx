@@ -12,6 +12,9 @@ import {
 import { StorageError, storageError } from './errors';
 import { openDirectory, prepareDirectory, publishExport, storeRoots, type StoreLocation } from './files';
 import {
+    checkReceipts, createReceiptIndex, readReceipt, recordReceipt, storageFormat, type StorageReceipt
+} from './receipts';
+import {
     connect, createRevisions, hasRevisionKey, listMetadata, maxCiphertextBytes, maxMetadataBytes,
     readMetadata, readRecord, restoreRevisionKey, revisionKeys, type MetadataRow
 } from './sqlite';
@@ -37,8 +40,8 @@ export function initStore(directory: StoreLocation): void {
                 db.exec(`
                     CREATE TABLE store (id TEXT PRIMARY KEY) STRICT, WITHOUT ROWID;
                     ${createRevisions};
-                    PRAGMA user_version=1;
                 `);
+                createReceiptIndex(db);
                 db.query('INSERT INTO store VALUES (?)').run(id);
             }).immediate();
         } finally { db.close(); }
@@ -49,14 +52,17 @@ export function initStore(directory: StoreLocation): void {
 function open(directory: StoreLocation, mode: 'readonly' | 'write' | 'rebuild') {
     const { database, storeId, assertCurrent } = openDirectory(directory);
     const db = connect(database, mode !== 'write');
-    try {
-        const version = db.query<{ user_version: number }, []>('PRAGMA user_version').get();
-        if (version?.user_version !== 1) throw new StorageError('integrity');
+    function checkSchema() {
+        const format = storageFormat(db);
         const stores = db.query<{ matches: number }, [string]>('SELECT id = ? AS matches FROM store LIMIT 2').all(storeId);
         if (stores.length !== 1 || stores[0].matches !== 1) throw new StorageError('invalid-config');
         if (!hasRevisionKey(db) && mode !== 'rebuild') throw new StorageError('integrity');
+        return format;
+    }
+    try {
+        checkSchema();
         assertCurrent();
-        return { db, assertCurrent };
+        return { db, assertCurrent, checkSchema };
     } catch (error) {
         db.close();
         throw error;
@@ -99,7 +105,12 @@ function authorizeCommit(guard: () => void) {
     if (result !== undefined) throw new StorageError('access-denied');
 }
 
-function adapter({ db, assertCurrent }: ReturnType<typeof open>, beforeCommit?: () => void): HeadlessStore {
+interface CheckedCopy {
+    readonly vaultId: string;
+    check(): void;
+}
+
+function adapter({ db, assertCurrent, checkSchema }: ReturnType<typeof open>, copy?: CheckedCopy): HeadlessStore {
     let closed = false;
     function current() {
         if (closed) throw new StorageError('closed');
@@ -109,20 +120,57 @@ function adapter({ db, assertCurrent }: ReturnType<typeof open>, beforeCommit?: 
         return db;
     }
 
-    // The SQLite write lock covers both fields. Never await between acquiring it and commit.
-    const insert = db.transaction(({ revision, bytes }: RevisionSnapshot, guard: () => void) => {
+    // Keep asynchronous verification outside the lock. A different connection
+    // may commit in that gap, so compare data_version again under BEGIN IMMEDIATE.
+    let checked: { vaultId: string; version: number } | undefined;
+    const insert = db.transaction(({ revision, bytes }: RevisionSnapshot, guard: () => void, version: number) => {
+        if (dataVersion(db) !== version) return false;
         const encoded = JSON.stringify(revision);
         if (bytes.byteLength > maxCiphertextBytes || Buffer.byteLength(encoded) > maxMetadataBytes) {
             throw new StorageError('invalid-snapshot');
         }
-        db.query(`INSERT OR ABORT INTO revisions (vaultId, revisionId, metadata, ciphertext) VALUES (?,?,?,?)
+        if (checkSchema() === 1) createReceiptIndex(db);
+        const inserted = db.query(`INSERT OR ABORT INTO revisions (vaultId, revisionId, metadata, ciphertext) VALUES (?,?,?,?)
             ON CONFLICT(vaultId, revisionId) DO NOTHING`).run(
             revision.vaultId, revision.revisionId, encoded, new Uint8Array(bytes)
         );
+        const { vaultId, revisionId } = revision;
+        if (inserted.changes === 1) recordReceipt(db, vaultId, revisionId, bytes.byteLength);
+        else readReceipt(db, vaultId, revisionId, bytes.byteLength);
         authorizeCommit(guard);
-        beforeCommit?.();
+        copy?.check();
         assertCurrent();
+        return true;
     });
+
+    async function append(snapshot: RevisionSnapshot, guard: () => void) {
+        const { vaultId } = snapshot.revision;
+        // Retry only a stale preflight. Once the guard runs it must never be replayed.
+        for (let attempt = 0; attempt < 3; attempt++) {
+            const version = dataVersion(current());
+            if (checked?.version !== version || checked.vaultId !== vaultId) {
+                // Upgrading creates receipts for every vault. Ordinary appends
+                // check only the affected history and leave other vaults alone.
+                try {
+                    if (checkSchema() === 1) await inspect(db);
+                    // copyHistory has already verified the target, including
+                    // zero-copy retries, and guards that same view at commit.
+                    else if (copy?.vaultId !== vaultId) await inspectRecords(db, vaultId);
+                } catch (error) {
+                    // A mixed scan is inconclusive. Diagnose damage only on a stable view.
+                    if (error instanceof StorageError && error.code === 'integrity' &&
+                        dataVersion(current()) !== version) continue;
+                    throw error;
+                }
+            }
+            current();
+            if (insert.immediate(snapshot, guard, version)) {
+                checked = { vaultId, version };
+                return;
+            }
+        }
+        throw new StorageError('busy');
+    }
 
     return {
         async putIfAbsent(input, guard) {
@@ -132,11 +180,10 @@ function adapter({ db, assertCurrent }: ReturnType<typeof open>, beforeCommit?: 
                 try { verified = await verifyRevisionSnapshot(input.revision.vaultId, input); }
                 catch { throw new StorageError('invalid-snapshot'); }
                 const { vaultId, revisionId } = verified.revision;
-                current();
-                insert.immediate(verified, guard);
+                await append(verified, guard);
                 // A conflict may point to corrupt data. Verify the durable winner even on a retry.
                 if (!await read(current(), vaultId, revisionId)) throw new StorageError('integrity');
-                current();
+                readReceipt(current(), vaultId, revisionId, verified.bytes.byteLength);
             } catch (error) { throw storageError(error); }
         },
 
@@ -259,6 +306,18 @@ export async function storeVaultHistory(directory: StoreLocation, vaultId: strin
     return scanStore(directory, db => vaultHistory(db, vaultId));
 }
 
+/** Confirm local persistence only after re-reading the selected snapshot. */
+export async function storeReceipt(directory: StoreLocation, vaultId: string, revisionId: string): Promise<StorageReceipt> {
+    validateKey({ vaultId, revisionId });
+    return scanStore(directory, async (db, check) => {
+        const snapshot = await read(db, vaultId, revisionId);
+        check();
+        if (!snapshot) throw new StorageError('missing');
+        if (storageFormat(db) === 1) throw new StorageError('receipt-unavailable');
+        return readReceipt(db, vaultId, revisionId, snapshot.bytes.byteLength);
+    });
+}
+
 /** A named snapshot can stand alone. Automatic selection requires one complete branch. */
 export async function exportRevision(directory: StoreLocation, vaultId: string, file: string, revisionId?: string) {
     if (!isDigest(vaultId) || (revisionId !== undefined && !isDigest(revisionId))) {
@@ -341,6 +400,7 @@ export async function copyHistory(directory: StoreLocation, backup: StoreLocatio
             const checkTarget = stableReader(connection);
             const target = await vaultGraph(connection.db, vaultId);
             checkTarget();
+            checkReceipts(connection.db, vaultId);
             // Both operations report existing heads, even on a zero-copy
             // retry. Check one payload at a time before the first insert.
             for (const { revisionId } of target.revisions) {
@@ -352,9 +412,12 @@ export async function copyHistory(directory: StoreLocation, backup: StoreLocatio
                 return { heads, pending, missing, copied: [] };
             }
             const copied = await scanStore(backup, async (source, checkSource) => {
-                const writer = adapter(connection, () => {
-                    checkSource();
-                    checkTarget();
+                const writer = adapter(connection, {
+                    vaultId,
+                    check() {
+                        checkSource();
+                        checkTarget();
+                    }
                 });
                 const plan = await planCopy(source, vaultId, target, scope);
                 checkSource();
@@ -394,8 +457,13 @@ export function completeVaultHistory(directory: StoreLocation, source: StoreLoca
 export async function* watchStore(directory: StoreLocation, signal: AbortSignal): AsyncGenerator<StoreStatus> {
     if (signal.aborted) return;
     try {
-        const { db, assertCurrent } = open(directory, 'readonly');
+        const { db, assertCurrent, checkSchema } = open(directory, 'readonly');
         try {
+            const observe = db.transaction(() => {
+                checkSchema();
+                checkReceipts(db);
+                return counts(db);
+            });
             let seen: number | undefined;
             while (!signal.aborted) {
                 assertCurrent();
@@ -403,7 +471,7 @@ export async function* watchStore(directory: StoreLocation, signal: AbortSignal)
                 const current = dataVersion(db);
                 if (current !== seen) {
                     seen = current;
-                    const status = counts(db);
+                    const status = observe();
                     assertCurrent();
                     yield status;
                 }
@@ -416,10 +484,9 @@ export async function* watchStore(directory: StoreLocation, signal: AbortSignal)
     }
 }
 
-async function inspect(db: Database): Promise<IntegrityReport> {
-    const result = db.query<{ integrity_check: string }, []>('PRAGMA integrity_check(1)').get();
-    if (result?.integrity_check !== 'ok') throw new StorageError('integrity');
-    const keys = revisionKeys(db);
+async function inspectRecords(db: Database, vault?: string): Promise<IntegrityReport> {
+    checkReceipts(db, vault);
+    const keys = revisionKeys(db, vault);
     let bytes = 0;
     for (const { vaultId, revisionId } of keys) {
         if (vaultId === null || revisionId === null) throw new StorageError('integrity');
@@ -428,6 +495,12 @@ async function inspect(db: Database): Promise<IntegrityReport> {
         bytes += snapshot.bytes.byteLength;
     }
     return { revisions: keys.length, bytes };
+}
+
+async function inspect(db: Database): Promise<IntegrityReport> {
+    const result = db.query<{ integrity_check: string }, []>('PRAGMA integrity_check(1)').get();
+    if (result?.integrity_check !== 'ok') throw new StorageError('integrity');
+    return inspectRecords(db);
 }
 
 /** Check one stable set of committed revisions, one ciphertext at a time. */
@@ -461,6 +534,7 @@ export async function rebuildStore(source: StoreLocation, destination: StoreLoca
             try {
                 rebuilt.transaction(() => {
                     restoreRevisionKey(rebuilt);
+                    if (storageFormat(rebuilt) === 1) createReceiptIndex(rebuilt);
                     const result = rebuilt.query('UPDATE store SET id=?').run(id);
                     if (result.changes !== 1) throw new StorageError('integrity');
                 }).immediate();

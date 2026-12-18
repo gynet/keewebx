@@ -1,8 +1,8 @@
 import {
-    closeSync, constants, fsyncSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync,
-    mkdtempSync, realpathSync, rmdirSync, rmSync, unlinkSync, writeFileSync, type Stats
+    closeSync, constants, fstatSync, fsyncSync, linkSync, lstatSync, mkdirSync, mkdtempSync, openSync,
+    readFileSync, realpathSync, rmdirSync, unlinkSync, writeFileSync, type BigIntStats, type Stats
 } from 'node:fs';
-import { dirname, join, resolve, sep } from 'node:path';
+import { basename, dirname, join, resolve, sep } from 'node:path';
 import { isDigest } from '@keewebx/crypto';
 import { StorageError } from './errors';
 
@@ -24,8 +24,27 @@ function rootPath(directory: string) {
 export function storeRoots(location: StoreLocation) {
     const state = rootPath(typeof location === 'string' ? location : location.state);
     const data = typeof location === 'string' ? state : rootPath(location.data);
-    if (data.startsWith(state + sep) || state.startsWith(data + sep)) throw new StorageError('unsafe-path');
+    if (typeof location !== 'string' && (state === data || data.startsWith(state + sep) || state.startsWith(data + sep))) {
+        throw new StorageError('unsafe-path');
+    }
     return { state, data };
+}
+
+// Compose can expose the same directory under two different mount paths.
+function atOrBelow(path: string, directory: BigIntStats): boolean {
+    for (;;) {
+        const current = lstatSync(path, { bigint: true });
+        if (current.dev === directory.dev && current.ino === directory.ino) return true;
+        const parent = dirname(path);
+        if (parent === path) return false;
+        path = parent;
+    }
+}
+
+export function requireSeparateDirectories(left: string, right: string) {
+    if (atOrBelow(left, lstatSync(right, { bigint: true })) || atOrBelow(right, lstatSync(left, { bigint: true }))) {
+        throw new StorageError('unsafe-path');
+    }
 }
 
 function paths(location: StoreLocation, create: boolean) {
@@ -36,6 +55,13 @@ function paths(location: StoreLocation, create: boolean) {
         if (realpathSync(parent) !== parent || !process.geteuid) throw new StorageError('unsafe-path');
         if (create && lstatSync(root, { throwIfNoEntry: false })) throw new StorageError('already-exists');
     }
+    if (state !== data) {
+        if (!create) requireSeparateDirectories(state, data);
+        else if (basename(state) === basename(data) &&
+            matchingStat(dirname(state), lstatSync(dirname(data), { bigint: true }), false)) {
+            throw new StorageError('unsafe-path');
+        }
+    }
     for (const root of roots) {
         if (create) mkdirSync(root, { mode: 0o700 });
         requirePrivate(lstatSync(root), true);
@@ -43,11 +69,26 @@ function paths(location: StoreLocation, create: boolean) {
     return { roots, database: join(data, 'revisions.sqlite'), config: join(state, 'config.json') };
 }
 
+function matchingStat(path: string, initial: BigIntStats, fixedContents = true) {
+    const now = lstatSync(path, { bigint: true, throwIfNoEntry: false });
+    if (!now || now.dev !== initial.dev || now.ino !== initial.ino) return;
+    if (fixedContents && (now.size !== initial.size || now.mtimeNs !== initial.mtimeNs)) return;
+    return now;
+}
+
 function exclusiveFile(path: string, contents: string | Uint8Array) {
     const fd = openSync(path, constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY | constants.O_NOFOLLOW, 0o600);
+    let written: BigIntStats | undefined;
     try {
         writeFileSync(fd, contents);
+        // Pin the file we wrote, even if the name changes during a slow flush.
+        written = fstatSync(fd, { bigint: true });
+        if (written.size !== BigInt(Buffer.byteLength(contents))) throw new StorageError('io');
         fsyncSync(fd);
+        return written;
+    } catch (error) {
+        if (matchingStat(path, written ?? fstatSync(fd, { bigint: true }))) unlinkSync(path);
+        throw error;
     } finally { closeSync(fd); }
 }
 
@@ -56,46 +97,64 @@ function flushDirectory(path: string) {
     try { fsyncSync(fd); } finally { closeSync(fd); }
 }
 
+function assertFile(path: string, written: BigIntStats) {
+    if (matchingStat(path, written)?.nlink !== 1n) throw new StorageError('store-changed');
+}
+
+function publishFile(pending: string, output: string, contents: string | Uint8Array, beforeLink?: () => void) {
+    const written = exclusiveFile(pending, contents);
+    try {
+        beforeLink?.();
+        assertFile(pending, written);
+        // The exclusive link is the final check if two publishers race.
+        linkSync(pending, output);
+    } finally {
+        if (matchingStat(pending, written)) unlinkSync(pending);
+    }
+    return written;
+}
+
 /** Publish complete bytes under a new name, never replacing an existing file. */
 export function publishExport(location: StoreLocation, file: string, bytes: Uint8Array) {
     if (file.endsWith(sep)) throw new StorageError('unsafe-path');
     const output = rootPath(file);
     const parent = dirname(output);
-    const roots = Object.values(storeRoots(location));
-    if (roots.some(root => output === root || output.startsWith(root + sep)) || realpathSync(parent) !== parent) {
+    const roots = [...new Set(Object.values(storeRoots(location)))];
+    if (roots.some(root => output === root || output.startsWith(root + sep)) || realpathSync(parent) !== parent ||
+        roots.some(root => atOrBelow(parent, lstatSync(root, { bigint: true })))) {
         throw new StorageError('unsafe-path');
     }
-    // The exclusive link is also the final check if two exporters race.
     if (lstatSync(output, { throwIfNoEntry: false })) throw new StorageError('already-exists');
     const staging = mkdtempSync(join(parent, '.keewebx-export-'));
+    const sameStaging = trackPath(staging);
     const pending = join(staging, 'copy');
+    let written: BigIntStats;
     try {
-        exclusiveFile(pending, bytes);
-        linkSync(pending, output);
+        written = publishFile(pending, output, bytes);
     } finally {
-        rmSync(pending, { force: true });
-        rmdirSync(staging);
+        if (sameStaging() && !lstatSync(pending, { throwIfNoEntry: false })) rmdirSync(staging);
     }
     flushDirectory(parent);
+    assertFile(output, written);
 }
 
 /** Publish the config last. An interrupted initialization cannot be opened or overwritten by init. */
 export function prepareDirectory(directory: StoreLocation) {
     const { roots, database, config } = paths(directory, true);
-    exclusiveFile(database, '');
-    const assertCurrent = trackFiles(trackPath(database), trackPath(dirname(config)));
+    const sameState = trackPath(dirname(config));
+    const created = exclusiveFile(database, '');
+    assertFile(database, created);
+    const assertCurrent = trackFiles(() => !!matchingStat(database, created, false), sameState);
     function publish(storeId: string) {
         assertCurrent();
-        const pending = config + '.pending';
-        exclusiveFile(pending, JSON.stringify({ version: 1, storeId }) + '\n');
-        // Persist the database and both directory entries before publishing. A
-        // same-directory link creates the final name atomically without replacing
-        // a configuration another process may have created in the meantime.
-        for (const path of new Set([...roots, ...Array.from(roots, dirname)])) flushDirectory(path);
-        assertCurrent();
-        linkSync(pending, config);
-        unlinkSync(pending);
+        const written = publishFile(config + '.pending', config, JSON.stringify({ version: 1, storeId }) + '\n', () => {
+            // Persist the database and both directory entries before publishing.
+            for (const path of new Set([...roots, ...Array.from(roots, dirname)])) flushDirectory(path);
+            assertCurrent();
+        });
         flushDirectory(dirname(config));
+        assertCurrent();
+        assertFile(config, written);
     }
     return { database, assertCurrent, publish };
 }
@@ -104,11 +163,7 @@ export function prepareDirectory(directory: StoreLocation) {
 // file identity, allowing SQLite itself to change the database size and time.
 function trackPath(path: string, fixedContents = false) {
     const initial = lstatSync(path, { bigint: true });
-    return () => {
-        const now = lstatSync(path, { bigint: true, throwIfNoEntry: false });
-        return !!now && now.dev === initial.dev && now.ino === initial.ino &&
-            (!fixedContents || (now.size === initial.size && now.mtimeNs === initial.mtimeNs));
-    };
+    return () => !!matchingStat(path, initial, fixedContents);
 }
 
 function trackFiles(...matches: (() => boolean)[]) {

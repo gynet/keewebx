@@ -64,7 +64,7 @@ export function hasRevisionKey(db: Database): boolean {
 export function restoreRevisionKey(db: Database) {
     if (hasRevisionKey(db)) return;
     // Do not discard or redirect any additional schema objects during the rename.
-    if (db.query(`SELECT 1 FROM sqlite_schema WHERE type <> 'table' OR name NOT IN ('store', 'revisions')
+    if (db.query(`SELECT 1 FROM sqlite_schema WHERE type <> 'table' OR name NOT IN ('store', 'revisions', 'receipts')
         LIMIT 1`).get()) throw new StorageError('integrity');
     db.exec('ALTER TABLE revisions RENAME TO unindexed_revisions');
     db.exec(createRevisions);
@@ -114,7 +114,8 @@ export function vaultKeys(db: Database) {
     return db.query<{ vaultId: string | null }, []>(`SELECT DISTINCT ${vaultIdColumn} FROM revisions`).all();
 }
 
-export function revisionKeys(db: Database) {
-    return db.query<{ vaultId: string | null; revisionId: string | null }, []>(`
-        SELECT ${vaultIdColumn}, ${revisionIdColumn} FROM revisions`).all();
+export function revisionKeys(db: Database, vaultId?: string) {
+    const query = db.query<{ vaultId: string | null; revisionId: string | null }, [] | [string]>(`
+        SELECT ${vaultIdColumn}, ${revisionIdColumn} FROM revisions ${vaultId === undefined ? '' : 'WHERE vaultId=?'}`);
+    return vaultId === undefined ? query.all() : query.all(vaultId);
 }

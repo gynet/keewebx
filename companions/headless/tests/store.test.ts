@@ -16,6 +16,7 @@ import {
     StorageError, type StorageErrorCode
 } from '../src';
 import { storageError } from '../src/errors';
+import { recordReceipt } from '../src/receipts';
 import { connect, listMetadata, readRecord } from '../src/sqlite';
 
 let root: string, directory: string, database: string, config: string;
@@ -518,12 +519,18 @@ test('split directory setup rejects ambiguous paths without creating a partial l
     expect(run('init', state, '--data-dir').status).toBe(2);
     expect(run('init', state, '--output-data-dir', data).status).toBe(2);
     expect(run('init', state, '--data-dir', data, '--data-dir', directory).status).toBe(2);
+    await fails('unsafe-path', () => initStore({ state, data: state }));
+    expect(run('init', state, '--data-dir', state + '/.')).toMatchObject({ status: 1, out: '' });
     await fails('unsafe-path', () => initStore({ state, data: join(state, 'nested') }));
     expect(existsSync(state)).toBe(false);
     expect(existsSync(data)).toBe(false);
+    initStore(directory);
+    await fails('unsafe-path', () => openStore({ state: directory, data: directory }));
+    expect(await checkStore(directory)).toEqual({ revisions: 0, bytes: 0 });
     expect(run('init', state, '--data-dir', data).status).toBe(0);
-    await fails('already-exists', () => initStore({ state, data: directory }));
-    expect(existsSync(directory)).toBe(false);
+    const fresh = join(root, 'fresh');
+    await fails('already-exists', () => initStore({ state, data: fresh }));
+    expect(existsSync(fresh)).toBe(false);
     await fails('unsafe-path', () => rebuildStore({ state, data }, join(data, 'nested')));
     expect(await checkStore({ state, data })).toEqual({ revisions: 0, bytes: 0 });
 });
@@ -671,8 +678,11 @@ for (const [name, inspect] of [['checkStore', checkStore], ['recoverStore', reco
             // Inspection has listed the keys and yielded on the first record.
             // Commit synchronously on a second connection before it resumes.
             const scan = inspect(directory);
-            writer.run('INSERT INTO revisions (vaultId, revisionId, metadata, ciphertext) VALUES (?,?,?,?)',
-                [vault, revision.revisionId, JSON.stringify(revision), bytes]);
+            writer.transaction(() => {
+                writer.run('INSERT INTO revisions (vaultId, revisionId, metadata, ciphertext) VALUES (?,?,?,?)',
+                    [vault, revision.revisionId, JSON.stringify(revision), bytes]);
+                recordReceipt(writer, vault, revision.revisionId, bytes.byteLength);
+            }).immediate();
             await fails('busy', () => scan);
         } finally { writer.close(); }
         expect(await inspect(directory)).toEqual({ revisions: 2, bytes: snapshot.bytes.byteLength + bytes.byteLength });

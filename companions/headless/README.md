@@ -24,7 +24,21 @@ For a single vault, the package API `storeVaultHistory(location, vaultId)` retur
 
 `check` opens the database read-only, runs SQLite integrity checks and verifies the signatures, IDs and exact ciphertext hashes of the stored revisions. If another connection commits during verification, both `check` and `recover` return `busy` and withhold the counts. Stop writers and retry. A successful check cannot establish that history is complete or that the vault will unlock. Exit codes are 0 for success, 1 for a storage failure and 2 for incorrect usage.
 
-`start` runs a local read-only monitor in the foreground. It opens the configured store, prints the initial counts, then checks SQLite’s data version once per second. It recounts after another connection commits. Several commits can appear in a single update. Stop it with Ctrl+C or SIGTERM. A storage error ends the monitor with exit code 1. This command does not replicate data or install a system service.
+`start` runs a local read-only monitor in the foreground. It opens the configured store, prints the initial counts, then checks SQLite’s data version once per second. It recounts after another connection commits. Each update checks the store ID, table structure and correspondence between receipts and payload lengths in one read transaction. Use `check` to verify the actual bytes. Several commits can appear in a single update. Stop it with Ctrl+C or SIGTERM. A storage error ends the monitor with exit code 1. This command does not replicate data or install a system service.
+
+## Local storage receipts and upgrades
+
+Use the vault and revision IDs from `list` to check one specific write, including after a process restart.
+
+```sh
+bun src/cli.ts receipt "$HOME/node-state" --data-dir "$HOME/node-data" --vault "$VAULT_ID" --revision "$REVISION_ID"
+```
+
+The command and `storeReceipt(location, vaultId, revisionId)` verify the selected bytes and return `vaultId`, `revisionId`, `bytes` and `recordedAt`. The timestamp is the local clock in Unix milliseconds at insertion. Clock order has no bearing on ancestry. A receipt describes a local copy only. It cannot establish that another device has received or opened a file.
+
+SQLite format 2 records the receipt and version in one transaction. A retry preserves the first receipt. Rebuilding carries it forward with the snapshot. A missing or inconsistent receipt in format 2 fails verification. Keep the original files for inspection if this happens. No repair command silently replaces a damaged record.
+
+Before upgrading, stop **all** older writers and monitors. Use the older CLI to rebuild and check a separate rollback copy if you need one. Older clients cannot open format 2. The configuration file still uses its original version. Reading, checking or recovering a format 1 database keeps its format. A receipt lookup there reports `receipt-unavailable`. The first successful adapter write verifies all old records, creates the receipt index and changes the SQLite version within the write transaction. Verification runs before taking the write lock and the transaction checks for intervening commits. A failed transaction leaves the old format intact. Imported rows use `recordedAt: null` because the old format lacks local arrival times. To keep the original intact, run the new CLI's `rebuild` into a new directory and switch only after checking the result.
 
 ## Separate state and data directories
 
@@ -35,14 +49,26 @@ bun src/cli.ts init "$HOME/node-state" --data-dir "$HOME/node-data"
 bun src/cli.ts check "$HOME/node-state" --data-dir "$HOME/node-data"
 ```
 
-The state directory holds `config.json`. The data directory holds `revisions.sqlite` and SQLite sidecars. The two directories must belong to the same store. Keep their parents independent of the recovery destination.
+The state directory holds `config.json`. The data directory holds `revisions.sqlite` and SQLite sidecars. A split store requires distinct directories belonging to the same store. Omit `--data-dir` to use a single directory. Keep external editors away from the live database. Export a separate file for editing and preserve the original when a change is detected.
 
 To migrate, stop writers and rebuild into new directories. Verify the result before switching. The final command creates an independent single-directory copy under an existing backup parent.
 
 ```sh
 bun src/cli.ts rebuild "$HOME/.keewebx-revisions" "$HOME/node-state" --output-data-dir "$HOME/node-data"
 bun src/cli.ts check "$HOME/node-state" --data-dir "$HOME/node-data"
-bun src/cli.ts rebuild "$HOME/node-state" "$HOME/backups/copy-1" --data-dir "$HOME/node-data"
+bun src/cli.ts backup "$HOME/node-state" copy-1 --data-dir "$HOME/node-data" --backup-dir "$HOME/backups"
+```
+
+## Make and restore a manual backup
+
+`backup` and `backupStore(location, backupDir, name)` take a consistent SQLite snapshot and verify every version and receipt before publishing a separate store. Choose an existing backup directory outside the state and data directories. None of the three directories may contain another. Use a single new directory name for each copy. An existing or interrupted copy is never reused. Later writes remain in the live store. Stop writers first if the copy must include every write up to shutdown.
+
+After making the copy above, check it independently. To restore, choose two fresh paths for the replacement. Leave the current store and earlier backup in place.
+
+```sh
+bun src/cli.ts check "$HOME/backups/copy-1"
+bun src/cli.ts rebuild "$HOME/backups/copy-1" "$HOME/restored-state" --output-data-dir "$HOME/restored-data"
+bun src/cli.ts check "$HOME/restored-state" --data-dir "$HOME/restored-data"
 ```
 
 ## Find a vault and select a revision
@@ -80,7 +106,7 @@ The first command follows ancestry to the only complete tip. It reports `ambiguo
 
 The command verifies the selected snapshot, closes the read-only store, then stages the bytes beside the requested output. The destination filesystem must support hard links and directory fsync. The exclusive link preserves existing files. If the store changes during the read, retry after the writer finishes.
 
-An interruption can leave a temporary `.keewebx-export-*` directory. If cleanup or the final directory flush fails, the new file may already exist. Check it in a compatible editor and use a fresh filename for any retry.
+An interruption can leave a temporary `.keewebx-export-*` directory. The publisher checks the staged file before linking, flushes the containing directory and checks the final name before reporting success. It follows the same sequence for a new configuration. An unexpected replacement stops publication or confirmation. A failed cleanup or directory flush can leave a complete new file. Preserve both copies for inspection and use a fresh filename for any retry.
 
 The package API `exportRevision(location, vaultId, file, revisionId?)` returns the number of bytes exported. Use `storeVaultHistory` to look up individual branch IDs.
 
@@ -146,7 +172,7 @@ bun src/cli.ts check "$HOME/.keewebx-rebuilt"
 
 `rebuild` opens the source read-only. SQLite's `VACUUM INTO` rebuilds the tables and indexes from a consistent snapshot. Any later writes stay in the source. The tool assigns the copy its own store ID, checks SQLite integrity and reads back every revision before publishing the new configuration. The original and running processes keep using their existing paths.
 
-A migration using `CREATE TABLE AS SELECT` can preserve all four revision columns but lose the primary key on `(vaultId, revisionId)`. Ordinary opens, including `check` and `recover`, report `integrity` in this case. Run `rebuild` into a fresh destination. For a store with the original two tables and no additional schema objects, the tool can recreate the missing key in the copy. Allow space for an extra copy of the revision table during this operation. Duplicate keys, even for identical rows, stop the rebuild. Additional unique constraints that could displace a stored revision also cause an integrity error.
+A migration using `CREATE TABLE AS SELECT` can preserve all four revision columns but lose the primary key on `(vaultId, revisionId)`. Ordinary opens, including `check` and `recover`, report `integrity` in this case. Run `rebuild` into a fresh destination. For a store containing only the tables in its format, the tool can recreate the missing key in the copy. Allow space for an extra copy of the revision table during this operation. Duplicate keys, even for identical rows, stop the rebuild. Additional unique constraints that could displace a stored revision also cause an integrity error.
 
 Keep the destination exclusively for the rebuild. If its database or state directory is replaced, or a second SQLite connection commits during readback, the tool stops before publishing the configuration. A failed or interrupted operation may leave a directory without a usable configuration. Inspect that directory and retry with a fresh destination. This operation requires a readable source. It cannot reconstruct missing rows or repair damaged payloads.
 
@@ -156,11 +182,13 @@ Use `openStore(directory)` with the shared `revisionNode` and call `store.close(
 
 The guard runs inside the write transaction. Calls back into the same handle during the guard fail with `busy`, including `close()`. A stored revision can contain up to 8 KiB of metadata and 32 MiB of ciphertext. Oversized records fail verification with `integrity`.
 
+Before appending to a vault, the adapter checks its existing contents one revision at a time. It reuses the check for consecutive writes to the same vault until another connection commits. A concurrent commit during validation can cause a retry before the guard runs. Repeated contention returns `busy`. If verification fails, preserve both the store and any independent backup before investigating.
+
 Treat the local account and parent directory as trusted. Stop the monitor and all writers before replacing files. An open handle reports `store-changed` at its next check if the database or configuration path is replaced or the configuration timestamp, size or contents change. This includes an in-place configuration restore that preserves the timestamp and size. Close that handle, keep both versions and inspect the files before reopening. These checks do not detect every possible in-place database edit and do not coordinate external writers. Keep the directory outside source control. There is no background replication or recovery service in this package.
 
 ## Local capacity regression
 
-From the repository root, run this test in a disposable 2 MiB filesystem. It checks that a failed 4 MiB write preserves the original bytes. It then fills the volume partway through an ancestor repair, releases space and checks all five versions and the unchanged backup after reopening. A second failure while rebuilding a missing primary key leaves the staged database unpublished. Retrying on a larger volume recovers all five versions. A failed export leaves no partial file and a smaller retry succeeds. Finally the test verifies that running out of space during configuration creation leaves no final configuration. It uses synthetic data and mounts no host directories.
+From the repository root, run this test in a disposable 2 MiB filesystem. A failed 4 MiB write must preserve the original bytes and receipt. A separate trial recovers the old format after an interrupted upgrade and retries with a smaller write. The test also fills the volume during ancestor repair, key reconstruction, export and configuration creation. It checks the surviving files, retries and reads back the results. It uses synthetic data and mounts no host directories.
 
 ```sh
 bun build companions/headless/tests/capacity.ts --target=bun | \
@@ -203,8 +231,43 @@ docker compose logs monitor
 To make an independent copy, stop writers first and choose an unused destination in the backups mount. Check the result before relying on it.
 
 ```sh
-docker compose run --rm monitor rebuild /state/store /backups/copy-1 --data-dir /data/store
+docker compose run --rm monitor backup /state/store copy-1 --data-dir /data/store --backup-dir /backups
 docker compose run --rm monitor check /backups/copy-1
 ```
 
-For an upgrade, keep the original directories, stop the monitor with `docker compose stop`, update the checkout and workspace dependencies, then repeat the bundle build, image build, check and startup. Do not rerun `init`. Use `docker compose down` to remove the monitor container while retaining all three host directories.
+For an upgrade, keep the original directories, stop all writers and stop the monitor with `docker compose stop`. See **Local storage receipts and upgrades** before changing formats. Update the checkout and workspace dependencies, then repeat the bundle build, image build, check and startup. Do not rerun `init`. Use `docker compose down` to remove the monitor container while retaining all three host directories.
+
+## Repeatable deployment trials
+
+Run these opt-in checks from `companions/headless`. Both use synthetic records and leave existing stores alone.
+
+### Verify a local volume across restarts
+
+Choose an existing test parent on a local filesystem. The first command creates an isolated trial under it, prints the full path and writes five versions in two vaults, plus a verified backup. Keep the printed command and use it again after the planned restart.
+
+```sh
+bun --no-install tests/volume.ts prepare "$TRIAL_PARENT"
+bun --no-install tests/volume.ts verify "$TRIAL_DIRECTORY"
+```
+
+The second command reads only the trial. It checks the exact bytes, parent IDs, receipts, a single latest version and two independent branch tips in both copies. Repeat it as needed. It cannot tell whether the host rebooted. Record the OS, processor, filesystem and restart separately. The trial directory remains available for comparison.
+
+### Exercise a container upgrade
+
+Use a local Docker daemon with Compose, a writable temporary directory available to Docker and the base image already present. Build the CLI for each checkout first. Set `PREVIOUS_HEADLESS` to the older checkout's `companions/headless` directory, including its dependencies and bundle.
+
+```sh
+bun run build:cli
+bun --no-install tests/compose.ts --previous "$PREVIOUS_HEADLESS"
+```
+
+Omit `--previous` to exercise a redeployment of the current bundle. The script creates a temporary Compose project, starts a background monitor, copies one branch, replaces the container, appends a second branch, backs up and restarts the monitor. It checks the running bundle, receipts, branch selection and all three exports, then removes the test project.
+
+For emulation, supply a local Linux ARM64 Bun image and the host's static QEMU executable. This variant mounts the two bundles in the supplied image.
+
+```sh
+bun --no-install tests/compose.ts --previous "$PREVIOUS_HEADLESS" \
+  --arm64-image "$ARM64_IMAGE" --qemu "$QEMU_AARCH64"
+```
+
+Record container restarts, emulated processes, native execution and physical power interruption separately. The automated recovery tests model lost uncommitted tail pages using copies of a stopped writer's database and rollback journal.

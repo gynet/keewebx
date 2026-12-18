@@ -1,10 +1,11 @@
 import { parseArgs } from 'node:util';
 import { isDigest } from '@keewebx/crypto';
 import { StorageError } from './errors';
+import { backupStore } from './backup';
 import type { StoreLocation } from './files';
 import {
     checkStore, initStore, recoverStore, rebuildStore, storeStatus, storeHistory, watchStore,
-    copyHistory, exportRevision, previewHistory, storeVaultIds, storeRevisionIndex, type StoreStatus
+    copyHistory, exportRevision, previewHistory, storeReceipt, storeVaultIds, storeRevisionIndex, type StoreStatus
 } from './store';
 
 function printStatus({ vaults, revisions, bytes }: StoreStatus) {
@@ -32,6 +33,7 @@ function parseCommand(args: string[]) {
         args, allowPositionals: true,
         options: {
             'data-dir': { type: 'string', multiple: true },
+            'backup-dir': { type: 'string', multiple: true },
             'output-data-dir': { type: 'string', multiple: true },
             'source-data-dir': { type: 'string', multiple: true },
             vault: { type: 'string', multiple: true },
@@ -44,15 +46,27 @@ function parseCommand(args: string[]) {
     const data = values['data-dir']?.[0];
     const outputData = values['output-data-dir']?.[0];
     const sourceData = values['source-data-dir']?.[0];
-    const directories = [...positionals.slice(1), data, outputData, sourceData];
+    const backupDir = values['backup-dir']?.[0];
+    const directories = [...positionals.slice(1), data, outputData, sourceData, backupDir];
     if (directories.some(path => path !== undefined && (!path.trim() || path.startsWith('-')))) return;
     const directory = data ? { state, data } : state;
     const vault = values.vault?.[0];
+    if (command === 'backup') {
+        if (positionals.length !== 3 || !backupDir || outputData || sourceData ||
+            values.vault || values.revision || values.apply) return;
+        return { command, directory, backupDir, name: other } as const;
+    }
+    if (backupDir !== undefined) return;
     if (vault !== undefined && !isDigest(vault)) return;
-    if (command === 'export') {
+    if (command === 'export' || command === 'receipt') {
         const revision = values.revision?.[0];
-        if (positionals.length !== 3 || outputData !== undefined || sourceData !== undefined || values.apply ||
+        if (outputData !== undefined || sourceData !== undefined || values.apply ||
             !vault || (revision !== undefined && !isDigest(revision))) return;
+        if (command === 'receipt') {
+            if (positionals.length !== 2 || !revision) return;
+            return { command, directory, vault, revision } as const;
+        }
+        if (positionals.length !== 3) return;
         return { command, directory, vault, revision, file: other } as const;
     }
     if (values.revision) return;
@@ -86,7 +100,9 @@ async function main(args: string[]): Promise<number> {
     if (!request) {
         console.error('Usage: bun src/cli.ts <init|status|history|check|recover|start> <directory> [--data-dir <path>]');
         console.error('       bun src/cli.ts list <directory> [--vault <id>] [--data-dir <path>]');
+        console.error('       bun src/cli.ts receipt <directory> --vault <id> --revision <id> [--data-dir <path>]');
         console.error('       bun src/cli.ts rebuild <directory> <new-directory> [--data-dir <path>] [--output-data-dir <path>]');
+        console.error('       bun src/cli.ts backup <directory> <name> --backup-dir <path> [--data-dir <path>]');
         console.error('       bun src/cli.ts export <directory> <new-file> --vault <id> [--revision <id>] [--data-dir <path>]');
         console.error('       bun src/cli.ts <repair|complete> <target> <source> --vault <id> [--data-dir <path>] [--source-data-dir <path>] [--apply]');
         return 2;
@@ -103,6 +119,8 @@ async function main(args: string[]): Promise<number> {
                 ? await storeRevisionIndex(directory, request.vault)
                 : { vaults: await storeVaultIds(directory) };
             console.log(JSON.stringify(result, null, 2));
+        } else if (command === 'receipt') {
+            console.log(JSON.stringify(await storeReceipt(directory, request.vault, request.revision), null, 2));
         } else if (command === 'history') {
             const { vaults, forkedVaults, heads, pending, missing } = await storeHistory(directory);
             console.log(`Vaults: ${vaults}. Forked vaults: ${forkedVaults}. Complete heads: ${heads}. ` +
@@ -120,6 +138,9 @@ async function main(args: string[]): Promise<number> {
                 const { required, unavailable } = await previewHistory(directory, source, vault, scope);
                 console.log(`Required revisions: ${required.length}. Unavailable ancestors: ${unavailable.length}.`);
             }
+        } else if (command === 'backup') {
+            const { revisions, bytes } = await backupStore(directory, request.backupDir, request.name);
+            console.log(`Backed up and verified ${revisions} revisions and ${bytes} ciphertext bytes.`);
         } else if (command === 'rebuild') {
             const { revisions, bytes } = await rebuildStore(directory, request.destination);
             console.log(`Rebuilt and verified ${revisions} revisions and ${bytes} ciphertext bytes.`);

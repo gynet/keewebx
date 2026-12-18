@@ -6,7 +6,8 @@ import { generateIdentity, identity, nonce } from '@keewebx/crypto';
 import { signRevision } from '@keewebx/sync/revision';
 import { prepareDirectory } from '../src/files';
 import {
-    checkStore, exportRevision, initStore, openStore, planHistoryRepair, rebuildStore, repairVaultHistory, StorageError
+    checkStore, exportRevision, initStore, openStore, planHistoryRepair, rebuildStore, repairVaultHistory, StorageError,
+    recoverStore, storeReceipt
 } from '../src';
 
 const { blocks, bsize } = statfsSync('/trial');
@@ -28,14 +29,42 @@ const retry = await snapshot(128, [parent]);
 const store = openStore(directory);
 try {
     await store.putIfAbsent(initial, () => {});
+    const receipt = await storeReceipt(directory, vaultId, parent);
     await assert.rejects(store.putIfAbsent(oversized, () => {}),
         error => error instanceof StorageError && error.code === 'storage-full');
+    // The first writable read lets SQLite finish any pending rollback before
+    // another, read-only connection can inspect the receipt.
     assert.deepEqual(await store.read(vaultId, parent), initial);
     assert.equal(await store.read(vaultId, oversized.revision.revisionId), undefined);
+    assert.deepEqual(await storeReceipt(directory, vaultId, parent), receipt);
+    await assert.rejects(storeReceipt(directory, vaultId, oversized.revision.revisionId), { code: 'missing' });
     await store.putIfAbsent(retry, () => {});
 } finally { store.close(); }
 assert.deepEqual(await checkStore(directory), { revisions: 2, bytes: 160 });
 console.log('Capacity failure preserved the first revision and a smaller retry survived reopen.');
+
+// Exercise the first format 1 write with room for a journal and receipt
+// table, but not the new payload. The schema change must roll back as well.
+const legacy = '/trial/legacy';
+await rebuildStore(directory, legacy);
+const oldPath = legacy + '/revisions.sqlite';
+const old = new Database(oldPath, { readwrite: true });
+try { old.exec('DROP TABLE receipts; PRAGMA user_version=1'); }
+finally { old.close(); }
+const originalLegacy = readFileSync(oldPath);
+const upgrading = openStore(legacy);
+try {
+    await assert.rejects(upgrading.putIfAbsent(oversized, () => {}), { code: 'storage-full' });
+} finally { upgrading.close(); }
+assert.deepEqual(await recoverStore(legacy), { revisions: 2, bytes: 160 });
+assert.deepEqual(readFileSync(oldPath), originalLegacy);
+await assert.rejects(storeReceipt(legacy, vaultId, parent), { code: 'receipt-unavailable' });
+const resumed = openStore(legacy);
+try { await resumed.putIfAbsent(retry, () => {}); }
+finally { resumed.close(); }
+assert.equal((await storeReceipt(legacy, vaultId, parent)).recordedAt, null);
+assert.deepEqual(await checkStore(legacy), { revisions: 2, bytes: 160 });
+console.log('A full volume rolled back the format upgrade. A smaller retry upgraded the unchanged legacy store.');
 
 // Leave room for one small ancestor, but too little for the next one.
 // Both the backup and the target live on the disposable filesystem.
