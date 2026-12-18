@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: storage-platforms-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -169,6 +169,8 @@ jobs:
           (cd previous && bun install --frozen-lockfile)
           (cd previous/companions/headless && bun run build:cli)
           (cd companions/headless && bun run build:cli)
+      - name: Check overlapping volumes and an independent backup
+        run: bun --no-install companions/headless/tests/mounts.ts
       - name: Verify both branches after upgrade and container restart
         run: |
           sudo apt-get update

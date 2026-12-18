@@ -196,6 +196,17 @@ bun build companions/headless/tests/capacity.ts --target=bun | \
     --tmpfs /trial:size=2m,mode=1777 oven/bun:1.4.5-slim bun -
 ```
 
+## Volume overlap regression
+
+On a Linux Docker host, run these commands from the repository root. The test uses temporary bind mounts to expose the same data under different paths. It checks six rejected layouts, verifies an independent backup and compares the original files byte for byte.
+
+```sh
+(cd companions/headless && bun run build:cli)
+export BUN_IMAGE=$(awk '$1=="FROM" {print $2; exit}' companions/headless/Dockerfile)
+docker pull "$BUN_IMAGE"
+bun --no-install companions/headless/tests/mounts.ts
+```
+
 ## Docker Compose monitor
 
 This example runs the local SQLite monitor in the background. It has no replication or automatic backup job. Keep the three host directories outside the checkout. Choose existing local filesystems with SQLite locking and make the directories writable by the account running these commands.
