@@ -7,11 +7,14 @@ import {
     removeFromSyncPanel, reopen, stopControls, type EditorStorage
 } from '../core/queue-editor';
 import { completeFrom, mergeDialog, showBranches, verifyCopy, verifyDownload, type Saved } from '../core/queue-forks';
-import { checkpoint, duplicateConfirmation, pendingTasks, resumeEditor, resumeStorage, test } from '../core/queue-restart';
+import {
+    checkpoint, duplicateConfirmation, pendingTasks, resumeEditor, resumeStorage, test, type BrowserPair
+} from '../core/queue-restart';
 import { loadStorage } from '../core/revision-fixture';
+import { readInboxes } from '../pair/inboxes';
 import { observeIdleReceiver } from '../pair/receiver';
-import { channel } from './channel';
-import { forward, inbox } from './delivery';
+import { channel, type Channel } from './channel';
+import { forward, inbox, storedReceipts } from './delivery';
 
 const delivered = (app: EditorStorage, receipts: number) =>
     expect.poll(() => historyRows(app), { timeout: 180_000 }).toMatchObject({ queued: 0, receipts });
@@ -29,13 +32,7 @@ async function review(page: Page, app: EditorStorage, left: Saved, versions: Sav
     await expect(review.dialog).toHaveCount(0);
 }
 
-test('independent editors recover a lost reply and converge across restarts', async ({ runPair, page: storage }, info) => {
-    const side = process.env.EXCHANGE_SIDE;
-    if (side !== 'host' && side !== 'runner') throw Error('Missing role');
-    const host = side === 'host';
-    const root = info.outputPath('exchange');
-    mkdirSync(root);
-    const wire = channel(root, side);
+async function exchangeEdits(storage: Page, withSender: BrowserPair['withSender'], wire: Channel, host: boolean) {
     await loadStorage(storage);
     const local = await inbox(storage, wire);
     const commit = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
@@ -43,9 +40,9 @@ test('independent editors recover a lost reply and converge across restarts', as
     const remote = await wire.receive<{ commit: string; peer: string }>('ready');
     expect(remote.commit).toBe(commit);
     expect(remote.peer).not.toBe(local.peer);
-    console.log('Editors connected at', commit, process.arch, info.project.name);
+    console.log('Editors connected at', commit, process.arch, storage.context().browser()?.browserType().name());
 
-    const saved = await runPair.withSender(async page => {
+    const saved = await withSender(async page => {
         if (!host) {
             const base = await local.accept('base');
             const initial = { title: 'Common version', bytes: base.history };
@@ -68,7 +65,7 @@ test('independent editors recover a lost reply and converge across restarts', as
         return { client: checkpoint(app), base, pending };
     });
 
-    const result = await runPair.withSender(async page => {
+    const result = await withSender(async page => {
         const { base, client } = saved;
         const app = await resumeStorage(page, client);
         expect(await pendingTasks(app)).toEqual(saved.pending);
@@ -139,9 +136,27 @@ test('independent editors recover a lost reply and converge across restarts', as
         return { versions, merged };
     });
 
-    const { versions, merged } = result;
-    await runPair.withSender(async page => {
-        const app = await resumeStorage(page, saved.client);
+    return { ...result, client: saved.client, target: local.target() };
+}
+
+test('independent editors recover a lost reply and converge across restarts', async ({ runPair }, info) => {
+    const side = process.env.EXCHANGE_SIDE;
+    if (side !== 'host' && side !== 'runner') throw Error('Missing role');
+    const host = side === 'host';
+    const root = info.outputPath('exchange');
+    mkdirSync(root);
+    const wire = channel(root, side);
+    const { versions, merged, client, target } = await runPair.withReceiver((storage, withSender) =>
+        exchangeEdits(storage, withSender, wire, host));
+
+    await runPair(async (page, storage) => {
+        await loadStorage(storage);
+        const received = await readInboxes(storage, { target });
+        const [base, left, right] = versions;
+        const expected = host ? [right] : [base, left, merged];
+        expect(received).toHaveLength(expected.length);
+        for (const { revision, history } of expected) expect(received).toContainEqual({ revision, history });
+        const app = await resumeStorage(page, client);
         const unexpected = await observeIdleReceiver(page);
         await resumeEditor(page, app, 'Right');
         const copies = await verifyCopy(app, merged, versions, []);
@@ -151,6 +166,10 @@ test('independent editors recover a lost reply and converge across restarts', as
         await goOnline(page);
         await showBranches(page, 1);
         expect(await historyRows(app)).toEqual({ queued: 0, receipts: host ? 3 : 1, snapshots: 4 });
+        const receipts = await storedReceipts(app, versions);
+        // In [base, left, right, merge] order, only locally authored revisions have outbound receipts.
+        expect(receipts).toEqual(host ? [true, true, false, true] : [false, false, true, false]);
+        console.log('Reopened inbox and editor matched every payload and receipt');
         const ids = versions.map(copy => copy.id);
         await wire.send('reopened', ids);
         expect(await wire.receive('reopened')).toEqual(ids);
@@ -175,7 +194,7 @@ test('independent editors recover a lost reply and converge across restarts', as
     });
 
     await runPair.withSender(async page => {
-        const app = await resumeStorage(page, saved.client);
+        const app = await resumeStorage(page, client);
         if (host) {
             expect(await wire.receive('removed')).toEqual(merged.id);
             await resumeEditor(page, app, 'Right');

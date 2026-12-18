@@ -52,7 +52,9 @@ function persistentPair(playwright: PlaywrightWorkerArgs['playwright'], browserN
     return Object.assign(run, { withReceiver, withSender });
 }
 
-export const test = base.extend<{ runPair: ReturnType<typeof persistentPair> }>({
+export type BrowserPair = ReturnType<typeof persistentPair>;
+
+export const test = base.extend<{ runPair: BrowserPair }>({
     runPair: async ({ playwright, browserName, baseURL }, use, info) => {
         if (!baseURL) throw Error('Browser restart tests need the local app URL');
         const root = await mkdtemp(join(tmpdir(), 'keewebx-restart-'));

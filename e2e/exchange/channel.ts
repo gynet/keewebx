@@ -103,7 +103,7 @@ function runner(root: string, read: Transport['read']): Transport {
 export function channel(root: string, side: Side) {
     const { EXCHANGE_LOCAL: local, EXCHANGE_RUN: run, EXCHANGE_ATTEMPT: attempt, EXCHANGE_REPO: repo } = process.env;
     const pair = process.env.EXCHANGE_PAIR ?? 'local';
-    assert.ok(local || ['x64', 'arm64', 'actions'].includes(pair));
+    assert.ok(local || ['x64', 'arm64', 'actions', 'reverse'].includes(pair));
     let transport: Transport;
     if (local) {
         transport = disk(local);
@@ -111,7 +111,7 @@ export function channel(root: string, side: Side) {
         assert.ok(run && /^[1-9]\d*$/.test(run) && attempt && /^[1-9]\d*$/.test(attempt));
         assert.ok(repo && /^[\w.-]+\/[\w.-]+$/.test(repo));
         const ref = 'refs/heads/ci/storage-input-' + run + '-' + attempt + '-' + pair;
-        if (pair === 'actions') transport = runner(root, artifactReader(root, repo, run));
+        if (pair === 'actions' || pair === 'reverse') transport = runner(root, artifactReader(root, repo, run));
         else transport = side === 'host' ? host(root, repo, run, ref) : runner(root, readInputs(ref));
     }
     const prefix = 'fixture-' + (run ?? 'local') + '-' + (attempt ?? '1') + '-' + pair + '-';

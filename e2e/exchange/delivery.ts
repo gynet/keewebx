@@ -1,13 +1,31 @@
 import assert from 'node:assert/strict';
 import { expect, type Page } from '@playwright/test';
 import { localReceiver } from '../core/queue-delivery';
-import { testReceiver } from '../core/queue-editor';
+import { testReceiver, type EditorStorage } from '../core/queue-editor';
+import type { Saved } from '../core/queue-forks';
 import { readInboxes } from '../pair/inboxes';
 import type { StoreCopy } from '../../extensions/device-sync/tests/local-upload';
 import type { Channel } from './channel';
 
 type Request = Parameters<StoreCopy>[0];
 type Response = NonNullable<Awaited<ReturnType<StoreCopy>>> | null;
+
+declare global {
+    interface Window {
+        exchangeCopy(request: Request, online: boolean): ReturnType<StoreCopy>;
+    }
+}
+
+export function storedReceipts({ other, target }: EditorStorage, versions: Saved[]) {
+    return other.evaluate(async ({ target: { id, vaultId, peer, grantId }, revisions }) => {
+        const cache = await window.revisionTest.open('FilesCache');
+        try {
+            const { queue } = cache.stores(id, vaultId);
+            const grant = { key: peer, scope: vaultId, grantId };
+            return await Promise.all(revisions.map(revision => queue.stored(grant, revision)));
+        } finally { cache.db.close(); }
+    }, { target, revisions: versions.map(version => version.revision) });
+}
 
 export async function forward(page: Page, channel: Channel, steps: string[]) {
     const remaining = [...steps];
@@ -30,13 +48,19 @@ export async function forward(page: Page, channel: Channel, steps: string[]) {
         completed++;
         return response ?? undefined;
     };
-    await page.exposeFunction('storeFixtureCopy', async (request: Request) => {
-        try { return await send(request); }
-        catch (error) {
+    await page.exposeFunction('exchangeCopy', async (request: Request, online: boolean) => {
+        try {
+            assert.equal(online, true, 'Delivery started while offline');
+            return await send(request);
+        } catch (error) {
             // The app keeps failed uploads queued. Retain the actual cause for the test.
             failure ??= error instanceof Error ? error : Error('Delivery callback failed');
             throw failure;
         }
+    });
+    // Sample at invocation, before either the browser or the test can go online.
+    await page.addInitScript(() => {
+        window.storeFixtureCopy = request => window.exchangeCopy(request, navigator.onLine);
     });
     return async () => {
         await expect.poll(() => {
@@ -79,6 +103,7 @@ export async function inbox(page: Page, channel: Channel) {
 
     return {
         peer,
+        target,
         async accept(name: 'base' | 'left' | 'right' | 'merge') {
             const id = await receive(name + '-lookup');
             assert.equal(await receive(name + '-save', name === 'base'), id);

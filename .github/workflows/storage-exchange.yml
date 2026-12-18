@@ -24,6 +24,8 @@ jobs:
           - { pair: arm64, side: runner, browser: firefox, os: ubuntu-24.04-arm }
           - { pair: actions, side: host, browser: chromium, os: ubuntu-24.04-arm }
           - { pair: actions, side: runner, browser: firefox, os: ubuntu-24.04 }
+          - { pair: reverse, side: host, browser: firefox, os: ubuntu-24.04 }
+          - { pair: reverse, side: runner, browser: chromium, os: ubuntu-24.04-arm }
     timeout-minutes: 22
     steps:
       - uses: actions/checkout@v6

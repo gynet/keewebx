@@ -1,6 +1,9 @@
 # Two-host storage trial
 
-Run Chromium on one host and Firefox on an independent Actions runner. Run two such pairs in parallel, one per Linux architecture. A third pair uses two additional Actions runners (ARM64 Chromium and x64 Firefox) and exchanges only artifacts.
+Run four pairs in parallel. Two connect local Chromium profiles to Firefox
+on x64 and ARM64 Linux runners. The other two use four additional Actions
+runners and exchange only artifacts. They exercise both directions between
+ARM64 Chromium and x64 Firefox, taking turns as the editor that merges.
 The editors share a synthetic KDBX baseline. Each profile owns its own
 file, queue and IndexedDB history. The pair build replaces the delivery
 callback. This trial tests the application across machines using GitHub
@@ -17,7 +20,7 @@ only the built-in disposable fixture. Never supply a user file or profile.
    Chromium and KeePassXC CLI locally. Run `bun run build:e2e:pair`.
 2. Push the test code to `ci/storage-exchange`. Use the ID and attempt
    of the resulting **Two-host storage exchange** run. The host needs
-   Git push access to the fixture branch and GitHub CLI artifact downloads.
+   Git push access to the fixture branch, GitHub CLI and unzip for downloads.
 3. Start the host from the repository root while the runner is building.
 
 ```sh
@@ -37,10 +40,14 @@ Where the host uses an external Actions artifact downloader, set
 `EXCHANGE_REPLIES` to a fresh directory. While the jobs run, use that downloader
 to unpack completed runner artifacts from this run and attempt into the
 directory, preserving the JSON filenames. Publish each complete file by
-rename. The host still sends its inputs via Git. The Actions-only pair needs
+rename. The host still sends its inputs via Git. The Actions-only pairs need
 no external downloader.
 
 Each side verifies the source commit and uses fresh browser profiles.
+Each delivery must start online. Both sides restart their editor and inbox
+processes and check the stored files, the receipt for each version they
+authored, and the absence of extra receipts. They then compare the four
+revision IDs in order, back up the history and open every exported file.
 Compare both test results. Remove only the temporary input branch for this
 attempt after verifying its tip matches the local `inputs` checkout in the
 test output. No runnable files or browser profiles are exchanged.
@@ -51,4 +58,5 @@ Set `EXCHANGE_LOCAL` to the same fresh empty directory for both processes.
 Run `node node_modules/@playwright/test/cli.js test -c e2e/exchange/playwright.config.ts` twice with distinct local ports, one using
 `EXCHANGE_SIDE=host` and the other `EXCHANGE_SIDE=runner`. This mode
 needs both browsers on one machine and performs no GitHub operations.
-It checks the scenario independently from the inter-host file exchange.
+Set `EXCHANGE_PAIR=reverse` on both processes for the opposite direction.
+This checks the scenario independently from the inter-host file exchange.
