@@ -250,7 +250,50 @@ For an upgrade, keep the original directories, stop all writers and stop the mon
 
 ## Repeatable deployment trials
 
-Run these opt-in checks from `companions/headless`. Both use synthetic records and leave existing stores alone.
+Run these opt-in checks from `companions/headless`. They use synthetic records and leave existing stores alone.
+
+### Verify KDBX files and restore a backup on a target volume
+
+Run `bun run build:volume` once in this package with workspace dependencies
+installed. Copy just `dist/volume-kdbx.js` to the target machine. The bundle
+includes the test fixtures and KDBX reader. The regular CLI stays independent
+of the KDBX engine. Use Bun and a local POSIX volume with the filesystem
+features described above. The trial takes no existing vault files as input.
+
+From the directory containing the copied script, choose an existing test
+parent on the volume and run a baseline check.
+
+```sh
+TRIAL=$(bun --no-install volume-kdbx.js prepare "$TRIAL_PARENT")
+printf '%s\n' "$TRIAL"
+bun --no-install volume-kdbx.js verify "$TRIAL"
+```
+
+Save the printed path. After a planned host restart, set `TRIAL` to that
+same path and run `verify` again. Each `prepare` creates a different trial.
+Run as the same user and leave the trial directory name unchanged.
+
+`verify` reads the original and backup without modifying them, rebuilds
+the backup into a fresh temporary directory and verifies all five payloads,
+their parent links and receipts in all three stores. It exports five KDBX
+4.1 files from the restored store and checks each entry's ID, title and
+history. The first vault must automatically select **Latest**. The second
+must reject automatic selection and preserve **Left** and **Right**.
+
+To keep the restored store, five exports and `report.json`, choose an
+existing output parent outside the trial. Each run creates a fresh
+`keewebx-readback-*` child there. The test files open with `disposable fixture`.
+
+```sh
+bun --no-install volume-kdbx.js verify "$TRIAL" --keep "$OUTPUT_PARENT"
+```
+
+On success, stdout contains one JSON report. With `--keep`, its
+`readbackDirectory` field names the child inside `OUTPUT_PARENT`. On failure
+the command exits nonzero and may leave a partial output directory. A
+successful run confirms the contents at verification time. The script cannot
+establish a host reboot or power loss, so both fields remain `unverified`.
+Record those events separately. This program does not restart the host.
 
 ### Verify a local volume across restarts
 
@@ -261,7 +304,7 @@ bun --no-install tests/volume.ts prepare "$TRIAL_PARENT"
 bun --no-install tests/volume.ts verify "$TRIAL_DIRECTORY"
 ```
 
-The second command reads only the trial. It checks the exact bytes, parent IDs, receipts, a single latest version and two independent branch tips in both copies. Repeat it as needed. It cannot tell whether the host rebooted. Record the OS, processor, filesystem and restart separately. The trial directory remains available for comparison.
+This lightweight variant uses text payloads. Its trial directories and the KDBX trial directories use different formats. The second command reads only the trial. It checks the exact bytes, parent IDs, receipts, a single latest version and two independent branch tips in both copies. Repeat it as needed. It cannot tell whether the host rebooted. Record the OS, processor, filesystem and restart separately. The trial directory remains available for comparison.
 
 ### Exercise a container upgrade
 

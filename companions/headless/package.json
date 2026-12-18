@@ -9,6 +9,7 @@
   },
   "scripts": {
     "build:cli": "bun build src/cli.ts --target=bun --outfile=dist/cli.js",
+    "build:volume": "bun build tests/volume-kdbx.mjs --target=bun --outfile=dist/volume-kdbx.js",
     "test": "bun test ./tests",
     "headless": "bun ./src/cli.ts"
   },

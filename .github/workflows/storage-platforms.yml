@@ -116,3 +116,12 @@ jobs:
           test "${#trials[@]}" -eq 1
           bun --no-install dist/volume.js verify "${trials[0]}"
           bun --no-install dist/cli.js check "${trials[0]}/backups/copy"
+      - name: Restore KDBX records, history and branches in a new process
+        working-directory: companions/headless
+        shell: bash
+        run: |
+          set -euo pipefail
+          bun run build:volume
+          parent=$(mktemp -d "$RUNNER_TEMP/volume-kdbx.XXXXXXXX")
+          trial=$(bun --no-install dist/volume-kdbx.js prepare "$parent")
+          bun --no-install dist/volume-kdbx.js verify "$trial"
