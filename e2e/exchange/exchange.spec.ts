@@ -13,7 +13,7 @@ import {
 import { loadStorage } from '../core/revision-fixture';
 import { readInboxes } from '../pair/inboxes';
 import { observeIdleReceiver } from '../pair/receiver';
-import { channel, type Channel } from './channel';
+import { channel, sourceCommit, type Channel } from './channel';
 import { forward, inbox, storedReceipts } from './delivery';
 
 const delivered = (app: EditorStorage, receipts: number) =>
@@ -35,7 +35,7 @@ async function review(page: Page, app: EditorStorage, left: Saved, versions: Sav
 async function exchangeEdits(storage: Page, withSender: BrowserPair['withSender'], wire: Channel, host: boolean) {
     await loadStorage(storage);
     const local = await inbox(storage, wire);
-    const commit = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+    const commit = sourceCommit();
     await wire.send('ready', { commit, peer: local.peer });
     const remote = await wire.receive<{ commit: string; peer: string }>('ready');
     expect(remote.commit).toBe(commit);

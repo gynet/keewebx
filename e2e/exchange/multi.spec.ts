@@ -1,5 +1,4 @@
 import { expect, type Page } from '@playwright/test';
-import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import * as kdbx from '../../core/db/lib';
 import {
@@ -7,7 +6,7 @@ import {
 } from '../core/queue-editor';
 import { completeFrom, localVersion, mergeDialog, showBranches, verifyCopy, type Saved } from '../core/queue-forks';
 import { checkpoint, pendingTasks, resumeEditor, resumeStorage, test } from '../core/queue-restart';
-import { groupChannel } from './channel';
+import { groupChannel, sourceCommit } from './channel';
 
 type Group = ReturnType<typeof groupChannel>;
 type Snapshot = Pick<Saved, 'revision' | 'history'>;
@@ -60,7 +59,7 @@ async function startEditor(page: Page, wire: Group) {
 
 async function editConcurrently(page: Page, wire: Group) {
     const { app, base } = await startEditor(page, wire);
-    const commit = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+    const commit = sourceCommit();
     await barrier(wire, 'ready', { commit, base: base.id });
     await editEntry(page, common, title(wire.index));
     await expect.poll(() => pendingTasks(app)).toHaveLength(wire.index === 0 ? 2 : 1);

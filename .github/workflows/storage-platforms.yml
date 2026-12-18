@@ -13,8 +13,13 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  paired:
-    uses: ./.github/workflows/storage-bronze.yml
+  storage:
+    permissions:
+      actions: read
+      contents: read
+    uses: ./.github/workflows/storage-exchange.yml
+    with:
+      tier: platforms
 
   offline:
     name: Offline app / shard ${{ matrix.shard }}
@@ -111,6 +116,3 @@ jobs:
           test "${#trials[@]}" -eq 1
           bun --no-install dist/volume.js verify "${trials[0]}"
           bun --no-install dist/cli.js check "${trials[0]}/backups/copy"
-
-  containers:
-    uses: ./.github/workflows/storage-deploy.yml

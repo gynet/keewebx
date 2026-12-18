@@ -6,6 +6,11 @@ on:
   # Native scheduling takes over when this workflow reaches the default branch.
   schedule:
     - cron: '37 6 * * *'
+  workflow_call:
+    inputs:
+      tier:
+        type: string
+        required: true
   workflow_dispatch:
     inputs:
       tier:
@@ -29,24 +34,50 @@ concurrency:
 
 jobs:
   smoke:
-    if: github.event_name != 'workflow_dispatch' || inputs.tier == 'smoke' || inputs.tier == 'all'
+    if: inputs.tier == '' || inputs.tier == 'smoke' || inputs.tier == 'all'
     name: Smoke / local queue
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
+      - &source
+        name: Extract the exact source commit
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/source.tar"
+          gh api "repos/$GITHUB_REPOSITORY/tarball/$GITHUB_SHA" | gzip -dc > "$archive"
+          test "$(git get-tar-commit-id < "$archive")" = "$GITHUB_SHA"
+          tar -xf "$archive" --strip-components=1
       - uses: ./.github/actions/storage-tools
       - run: bunx playwright install --with-deps chromium firefox
       - run: bun run test:e2e:smoke
 
   bronze:
-    if: github.event_name != 'workflow_dispatch' || inputs.tier == 'bronze' || inputs.tier == 'all'
-    uses: ./.github/workflows/storage-bronze.yml
+    if: inputs.tier == 'platforms' || inputs.tier == '' || inputs.tier == 'bronze' || inputs.tier == 'all'
+    name: Bronze / ${{ matrix.suite }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [delivery, history, controls]
+    steps:
+      - *source
+      - uses: ./.github/actions/storage-tools
+      - run: bunx playwright install --with-deps chromium firefox
+      - name: Install the independent reader
+        if: matrix.suite == 'controls'
+        run: sudo apt-get install -y --no-install-recommends keepassxc
+      - run: bun run build:e2e:pair
+      - name: Run both directions and verify the result set
+        env:
+          KEEWEBX_KEEPASSXC_CLI: keepassxc-cli
+        run: bun --no-install e2e/pair/ci.ts ${{ matrix.suite }}
 
   silver:
-    if: github.event_name != 'workflow_dispatch' || inputs.tier == 'silver' || inputs.tier == 'all'
+    if: inputs.tier == '' || inputs.tier == 'silver' || inputs.tier == 'all'
     name: Silver / ${{ matrix.pair }} / ${{ matrix.side }} / ${{ matrix.browser }}
     runs-on: ${{ matrix.os }}
     strategy:
@@ -59,9 +90,7 @@ jobs:
           - { pair: reverse, side: runner, browser: chromium, os: ubuntu-24.04-arm }
     timeout-minutes: 22
     steps: &exchange-steps
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
+      - *source
       - uses: ./.github/actions/storage-tools
       - name: Install the remote browser and independent file reader
         run: |
@@ -87,7 +116,7 @@ jobs:
         uses: ./.github/actions/storage-exchange
 
   editors:
-    if: github.event_name != 'workflow_dispatch' || inputs.tier == 'silver' || inputs.tier == 'all'
+    if: inputs.tier == '' || inputs.tier == 'silver' || inputs.tier == 'all'
     name: Silver / ${{ matrix.size }} editors / ${{ matrix.index }} / ${{ matrix.browser }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 22
@@ -105,13 +134,59 @@ jobs:
     steps: *exchange-steps
 
   deployment:
-    if: github.event_name != 'workflow_dispatch' || inputs.tier == 'silver' || inputs.tier == 'all'
-    uses: ./.github/workflows/storage-deploy.yml
+    if: inputs.tier == 'platforms' || inputs.tier == '' || inputs.tier == 'silver' || inputs.tier == 'all'
+    name: Compose persistence, upgrade and recovery / ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    steps:
+      - *source
+      - uses: ./.github/actions/storage-tools
+      - name: Extract the last single-format CLI
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREVIOUS: fceff24bc43988015150c7d2fef9bd7416676f3a
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/previous.tar"
+          gh api "repos/$GITHUB_REPOSITORY/tarball/$PREVIOUS" | gzip -dc > "$archive"
+          test "$(git get-tar-commit-id < "$archive")" = "$PREVIOUS"
+          mkdir previous
+          tar -xf "$archive" --strip-components=1 -C previous
+      - name: Prepare the native runtime
+        run: |
+          base=$(awk '$1=="FROM" {print $2; exit}' companions/headless/Dockerfile)
+          docker pull "$base"
+          echo "BUN_IMAGE=$base" >> "$GITHUB_ENV"
+          docker compose version
+      - name: Verify storage-full rollback in a 2 MiB filesystem
+        shell: bash
+        run: |
+          set -euo pipefail
+          bun build companions/headless/tests/capacity.ts --target=bun |
+            docker run --rm --pull never -i --network none --user 1000:1000 \
+              --tmpfs /trial:size=2m,mode=1777 "$BUN_IMAGE" bun -
+      - name: Build old and new CLI bundles
+        run: |
+          (cd previous && bun install --frozen-lockfile)
+          (cd previous/companions/headless && bun run build:cli)
+          (cd companions/headless && bun run build:cli)
+      - name: Check overlapping volumes and an independent backup
+        run: bun --no-install companions/headless/tests/mounts.ts
+      - name: Recreate the service, roll back the old backup and restore the new backup
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends keepassxc
+          bun --no-install scripts/check-storage-compose.ts --previous "$GITHUB_WORKSPACE/previous/companions/headless"
 
   cloud:
     # Without a live partner these jobs would just wait for a missing file.
     if: >-
-      (github.event_name == 'push' && contains(github.event.head_commit.message, '[cloud-pair]')) ||
+      (inputs.tier != 'platforms' && github.event_name == 'push' && contains(github.event.head_commit.message, '[cloud-pair]')) ||
       (inputs.cloud && (inputs.tier == 'silver' || inputs.tier == 'all'))
     name: Silver / cloud / ${{ matrix.pair }} / ${{ matrix.browser }}
     runs-on: ${{ matrix.os }}

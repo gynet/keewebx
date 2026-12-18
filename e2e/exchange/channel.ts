@@ -28,6 +28,15 @@ function disk(directory: string): Transport {
 
 const command = { encoding: 'utf8', timeout: 30_000, maxBuffer: 1024 * 1024 } as const;
 
+export function sourceCommit() {
+    // The CI source archive has already been matched to the event commit.
+    const commit = process.env.GITHUB_ACTIONS === 'true'
+        ? process.env.GITHUB_SHA
+        : execFileSync('git', ['rev-parse', 'HEAD'], command).trim();
+    assert.ok(commit && /^[a-f0-9]{40}$/.test(commit), 'Missing source commit');
+    return commit;
+}
+
 function artifactReader(root: string, repo: string, run: string) {
     const api = 'repos/' + repo + '/actions/';
     const misses = new Map<number, number>();
@@ -86,8 +95,12 @@ function host(root: string, repo: string, run: string, ref: string): Transport {
     };
 }
 
-function readInputs(ref: string): Transport['read'] {
-    const git = (...args: string[]) => execFileSync('git', args, command).trim();
+function readInputs(root: string, repo: string, ref: string): Transport['read'] {
+    const cwd = join(root, 'inputs.git');
+    mkdirSync(cwd);
+    const git = (...args: string[]) => execFileSync('git', args, { ...command, cwd }).trim();
+    git('init', '--quiet', '--bare');
+    git('remote', 'add', 'origin', 'https://github.com/' + repo + '.git');
     let last: string | undefined;
     return name => {
         const tip = git('ls-remote', '--heads', 'origin', ref).split('\t')[0];
@@ -126,7 +139,7 @@ function mailbox(root: string, pair: string, sender: string) {
         assert.ok(repo && /^[\w.-]+\/[\w.-]+$/.test(repo));
         const ref = 'refs/heads/ci/storage-input-' + run + '-' + attempt + '-' + pair;
         if (pair === 'x64' || pair === 'arm64') {
-            transport = sender === 'host' ? host(root, repo, run, ref) : runner(root, readInputs(ref));
+            transport = sender === 'host' ? host(root, repo, run, ref) : runner(root, readInputs(root, repo, ref));
         } else {
             transport = runner(root, artifactReader(root, repo, run));
         }
