@@ -7,6 +7,13 @@ import { fileRecords } from 'storage/file-records';
 import { notifyReportCommit } from './report-changes';
 import { fileTransaction, listRecords, sameBytes, type Guard, type Operation } from './transaction';
 
+export function sameRevision(a: VaultRevision, b: VaultRevision) {
+    return a.version === b.version && a.vaultId === b.vaultId && a.revisionId === b.revisionId &&
+        a.deviceId === b.deviceId && a.contentHash === b.contentHash && a.timestamp === b.timestamp &&
+        a.signature === b.signature && Array.isArray(a.parents) && a.parents.length === b.parents.length &&
+        b.parents.every((parent, i) => parent === a.parents[i]);
+}
+
 // Parent lists are sorted and deduplicated by revision verification. Two
 // independent decisions about the same fork have no unique common base.
 export function parallelMerges(a: VaultRevision, b: VaultRevision) {

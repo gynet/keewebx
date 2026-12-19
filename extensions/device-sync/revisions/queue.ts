@@ -8,7 +8,7 @@ import { notifyReportCommit } from './report-changes';
 import { queueRows } from './queue-rows';
 import { storageReceipts, vaultStateKey, type StorageGrant } from '../records';
 import type { VaultState } from '../store';
-import { snapshotRecords } from './snapshots';
+import { sameRevision, snapshotRecords } from './snapshots';
 import { fileTransaction, listRecords, sameBytes, type Guard, type Operation } from './transaction';
 
 interface BrowserOutbox extends RevisionQueueStore {
@@ -195,11 +195,4 @@ export function browserRevisionQueue(db: IDBDatabase, fileId: string, vaultId: s
             });
         }
     };
-}
-
-function sameRevision(a: VaultRevision, b: VaultRevision) {
-    return a.version === b.version && a.vaultId === b.vaultId && a.revisionId === b.revisionId &&
-        a.deviceId === b.deviceId && a.contentHash === b.contentHash && a.timestamp === b.timestamp &&
-        a.signature === b.signature && Array.isArray(a.parents) && a.parents.length === b.parents.length &&
-        b.parents.every((parent, i) => parent === a.parents[i]);
 }

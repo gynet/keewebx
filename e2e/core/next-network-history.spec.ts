@@ -65,6 +65,46 @@ test('offline repair copies only the missing ancestors of the saved tip, once', 
     });
 });
 
+test('a second tab deleting the referring child before commit prevents an orphaned import', async ({ page }) => {
+    await load(page);
+    const result = await page.evaluate(async () => {
+        const { initialize, offlineRegistry } = window.networkAdmission;
+        const { open, allow, file, vault, fileRecords, signRevision, initialCopy,
+            recoverStagedParents, failure } = window.revisionTest;
+        await initialize();
+        const cache = await open(), other = await open();
+        const { network, author } = await offlineRegistry(cache);
+        const original = cache.db.transaction.bind(cache.db);
+        try {
+            const bytes = Uint8Array.of(5).buffer;
+            const root = await signRevision(author, { vaultId: vault, parents: [], timestamp: 1 }, bytes);
+            const share = await network.publish(vault, root.revisionId);
+            await initialCopy(cache.db, network, share).save({ revision: root, bytes }, allow);
+            const child = await signRevision(author, { vaultId: vault, parents: [root.revisionId], timestamp: 2 }, bytes);
+            const local = cache.stores().snapshots;
+            await local.putIfAbsent({ revision: child, bytes }, allow);
+            let removal: Promise<void> | undefined;
+            cache.db.transaction = (...args) => {
+                if (!removal && args[1] === 'readwrite') {
+                    const key = fileRecords(file, 'revisions', vault).key('metadata', child.revisionId);
+                    removal = other.edit(store => store.delete(key));
+                }
+                return original(...args);
+            };
+            const history = { fileId: file, vaultId: vault, current: allow };
+            const error = await failure(recoverStagedParents(cache.db, history, new AbortController().signal));
+            await removal;
+            return { error, count: (await local.list(vault)).length };
+        } finally {
+            cache.db.transaction = original;
+            network.close();
+            cache.db.close();
+            other.db.close();
+        }
+    });
+    expect(result).toEqual({ error: 'history changed', count: 0 });
+});
+
 test('local removal clears only that publication while stopping a share preserves its staged history', async ({ page }) => {
     await load(page);
     const result = await page.evaluate(async () => {
