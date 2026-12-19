@@ -101,6 +101,7 @@ if [[ ${IOS_SCENARIO:-demo} == demo ]]; then
 fi
 node e2e/ios/demo.mjs "$udid"
 if [[ -n ${recorder:-} ]]; then
+    bun e2e/ios/resume.mjs "$udid"
     kill -INT "$recorder"
     wait "$recorder" || true
     recorder=''

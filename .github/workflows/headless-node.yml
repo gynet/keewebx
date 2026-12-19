@@ -9,9 +9,9 @@ on:
   workflow_dispatch:
     inputs:
       suite:
-        description: Run native builds or pair the CLI with a browser
+        description: Build packages, test pairing or test recovery after a 50-second pause
         type: choice
-        options: [native, pairing]
+        options: [native, pairing, recovery]
         default: native
         required: true
 
@@ -20,9 +20,13 @@ permissions:
 
 jobs:
   pairing:
-    name: Headless CLI / Pair, reconnect and unpair
-    if: inputs.include_pairing || inputs.suite == 'pairing'
-    runs-on: ubuntu-24.04
+    name: Headless CLI / ${{ inputs.suite == 'recovery' && 'Suspend and recover' || 'Pair, reconnect and unpair' }} / ${{ matrix.os }}
+    if: inputs.include_pairing || inputs.suite == 'pairing' || inputs.suite == 'recovery'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(inputs.suite == 'recovery' && '["ubuntu-24.04","macos-15"]' || '["ubuntu-24.04"]') }}
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v6
@@ -34,13 +38,14 @@ jobs:
         working-directory: companions/headless
       - name: Verify first start, explicit sharing, restart and unpair with live discovery
         env:
-          KEEWEBX_CHROMIUM_EXECUTABLE: /usr/bin/google-chrome
+          KEEWEBX_CHROMIUM_EXECUTABLE: ${{ runner.os == 'macOS' && '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' || '/usr/bin/google-chrome' }}
+          KEEWEBX_TEST_SUSPEND: ${{ inputs.suite == 'recovery' && '1' || '0' }}
           KEEWEBX_HEADLESS_EXECUTABLE: ${{ github.workspace }}/companions/headless/dist/keewebx-headless
         run: bunx playwright test -c e2e/exchange/cli-pair.config.ts
 
   native:
     # Reusable calls from Release and Storage Platforms build all four targets.
-    if: inputs.suite != 'pairing'
+    if: inputs.suite != 'pairing' && inputs.suite != 'recovery'
     name: Headless CLI / ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: ${{ matrix.os == 'macos-26' && 45 || 16 }}

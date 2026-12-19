@@ -44,6 +44,12 @@ explicitly shares a synthetic vault and verifies its encrypted snapshot.
 A second `start` reconnects without another invitation or a duplicate write.
 Finally, `unpair` forgets the peer and retains the verified snapshot.
 
+Choose **recovery** in the **KeeWebX Headless** workflow to run this test
+on macOS and Linux with an additional 50-second pause of the CLI process.
+The browser must show the disconnect, retain the last receipt, reconnect
+automatically and verify the same backup before saving the next edit.
+Only the test process pauses. The host stays awake.
+
 ## Live discovery and SQLite delivery
 
 Run the following from the repository root with Chromium installed for

@@ -54,6 +54,19 @@ function startNode(executable: string, config: string) {
         }, { timeout, message }).toBe(true);
     }
     return {
+        async suspend(verify: () => Promise<void>) {
+            const before = snapshots.unchanged;
+            if (!child.kill('SIGSTOP')) throw Error('Could not pause the fixture');
+            try {
+                await verify();
+            } finally {
+                if (!child.kill('SIGCONT')) throw Error('Could not resume the fixture');
+            }
+            const started = Date.now();
+            await waitFor('Waiting for automatic recovery and deduplication',
+                () => online && snapshots.unchanged > before, 130_000);
+            console.log('Reconnected and verified unchanged backup after resume in ms', Date.now() - started);
+        },
         async expectStopped() {
             await expect.poll(() => child.exitCode, { timeout: 15_000,
                 message: 'Waiting for unpair to stop the running node' }).toBe(0);
@@ -269,6 +282,19 @@ test('start pairs once and stays online, restart reuses the pairing and unpair k
     await confirmed(homeBackup);
     cli.checkBackup();
 
+    if (process.env.KEEWEBX_TEST_SUSPEND === '1') {
+        await second.suspend(async () => {
+            const started = Date.now();
+            await expect(homeBackup).toHaveAttribute('data-presence', 'disconnected', { timeout: 36_000 });
+            console.log('Detected suspended peer in ms', Date.now() - started);
+            await expect(homeBackup).toHaveAttribute('data-backup', 'confirmed');
+            // Keep the process paused beyond the node's 45-second sleep threshold.
+            await page.waitForTimeout(Math.max(0, 50_000 - (Date.now() - started)));
+            await expect(homeBackup).not.toHaveAttribute('data-presence', 'online');
+        });
+        await confirmed(homeBackup);
+        cli.checkBackup();
+    }
     // Editing and saving with the settings panel closed must deliver exactly one new revision.
     const beforeEdit = await cli.directSession('restored');
     await page.getByRole('button', { name: 'New entry', exact: true }).click();

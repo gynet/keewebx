@@ -74,8 +74,13 @@ test('the editor recovers two lost confirmations from a standalone SQLite receiv
         const unexpected = await observeIdleReceiver(page);
         await resumeEditor(page, app, 'Latest');
         await goOnline(page);
+        const confirmed = 'Storage receipts for this version · 1 of 1';
+        const home = page.locator('.vault-storage');
+        await expect(home).toBeVisible();
+        await expect(home).toHaveText(confirmed);
         await openSyncPanel(page);
-        await expect(page.getByText('Storage receipts for this version · 1 of 1', { exact: true })).toBeVisible();
+        const vault = page.getByRole('region', { name: 'Tasks', exact: true });
+        await expect(vault.getByText(confirmed, { exact: true })).toBeVisible();
         expect(await storedReceipts(app, versions)).toEqual([true, true, true]);
         await verifyCopy(app, versions[2], versions, []);
         expect(unexpected).toEqual([]);

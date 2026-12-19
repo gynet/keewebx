@@ -1,31 +1,20 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { importSample, fillInput } from './controls.mjs';
 
 // Use the same public file as the desktop editor tests. Safari Simulator
 // cannot pick a host file, so supply a File to the normal import handler.
-export async function localSample({ driver, visible, activate }) {
+async function localSample({ driver, visible, activate }) {
     const fixture = await readFile(new URL('../../core/db/resources/KDBX4.1.kdbx', import.meta.url), 'base64');
     const row = '.vault-row[data-vault="KDBX4.1"]';
 
     async function selectFile() {
         await visible('#open-file');
-        await driver.executeScript(function (data) {
-            const input = document.querySelector('#open-file-input');
-            const file = new File([Uint8Array.from(atob(data), ch => ch.charCodeAt(0))], 'KDBX4.1.kdbx',
-                { type: 'application/octet-stream' });
-            const transfer = new DataTransfer();
-            transfer.items.add(file);
-            input.files = transfer.files;
-            input.dispatchEvent(new Event('change', { bubbles: true }));
-        }, fixture);
+        await driver.executeScript(importSample, fixture);
     }
 
     async function fill(input, value) {
-        await driver.executeScript(function (control, text) {
-            control.value = text;
-            control.dispatchEvent(new Event('input', { bubbles: true }));
-            control.blur();
-        }, input, value);
+        await driver.executeScript(fillInput, input, value);
     }
 
     async function unlock(title) {

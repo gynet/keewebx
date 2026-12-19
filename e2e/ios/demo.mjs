@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 import { Builder, By, error, until } from 'selenium-webdriver';
-import { localSample, runStorage } from './storage.mjs';
+import { runStorage } from './storage.mjs';
+import { activateControl } from './controls.mjs';
 
 const udid = process.argv[2];
 assert.match(udid, /^[0-9a-f-]{36}$/i);
@@ -42,60 +43,12 @@ async function visible(selector) {
 async function activate(element) {
     await driver.wait(until.elementIsVisible(element), 10000);
     assert.ok(await element.isEnabled(), 'Expected an enabled control');
-    await driver.executeScript(function (control) {
-        control.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
-        const rect = control.getBoundingClientRect();
-        const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
-        if (!control.contains(hit)) throw new Error('Control is obscured or outside the viewport');
-        control.click();
-    }, element);
+    await driver.executeScript(activateControl, element);
 }
 
 function capture(name) {
     execFileSync('xcrun', ['simctl', 'io', udid, 'screenshot', `test-results/ios/${name}.png`]);
     console.log(name);
-}
-
-// Exercise a real app switch. Only Safari's own visibility events count.
-// The bundled sample has no peers or grants, so this checks lifecycle and
-// continued local access without making a claim about network delivery.
-async function resumeMesh() {
-    await driver.navigate().refresh();
-    const sample = await localSample({ driver, visible, activate });
-    await sample.selectFile();
-    await sample.unlock('Sample Entry');
-    const savedWithMesh = () => driver.executeScript(function () {
-        return !document.hidden && document.querySelector('#sync-state.sync--saved')?.textContent.trim() === 'Saved in browser' &&
-            !document.querySelector('.device-sync, .vault-headless, .vault-p2p');
-    });
-    await driver.wait(savedWithMesh, 30000, 'Mesh was not enabled for the locally saved sample');
-    await driver.executeScript(function () {
-        const root = document.documentElement;
-        document.addEventListener('visibilitychange', function observe(event) {
-            if (!event.isTrusted) return;
-            if (document.hidden) root.dataset.iosResume = 'hidden';
-            else if (root.dataset.iosResume === 'hidden') {
-                root.dataset.iosResume = 'resumed';
-                document.removeEventListener('visibilitychange', observe);
-            }
-        });
-    });
-    const launch = app => execFileSync('xcrun', ['simctl', 'launch', udid, app], { timeout: 30000 });
-    launch('com.apple.Preferences');
-    // WebDriver can stall while its target is backgrounded. Leave Safari
-    // alone until the simulator has completed the foreground animation.
-    await delay(3000);
-    launch('com.apple.mobilesafari');
-    await driver.wait(() => driver.executeScript(
-        "return document.documentElement.dataset.iosResume === 'resumed' && !document.hidden"
-    ), 30000, 'Safari did not report the hidden and visible transitions in this document');
-    await driver.wait(savedWithMesh, 30000, 'Mesh did not resume on the saved local vault');
-    await activate(await visible('.entry-row[data-entry="Sample Entry"]'));
-    assert.equal(await (await visible('#entry-title')).getText(), 'Sample Entry');
-    capture('06-mesh-resumed');
-    await sample.lock();
-    assert.equal((await driver.findElements(By.css('.entry-row, #entry-title'))).length, 0);
-    capture('07-mesh-locked');
 }
 
 async function runDemo() {
@@ -138,10 +91,12 @@ async function runDemo() {
     assert.equal(await toggle.isSelected(), false);
     await activate(toggle);
     await visible('.device-sync__choices button');
-    await resumeMesh();
+    await driver.navigate().refresh();
+    await activate(await driver.wait(until.elementLocated(pairing), 10000));
+    assert.equal(await (await visible('.device-sync__toggle input')).isSelected(), true);
 }
 
-let driver;
+let driver, failed = false;
 try {
     driver = await connect();
     await driver.get('http://127.0.0.1:8085/next.html');
@@ -152,8 +107,12 @@ try {
     if (scenario === 'storage') await runStorage({ driver, visible, activate, capture });
     else await runDemo();
 } catch (error) {
+    failed = true;
     try { capture('failure'); } catch (captureError) { console.error(captureError); }
     throw error;
 } finally {
-    await driver?.quit();
+    try { await driver?.quit(); } catch (cause) {
+        if (!failed) throw cause;
+        console.warn('Safari session cleanup failed:', cause.name);
+    }
 }
