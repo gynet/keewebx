@@ -2,7 +2,7 @@ import { check, isDigest } from '@keewebx/crypto';
 import { shareKey, type PrivateNetwork, type ShareKey } from '@keewebx/mesh';
 import { verifyRevision, verifyRevisionSnapshot, type RevisionSnapshot, type VaultRevision } from '@keewebx/sync/revision';
 import { planCompletion } from '@keewebx/sync/revision-history';
-import { fileTransaction, listRecords, sameBytes, type Guard, type Operation } from '../revisions/transaction';
+import { fileTransaction, listRecords, sameBytes, type CheckWrite, type Guard, type Operation } from '../revisions/transaction';
 import { networkStorage, stagedHistoryKeys } from './storage';
 
 /** Only explicitly staged descendants of this publication are eligible.
@@ -84,13 +84,14 @@ export function stagedHistory(db: IDBDatabase, network: PrivateNetwork, key: Sha
         return verified;
     }
 
-    async function save(snapshot: RevisionSnapshot, current: Guard) {
+    async function save(snapshot: RevisionSnapshot, current: Guard, checkWrite?: CheckWrite) {
         const active = () => { guard(); current(); };
         active();
         const { revision, bytes } = await verifyRevisionSnapshot(vaultId, snapshot);
         const { revisionId, contentHash, parents } = revision;
         descendant(revision, revisionId);
         await transaction<void>('readwrite', active, op => {
+            checkWrite?.(op);
             const { store } = op;
             op.read(store.getKey(root), key => check(key !== undefined, 'missing initial revision'));
             for (const id of parents) {

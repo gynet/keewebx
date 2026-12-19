@@ -101,7 +101,8 @@ export async function inspectHistory(db: IDBDatabase, fileId: string, vaultId: s
     // and the only other tip is its merge or comparison partner.
     const singleAction = heads.length === 1 || (heads.length === 2 && atTip);
     const review = singleAction ? choices.values().next().value : undefined;
-    return { versions: revisions.length, heads, pending: graph.pending.length, waiting, vaultId, local, review, choices, matched };
+    return { versions: revisions.length, revisions: graph.revisions, heads, pending: graph.pending.length,
+        waiting, vaultId, local, review, choices, matched };
 }
 
 // Invoked only after the core compared both complete databases and the

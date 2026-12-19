@@ -23,6 +23,8 @@ export interface Operation<T> {
     finish(value: T): void;
 }
 
+export type CheckWrite = (operation: Pick<Operation<void>, 'store' | 'read'>) => void;
+
 export function requestReader(current: Guard, abort: (error: unknown) => void) {
     return function read<V>(request: IDBRequest<V>, next: (value: V) => void) {
         request.onsuccess = () => {

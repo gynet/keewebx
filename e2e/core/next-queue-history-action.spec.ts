@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { networkAdmission } from '../../extensions/keewebx-mesh/tests/revision-admission-fixture';
-import { openSettings, openSyncPanel, reopen, simulateOffline } from './queue-editor';
+import { checkSaved, editEntry, offlineEditor, openSettings, openSyncPanel, reopen, simulateOffline } from './queue-editor';
 import { revisionFixture } from './revision-fixture';
 
 declare global {
@@ -8,6 +8,62 @@ declare global {
 }
 
 test.use({ serviceWorkers: 'block' });
+
+test('the owner explicitly shares the current branch and can add a later save after restart', async ({ page, context }) => {
+    const app = await offlineEditor(page);
+    const catalog = await context.newPage();
+    await revisionFixture('admission', new URL(page.url()).origin)(catalog);
+    const prepared = () => catalog.evaluate(async () => {
+        const { open, initialCopy, stagedHistory } = window.revisionTest;
+        const cache = await open('FilesCache');
+        const { network } = await window.networkAdmission.offlineRegistry(cache);
+        try {
+            const [share] = network.shares;
+            if (!share) return [];
+            const first = await initialCopy(cache.db, network, share).read();
+            const versions = await stagedHistory(cache.db, network, share).list();
+            return [first?.revision.revisionId, ...versions.map(row => row.revisionId)];
+        } finally { network.close(); cache.db.close(); }
+    });
+    const show = async () => {
+        await openSyncPanel(page);
+        await page.getByText('Local version history', { exact: true }).click();
+    };
+    const share = page.getByRole('button', { name: 'Share branch history', exact: true });
+    await page.bringToFront();
+    await reopen(page, app.password, 'Travel');
+    await editEntry(page, 'Travel', 'First edit');
+    await expect(page.getByText('Queued uploads · 1', { exact: true }).first()).toBeVisible();
+    const first = await checkSaved(app, 'First edit', 1);
+    await show();
+    await expect(page.getByText('Saved versions · 1', { exact: true })).toBeVisible();
+    await expect(share).toHaveCount(0);
+    // Only this fixture step enrolls the editor in a catalog.
+    expect(await prepared()).toEqual([]);
+    await reopen(page, app.password, 'First edit');
+    await show();
+    await expect(share).toBeEnabled();
+    expect(await prepared()).toEqual([]);
+    await share.click();
+    await expect(page.getByText('Versions available for repair · 1', { exact: true })).toBeVisible();
+    expect(await prepared()).toEqual([first.id]);
+    await reopen(page, app.password, 'First edit');
+    await editEntry(page, 'First edit', 'Second edit');
+    await expect(page.getByText('Queued uploads · 2', { exact: true }).first()).toBeVisible();
+    const second = await checkSaved(app, 'Second edit', 2);
+    expect(second.parents).toEqual([first.id]);
+    await show();
+    await expect(share).toBeEnabled();
+    await expect(page.getByText('Versions to share · 1', { exact: true })).toBeVisible();
+    expect(await prepared()).toEqual([first.id]);
+    await share.click();
+    await expect(page.getByText('Versions available for repair · 2', { exact: true })).toBeVisible();
+    await reopen(page, app.password, 'Second edit');
+    await show();
+    await expect(page.getByText('Versions available for repair · 2', { exact: true })).toBeVisible();
+    expect(await prepared()).toEqual([first.id, second.id]);
+    expect(await checkSaved(app, 'Second edit', 2)).toEqual(second);
+});
 
 test('offline history repair is visible only for a paired editing member', async ({ page, context }) => {
     await simulateOffline(page);

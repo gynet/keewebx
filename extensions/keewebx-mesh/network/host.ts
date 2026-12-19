@@ -1,7 +1,7 @@
 import { check, type Identity } from '@keewebx/crypto';
 import type { PrivateNetwork, ShareKey } from '@keewebx/mesh';
 import type { Network, PairTransport } from '@keewebx/p2p';
-import { verifyRevisionSnapshot, type RevisionSnapshot } from '@keewebx/sync/revision';
+import type { RevisionSnapshot } from '@keewebx/sync/revision';
 import { finishAdmission } from './admission-channel';
 import { reconcileCatalog } from './catalog-channel';
 import { stagedHistory } from './history';
@@ -9,7 +9,7 @@ import { pairForNetwork, type NetworkPairEvents, type NetworkPairIntent } from '
 import { browserAdmissions } from './pending';
 import { openRegistry } from './registry';
 import { repairParents, type OpenHistory } from './repair';
-import { initialCopy } from './replicas';
+import { initialCopy, publishInitialCopy } from './replicas';
 import { reconcileMembers } from './roster-channel';
 import { readProfile } from './trust';
 
@@ -138,19 +138,7 @@ export function networkSession(db: IDBDatabase, options: SessionOptions) {
         }),
         publishInitial: (snapshot: RevisionSnapshot) => exclusive(async () => {
             check(registry, 'network not open');
-            const network = registry;
-            const verified = await verifyRevisionSnapshot(snapshot.revision.vaultId, snapshot);
-            current();
-            const { vaultId, revisionId, deviceId, parents } = verified.revision;
-            check(deviceId === network.deviceId && !parents.length, 'initial copy owner');
-            // If the tab closed between the two commits, only the identical
-            // starting point may resume the existing publication.
-            const existing = network.shares.find(share => share.vaultId === vaultId);
-            check(!existing || (existing.originalOwner === deviceId && existing.initialRevisionId === revisionId),
-                'vault already shared');
-            const share = existing ?? await network.publish(vaultId, revisionId);
-            await initialCopy(db, network, share).save(verified, current);
-            return share;
+            return publishInitialCopy(db, registry, snapshot, current);
         }),
         readInitial: (share: ShareKey) => exclusive(async () => {
             check(registry, 'network not open');

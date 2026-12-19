@@ -2,7 +2,7 @@ import { check } from '@keewebx/crypto';
 import { shareKey, type PrivateNetwork, type ShareKey, type SharedVault } from '@keewebx/mesh';
 import { verifyRevisionSnapshot, type RevisionSnapshot, type RevisionStore, type VaultRevision } from '@keewebx/sync/revision';
 import { revisionFetcher } from '@keewebx/sync/revision-fetch';
-import { fileTransaction, type Guard, type Operation } from '../revisions/transaction';
+import { fileTransaction, type CheckWrite, type Guard, type Operation } from '../revisions/transaction';
 import { networkStorage, stagedKey } from './storage';
 
 type Lease = ReturnType<PrivateNetwork['transfer']>;
@@ -36,7 +36,7 @@ export function checkInitial(share: SharedVault, revision: VaultRevision) {
 
 /** A recipient may have no local files. Keep the encrypted starting point
  * outside the file list until the user opens it with their own credentials. */
-function staging(db: IDBDatabase, network: PrivateNetwork, lease: Lease) {
+function staging(db: IDBDatabase, network: PrivateNetwork, lease: Lease, checkWrite?: CheckWrite) {
     const { share, guard } = lease;
     const { networkId, vaultId, initialRevisionId } = share;
     const control = networkStorage(db, networkId);
@@ -65,11 +65,13 @@ function staging(db: IDBDatabase, network: PrivateNetwork, lease: Lease) {
             current();
             const snapshot = await verifyRevisionSnapshot(vaultId, input);
             checkInitial(share, snapshot.revision);
-            await transaction<void>('readwrite', current, ({ store, read, finish }) =>
+            await transaction<void>('readwrite', current, ({ store, read, finish }) => {
+                checkWrite?.({ store, read });
                 read(store.getKey(key), existing => {
                     if (existing === undefined) store.add(snapshot, key);
                     finish();
-                }));
+                });
+            });
         },
         async list(id) {
             const stored = await read(id, initialRevisionId);
@@ -78,10 +80,26 @@ function staging(db: IDBDatabase, network: PrivateNetwork, lease: Lease) {
     } satisfies RevisionStore;
 }
 
-export function initialCopy(db: IDBDatabase, network: PrivateNetwork, key: ShareKey) {
+export async function publishInitialCopy(db: IDBDatabase, network: PrivateNetwork, snapshot: RevisionSnapshot,
+    current: Guard, checkWrite?: CheckWrite) {
+    const verified = await verifyRevisionSnapshot(snapshot.revision.vaultId, snapshot);
+    current();
+    const { vaultId, revisionId, deviceId, parents } = verified.revision;
+    check(deviceId === network.deviceId && !parents.length, 'initial copy owner');
+    // If the tab closed between the two commits, only the identical
+    // starting point may resume the existing publication.
+    const existing = network.shares.find(share => share.vaultId === vaultId);
+    check(!existing || (existing.originalOwner === deviceId && existing.initialRevisionId === revisionId),
+        'vault already shared');
+    const share = existing ?? await network.publish(vaultId, revisionId);
+    await initialCopy(db, network, share, checkWrite).save(verified, current);
+    return share;
+}
+
+export function initialCopy(db: IDBDatabase, network: PrivateNetwork, key: ShareKey, checkWrite?: CheckWrite) {
     const lease = network.transfer(key);
     const { share } = lease;
-    const store = staging(db, network, lease);
+    const store = staging(db, network, lease, checkWrite);
     const read = () => store.read(share.vaultId, share.initialRevisionId);
     return {
         read,

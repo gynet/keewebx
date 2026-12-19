@@ -7,6 +7,7 @@ import type { FileModel } from 'models/file-model';
 import { scope } from './enrollment';
 import { clean, ownsVault, recoveryGuard } from './host';
 import { LocalBranchDialog } from './local-branch-dialog';
+import { HistoryPublication } from './history-publication';
 import { download } from './download';
 import { runtime } from './runtime';
 import { cacheDb } from './store';
@@ -166,6 +167,9 @@ export function LocalVersionHistory({ model, file }: { model: AppModel; file: Fi
                     <small>{t('Versions waiting for ancestors · {}', String(status.pending))}</small>
                     {status.repairFailed && <small role="alert">{t('Could not update sync data. Check browser storage and try again.')}</small>}
                     {status.matched && <small>{t('Both merge results will be included in the next saved version.')}</small>}
+                    {ready && status.local && status.heads.some(row => row.revisionId === status.local) &&
+                        <HistoryPublication model={model} file={file} vaultId={status.vaultId}
+                            head={status.local} revisions={status.revisions} />}
                     {ready && status.review && <button type="button" class="pill" onClick={() => setReview(status.review)}>
                         {reviewLabel(status.review.kind)}
                     </button>}

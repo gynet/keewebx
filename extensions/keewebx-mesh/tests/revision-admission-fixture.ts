@@ -6,6 +6,7 @@ import { deviceKey } from '../records';
 import { networkContact } from '../network/contacts';
 import { stagedHistory } from '../network/history';
 import { networkSession } from '../network/host';
+import { previewPublication, publishBranchHistory } from '../network/publication';
 import { openRegistry } from '../network/registry';
 import { browserAdmissions } from '../network/pending';
 import { reconcileMembers } from '../network/roster-channel';
@@ -425,27 +426,32 @@ async function localProfile(existing = false) {
     return { cache, identity, activity, session, events, create };
 }
 
-async function publishHistory(root: string, versions: number[][]) {
-    check(editorFiles && versions.length > 0, 'missing editor versions');
+// Leave the catalog untouched. Only the owner's settings panel may make
+// a saved branch available for repair by the other editor.
+async function seedOwnerHistory(root: string, earlier: number[][]) {
+    check(editorFiles, 'missing editor');
     const cache = await open();
-    const author = await device(cache);
-    const host = manage(cache.db, author, { live: true });
     try {
-        check(await host.open(), 'no enrolled editor');
+        const files = (await cache.keys()).filter((key): key is string => typeof key === 'string');
+        check(files.length === 1, 'expected a single open KDBX');
+        const [file] = files;
+        const [current] = await cache.values(IDBKeyRange.only(file));
+        check(current instanceof ArrayBuffer, 'no saved KDBX');
+        const author = await device(cache);
         const vaultId = await revisionTest.vaultScope(root);
+        const { snapshots } = cache.stores(file, vaultId);
+        const versions = [...earlier.map(input => Uint8Array.from(input).buffer), current];
         let parent = '';
-        let share: Awaited<ReturnType<typeof host.publishInitial>> | undefined;
-        for (const [index, input] of versions.entries()) {
-            const bytes = Uint8Array.from(input).buffer;
+        for (const [index, bytes] of versions.entries()) {
             const revision = await revisionTest.signRevision(author, {
                 vaultId, parents: parent ? [parent] : [], timestamp: index + 1
             }, bytes);
-            if (share) await host.publishVersion(share, { revision, bytes });
-            else share = await host.publishInitial({ revision, bytes });
+            await snapshots.putIfAbsent({ revision, bytes }, allow);
             parent = revision.revisionId;
         }
+        await cache.edit(store => snapshotRecords(file, vaultId).setHead(store, parent));
         return parent;
-    } finally { host.close(); cache.db.close(); }
+    } finally { cache.db.close(); }
 }
 
 async function seedEditor(root: string, parent: string) {
@@ -465,7 +471,7 @@ async function seedEditor(root: string, parent: string) {
 }
 
 export const networkAdmission = {
-    useEditorFiles() { editorFiles = true; }, publishHistory, seedEditor,
+    useEditorFiles() { editorFiles = true; }, seedOwnerHistory, seedEditor, previewPublication, publishBranchHistory,
     catalog, seedLocalEdit, publishBranch, seedBranch, localProfile, offlineRegistry,
     bindProfile, readProfile, generateIdentity,
     retire, reconcile, advance, generateDiscoveryKeys, networkContact, reconcileMembers,

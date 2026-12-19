@@ -58,13 +58,13 @@ test('two editors repair missing KDBX history from settings without changing the
         }, live)));
         console.log('PASS both editors enrolled in a shared catalog');
         const versions: number[][] = [];
-        for (const title of ['First', 'Second', 'Third']) {
+        for (const title of ['First', 'Second']) {
             db.getDefaultGroup().entries[0].fields.set('Title', title);
             versions.push(await bytes());
         }
         const root = db.getDefaultGroup().uuid.id;
         const parent = await fixtures[0].evaluate(({ root, versions }) =>
-            window.networkAdmission.publishHistory(root, versions), { root, versions });
+            window.networkAdmission.seedOwnerHistory(root, versions), { root, versions });
         await fixtures[1].evaluate(({ root, parent }) =>
             window.networkAdmission.seedEditor(root, parent), { root, parent });
         await Promise.all(fixtures.map(fixture => fixture.close()));
@@ -79,6 +79,10 @@ test('two editors repair missing KDBX history from settings without changing the
             await expect(page.getByRole('button', { name: 'Repair version history' })).toBeEnabled();
         }));
         console.log('PASS repair action available on both editors after restart');
+        await owner.getByText('Local version history', { exact: true }).click();
+        await owner.getByRole('button', { name: 'Share branch history', exact: true }).click();
+        await expect(owner.getByText('Versions available for repair · 3', { exact: true })).toBeVisible();
+        console.log('PASS owner prepared three versions from local history in settings');
         const repair = async (expected: number) => {
             await Promise.all(pages.map(page => page.getByRole('button', { name: 'Repair version history' }).click()));
             await Promise.all(pages.map(page => expect(page.getByText(

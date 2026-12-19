@@ -8,6 +8,119 @@ declare global {
 
 const load = revisionFixture('admission');
 
+test('preparing a branch excludes siblings and refuses an outdated catalog or local selection', async ({ page }) => {
+    await load(page);
+    const result = await page.evaluate(async () => {
+        const { initialize, offlineRegistry, previewPublication, publishBranchHistory } = window.networkAdmission;
+        const { open, allow, file, vault, fileRecords, signRevision, stagedHistory, failure } = window.revisionTest;
+        await initialize();
+        const cache = await open(), other = await open();
+        const local = cache.stores().snapshots;
+        const { network, author } = await offlineRegistry(cache);
+        network.close();
+        const history = { fileId: file, vaultId: vault, current: allow };
+        const headKey = fileRecords(file, 'revisions', vault).key('local-head');
+        async function save(timestamp: number, parent?: string) {
+            const bytes = Uint8Array.of(timestamp).buffer;
+            const revision = await signRevision(author, { vaultId: vault, timestamp, parents: parent ? [parent] : [] }, bytes);
+            await local.putIfAbsent({ revision, bytes }, allow);
+            return revision.revisionId;
+        }
+        try {
+            const root = await save(1);
+            const selected = await save(2, root);
+            const sibling = await save(3, root);
+            const choose = (head: string, value: number) => other.edit(store => {
+                store.put(head, headKey);
+                store.put(Uint8Array.of(value).buffer, file);
+            });
+            const preview = async () => {
+                const view = await previewPublication(cache.db, history, selected, await local.list(vault));
+                if (!view) throw Error('missing preview');
+                return view;
+            };
+            const publish = (choice: Awaited<ReturnType<typeof preview>>) =>
+                publishBranchHistory(cache.db, history, choice, new AbortController().signal);
+            await choose(selected, 2);
+            const view = await preview();
+            await choose(sibling, 3);
+            const stale = await failure(publish(view));
+            await choose(selected, 2);
+            await publish(view);
+            const ready = await preview();
+            const active = await offlineRegistry(other);
+            try {
+                const [share] = active.network.shares;
+                const rows = await stagedHistory(other.db, active.network, share).list();
+                await active.network.stop(share);
+                const stopped = await failure(publish(ready));
+                return { stale, count: view.count, remaining: ready.remaining, stopped,
+                    prepared: rows.map(row => row.timestamp), shares: active.network.shares.length };
+            } finally { active.network.close(); }
+        } finally { cache.db.close(); other.db.close(); }
+    });
+    expect(result).toEqual({ stale: 'local version changed', count: 2, remaining: 0,
+        stopped: 'catalog changed', prepared: [2], shares: 0 });
+});
+
+test('a changed head cancels the next publication write and a restart resumes from the committed parent', async ({ page }) => {
+    await load(page);
+    const result = await page.evaluate(async () => {
+        const { initialize, offlineRegistry, previewPublication, publishBranchHistory } = window.networkAdmission;
+        const { open, allow, file, vault, fileRecords, signRevision, initialCopy, stagedHistory, failure } = window.revisionTest;
+        await initialize();
+        const cache = await open(), other = await open();
+        const { network, author } = await offlineRegistry(cache);
+        const history = { fileId: file, vaultId: vault, current: allow };
+        const original = cache.db.transaction.bind(cache.db);
+        const headKey = fileRecords(file, 'revisions', vault).key('local-head');
+        const local = cache.stores().snapshots;
+        async function version(timestamp: number, parent?: string) {
+            const bytes = Uint8Array.of(timestamp).buffer;
+            const revision = await signRevision(author, { vaultId: vault, timestamp, parents: parent ? [parent] : [] }, bytes);
+            await local.putIfAbsent({ revision, bytes }, allow);
+            return { bytes, revision };
+        }
+        try {
+            const root = await version(1);
+            const middle = await version(2, root.revision.revisionId);
+            const tip = await version(3, middle.revision.revisionId);
+            const head = tip.revision.revisionId;
+            const select = (copy: typeof tip) => other.edit(store => {
+                store.put(copy.revision.revisionId, headKey);
+                store.put(copy.bytes, file);
+            });
+            await select(tip);
+            const share = await network.publish(vault, root.revision.revisionId);
+            await initialCopy(cache.db, network, share).save(root, allow);
+            const rows = await local.list(vault);
+            const preview = await previewPublication(cache.db, history, head, rows);
+            if (!preview) throw Error('missing preview');
+            let writes = 0, switched: Promise<void> | undefined;
+            cache.db.transaction = (...args) => {
+                if (args[1] === 'readwrite' && ++writes === 2) switched = select(middle);
+                return original(...args);
+            };
+            const failed = await failure(publishBranchHistory(cache.db, history, preview, new AbortController().signal));
+            await switched;
+            cache.db.close();
+            const staged = stagedHistory(other.db, network, share);
+            const before = (await staged.list()).map(row => row.timestamp);
+            await select(tip);
+            const retry = await previewPublication(other.db, history, head, rows);
+            if (!retry) throw Error('missing retry');
+            await publishBranchHistory(other.db, history, retry, new AbortController().signal);
+            return { failed, before, remaining: retry.remaining, after: (await staged.list()).map(row => row.timestamp) };
+        } finally {
+            cache.db.transaction = original;
+            network.close();
+            cache.db.close();
+            other.db.close();
+        }
+    });
+    expect(result).toEqual({ failed: 'local version changed', before: [2], remaining: 1, after: [2, 3] });
+});
+
 test('offline repair copies only the missing ancestors of the saved tip, once', async ({ page }) => {
     await load(page);
     const result = await page.evaluate(async () => {
