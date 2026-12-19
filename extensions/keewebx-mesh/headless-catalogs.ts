@@ -44,7 +44,12 @@ export class HeadlessCatalogs {
     private nextScan = 0;
     private lastTick?: number;
 
-    constructor(private notify: () => void = () => {}) {}
+    constructor(private notify: () => void,
+        private named: (device: Device, name: string, current: () => boolean) => Promise<void>) {}
+
+    rename(name: string) {
+        for (const node of this.nodes.values()) void node.view?.channel.rename(name).catch(() => {});
+    }
 
     status(key: string): Presence {
         const node = this.nodes.get(key);
@@ -189,6 +194,7 @@ export class HeadlessCatalogs {
                     this.notify();
                 },
                 unreachable: retry,
+                named: name => this.named(device, name, current),
                 listing() { if (current()) node.listed = true; },
                 heartbeat: event => {
                     if (!current()) return;

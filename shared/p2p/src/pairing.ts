@@ -1,5 +1,5 @@
 import { check, encode, hash, Identity, isDigest, nonce } from '@keewebx/crypto';
-import { connect, Session } from './session';
+import { connect, normalizeDeviceName, Session } from './session';
 import { checkTurn, type DiscoveryMode, type Network, type PairTransport, type Route } from './transport';
 
 export interface Pair {
@@ -72,11 +72,12 @@ export async function route(secret: string, network: Network, purpose: Purpose):
 export interface PairEvents {
     /** Negotiate the initial device label without changing saved invitations. */
     role?: 'headless' | 'browser';
+    deviceName?: string;
     invite(text: string): void;
     current(): boolean;
     compare(code: string): void;
     /** Persist the local pairing. The peer may still fail to save or acknowledge it. */
-    paired(pair: Pair, kind?: 'headless'): Promise<void>;
+    paired(pair: Pair, kind?: 'headless', name?: string): Promise<void>;
     /** Called only after local persistence and a verified receipt from the peer. */
     complete(): void;
     negotiating?(): void;
@@ -89,6 +90,8 @@ export async function pair(transport: PairTransport, me: Identity, scope: string
     const issuing = invitation === undefined;
     const offerHeadless = issuing && events.role === 'headless';
     const detectHeadless = !issuing && events.role === 'browser';
+    const deviceName = events.deviceName === undefined ? undefined : normalizeDeviceName(events.deviceName);
+    let proposedName: string | undefined;
     let kind: 'headless' | undefined;
     const text = invitation ?? await newInvitation(me);
     const { version, expiry, secret, issuer } = parseInvitation(text);
@@ -191,7 +194,7 @@ export async function pair(transport: PairTransport, me: Identity, scope: string
         const value = await hash(encode('paired', ...[remote, local].sort()).buffer);
         current();
         check(!finished, 'closed');
-        await events.paired({ key, secret: value }, kind);
+        await events.paired({ key, secret: value }, kind, proposedName);
         current();
         check(!finished, 'closed');
         localSaved = true;
@@ -204,6 +207,7 @@ export async function pair(transport: PairTransport, me: Identity, scope: string
         const attempt = connect(transport, mode ? fallback : address, me, context, undefined, {
             check: current,
             liveCatalog: offerHeadless || detectHeadless,
+            deviceName,
             negotiating() {
                 if (finished || connected || negotiating) return;
                 negotiating = found = true;
@@ -248,8 +252,15 @@ export async function pair(transport: PairTransport, me: Identity, scope: string
                 events.compare(code);
             },
             async message(fields, bytes) {
+                if (attempt.deviceNames && fields[0] === 'device-name') {
+                    check(!bytes && fields.length === 2 && remote && local && !proposedName, 'unexpected device name');
+                    proposedName = normalizeDeviceName(fields[1]);
+                    clearTimeout(watchdog);
+                    await finish();
+                    return;
+                }
                 if (!bytes && remote && local && fields.length === 1 && fields[0] === 'saved') {
-                    check(!peerSaved, 'duplicate receipt');
+                    check(!peerSaved && (!attempt.deviceNames || proposedName), 'unexpected receipt');
                     peerSaved = true;
                     await receipt();
                     return;
@@ -262,6 +273,13 @@ export async function pair(transport: PairTransport, me: Identity, scope: string
                 if (!issuing) {
                     local = nonce();
                     await session.send(['join', local]);
+                }
+                // Both approve and join are now on the signed channel. Names
+                // are optional labels, separate from the pairing secret.
+                if (deviceName && attempt.deviceNames) {
+                    watch(15000, () => fail('interrupted'));
+                    await session.send(['device-name', deviceName]);
+                    return;
                 }
                 await finish();
             },

@@ -4,7 +4,8 @@ import { notifyFileCommit } from 'storage/file-changes';
 import { conflictCopies } from './revisions/conflict-copies';
 import { Storage } from 'storage';
 import { check, generateIdentity, identity, Identity, isDigest, nonce, hash, encode } from '@keewebx/crypto';
-import type { MemberKind, MemberLabel } from './member-state';
+import { deviceNames, memberAlias, type DeviceNames, type MemberKind, type MemberLabel } from './member-state';
+import { normalizeDeviceName } from '@keewebx/p2p/session';
 import type { Pair } from '@keewebx/p2p/pairing';
 import { watchFileTransaction } from 'storage/file-records';
 import { fileTransaction, sameBytes, type Operation } from './revisions/transaction';
@@ -124,8 +125,7 @@ export async function update(id: string, edit: VaultEdit, expected?: ArrayBuffer
     });
 }
 
-export interface Device extends Pair {
-    name: string;
+export interface Device extends Pair, DeviceNames {
     /** Local display label. Never interpreted as a capability of a peer. */
     kind?: MemberKind;
 }
@@ -136,11 +136,36 @@ export async function saveDeviceLabel(device: Device, label: MemberLabel, curren
     await transaction<Device[]>(devicesKey, (list = [], store) => {
         const paired = list.find(entry => entry.key === device.key && entry.secret === device.secret);
         check(current() && paired, 'stale pairing');
-        if ('name' in label) paired.name = label.name;
-        else if (label.kind) paired.kind = label.kind;
-        else delete paired.kind;
+        if ('name' in label) {
+            const names = deviceNames(label.name, paired.proposedName);
+            if (memberAlias(paired) === memberAlias(names)) return;
+            delete paired.alias;
+            Object.assign(paired, names);
+        } else {
+            if (label.kind === paired.kind) return;
+            if (label.kind) paired.kind = label.kind;
+            else delete paired.kind;
+        }
         store.put(list, devicesKey);
     });
+}
+
+export async function saveProposedName(device: Device, name: string, current: () => boolean): Promise<boolean> {
+    const proposedName = normalizeDeviceName(name);
+    let changed = false;
+    await transaction<Device[]>(devicesKey, (list = [], store) => {
+        // A late message cannot rename a replacement pairing. Read the alias
+        // from this transaction so a concurrent local edit takes precedence.
+        const paired = list.find(entry => entry.key === device.key && entry.secret === device.secret);
+        if (!paired || !current() || paired.proposedName === proposedName) return;
+        const alias = memberAlias(paired);
+        if (alias) paired.alias = alias;
+        paired.proposedName = proposedName;
+        paired.name = alias || proposedName;
+        store.put(list, devicesKey);
+        changed = true;
+    });
+    return changed;
 }
 
 export async function addDevice(device: Device, current: () => boolean) {

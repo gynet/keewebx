@@ -192,7 +192,8 @@ export function useVaultReport(model: AppModel, file: FileModel, register?: Retu
             if (received || record.copyGrants?.length) {
                 for (const device of paired) {
                     if (received) {
-                        if (received.owner !== await ownerTag(device, received.id)) continue;
+                        if (received.owner !== await ownerTag(device, received.id) ||
+                            received.id !== await offerId(device, root)) continue;
                         sharing.source = device.key;
                     } else {
                         const id = await offerId(device, root);

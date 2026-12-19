@@ -43,7 +43,7 @@ Open a terminal in the extracted package and run
    automatically. For existing pairings, check that the type in **Mesh**
    is **Headless**. The browser reconnects when you unlock the vault and
    shows **Online** when connected.
-3. Under **Shared vaults**, select the vaults you want to back up.
+3. Under **Vaults**, open **Manage sharing** for a vault and select the node.
    Pairing alone transfers no files. Check for **Backup confirmed for this version**
    in the Beta 4 browser.
 
@@ -111,6 +111,23 @@ No configuration file is required. To keep everything in one place, run
 ignores the settings file. To make it the default, put
 `{ "dir": "~/KeeWebX" }` in `~/.keewebx-headless.json` and run `start`.
 
+### Name this node
+
+By default the node suggests **Headless** to other devices. It never uses
+your computer's hostname. To distinguish multiple nodes, choose a name in
+`~/.keewebx-headless.json`. For example, a node already using `~/KeeWebX`
+can use these settings.
+
+```json
+{ "dir": "~/KeeWebX", "name": "Home backup" }
+```
+
+Restart with `./keewebx-headless start` without `--dir` so the node reads
+the file. Keep the same storage settings you used before. Compatible peers
+receive the suggested name during pairing and on reconnection.
+
+### Configuration reference
+
 For separate locations, omit `dir` and put only the
 settings you want to change in `~/.keewebx-headless.json`. For example,
 to reuse a profile created with a custom path in Beta 1, use
@@ -121,6 +138,7 @@ to reuse a profile created with a custom path in Beta 1, use
 
 | Setting | Default | Purpose |
 | --- | --- | --- |
+| `name` | `Headless` | Suggested device name, 1 to 50 characters |
 | `profile` | `~/.keewebx-headless` | Device identity and saved pairings |
 | `store` | `~/.keewebx-headless-store` | Encrypted snapshots and local history |
 | `invitationFile` | Omitted | Also write the first invitation to a new file for import |

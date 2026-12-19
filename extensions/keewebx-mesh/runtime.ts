@@ -17,9 +17,10 @@ import { pair, type PairFailure, route } from '@keewebx/p2p/pairing';
 import { allowed, canManageDevices, canPairDevice, clean, eligible, ownsVault, recoveryGuard, vaultHost, reviewPlan } from './host';
 import { browserMembership } from './membership/registry';
 import type { StorageTarget } from './revisions/destinations';
-import { normalizeMemberName, type MemberLabel } from './member-state';
+import { deviceNames, normalizeMemberName, type MemberLabel } from './member-state';
+import { selfName, saveSelfName } from './device-name';
 import { HeadlessCatalogs } from './headless-catalogs';
-import { addDevice, saveDeviceLabel, cacheDb, Device, devices, removeDevice, deviceIdentity, Peer, grantSecret, state, stopGrants, update } from './store';
+import { addDevice, saveDeviceLabel, saveProposedName, cacheDb, Device, devices, removeDevice, deviceIdentity, Peer, grantSecret, state, stopGrants, update } from './store';
 import type { networkSession } from './network/host';
 import { observeOutbox } from './revisions/resume';
 import type { ConnectionState } from './progress';
@@ -63,7 +64,8 @@ class Runtime {
     get config() { return this.current; }
     get turn() { return this.current.network.turn; }
     private removals = new RemovalDelivery();
-    readonly headless = new HeadlessCatalogs(() => this.notify());
+    readonly headless = new HeadlessCatalogs(() => this.notify(), (device, name, current) =>
+        this.proposed(device, name, current));
     private permissions = new Permissions();
     private links = new Map<string, Link>();
     private generation = 0;
@@ -339,6 +341,30 @@ class Runtime {
     }
     private nameRevision = 0;
     get deviceNameVersion() { return this.nameRevision; }
+    private catalogs = new Set<{ rename(name: string): Promise<void> }>();
+    followNames(channel: { rename(name: string): Promise<void> }) {
+        this.catalogs.add(channel);
+        return () => { this.catalogs.delete(channel); };
+    }
+    renameSelf(value: string) {
+        const name = saveSelfName(value);
+        this.nameRevision++;
+        this.notify();
+        // The saved name will also travel with the next handshake. A peer
+        // leaving during this broadcast must not undo a local edit.
+        for (const channel of this.catalogs) void channel.rename(name).catch(() => {});
+        this.headless.rename(name);
+        for (const link of this.links.values()) void link.session?.rename?.(name).catch(() => {});
+        return name;
+    }
+    async proposed(device: Device, name: string, current: () => boolean) {
+        if (!current()) return;
+        const changed = await saveProposedName(device, name, current);
+        if (changed && current()) {
+            this.nameRevision++;
+            this.notify();
+        }
+    }
     async labelDevice(device: Device, label: MemberLabel) {
         const generation = this.generation;
         const current = () => generation === this.generation && !this.stopped && canManageDevices(this.model);
@@ -565,9 +591,9 @@ class Runtime {
         check(valid(), 'inactive');
         let installed: Device | undefined;
         const job = await pair(this.transport, await deviceIdentity(), 'device', this.config.network, invitation, {
-            ...events, current: valid, role: 'browser',
-            paired: async (peer, kind) => {
-                const device = { ...peer, name: normalizeMemberName(name), ...(kind ? { kind } : {}) };
+            ...events, current: valid, role: 'browser', deviceName: selfName(),
+            paired: async (peer, kind, proposed) => {
+                const device = { ...peer, ...deviceNames(name, proposed), ...(kind ? { kind } : {}) };
                 await addDevice(device, valid);
                 installed = device;
             },
@@ -698,6 +724,7 @@ class Runtime {
             verify();
             link.session = replicate({
                 transport: this.transport, route: config, identity: me, vault, peer: peer.key,
+                deviceName: selfName(), named: name => this.proposed(device, name, current),
                 guard: action => { verify(); guard(action); },
                 host: () => vaultHost(this.model, file, peer, verify),
                 progress: status => {

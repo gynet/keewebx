@@ -1,6 +1,7 @@
 import { lstatSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve, sep } from 'node:path';
+import { normalizeDeviceName } from '@keewebx/p2p/session';
 import { validateNetwork } from '@keewebx/p2p/transport';
 import { pairingNetwork } from './pair-device';
 
@@ -10,6 +11,7 @@ function settingPath(base: string, value: unknown) {
 }
 
 interface Settings {
+    name?: string;
     dir?: string;
     profile?: string;
     store?: string;
@@ -28,7 +30,10 @@ function readSettings(file?: string): Settings {
     if (!config || typeof config !== 'object' || Array.isArray(config)) throw Error('Expected a JSON object');
     const settings: Settings = {};
     for (const [key, value] of Object.entries(config)) {
-        if (key === 'relay' || key === 'diagnostics') {
+        if (key === 'name') {
+            if (typeof value !== 'string') throw Error('Invalid device name');
+            settings.name = normalizeDeviceName(value);
+        } else if (key === 'relay' || key === 'diagnostics') {
             if (typeof value !== 'boolean') throw Error('Expected a boolean setting');
             settings[key] = value;
         } else if (key === 'stun') {
@@ -55,7 +60,7 @@ export function nodeConfig(args: string[] = []) {
         throw Error('Use separate directories');
     }
     return {
-        dir, profile, store, invitationFile, diagnostics: paths.diagnostics ?? true,
+        dir, profile, store, invitationFile, name: paths.name ?? 'Headless', diagnostics: paths.diagnostics ?? true,
         relay: paths.relay ?? true, stun: paths.stun ?? pairingNetwork().stun
     };
 }

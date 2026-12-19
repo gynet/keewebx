@@ -15,7 +15,8 @@ export function pairingNetwork(): Network {
 }
 
 export async function issueInvitation(transport: PairTransport, profile: Awaited<ReturnType<typeof openProfile>>,
-    terminal: ReturnType<typeof pairTerminal>, signal: AbortSignal, network = pairingNetwork()): Promise<Outcome> {
+    terminal: ReturnType<typeof pairTerminal>, signal: AbortSignal, network = pairingNetwork(),
+    deviceName?: string): Promise<Outcome> {
     if (signal.aborted) return 'cancelled';
     const attempt = new AbortController();
     const done = Promise.withResolvers<Outcome>();
@@ -32,7 +33,7 @@ export async function issueInvitation(transport: PairTransport, profile: Awaited
     try {
         profile.ensureCurrent();
         job = await pair(transport, profile.local, 'device', network, undefined, {
-            current, role: 'headless',
+            current, role: 'headless', deviceName,
             invite: terminal.invite,
             compare(code) {
                 void terminal.confirm(code, attempt.signal).then(async confirmed => {

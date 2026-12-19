@@ -33,6 +33,8 @@ export class ChannelInterrupted extends Error {}
 export interface ChannelEvents {
     /** Advertise live catalog support on this channel only. */
     liveCatalog?: boolean;
+    /** Advertise the protocol version only, never a name. */
+    deviceNames?: boolean;
     negotiating?(): void;
     unreachable?(reason: 'relay' | 'peer'): void;
     connected(localBinding: string, remoteBinding: string): Promise<void>;
@@ -42,6 +44,7 @@ export interface ChannelEvents {
 export interface Channel {
     /** True only after the current peer advertises live catalog support. */
     readonly liveCatalog?: boolean;
+    readonly deviceNames?: boolean;
     /** Transport round-trip time in milliseconds. Does not acknowledge application messages. */
     ping?(): Promise<number>;
     /** Sessions check after signing. A buffering transport must recheck after

@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { nonce } from '@keewebx/crypto';
 import { me } from '../../../shared/p2p/tests/link';
 import { openStore, storeStatus } from '../src';
+import { nodeConfig } from '../src/node-config';
 import { openProfile } from '../src/profile';
 import { expectStored, seed, snapshots } from './cli-fixture';
 
@@ -81,6 +82,32 @@ test('unattended first start explains how to obtain an invitation before discove
     expect(error).toContain('invitationFile');
     expect(opened).toBe(0);
     expect(diagnostics()).toContainEqual(expect.objectContaining({ event: 'pairing.failed', reason: 'terminal' }));
+});
+
+test('a configured name is a trimmed display label and a fresh profile has a generic default', () => {
+    const path = join(root, 'node.json');
+    function settings(name?: unknown) {
+        writeFileSync(path, JSON.stringify({ dir: 'node data', name }));
+        return nodeConfig(['--config', path]);
+    }
+    expect(settings().name).toBe('Headless');
+    expect(settings('  书房备份  ').name).toBe('书房备份');
+    expect(settings('a'.repeat(50)).name).toBe('a'.repeat(50));
+    expect(nodeConfig(['--dir', join(root, 'node data')]).name).toBe('Headless');
+    for (const value of [0, null, false, [], {}, '', '  ', 'a'.repeat(51), 'one\ntwo', 'node\u202eevil']) {
+        expect(() => settings(value)).toThrow();
+    }
+});
+
+test('device names stay out of diagnostics and invalid labels fail before starting discovery', async () => {
+    await paired(profile);
+    const path = join(home, '.keewebx-headless.json');
+    const name = 'Example node label';
+    writeFileSync(path, JSON.stringify({ name: name + '\ninvalid' }));
+    expect(run('start')).toMatchObject({ status: 2, opened: 0 });
+    writeFileSync(path, JSON.stringify({ name }));
+    expect(run('start')).toMatchObject({ status: 0, opened: 1 });
+    expect(JSON.stringify(diagnostics())).not.toContain(name);
 });
 
 test('diagnostics track restarts and unpair, without writing when disabled', async () => {

@@ -46,15 +46,7 @@ async function pairEditors(owner: Page, guest: Page) {
 }
 
 function repairButton(page: Page) {
-    return page.locator('.shared-vaults').getByRole('button', { name: 'Repair version history', exact: true });
-}
-
-async function openSharedVaults(page: Page) {
-    const section = page.locator('.shared-vaults details');
-    if (!await section.evaluate(node => (node as HTMLDetailsElement).open)) {
-        await section.locator('summary').click();
-    }
-    await expect(section).toHaveJSProperty('open', true);
+    return page.locator('.device-sync__peer').getByRole('button', { name: 'Repair version history', exact: true });
 }
 
 async function joinCatalog(owner: Page, guest: Page, password: string) {
@@ -63,7 +55,6 @@ async function joinCatalog(owner: Page, guest: Page, password: string) {
     const panels = pages.map(page => page.locator('.device-sync__catalog'));
     const finish = panels.map(panel => panel.getByRole('button', { name: 'Finish setup', exact: true }));
     await Promise.all(pages.map(async page => {
-        await openSharedVaults(page);
         await expect(repairButton(page)).toHaveCount(0);
         await summary(page).click();
     }));
@@ -89,7 +80,7 @@ async function joinCatalog(owner: Page, guest: Page, password: string) {
     }));
     await Promise.all(pages.map(async page => {
         await summary(page).click();
-        await openSharedVaults(page);
+        await expect(repairButton(page)).toBeVisible();
         await expect(repairButton(page)).toBeEnabled();
     }));
 }
@@ -137,7 +128,7 @@ test('two editors repair missing KDBX history from settings without changing the
             await page.bringToFront();
             await reopen(page, password, 'Travel');
             await openSyncPanel(page);
-            await openSharedVaults(page);
+            await expect(repairButton(page)).toBeVisible();
             await expect(repairButton(page)).toBeEnabled();
         }));
         console.log('PASS repair action available on both editors after restart');

@@ -13,9 +13,9 @@ export function rtcTransport(implementation?: typeof RTCPeerConnection, onRelay?
 
 export const { transport: trystero, diagnostics: rtcDiagnostics } = rtcTransport();
 
-// Keep this a one-byte inline action. Trystero drops unregistered inline
-// actions, so older catalog peers still receive the original hello unchanged.
-const liveVersion = '1';
+// Keep each capability a separate one-byte inline action. Trystero drops
+// unregistered inline actions, so older peers still receive the same hello.
+const capabilityVersion = '1';
 
 // Direct-only pairing can proceed without stats. Catalog names and sync
 // metadata need the same protection as bytes.
@@ -78,8 +78,6 @@ function roomOpener(monitor: ReturnType<typeof createRtcDiagnostics>,
             throw error;
         }
         const action = room.makeAction('sync');
-        const live = events.liveCatalog === true ? room.makeAction<string>('kwxLive') : undefined;
-        let peerLive = false;
         const relays = new Set(route.relays.map(url => new URL(url).href));
         const online = () => Object.values(getRelaySockets()).some(socket =>
             socket.readyState === 1 && relays.has(socket.url));
@@ -157,12 +155,25 @@ function roomOpener(monitor: ReturnType<typeof createRtcDiagnostics>,
             if (!target || ctx.peerId !== target) return false;
             return path.requireRoute(currentPeer).catch(() => false);
         });
-        live?.onReceive(ctx => !abort.signal.aborted && !peerLive && ctx.byteLength === liveVersion.length &&
-            ctx.metadata === undefined && (!target || ctx.peerId === target));
-        live?.onMessage((version, { peerId, metadata }) => enqueue(async () => {
-            if (version !== liveVersion || metadata !== undefined || peerLive || !target || peerId !== target) return;
-            await path.requireRoute(() => { peerLive = currentPeer(); });
-        }));
+        function capability(type: string) {
+            const feature = room.makeAction<string>(type);
+            let supported = false;
+            feature.onReceive(ctx => !abort.signal.aborted && !supported && ctx.byteLength === capabilityVersion.length &&
+                ctx.metadata === undefined && (!target || ctx.peerId === target));
+            feature.onMessage((version, { peerId, metadata }) => enqueue(async () => {
+                if (version !== capabilityVersion || metadata !== undefined || supported || !target || peerId !== target) return;
+                await path.requireRoute(() => { supported = currentPeer(); });
+            }));
+            return {
+                get supported() { return supported && currentPeer(); },
+                announce: () => path.send(() => {
+                    check(currentPeer(), 'closed');
+                    return feature.send(capabilityVersion, { target, signal: abort.signal });
+                })
+            };
+        }
+        const live = events.liveCatalog === true ? capability('kwxLive') : undefined;
+        const names = events.deviceNames === true ? capability('kwxName') : undefined;
         room.onPeerJoin(({ peerId }) => enqueue(async () => {
             check(!target, 'already connected');
             const peer = room.getPeers()[peerId];
@@ -185,11 +196,9 @@ function roomOpener(monitor: ReturnType<typeof createRtcDiagnostics>,
             if (abort.signal.aborted) return;
             local = binding(connection.localDescription);
             remote = binding(connection.remoteDescription);
-            if (live) {
-                await path.send(() => {
-                    check(currentPeer(), 'closed');
-                    return live.send(liveVersion, { target, signal: abort.signal });
-                });
+            if (live || names) {
+                if (live) await live.announce();
+                if (names) await names.announce();
                 check(currentPeer(), 'closed');
             }
             await events.connected(local, remote);
@@ -212,7 +221,8 @@ function roomOpener(monitor: ReturnType<typeof createRtcDiagnostics>,
             }
         });
         return {
-            get liveCatalog() { return peerLive && currentPeer(); },
+            get liveCatalog() { return live?.supported === true; },
+            get deviceNames() { return names?.supported === true; },
             // Keep the request off the ordered receive queue. A delayed pong
             // must not hold up catalog messages, acknowledgements or teardown.
             async ping() {

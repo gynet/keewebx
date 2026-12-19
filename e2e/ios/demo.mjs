@@ -23,9 +23,10 @@ async function connect() {
         try {
             return await builder.build();
         } catch (cause) {
-            if (attempt >= attempts || !(cause instanceof error.SessionNotCreatedError) ||
-                !cause.message.includes('RWIApplication')) throw cause;
-            console.warn(`Waiting for the Safari inspector before session attempt ${attempt + 1}/${attempts}`);
+            if (attempt >= attempts || !(cause instanceof error.SessionNotCreatedError)) throw cause;
+            if (!cause.message.includes('RWIApplication') &&
+                !cause.message.includes('Booting Simulator.app if not already running')) throw cause;
+            console.warn(`Waiting for Simulator and Safari before session attempt ${attempt + 1}/${attempts}`);
             await delay(5000);
         }
     }

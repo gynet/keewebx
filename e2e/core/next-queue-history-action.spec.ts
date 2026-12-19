@@ -191,12 +191,14 @@ test('offline history repair is visible only for a paired editing member', async
     });
     await other.close();
     await reopen(page, password, 'Travel');
-    await (await openSyncPanel(page)).check();
+    const enabled = await openSyncPanel(page);
+    await enabled.check();
     const peer = (name: string) => page.locator('.device-sync__peer').filter({ hasText: name });
-    for (const name of ['Maple', 'Birch', 'Pine']) {
-        await peer(name).getByText('Shared vaults', { exact: true }).click();
-    }
-    const action = { name: 'Repair version history', exact: true };
+    const action = { name: 'Repair version history', exact: true, includeHidden: true };
+    for (const name of ['Maple', 'Birch', 'Pine']) await expect(peer(name)).toBeVisible();
+    await expect(peer('Pine').getByRole('button', action)).toBeVisible();
     await expect(peer('Pine').getByRole('button', action)).toBeDisabled();
-    await expect(page.getByRole('button', { ...action, includeHidden: true })).toHaveCount(1);
+    await expect(page.getByRole('button', action)).toHaveCount(1);
+    await enabled.uncheck();
+    await expect(page.getByRole('button', action)).toHaveCount(0);
 });

@@ -2,8 +2,22 @@ import { check, encode, hash, Identity, isDigest, nonce, verify } from '@keewebx
 import { Channel, ChannelEvents, DiscoveryMode, PairTransport, Route, maxBytes } from './transport';
 import { openChannel } from './relay-fallback';
 
+export interface DeviceNameEvents {
+    deviceName?: string;
+    named?(name: string): void | Promise<void>;
+}
+
+export function normalizeDeviceName(value: string): string {
+    check(typeof value === 'string' && !/[\p{Cc}\p{Cs}\p{Bidi_Control}\p{Zl}\p{Zp}]/u.test(value), 'invalid device name');
+    const name = value.trim();
+    check(name.length > 0 && name.length <= 50, 'invalid device name');
+    return name;
+}
+
 export interface Session {
     readonly liveCatalog?: boolean;
+    readonly deviceNames?: boolean;
+    rename?(name: string): Promise<void>;
     /** Round-trip time in milliseconds, independent of application acknowledgements. */
     ping?(): Promise<number>;
     send(fields: string[], bytes?: ArrayBuffer, beforeDispatch?: () => Promise<void>): Promise<void>;
@@ -14,7 +28,7 @@ export interface Session {
  * Pairing sessions exchange confirmations only. Data sessions pin a previously approved key.
  */
 export function connect(transport: PairTransport, route: Route, me: Identity, scope: string, peer: string | undefined,
-    events: {
+    events: DeviceNameEvents & {
         check(): void;
         liveCatalog?: boolean;
         negotiating?: ChannelEvents['negotiating'];
@@ -45,8 +59,12 @@ export function connect(transport: PairTransport, route: Route, me: Identity, sc
         await channel.send(frame, undefined, authorizeHandshake);
     }
     const liveCatalog = events.liveCatalog === true;
+    let deviceName = events.deviceName === undefined ? undefined : normalizeDeviceName(events.deviceName);
+    const deviceNames = deviceName !== undefined || events.named !== undefined;
+    let namesAgreed = false;
     channel = openChannel(transport, route, {
         liveCatalog,
+        deviceNames,
         negotiating: events.negotiating && (() => {
             if (!closed && !local) events.negotiating?.();
         }),
@@ -82,6 +100,13 @@ export function connect(transport: PairTransport, route: Route, me: Identity, sc
                 await verify(other, encode('proof', transcript, other), value);
                 guard();
                 established = true;
+                // Freeze the negotiation at proof time. A pairing has no
+                // pinned peer yet and must wait for both approvals instead.
+                namesAgreed = deviceNames && channel.deviceNames === true;
+                if (peer && namesAgreed && deviceName) {
+                    await session.send(['device-name', deviceName]);
+                    guard();
+                }
                 return events.ready(other, transcript.slice(0, 10).toUpperCase());
             }
             check(kind === 'data' && value === String(received + 1) && fields.length, 'sequence');
@@ -91,6 +116,12 @@ export function connect(transport: PairTransport, route: Route, me: Identity, sc
             await verify(other, encode('message', transcript, other, value, fields, digest), tag);
             guard();
             received++;
+            if (peer && fields[0] === 'device-name') {
+                check(namesAgreed && !payload && fields.length === 2, 'unexpected device name');
+                const proposal = normalizeDeviceName(fields[1]);
+                await events.named?.(proposal);
+                return;
+            }
             await events.message(fields, bytes);
         },
         closed(error) {
@@ -112,8 +143,15 @@ export function connect(transport: PairTransport, route: Route, me: Identity, sc
         return elapsed;
     }
     let queue = Promise.resolve();
-    return {
+    const session: Session = {
         get liveCatalog() { return liveCatalog && established && !closed && channel.liveCatalog === true; },
+        get deviceNames() { return namesAgreed && !closed; },
+        async rename(name) {
+            guard();
+            if (!peer || !deviceNames) return;
+            deviceName = normalizeDeviceName(name);
+            if (namesAgreed) await session.send(['device-name', deviceName]);
+        },
         get ping() { return channel.ping && ping; },
         send(fields, bytes, beforeDispatch) {
             queue = queue.then(async () => {
@@ -137,4 +175,5 @@ export function connect(transport: PairTransport, route: Route, me: Identity, sc
         },
         close() { closed = true; return channel.close(); }
     };
+    return session;
 }

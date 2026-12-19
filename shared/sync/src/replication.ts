@@ -1,5 +1,5 @@
 import { check, type Identity } from '@keewebx/crypto';
-import { connect } from '@keewebx/p2p/session';
+import { connect, type DeviceNameEvents } from '@keewebx/p2p/session';
 import type { PairTransport, Route } from '@keewebx/p2p/transport';
 import { exchange, type VaultHost } from './exchange';
 import type { Guard } from '@keewebx/mesh';
@@ -12,12 +12,13 @@ export interface ReplicationHost extends VaultHost {
 
 export interface Replication {
     changed(): void;
+    rename?(name: string): Promise<void>;
     /** A local decision has committed and can now start a fresh exchange. */
     resolved(): void;
     close(): Promise<void>;
 }
 
-export interface ReplicationOptions {
+export interface ReplicationOptions extends DeviceNameEvents {
     transport: PairTransport;
     route: Route;
     identity: Identity;
@@ -110,6 +111,8 @@ export function replicate(options: ReplicationOptions): Replication {
     }
     const session = connect(transport, route, identity, vault, peer, {
         check: current,
+        deviceName: options.deviceName,
+        named: options.named,
         connected() { connected = true; },
         unreachable(reason) {
             // Leave discovery running if just one discovery service failed.
@@ -129,7 +132,13 @@ export function replicate(options: ReplicationOptions): Replication {
             await round.receive(fields, bytes);
         }
     });
-    return { changed, resolved, close };
+    return {
+        changed, resolved, close,
+        async rename(name) {
+            current();
+            await session.rename?.(name);
+        }
+    };
 }
 
 export { retryDelay } from './retry';

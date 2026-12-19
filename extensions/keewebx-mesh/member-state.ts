@@ -1,3 +1,4 @@
+import { normalizeDeviceName } from '@keewebx/p2p/session';
 import type { ConnectionState } from './progress';
 
 export type MemberKind = 'desktop' | 'mobile' | 'headless';
@@ -7,7 +8,31 @@ export type Presence = 'online' | 'connecting' | 'disconnected' | 'paused' | 'of
 export const memberNameLimit = 50;
 
 export function normalizeMemberName(value: string) {
-    return value.trim().slice(0, memberNameLimit);
+    const name = value.trim().slice(0, memberNameLimit);
+    return name ? normalizeDeviceName(name) : '';
+}
+
+export interface DeviceNames {
+    /** Effective label for views and receipts. */
+    name: string;
+    alias?: string;
+    proposedName?: string;
+}
+
+export function deviceNames(alias: string, proposal?: string): DeviceNames {
+    const local = normalizeMemberName(alias);
+    const proposedName = proposal ? normalizeDeviceName(proposal) : '';
+    return {
+        name: local || proposedName,
+        ...(local ? { alias: local } : {}),
+        ...(proposedName ? { proposedName } : {})
+    };
+}
+
+// Older records only have a local name. Preserve that choice even when the
+// peer later proposes the same string and subsequently changes it.
+export function memberAlias(device: DeviceNames): string {
+    return device.alias ?? (device.proposedName === undefined ? device.name : '');
 }
 
 interface NamedMember { key: string; name: string }

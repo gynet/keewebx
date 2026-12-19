@@ -12,6 +12,7 @@ import type { HeadlessStore } from './store';
 interface PeerOptions {
     transport: PairTransport;
     network?: Network;
+    deviceName?: string;
     local: Identity;
     peer: Pair;
     signal: AbortSignal;
@@ -28,7 +29,7 @@ const copyTimeout = 90_000;
 // The queue belongs to a single authenticated session. Only a completed
 // readback can send a receipt or release the next item for processing.
 async function session({ transport, network = pairingNetwork(), local, peer, signal, current, store, log,
-    connectivity, diagnostic }: PeerOptions) {
+    connectivity, diagnostic, deviceName }: PeerOptions) {
     const started = performance.now();
     const elapsed = () => performance.now() - started;
     const listed = Promise.withResolvers<boolean>();
@@ -69,7 +70,7 @@ async function session({ transport, network = pairingNetwork(), local, peer, sig
     try {
         try {
             channel = await catalog(transport, local, network, peer, {
-                current: available,
+                current: available, deviceName,
                 negotiating() {
                     diagnostic?.('discovery.negotiating', { durationMs: elapsed() });
                     deadline ??= setTimeout(() => {

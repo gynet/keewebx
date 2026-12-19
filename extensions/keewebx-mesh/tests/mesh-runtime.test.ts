@@ -125,7 +125,7 @@ mock.module('../store', () => ({
     devices: async () => installed, deviceIdentity: async () => identity,
     removalId: (key: string, vault: string) => key + '/' + vault,
     pendingRemovals: scan, clearRemoval: mock(), hasGrant: mock(), withdraw: mock(),
-    removeDevice: mock(), addDevice: mock(), saveDeviceLabel,
+    removeDevice: mock(), addDevice: mock(), saveDeviceLabel, saveProposedName: mock(async () => false),
     stopGrants(_store: unknown, _id: string, record: VaultState, scope: string, selected?: Peer) {
         for (const peer of selected ? [selected] : record.peers) {
             peer.paused = true;

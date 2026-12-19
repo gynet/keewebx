@@ -8,7 +8,8 @@ import { createInterface } from 'node:readline';
 import { openSyncPanel } from '../core/queue-editor';
 
 const password = 'disposable fixture';
-const deviceName = 'CLI fixture';
+const deviceName = 'Headless';
+const browserName = 'Test browser';
 const deliveryEvents = new Set([
     'discovery.started', 'webrtc.direct', 'webrtc.relay', 'peer.offline',
     'snapshot.saved', 'snapshot.unchanged', 'snapshot.confirmed'
@@ -175,7 +176,11 @@ test.beforeEach(async ({ page }) => {
     await expect(page.locator('#sync-state')).toHaveText('Up to date', { timeout: 30_000 });
     const enabled = await openSyncPanel(page);
     await enabled.check();
-    await page.getByLabel('Other device name').fill(deviceName);
+    const self = page.locator('.device-sync__self');
+    await self.getByRole('button', { name: 'Rename this device', exact: true }).click();
+    await self.getByLabel('This device name', { exact: true }).fill(browserName);
+    await self.getByRole('button', { name: 'Save name', exact: true }).click();
+    await expect(self.locator('strong')).toHaveText(browserName);
 });
 
 test('start pairs once and stays online, restart reuses the pairing and unpair keeps the backup', async ({ page, cli }) => {
@@ -185,10 +190,17 @@ test('start pairs once and stays online, restart reuses the pairing and unpair k
     await panel.locator('input[type=file]:not([capture])').setInputFiles(cli.invitationFile);
     const code = await panel.locator('.device-sync__code').innerText({ timeout: 90_000 });
     const devices = page.getByRole('region', { name: 'Paired devices' });
-    const member = devices.getByText(deviceName, { exact: true });
+    const member = devices.locator('.device-sync__member-name strong');
     const status = devices.locator('.device-sync__member [data-presence]');
     const meshBackup = page.locator('.device-sync__vault .vault-headless');
     const homeBackup = page.locator(':is(.side__content, .open-vaults__item) > .vault-headless');
+    const sharing = page.locator('.device-sync__vault details.vault-sharing');
+    async function manageSharing() {
+        const summary = sharing.locator(':scope > summary');
+        await expect(summary).toContainText('Manage sharing');
+        if (!await sharing.evaluate(el => el.open)) await summary.click();
+        await expect(sharing).toHaveJSProperty('open', true);
+    }
     async function confirmed(backup: Locator) {
         await expect(backup).toBeVisible({ timeout: 30_000 });
         await expect(backup).toContainText(deviceName);
@@ -204,27 +216,28 @@ test('start pairs once and stays online, restart reuses the pairing and unpair k
 
     // The same start process must pair, stay alive and accept the browser's first catalog.
     await Promise.all([first.confirm(code), member.waitFor({ timeout: 45_000 })]);
+    await expect(member).toHaveText(deviceName);
     await online(first);
     cli.checkDevices(1);
     cli.checkEmpty();
     const kind = page.getByLabel('Device type for ' + deviceName, { exact: true });
     await expect(kind).toHaveValue('headless');
-    const hint = page.getByText('Pairing alone does not send files.', { exact: false });
-    await expect(hint).toBeVisible();
+    await expect(devices.locator('.vault-sharing, .vault-offers')).toHaveCount(0);
 
     await page.reload();
     await page.locator('#password').fill(password);
     await page.locator('#unlock').click();
     await openSyncPanel(page);
     await member.waitFor({ timeout: 15_000 });
+    await expect(member).toHaveText(deviceName);
+    await expect(page.locator('.device-sync__self strong')).toHaveText(browserName);
     await expect(kind).toHaveValue('headless');
-    await expect(hint).toBeVisible();
     await expect(page.getByRole('group', { name: 'Storage destinations' })).toHaveCount(0);
     // Opening Mesh reconnects a saved node even before the first share.
-    const catalog = devices.locator('.shared-vaults details').first();
-    await expect(catalog).toHaveJSProperty('open', true);
     await online(first);
-    const share = catalog.getByRole('checkbox', { name: 'Share Empty fixture with ' + deviceName, exact: true });
+    await expect(sharing).toHaveJSProperty('open', false);
+    await manageSharing();
+    const share = sharing.getByRole('checkbox', { name: 'Share Empty fixture with ' + deviceName, exact: true });
     await expect(share).not.toBeChecked();
     await expect(meshBackup).toHaveCount(0);
     cli.checkEmpty();
@@ -274,7 +287,8 @@ test('start pairs once and stays online, restart reuses the pairing and unpair k
     await online(second);
     await confirmed(meshBackup);
     await expect(kind).toHaveValue('headless');
-    await expect(member).toBeVisible();
+    await expect(member).toHaveText(deviceName);
+    await manageSharing();
     await expect(share).toBeChecked();
     expect(invitationStamp()).toBe(before);
     cli.checkDevices(1);

@@ -1,6 +1,6 @@
 import { check, hash, encode, isDigest, type Identity } from '@keewebx/crypto';
 import { type Pair, route } from '@keewebx/p2p/pairing';
-import { connect } from '@keewebx/p2p/session';
+import { connect, type DeviceNameEvents } from '@keewebx/p2p/session';
 import { maxBytes, type Network, type PairTransport } from '@keewebx/p2p/transport';
 import { heartbeat, type HeartbeatEvent } from './heartbeat';
 export type { HeartbeatEvent } from './heartbeat';
@@ -41,7 +41,7 @@ function validate(bytes: ArrayBuffer) {
 // Only list vaults the owner has explicitly authorized this peer to copy.
 // The host rechecks the grant and the vault before releasing encrypted bytes.
 export async function catalog(transport: PairTransport, me: Identity, network: Network, peer: Pair,
-    events: {
+    events: DeviceNameEvents & {
         current(): boolean;
         /** A passive node can wait indefinitely until a peer actually arrives. */
         negotiating?(): void;
@@ -97,6 +97,8 @@ export async function catalog(transport: PairTransport, me: Identity, network: N
     }
     const session = connect(transport, address, me, 'catalog-v1', peer.key, {
         check: guard,
+        deviceName: events.deviceName,
+        named: events.named,
         liveCatalog: !!(events.offered || events.stored),
         negotiating() {
             matched = true;
@@ -199,6 +201,10 @@ export async function catalog(transport: PairTransport, me: Identity, network: N
         get waitingForPeer() { return active && !ready && !matched; },
         get streaming() { return active && live(); },
         probe() { monitor?.probe(); },
+        async rename(name: string) {
+            guard();
+            await session.rename?.(name);
+        },
         refresh,
         async confirm(offer: Offer, bytes: ArrayBuffer) {
             guard();

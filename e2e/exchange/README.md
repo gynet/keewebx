@@ -93,7 +93,7 @@ data and leave traces, screenshots and video disabled.
    from settings. A fixture supplies local KDBX versions with a gap on the
    receiving device. The owner opens **Local version history**
    and chooses **Share branch history**. Both editors then start **Repair
-   version history** under **Shared vaults**. The receiver must restore three
+   version history** under **Paired devices**. The receiver must restore three
    missing versions on the first run and zero on the second. Unlocking the
    vault again must preserve the current edit and show one complete branch.
 

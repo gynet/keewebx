@@ -2,7 +2,7 @@ import { test, expect } from 'bun:test';
 import { nonce } from '@keewebx/crypto';
 import { route } from '@keewebx/p2p/pairing';
 import { connect } from '@keewebx/p2p/session';
-import { maxBytes } from '@keewebx/p2p/transport';
+import { maxBytes, type PairTransport } from '@keewebx/p2p/transport';
 import { link, me, network } from '../../p2p/tests/link';
 import { catalog, offerId, ownerTag, validName, type CatalogState, type Offer } from '../src/catalog';
 
@@ -63,6 +63,42 @@ async function catalogs(offers: Offer[] = [{ id: nonce(), name: 'Work' }], pinne
     const receiver = await catalog(wire.transport, b, network, { key: a.publicKey, secret }, guest);
     return { wire, owner, guest, sender, receiver, offer: offers[0] };
 }
+
+test.each(['enabled', 'legacy'])('catalog negotiates device names without streaming (%s)', async mode => {
+    const supported = mode === 'enabled';
+    const wire = link(), secret = nonce();
+    const transport: PairTransport = {
+        open(address, events, mode) {
+            const channel = wire.transport.open(address, events, mode);
+            return supported ? { ...channel, deviceNames: events.deviceNames } : channel;
+        }
+    };
+    const [browser, node] = await Promise.all([me(), me()]);
+    const desktop = catalogHost(), server = catalogHost();
+    const browserNames: string[] = [], nodeNames: string[] = [];
+    const left = await catalog(transport, browser, network, { key: node.publicKey, secret }, {
+        ...desktop, deviceName: 'Old name', named(name) { browserNames.push(name); }
+    });
+    const right = await catalog(transport, node, network, { key: browser.publicKey, secret }, {
+        ...server, deviceName: 'Archive', named(name) { nodeNames.push(name); }
+    });
+    try {
+        await left.rename('Office');
+        expect(wire.queue).toEqual([]);
+        await wire.handshake();
+        expect(desktop.state.ready && server.state.ready).toBe(true);
+        expect(left.streaming || right.streaming).toBe(false);
+        expect(browserNames).toEqual(supported ? ['Archive'] : []);
+        expect(nodeNames).toEqual(supported ? ['Office'] : []);
+        await right.rename('Mac mini');
+        await wire.drain();
+        expect(browserNames).toEqual(supported ? ['Archive', 'Mac mini'] : []);
+        expect(desktop.reads.length + server.reads.length).toBe(0);
+        left.stop();
+        await expect(left.rename('After stop')).rejects.toThrow('inactive');
+        expect(wire.queue).toEqual([]);
+    } finally { left.stop(); right.stop(); }
+});
 
 test('knowing the catalog secret without the pinned key grants no listing', async () => {
     const { wire, owner, guest } = await catalogs(undefined, (await me()).publicKey);

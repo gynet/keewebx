@@ -49,18 +49,19 @@ test('pairing, vault sync, catalog and notices have independent rooms and secret
     expect(await route(secret, network, 'catalog')).toEqual(c);
 });
 
-async function pendingPairing(config: Network = network, roles: ('browser' | 'headless' | undefined)[] = []) {
+async function pendingPairing(config: Network = network, roles: ('browser' | 'headless' | undefined)[] = [],
+    names: (string | undefined)[] = []) {
     const wire = link();
-    const labels: (string | undefined)[] = [];
+    const labels: (string | undefined)[] = [], proposals: (string | undefined)[] = [];
     const transport: PairTransport = {
         open(address, events, mode) {
             const channel = wire.transport.open(address, events, mode);
+            const supports = (feature: 'liveCatalog' | 'deviceNames') => wire.endpoints.some(other =>
+                !other.closed && other.address.room === address.room && other.events !== events && other.events[feature]);
             return {
                 ...channel,
-                get liveCatalog() {
-                    return wire.endpoints.some(other => !other.closed && other.address.room === address.room &&
-                        other.events !== events && other.events.liveCatalog);
-                }
+                get liveCatalog() { return supports('liveCatalog'); },
+                get deviceNames() { return supports('deviceNames'); }
             };
         }
     };
@@ -71,18 +72,73 @@ async function pendingPairing(config: Network = network, roles: ('browser' | 'he
     const jobs = [];
     for (const [i, key] of keys.entries()) {
         jobs.push(await pair(transport, key, 'device', config, i ? invite : undefined, {
-            role: roles[i],
+            role: roles[i], deviceName: names[i],
             invite(text) { expect(i).toBe(0); invite = text; },
             current: () => active[i],
             compare(code) { codes[i] = code; },
-            async paired(peer, kind) { saved[i] = peer; labels[i] = kind; },
+            async paired(peer, kind, name) { saved[i] = peer; labels[i] = kind; proposals[i] = name; },
             complete() { complete.push(i); },
             retrying() { retries.push(i); },
             failed(reason) { failures.push(i); reasons.push(reason); }
         }));
     }
-    return { wire, keys, invite, jobs, codes, saved, complete, active, failures, retries, reasons, labels };
+    return { wire, keys, invite, jobs, codes, saved, complete, active, failures, retries, reasons, labels, proposals };
 }
+
+test('device names stay out of discovery and approval, then reach both saves on the signed channel', async () => {
+    const names = ['Studio Mini', '平板电脑'];
+    const { wire, invite, jobs, saved, labels, proposals } = await pendingPairing(network, ['headless', 'browser'], names);
+    try {
+        for (const name of names) {
+            expect(invite).not.toContain(name);
+            for (const endpoint of wire.endpoints) expect(JSON.stringify(endpoint.address)).not.toContain(name);
+        }
+        await wire.handshake();
+        expect(wire.queue).toHaveLength(0);
+        await jobs[0].accept!();
+        expect(wire.queue.map(entry => entry.frame[3])).toEqual(['approve']);
+        expect(wire.queue[0].frame).not.toContain(names[0]);
+        await wire.step();
+        expect(wire.queue.map(entry => entry.frame[3])).toEqual(['join', 'device-name']);
+        expect(wire.queue[0].frame).not.toContain(names[1]);
+        await wire.step();
+        expect(wire.queue.map(entry => entry.frame[3])).toEqual(['device-name', 'device-name']);
+        expect(saved).toHaveLength(0);
+        await wire.drain();
+        expect(proposals).toEqual([names[1], names[0]]);
+        expect(labels).toEqual([undefined, 'headless']);
+        expect(saved[0].secret).toBe(saved[1].secret);
+    } finally { jobs.forEach(job => job.stop()); }
+});
+
+test('a legacy peer on either side retains role negotiation without waiting for names', async () => {
+    for (const names of [['Node'], [undefined, 'Browser']]) {
+        const { wire, jobs, saved, labels, proposals } = await pendingPairing(network, ['headless', 'browser'], names);
+        try {
+            await wire.handshake();
+            await jobs[0].accept!();
+            await wire.drain();
+            expect(saved).toHaveLength(2);
+            expect(labels).toEqual([undefined, 'headless']);
+            expect(proposals).toEqual([undefined, undefined]);
+        } finally { jobs.forEach(job => job.stop()); }
+    }
+});
+
+test('name exchange is bounded when a peer advertises support but never supplies its name', async () => {
+    using clock = deadlineClock();
+    const { wire, jobs, saved, failures, reasons } = await pendingPairing(network, [], ['Node', 'Browser']);
+    try {
+        await wire.handshake();
+        await jobs[0].accept!();
+        await wire.step(); // approve
+        await wire.step(); // join
+        clock.advance(15_000);
+        expect(failures.sort()).toEqual([0, 1]);
+        expect(reasons).toEqual(['interrupted', 'interrupted']);
+        expect(saved).toHaveLength(0);
+    } finally { jobs.forEach(job => job.stop()); }
+});
 
 test('only a mutually supported Headless invitation identifies a node at approval', async () => {
     for (const roles of [['headless', 'browser'], ['headless', undefined], [undefined, 'browser'], ['browser', 'browser']] as const) {

@@ -11,7 +11,7 @@ test('retries back off, add jitter, then wait for a user or network event', () =
     expect(retryDelay(0)).toBeUndefined();
 });
 
-async function peers({ autoConnect = true, conflict = false } = {}) {
+async function peers({ autoConnect = true, conflict = false, shareNames = false } = {}) {
     const keys = await Promise.all([generateIdentity().then(identity), generateIdentity().then(identity)]);
     keys.sort((a, b) => a.publicKey < b.publicKey ? -1 : 1);
     const wire: ChannelEvents[] = [];
@@ -23,6 +23,7 @@ async function peers({ autoConnect = true, conflict = false } = {}) {
         open(_route, events) {
             const i = wire.push(events) - 1;
             return {
+                deviceNames: shareNames && events.deviceNames,
                 async send(frame, bytes) {
                     queue.push(() => wire[1 - i].message(frame, bytes));
                     notify?.();
@@ -37,6 +38,7 @@ async function peers({ autoConnect = true, conflict = false } = {}) {
     const watches = [new Set<() => void>(), new Set<() => void>()];
     const allowed = [true, true];
     const progress: SyncProgress[][] = [[], []];
+    const names: string[][] = [[], []];
     const lost = [0, 0];
     const confirmations = [0, 0];
     const base = nonce();
@@ -51,6 +53,8 @@ async function peers({ autoConnect = true, conflict = false } = {}) {
     }
     const links = keys.map((device, i) => replicate({
         identity: device, peer: keys[1 - i].publicKey, vault: 'vault', route, transport,
+        deviceName: shareNames ? ['Desktop', 'Laptop'][i] : undefined,
+        named: shareNames ? name => { names[i].push(name); } : undefined,
         guard() { if (!allowed[i]) throw Error('revoked'); },
         progress(state) { progress[i].push(state); },
         disconnected() { lost[i]++; },
@@ -88,8 +92,26 @@ async function peers({ autoConnect = true, conflict = false } = {}) {
         await drain();
     }
     if (autoConnect) await connect();
-    return { links, wire, next, drain, queue, watches, allowed, progress, confirmations, lost, closes, connect, resolve, copies };
+    return { links, wire, next, drain, queue, watches, allowed, progress, confirmations, lost, closes, connect, resolve,
+        copies, names };
 }
+
+test.each(['review', 'confirmed'])('live renames preserve the %s replication state', async state => {
+    const conflict = state === 'review';
+    const h = await peers({ shareNames: true, conflict });
+    try {
+        expect(h.names).toEqual([['Laptop'], ['Desktop']]);
+        await h.links[0].rename!('Office');
+        await h.drain();
+        expect(h.names).toEqual([['Laptop'], ['Desktop', 'Office']]);
+        for (const states of h.progress) expect(states).toEqual(['syncing', state]);
+        expect(h.confirmations).toEqual(conflict ? [0, 0] : [1, 1]);
+        expect(h.lost).toEqual([0, 0]);
+        h.allowed[1] = false;
+        await expect(h.links[1].rename!('After removal')).rejects.toThrow('revoked');
+        expect(h.queue).toEqual([]);
+    } finally { await Promise.all(h.links.map(link => link.close())); }
+});
 
 test('only a failed peer attempt releases the waiting session for bounded retry', async () => {
     const { links, wire, lost, closes, confirmations } = await peers({ autoConnect: false });

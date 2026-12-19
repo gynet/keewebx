@@ -44,19 +44,25 @@ function claimProfile(directory: string) {
     }
 }
 
-async function listen(profile: Profile, devices: Devices, store: HeadlessStore, signal: AbortSignal,
-    transport: PairTransport, network: Network, diagnostic: Diagnostic) {
+interface Listener {
+    transport: PairTransport;
+    network: Network;
+    diagnostic: Diagnostic;
+    deviceName: string;
+}
+
+async function listen(profile: Profile, devices: Devices, store: HeadlessStore, signal: AbortSignal, listener: Listener) {
     if (signal.aborted) return;
     const group = new AbortController();
     const stop = () => group.abort();
     signal.addEventListener('abort', stop, { once: true });
-    diagnostic('node.listening');
+    listener.diagnostic('node.listening');
     console.log('Waiting for paired devices. Keep the browser tab visible and the vault unlocked.');
     console.log('For older pairings, check that the device type in Mesh is Headless.');
     const connectivity = new EventTarget();
-    const checkConnectivity = connectivityCheck(connectivity, diagnostic);
+    const checkConnectivity = connectivityCheck(connectivity, listener.diagnostic);
     const peers = devices.map(({ peer, current }) => servePeer({
-        transport, network, local: profile.local, peer, current, diagnostic, connectivity,
+        ...listener, local: profile.local, peer, current, connectivity,
         signal: group.signal, store, log: message => console.log(message)
     }));
     // Detect a local unpair even while the browser is idle.
@@ -110,7 +116,7 @@ async function start(paths: Settings, profile: Profile, diagnostic: Diagnostic, 
             diagnostic('pairing.started');
             const terminal = pairTerminal(paths.invitationFile);
             console.log('Pair in Mesh within 10 minutes. Confirm only if both codes match.');
-            const result = await issueInvitation(transport, profile, terminal, signal, network);
+            const result = await issueInvitation(transport, profile, terminal, signal, network, paths.name);
             const durationMs = performance.now() - started;
             if (result !== 'paired') {
                 diagnostic('pairing.failed', { reason: result, durationMs });
@@ -122,7 +128,7 @@ async function start(paths: Settings, profile: Profile, diagnostic: Diagnostic, 
             diagnostic('pairing.paired', { durationMs });
             console.log('Device paired.');
         }
-        await listen(profile, devices, store, signal, transport, network, diagnostic);
+        await listen(profile, devices, store, signal, { transport, network, diagnostic, deviceName: paths.name });
         return 0;
     } finally { store.close(); }
 }

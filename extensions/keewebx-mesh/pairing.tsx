@@ -11,7 +11,6 @@ import { t } from 'app/i18n';
 import { runtime } from './runtime';
 import { Icon } from 'ui-kit/mark';
 import type { Device } from './store';
-import { memberNameLimit } from './member-state';
 
 function pairingError(reason?: PairFailure, turnAllowed = false) {
     if (reason === 'expired') return t('This invitation is outside its 10-minute window. Check both device clocks and create a new code.');
@@ -55,7 +54,6 @@ function PairingSession({ model, onPaired }: Props) {
     const sync = runtime(model);
     const [invite, setInvite] = useState('');
     const [code, setCode] = useState('');
-    const [name, setName] = useState('');
     const [busy, setBusy] = useState(false);
     const [phase, setPhase] = useState<'discovery' | 'retry' | 'direct'>('discovery');
     const progress = phase === 'direct' ? t(sync.turn ? 'Device found. Connecting…' : 'Device found. Connecting directly…') :
@@ -138,14 +136,14 @@ function PairingSession({ model, onPaired }: Props) {
             }
         }
         try {
-            const result = await sync.request(text, name, {
+            const result = await sync.request(text, '', {
                 current, failed,
                 invite(text) { if (current()) setInvite(text); },
                 retrying() { if (current()) setPhase('retry'); },
                 negotiating() { if (current()) setPhase('direct'); },
                 compare(code) { if (current()) setCode(code); },
                 paired: device => {
-                    if (current()) { cancel(); setName(''); onPaired(device); }
+                    if (current()) { cancel(); onPaired(device); }
                 }
             });
             if (!current()) result.stop();
@@ -183,11 +181,6 @@ function PairingSession({ model, onPaired }: Props) {
                 <button type="button" class="link" onClick={() => picker.current?.click()}>{t('Choose QR photo or file')}</button>
                 <input ref={camera} type="file" hidden accept="image/*" capture="environment" onChange={e => selected(e.currentTarget)} />
                 <input ref={picker} type="file" hidden accept={invitationFileAccept(navigator)} onChange={e => selected(e.currentTarget)} />
-                <details open>
-                    <summary>{t('Other device name (optional)')}<Icon name="chevron" /></summary>
-                    <input type="text" maxLength={memberNameLimit} autoComplete="off" placeholder={t('e.g. Work laptop')} aria-label={t('Other device name (optional)')} value={name}
-                        onInput={e => setName(e.currentTarget.value)} />
-                </details>
             </div>
         </>}
         <video ref={video} hidden={!scanning} muted playsInline disablePictureInPicture disableRemotePlayback />

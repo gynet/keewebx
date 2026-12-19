@@ -52,7 +52,7 @@ Once both editors are listed, choose which history to share.
 
 1. On the device that created the complete branch, open **Extensions → KeeWebX Mesh → Local version history**. The current saved file must match the tip of that branch. All its versions must come from this device.
 2. Check the version count and choose **Share branch history**. This prepares the current branch and its earlier versions for other editors in the catalog. Other branches stay local. You can prepare the copies offline.
-3. Bring both devices online. In **Shared history catalog** on each device, find the other editor and choose **Repair version history**. Paired editors can also use this action under **Shared vaults**. The receiver fills gaps in its history and keeps its current file.
+3. Bring both devices online. In **Shared history catalog** on each device, find the other editor and choose **Repair version history**. Paired editors can also use this action under **Paired devices**. The receiver fills gaps in its history and keeps its current file.
 
 If interrupted, reopen **Local version history** to see how many copies remain to prepare. Completed copies survive a restart. Choose **Share branch history** again to include later saves.
 

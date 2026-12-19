@@ -7,6 +7,7 @@ import type { FileModel } from 'models/file-model';
 import type { AppModel } from 'models/app-model';
 import { canPairDevice, clean, eligible, ownsVault, readSharedCopy } from './host';
 import { deviceIdentity, devices, state, update, type Device } from './store';
+import { selfName } from './device-name';
 
 export async function listShared(model: AppModel, peer: Device) {
     const files = new Map<string, FileModel>();
@@ -30,6 +31,7 @@ export async function openCatalog(model: AppModel, transport: PairTransport, net
     negotiating?(): void;
     unreachable?(): void;
     heartbeat?(event: HeartbeatEvent): void;
+    named?(name: string): Promise<void>;
     stored?(file: FileModel, head: string): void;
     listing(): void;
     changed(state: CatalogState, matches: Map<string, FileModel | null>): void;
@@ -50,6 +52,7 @@ export async function openCatalog(model: AppModel, transport: PairTransport, net
     check(current(), 'inactive');
     return catalog(transport, me, network, device, {
         current, closed: hooks.closed,
+        deviceName: selfName(), named: hooks.named,
         negotiating: hooks.negotiating, unreachable: hooks.unreachable,
         heartbeat: hooks.heartbeat,
         stored: hooks.stored && ((offer, head) => {

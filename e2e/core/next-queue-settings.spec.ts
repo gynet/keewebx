@@ -119,6 +119,33 @@ test('an offline tab cannot attribute a replacement file confirmation to its ope
     await expect(status).not.toContainText('Current version confirmed');
 });
 
+test('the local device name follows the vault owner across offline reloads', { tag: '@member-settings' }, async ({ page }) => {
+    await simulateOffline(page);
+    const { enabled, password, vault } = await openSettings(page);
+    await enabled.check();
+    await page.setViewportSize({ width: 320, height: 740 });
+    const self = page.locator('.device-sync__self');
+    const owner = vault.locator('.vault-owner');
+    const name = 'Office'.repeat(8);
+    await expect(owner).toHaveText(['Original owner · Desktop browser (This device)']);
+    await self.getByRole('button', { name: 'Rename this device' }).click();
+    const field = self.getByLabel('This device name', { exact: true });
+    await expect(field).toHaveValue('');
+    await field.fill(' ' + name + ' ');
+    await self.getByRole('button', { name: 'Save name' }).click();
+    await expect(self.locator('strong')).toHaveText(name);
+    await expect(owner).toHaveText(['Original owner · ' + name + ' (This device)']);
+    expect(await self.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await reopen(page, password, 'Travel');
+    await openSyncPanel(page);
+    await expect(self.locator('strong')).toHaveText(name);
+    await expect(owner).toHaveText(['Original owner · ' + name + ' (This device)']);
+    await self.getByRole('button', { name: 'Rename this device' }).click();
+    await field.fill('');
+    await self.getByRole('button', { name: 'Save name' }).click();
+    await expect(owner).toHaveText(['Original owner · Desktop browser (This device)']);
+});
+
 test('local aliases preserve confirmations across offline reloads', { tag: '@member-settings' }, async ({ page, context }) => {
     await simulateOffline(page);
     const { enabled, password, vault } = await openSettings(page);
@@ -161,7 +188,10 @@ test('local aliases preserve confirmations across offline reloads', { tag: '@mem
         await field.fill(value);
         await member.getByRole('button', { name: 'Save name', exact: true }).click();
         await expect(member.getByLabel('Device type for ' + expected, { exact: true })).toHaveValue('mobile');
-        await expect(vault.getByLabel('Sync Tasks with ' + expected, { exact: true })).toBeChecked();
+        const links = vault.locator('details.vault-links');
+        await expect(links).toHaveJSProperty('open', true);
+        await expect(links.getByRole('checkbox', { name: 'Sync Tasks with ' + expected, exact: true })).toBeChecked();
+        await expect(vault.locator('.vault-owner')).toHaveText(['Original owner · Desktop browser (This device)']);
         expect(await member.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
         await page.getByRole('button', { name: 'Back to vault', exact: true }).click();
         await checkVault(expected);

@@ -36,8 +36,6 @@ function room(config: { trickleIce: boolean; passive: boolean; rtcConfig: RTCCon
     let joined!: (event: { peerId: string }) => void;
     let message!: (data: unknown, ctx: { peerId: string; metadata?: unknown }) => void;
     let receive!: (ctx: Partial<ActionReceiveContext>) => boolean | Promise<boolean>;
-    let feature!: typeof message;
-    let admitFeature!: typeof receive;
     const connection = new config.rtcPolyfill(config.rtcConfig);
     const ice = connection.sctp.transport.iceTransport;
     const peer = { direct: true, connection };
@@ -47,16 +45,22 @@ function room(config: { trickleIce: boolean; passive: boolean; rtcConfig: RTCCon
         onMessage(handler: typeof message) { message = handler; },
         async send(_data: unknown, options: SendOptions) { sent.push(options); }
     };
-    const live = {
-        onReceive(handler: typeof receive) { admitFeature = handler; },
-        onMessage(handler: typeof message) { feature = handler; },
-        send: mock(async (_version: string, _options: SendOptions) => {})
-    };
+    function capability() {
+        let feature!: typeof message;
+        let admit!: typeof receive;
+        return {
+            onReceive(handler: typeof receive) { admit = handler; },
+            onMessage(handler: typeof message) { feature = handler; },
+            send: mock(async (_version: string, _options: SendOptions) => {}),
+            message: (data: unknown, peerId = 'a', metadata?: unknown) => feature(data, { peerId, metadata }),
+            receive: (ctx: Partial<ActionReceiveContext>) => admit({ peerId: 'a', ...ctx })
+        };
+    }
+    const live = capability(), names = capability();
     return {
-        peer, ice, sent, action, connection, live,
+        peer, ice, sent, action, connection, live, names,
         ping: mock(async (_target: string) => 23),
-        feature: (data: unknown, peerId = 'a', metadata?: unknown) => feature(data, { peerId, metadata }),
-        admitFeature: (ctx: Partial<ActionReceiveContext>) => admitFeature({ peerId: 'a', ...ctx }),
+        feature: live.message, admitFeature: live.receive,
         receive: (ctx: Partial<ActionReceiveContext>) => receive({ peerId: 'a', ...ctx }),
         message: (data: unknown, metadata?: unknown) => message(data, { peerId: 'a', metadata }),
         config, fail(code: string) { error({ code }); }, join() { joined({ peerId: 'a' }); },
@@ -64,7 +68,7 @@ function room(config: { trickleIce: boolean; passive: boolean; rtcConfig: RTCCon
         onPeerJoin(handler: typeof joined) { joined = handler; },
         onPeerLeave() {}, leave: mock(async () => {}),
         getPeers: () => ({ a: peer }),
-        makeAction: (name: string) => name === 'kwxLive' ? live : action
+        makeAction: (name: string) => name === 'kwxLive' ? live : name === 'kwxName' ? names : action
     };
 }
 let latest: ReturnType<typeof room>;
@@ -261,6 +265,27 @@ test('an unverified catalog path cannot announce support or begin its handshake'
         expect(latest.live.send).not.toHaveBeenCalled();
         expect(latest.sent).toHaveLength(0);
         expect(channel.liveCatalog).toBe(false);
+    } finally { await channel.close(); }
+});
+
+test('name support is separate from live catalog support and never broadcasts an actual name', async () => {
+    const channel = await joined(stats(), { liveCatalog: true, deviceNames: true });
+    try {
+        expect(latest.names.send).toHaveBeenCalledTimes(1);
+        expect(latest.names.send.mock.calls[0][0]).toBe('1');
+        expect(latest.names.send.mock.calls[0][1].target).toBe('a');
+        latest.feature('1');
+        latest.names.message('1', 'b');
+        latest.names.message('2');
+        await Bun.sleep(0);
+        expect(channel.liveCatalog).toBe(true);
+        expect(channel.deviceNames).toBe(false);
+        latest.names.message('1');
+        await Bun.sleep(0);
+        expect(channel.deviceNames).toBe(true);
+        latest.connection.getStats = async () => stats('host', 'relay');
+        await expect(channel.send(['data', '1', 'tag', 'device-name', 'Node'])).rejects.toThrow('direct route');
+        expect(latest.sent).toHaveLength(0);
     } finally { await channel.close(); }
 });
 

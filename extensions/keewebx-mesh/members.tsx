@@ -1,17 +1,15 @@
-import { useCallback, useState } from 'preact/hooks';
+import { useState } from 'preact/hooks';
 import type { AppModel } from 'models/app-model';
 import type { FileModel } from 'models/file-model';
-import type { ReceivedVault } from 'app/extension-host/sync-contribution';
-import { storageKey } from 'comp/settings/storage-namespace';
 import { t } from 'app/i18n';
 import { Icon } from 'ui-kit/mark';
-import { memberKind, memberNameLimit, normalizeMemberName, presence, type MemberKind } from './member-state';
+import { browserKind, selfName, storedName } from './device-name';
+import { memberAlias, memberKind, memberNameLimit, presence, type MemberKind } from './member-state';
 import { runtime } from './runtime';
 import type { Device } from './store';
 import { deviceName, nodePresence, statusLabel } from './vault-status';
-import { SharedVaults } from './shared-vaults';
+import { HistoryRepair } from './history-repair';
 
-const localName = storageKey('deviceSync.localName.v1');
 const icons = { desktop: 'desktop', mobile: 'mobile', headless: 'server' } as const;
 
 function kindLabel(kind?: MemberKind) {
@@ -27,11 +25,12 @@ interface NameEditorProps {
     name: string;
     label: string;
     placeholder: string;
+    hint: string;
     save(value: string): void | Promise<void>;
     close(): void;
 }
 
-function NameEditor({ name, label, placeholder, save, close }: NameEditorProps) {
+function NameEditor({ name, label, placeholder, hint, save, close }: NameEditorProps) {
     const [draft, setDraft] = useState(name);
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState(false);
@@ -52,7 +51,7 @@ function NameEditor({ name, label, placeholder, save, close }: NameEditorProps) 
             <input type="text" maxLength={memberNameLimit} autoComplete="off" autoFocus disabled={saving}
                 value={draft} placeholder={placeholder} onInput={e => setDraft(e.currentTarget.value)} />
         </label>
-        <small class="muted">{t('This label stays in this browser.')}</small>
+        <small class="muted">{hint}</small>
         {error && <small role="alert">{t('Could not save the device name.')}</small>}
         <div class="device-sync__actions">
             <button type="submit" class="pill pill--tinted" disabled={saving}>{t('Save name')}</button>
@@ -61,29 +60,17 @@ function NameEditor({ name, label, placeholder, save, close }: NameEditorProps) 
     </form>;
 }
 
-function readName() {
-    try { return normalizeMemberName(localStorage.getItem(localName) ?? ''); }
-    catch { return ''; }
-}
-
-export function ThisDevice() {
-    const mobile = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) ||
-        (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-    const kind = mobile ? 'mobile' : 'desktop';
-    const [name, setName] = useState(readName);
+export function ThisDevice({ model }: { model: AppModel }) {
+    const sync = runtime(model);
+    const kind = browserKind();
     const [editing, edit] = useState(false);
-    function save(value: string) {
-        const next = normalizeMemberName(value);
-        if (next) localStorage.setItem(localName, next);
-        else localStorage.removeItem(localName);
-        setName(next);
-    }
     return <div class="device-sync__self">
         <Icon name={icons[kind]} size={19} />
-        {editing ? <NameEditor name={name} label={t('This device name')} placeholder={kindLabel(kind)}
-            save={save} close={() => edit(false)} /> : <>
-            <span><strong>{name || kindLabel(kind)}</strong> <small class="muted">{t('This device')}</small></span>
-            <button class="link" type="button" onClick={() => edit(true)}>{t('Rename')}</button>
+        {editing ? <NameEditor name={storedName()} label={t('This device name')} placeholder={kindLabel(kind)}
+            hint={t('Paired devices can see this name.')}
+            save={value => { sync.renameSelf(value); }} close={() => edit(false)} /> : <>
+            <span><strong>{selfName(kindLabel(kind))}</strong> <small class="muted">{t('This device')}</small></span>
+            <button class="link" type="button" aria-label={t('Rename this device')} onClick={() => edit(true)}>{t('Rename')}</button>
         </>}
     </div>;
 }
@@ -92,31 +79,18 @@ interface MembersProps {
     model: AppModel;
     list: Device[];
     files: FileModel[];
-    paired?: Device;
+    catalogs: ReadonlySet<string>;
     manage: boolean;
     offline: boolean;
-    canShare(file: FileModel, key: string): boolean;
     selectedVaults(key: string): number;
-    receive?: (copy: ReceivedVault) => void;
     removed(device: Device): void;
     failed(): void;
 }
 
-export function Members({ model, list, files, paired, manage, offline, canShare, selectedVaults,
-    receive, removed, failed }: MembersProps) {
+export function Members({ model, list, files, catalogs, manage, offline, selectedVaults, removed, failed }: MembersProps) {
     const sync = runtime(model);
     const { enabled } = sync.config;
     const [editing, edit] = useState<string>();
-    const [catalogs, setCatalogs] = useState<ReadonlySet<string>>(() => new Set());
-    const connected = useCallback((key: string, ready: boolean) => {
-        setCatalogs(previous => {
-            if (previous.has(key) === ready) return previous;
-            const next = new Set(previous);
-            if (ready) next.add(key);
-            else next.delete(key);
-            return next;
-        });
-    }, []);
     const members = list.map(device => ({
         device, status: device.kind === 'headless' ? nodePresence(model, device.key) :
             presence(enabled, offline, catalogs.has(device.key), files.map(file => sync.status(file, device)))
@@ -156,18 +130,15 @@ export function Members({ model, list, files, paired, manage, offline, canShare,
                         }
                     }}>{t('Remove device')}</button>}
                 </div>
-                {manage && editing === device.key && <NameEditor name={device.name} label={t('Device name')}
-                    placeholder={deviceName({ key: device.key, name: '' })}
+                {manage && editing === device.key && <NameEditor name={memberAlias(device)} label={t('Device name')}
+                    placeholder={device.proposedName || deviceName({ key: device.key, name: '' })}
+                    hint={t('This label stays in this browser.')}
                     save={name => sync.labelDevice(device, { name })}
                     close={() => edit(active => active === device.key ? undefined : active)} />}
-                {manage && (destinations > 0 || kind === 'headless') && <small class="muted">
-                    {destinations > 0 ? t('Open vaults using this device for storage · {}', String(destinations)) :
-                        t('Pairing alone does not send files. Choose vaults under Shared vaults or, if available, Storage destinations.')}
+                {destinations > 0 && <small class="muted">
+                    {t('Open vaults using this device for storage · {}', String(destinations))}
                 </small>}
-                {receive && enabled && <SharedVaults model={model} device={device} connected={connected}
-                    offline={offline} canShare={canShare}
-                    initialOpen={kind === 'headless' ? !offline : device.key === paired?.key || list.length === 1}
-                    receive={receive} />}
+                {manage && enabled && <HistoryRepair model={model} peer={device.key} offline={offline} />}
             </div>;
         })}
         {manage && <small class="muted">{t('Device types are labels you choose in this browser.')}</small>}
