@@ -3,12 +3,25 @@ import type { PrivateNetwork, SharedVault } from '@keewebx/mesh';
 import { withVaultLock } from '../revisions/schedule';
 import { browserSnapshots, localVersionGraph, snapshotRecords } from '../revisions/snapshots';
 import { initialCopy } from './replicas';
+import { existingRegistry } from './registry';
 import { networkStorage } from './storage';
 
 export interface OpenHistory {
     readonly fileId: string;
     readonly vaultId: string;
     current(): void;
+}
+
+/** Retry locally when a file was closed or busy during the exchange. */
+export async function recoverStagedParents(db: IDBDatabase, history: OpenHistory, signal: AbortSignal) {
+    const current = () => {
+        signal.throwIfAborted();
+        history.current();
+    };
+    const network = await existingRegistry(db, current);
+    if (!network) return;
+    try { return await repairParents(db, network, [history], signal, current); }
+    finally { network.close(); }
 }
 
 /** Repair only a parent explicitly referenced by an existing local child.

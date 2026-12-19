@@ -1,16 +1,16 @@
-import { check, nonce, type Identity } from '@keewebx/crypto';
-import { openNetwork, type PrivateNetwork, type ShareKey } from '@keewebx/mesh';
+import { check, type Identity } from '@keewebx/crypto';
+import type { PrivateNetwork, ShareKey } from '@keewebx/mesh';
 import type { Network, PairTransport } from '@keewebx/p2p';
-import type { RevisionSnapshot } from '@keewebx/sync/revision';
+import { verifyRevisionSnapshot, type RevisionSnapshot } from '@keewebx/sync/revision';
 import { finishAdmission } from './admission-channel';
 import { reconcileCatalog } from './catalog-channel';
 import { pairForNetwork, type NetworkPairEvents, type NetworkPairIntent } from './pair';
 import { browserAdmissions } from './pending';
+import { openRegistry } from './registry';
 import { repairParents, type OpenHistory } from './repair';
 import { initialCopy } from './replicas';
 import { reconcileMembers } from './roster-channel';
-import { networkStorage } from './storage';
-import { bindProfile, readProfile } from './trust';
+import { readProfile } from './trust';
 
 interface SessionOptions {
     identity: Identity;
@@ -54,25 +54,14 @@ export function networkSession(db: IDBDatabase, options: SessionOptions) {
         registry = undefined;
     }
 
-    // Reopen from the durable profile after an admission or a page reload.
-    // In particular, never adopt a roster supplied by the discovery service.
     async function open(create: boolean) {
         current();
         reset();
-        const profile = await readProfile(db, identity, current);
-        if (!create && !profile) return;
-        const pin = profile ?? { networkId: nonce(), adminKey: identity.publicKey };
-        const storage = networkStorage(db, pin.networkId, undefined, bindProfile(identity, profile, pin));
-        const result = await openNetwork(pin, identity, storage, current, profile ? undefined : 'create');
-        try {
-            await result.checkRoster(result.roster.digest);
-            current();
-            registry = result;
-            return result;
-        } catch (error) {
-            result.close();
-            throw error;
-        }
+        const result = await openRegistry(db, identity, current, create);
+        if (!active()) result?.close();
+        current();
+        registry = result;
+        return result;
     }
 
     async function pair(invitation: string | undefined, events: Omit<NetworkPairEvents, 'current'>) {
@@ -146,9 +135,21 @@ export function networkSession(db: IDBDatabase, options: SessionOptions) {
             check(registry, 'network not open');
             return reconcileMembers(db, registry, link, device, action);
         }),
-        stageInitial: (share: ShareKey, snapshot: RevisionSnapshot) => exclusive(async () => {
-            check(registry && share.originalOwner === registry.deviceId, 'initial copy owner');
-            await initialCopy(db, registry, share).save(snapshot, current);
+        publishInitial: (snapshot: RevisionSnapshot) => exclusive(async () => {
+            check(registry, 'network not open');
+            const network = registry;
+            const verified = await verifyRevisionSnapshot(snapshot.revision.vaultId, snapshot);
+            current();
+            const { vaultId, revisionId, deviceId, parents } = verified.revision;
+            check(deviceId === network.deviceId && !parents.length, 'initial copy owner');
+            // If the tab closed between the two commits, only the identical
+            // starting point may resume the existing publication.
+            const existing = network.shares.find(share => share.vaultId === vaultId);
+            check(!existing || (existing.originalOwner === deviceId && existing.initialRevisionId === revisionId),
+                'vault already shared');
+            const share = existing ?? await network.publish(vaultId, revisionId);
+            await initialCopy(db, network, share).save(verified, current);
+            return share;
         }),
         readInitial: (share: ShareKey) => exclusive(async () => {
             check(registry, 'network not open');

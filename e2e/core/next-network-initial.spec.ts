@@ -8,17 +8,45 @@ declare global {
 
 const load = revisionFixture('admission');
 
+test('resuming an interrupted publication fills the same slot without opening discovery', async ({ page }) => {
+    await load(page);
+    const result = await page.evaluate(async () => {
+        const { localProfile, offlineRegistry } = window.networkAdmission;
+        const { vault, signRevision, failure } = window.revisionTest;
+        const { cache, identity, activity, session } = await localProfile();
+        const { network } = await offlineRegistry(cache);
+        const bytes = Uint8Array.of(33, 44).buffer;
+        const sign = (timestamp: number) => signRevision(identity, { vaultId: vault, timestamp, parents: [] }, bytes);
+        const revision = await sign(1);
+        const share = await network.publish(vault, revision.revisionId);
+        const generation = network.generation;
+        network.close();
+        const host = session();
+        try {
+            const restored = await host.open();
+            const missing = await host.readInitial(share) === undefined;
+            const mismatch = await failure(host.publishInitial({ revision: await sign(2), bytes }));
+            const resumed = await host.publishInitial({ revision, bytes });
+            const duplicate = await host.publishInitial({ revision, bytes });
+            const saved = await host.readInitial(share);
+            return { missing, mismatch, writes: restored!.generation - generation, discovery: activity.opened,
+                same: [resumed, duplicate].every(item => item.shareId === share.shareId),
+                bytes: saved && Array.from(new Uint8Array(saved.bytes)) };
+        } finally { host.close(); cache.db.close(); }
+    });
+    expect(result).toEqual({ missing: true, mismatch: 'vault already shared', writes: 0,
+        discovery: 0, same: true, bytes: [33, 44] });
+});
+
 test('two tabs repair one referenced parent once and leave unrelated history gaps pending', async ({ page, context }) => {
     const tabs = [page, await context.newPage()];
     await Promise.all(tabs.map(load));
-    const pin = await page.evaluate(async () => {
-        const { initialize, device } = window.networkAdmission;
-        const { open, openNetwork, networkStorage, nonce, allow, vault, signRevision, initialCopy } = window.revisionTest;
+    await page.evaluate(async () => {
+        const { initialize, offlineRegistry } = window.networkAdmission;
+        const { open, nonce, allow, vault, signRevision, initialCopy } = window.revisionTest;
         await initialize();
         const cache = await open();
-        const author = await device(cache);
-        const pin = { networkId: nonce(), adminKey: author.publicKey };
-        const network = await openNetwork(pin, author, networkStorage(cache.db, pin.networkId), allow, 'create');
+        const { network, author } = await offlineRegistry(cache);
         const bytes = Uint8Array.of(11).buffer;
         const revision = await signRevision(author, { vaultId: vault, timestamp: 1, parents: [] }, bytes);
         const share = await network.publish(vault, revision.revisionId);
@@ -30,19 +58,16 @@ test('two tabs repair one referenced parent once and leave unrelated history gap
         }
         network.close();
         cache.db.close();
-        return pin;
     });
-    const results = await Promise.all(tabs.map(tab => tab.evaluate(async pin => {
-        const { open, openNetwork, networkStorage, file, vault, allow, repairParents } = window.revisionTest;
+    const results = await Promise.all(tabs.map(tab => tab.evaluate(async () => {
+        const { open, file, vault, allow, recoverStagedParents } = window.revisionTest;
         const cache = await open();
-        const author = await window.networkAdmission.device(cache);
-        const network = await openNetwork(pin, author, networkStorage(cache.db, pin.networkId), allow);
         try {
             const local = { fileId: file, vaultId: vault, current: allow };
-            const result = await repairParents(cache.db, network, [local], new AbortController().signal, allow);
+            const result = await recoverStagedParents(cache.db, local, new AbortController().signal);
             return { ...result, count: (await cache.stores().snapshots.list(vault)).length };
-        } finally { network.close(); cache.db.close(); }
-    }, pin)));
+        } finally { cache.db.close(); }
+    })));
     expect(results.map(result => result.repaired).sort()).toEqual([0, 1]);
     for (const result of results) expect(result).toMatchObject({ count: 3, unresolved: 1 });
     await page.reload();

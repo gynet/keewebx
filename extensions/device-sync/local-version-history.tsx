@@ -10,12 +10,13 @@ import { LocalBranchDialog } from './local-branch-dialog';
 import { download } from './download';
 import { runtime } from './runtime';
 import { cacheDb } from './store';
+import { recoverStagedParents } from './network/repair';
 import { watchReport } from './revisions/report-changes';
 import { MissingFileError } from './revisions/transaction';
 import { browserSnapshots, hasLocalVersions } from './revisions/snapshots';
 import { inspectHistory, type BranchReview } from './revisions/branch-review';
 
-type Summary = Awaited<ReturnType<typeof inspectHistory>>;
+type Summary = Awaited<ReturnType<typeof inspectHistory>> & { repairFailed?: boolean };
 type Status = 'empty' | 'collapsed' | 'loading' | 'error' | Summary;
 type CopyKind = 'branch' | 'pending';
 
@@ -88,6 +89,7 @@ export function LocalVersionHistory({ model, file }: { model: AppModel; file: Fi
 
     useEffect(() => {
         let active = true;
+        const controller = new AbortController();
         let stop: (() => void) | undefined;
         const valid = () => active && file.db === database && file.id === id && access.isCurrent(epoch);
         const show = (status: Status) => {
@@ -107,7 +109,20 @@ export function LocalVersionHistory({ model, file }: { model: AppModel; file: Fi
                 current();
                 if (!expanded) return await hasLocalVersions(db, id, vaultId, current) ? 'collapsed' : 'empty';
                 const opened = ready ? await sync.openedContentHash(file) : undefined;
-                const history = await inspectHistory(db, id, vaultId, current, opened);
+                const inspect = () => inspectHistory(db, id, vaultId, current, opened);
+                const history = await inspect();
+                if (ready && history.pending) {
+                    const local = { fileId: id, vaultId, current };
+                    try {
+                        const result = await recoverStagedParents(db, local, controller.signal);
+                        if (result?.repaired) return inspect();
+                    } catch {
+                        current();
+                        // Keep all readable branches available if an optional
+                        // staged copy cannot be recovered from browser storage.
+                        return { ...await inspect(), repairFailed: true };
+                    }
+                }
                 return history.versions ? history : 'empty';
             }
             // Multiple ancestors can commit during one read. Discard an
@@ -133,7 +148,7 @@ export function LocalVersionHistory({ model, file }: { model: AppModel; file: Fi
             await refresh();
         }
         void start().catch(() => show('error'));
-        return () => { active = false; stop?.(); };
+        return () => { active = false; controller.abort(); stop?.(); };
     }, [model, file, id, database, access, epoch, expanded, ready, editSeq, syncDate, sync]);
     useEffect(() => setReview(undefined), [id, database, epoch, editSeq, ready]);
 
@@ -148,6 +163,7 @@ export function LocalVersionHistory({ model, file }: { model: AppModel; file: Fi
                     <small>{t('Saved versions · {}', String(status.versions))}</small>
                     <small>{t('Complete branches · {}', String(status.heads.length))}</small>
                     <small>{t('Versions waiting for ancestors · {}', String(status.pending))}</small>
+                    {status.repairFailed && <small role="alert">{t('Could not update sync data. Check browser storage and try again.')}</small>}
                     {status.matched && <small>{t('Both merge results will be included in the next saved version.')}</small>}
                     {ready && status.review && <button type="button" class="pill" onClick={() => setReview(status.review)}>
                         {reviewLabel(status.review.kind)}

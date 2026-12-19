@@ -5,6 +5,7 @@ import { defaultNetwork } from '../services';
 import { deviceKey } from '../records';
 import { networkContact } from '../network/contacts';
 import { networkSession } from '../network/host';
+import { openRegistry } from '../network/registry';
 import { browserAdmissions } from '../network/pending';
 import { reconcileMembers } from '../network/roster-channel';
 import { stagedKey } from '../network/storage';
@@ -24,6 +25,17 @@ type Cache = Awaited<ReturnType<typeof open>>;
 type TrialHistory = { vaultId: string; childId: string; parentId: string };
 const trialFile = 'catalog-admin-local-edit';
 const trialBytes = new Uint8Array([0, 128, 255, 0, 42]).buffer;
+
+async function offlineRegistry(cache: Cache) {
+    if (!(await cache.keys(IDBKeyRange.only(deviceKey()))).length) {
+        const local = await generateIdentity();
+        await cache.edit(store => store.add(local, deviceKey()));
+    }
+    const author = await device(cache);
+    const network = await openRegistry(cache.db, author, allow, true);
+    check(network, 'missing local registry');
+    return { network, author };
+}
 
 function manage(db: IDBDatabase, identity: Identity, stun: Discovery, interrupt = false, transport = trystero,
     history?: TrialHistory, timeout = 25_000) {
@@ -245,8 +257,7 @@ async function catalog(stun: Discovery, joined: number, action: 'publish' | 'rep
                 }
                 const bytes = new TextEncoder().encode(vaultId).buffer;
                 const revision = await revisionTest.signRevision(author, { vaultId, timestamp: i + 1, parents: [] }, bytes);
-                const share = await network.publish(vaultId, revision.revisionId);
-                await host.stageInitial(share, { revision, bytes });
+                await host.publishInitial({ revision, bytes });
             }
         } else if (action === 'replace') {
             const share = network.shares.find(item => item.originalOwner === network.deviceId);
@@ -254,8 +265,8 @@ async function catalog(stun: Discovery, joined: number, action: 'publish' | 'rep
             const initial = live ? await host.readInitial(share) : undefined;
             check(!live || initial, 'missing original snapshot');
             await network.stop(share);
-            const replacement = await network.publish(share.vaultId, share.initialRevisionId);
-            if (initial) await host.stageInitial(replacement, initial);
+            if (initial) await host.publishInitial(initial);
+            else await network.publish(share.vaultId, share.initialRevisionId);
         } else if (action === 'remove') {
             const [share] = network.shares;
             check(live && share && share.originalOwner !== network.deviceId, 'expected a received share');
@@ -326,7 +337,7 @@ async function localProfile(existing = false) {
 }
 
 export const networkAdmission = {
-    catalog, seedLocalEdit, localProfile, bindProfile, readProfile, generateIdentity,
+    catalog, seedLocalEdit, localProfile, offlineRegistry, bindProfile, readProfile, generateIdentity,
     retire, reconcile, advance, generateDiscoveryKeys, networkContact, reconcileMembers,
     start, state, finish, reconnect, browserAdmissions, initialize, device, networkSession, profileKey, deviceKey,
     accept() {
