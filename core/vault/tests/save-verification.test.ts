@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, mock, spyOn, test } from 'bun:test';
-import { EventEmitter } from 'events';
+import EventEmitter from 'node:events';
 import { ByteUtils, Credentials, CryptoEngine, Int64, Kdbx, ProtectedValue, VarDictionary } from 'kdbxweb';
 import { argon2d, argon2id } from 'hash-wasm';
 import { saveAndLock } from '../src/comp/app/vault-lifecycle';
@@ -61,6 +61,9 @@ beforeEach(() => {
         })));
 });
 afterEach(() => { mock.restore(); Kdbx.load = load; });
+function indexed<T extends { id: string }>(items: T[]) {
+    return Object.assign(items, { get: (id: string) => items.find(item => item.id === id) });
+}
 async function setup(storage: string | null = null, offlineDisabled = false) {
     const db = Kdbx.create(new Credentials(pw()), 'Verification'); await db.credentials.ready;
     db.header.kdfParameters!.set('M', VarDictionary.ValueType.UInt64, Int64.from(32 * 1024));
@@ -68,9 +71,9 @@ async function setup(storage: string | null = null, offlineDisabled = false) {
     const entry = db.createEntry(db.getDefaultGroup()); entry.fields.set('Title', 'Recoverable change');
     const file = new FileModel({ id: 'verification', active: true, name: 'Verification', storage, path: '/verification.kdbx' });
     file.db = db; file.groups = [] as any; file.setModified(); Object.defineProperty(file, 'reload', { value: mock(() => {}) });
-    const files = Object.assign([file], { get(id: string) { return this.find((f) => f.id === id); } });
+    const files = indexed([file]);
     const info = { id: file.id, name: file.name, storage, modified: false, set(props: object) { Object.assign(this, props); } };
-    const infos = Object.assign([info], { get(id: string) { return this.find((i) => i.id === id); }, save: mock(() => {}) });
+    const infos = Object.assign(indexed([info]), { save: mock(() => {}) });
     const app = Object.create(AppModel.prototype) as InstanceType<typeof AppModel>;
     Object.assign(app, { files, fileInfos: infos, settings: { saveVerify: true, disableOfflineStorage: offlineDisabled, rememberKeyFiles: 'none' },
         getFileInfo: () => info, getStoreOpts: async () => ({}), scheduleBackupFile: mock(() => {}), refresh: mock(() => {}),
