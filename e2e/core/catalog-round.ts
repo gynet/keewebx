@@ -45,8 +45,10 @@ export async function exerciseCatalog(pages: Page[], url: Discovery, report: (st
         }));
     }
     type Action = Parameters<typeof networkAdmission.catalog>[2];
+    let history: Awaited<ReturnType<typeof networkAdmission.seedLocalEdit>> | undefined;
     async function run(page: Page, joined: number, action: Action = 'exchange') {
-        const result = await page.evaluate(args => window.networkAdmission.catalog(...args), [url, joined, action] as const);
+        const result = await page.evaluate(args => window.networkAdmission.catalog(...args),
+            [url, joined, action, page === admin ? history : undefined] as const);
         if (live) expect(result.copies).toBe(result.ids.length);
         if (action === 'exchange') {
             if (live && result.connections.length === 2) {
@@ -64,8 +66,9 @@ export async function exerciseCatalog(pages: Page[], url: Discovery, report: (st
         expect(actual.ids.length).toBe(expected.ids.length);
         expect(actual.ids.every((id, i) => id === expected.ids[i] && actual.owners[i] === expected.owners[i])).toBe(true);
     }
-    function transfers(result: Result, sent: number, received: number) {
+    function transfers(result: Result, sent: number, received: number, repaired = 0) {
         if (!live) return;
+        expect(result.repaired).toBe(repaired);
         const count = (name: string) => result.frames.filter(frame => frame === name).length;
         expect(count('inventory')).toBe(1);
         expect(count('offers')).toBe(1);
@@ -79,6 +82,10 @@ export async function exerciseCatalog(pages: Page[], url: Discovery, report: (st
     const lost = await Promise.allSettled([run(admin, 2, 'interrupt'), run(owner, 1)]);
     expect(lost.map(result => result.status)).toEqual(['rejected', 'rejected']);
     await Promise.all([admin.reload(), owner.reload()]);
+    if (live) {
+        history = await admin.evaluate(url => window.networkAdmission.seedLocalEdit(url), url);
+        report('saved one local edit with a missing parent after the interrupted confirmation');
+    }
     const [recovered, source] = await Promise.all([run(admin, 2), run(owner, 1)]);
     for (const result of [recovered, source]) {
         sameShares(result, first);
@@ -87,10 +94,10 @@ export async function exerciseCatalog(pages: Page[], url: Discovery, report: (st
         const control = live ? result.frames.slice(0, 3) : result.frames.filter(op => op !== 'end');
         expect(control).toEqual(['roster', 'head', 'confirmed']);
     }
-    transfers(recovered, 0, 2);
+    transfers(recovered, 0, 2, 1);
     transfers(source, 2, 0);
     report('lost confirmation recovered without replaying catalog events');
-    if (live) report('recovered two missing initial versions on the same connection');
+    if (live) report('recovered two initial versions and repaired one history without replacing the local edit');
     const [published, replacement] = await Promise.all([run(admin, 2, 'publish'), run(owner, 1, 'replace')]);
     const [a, b] = await Promise.all([run(admin, 2), run(owner, 1)]);
     for (const result of [a, b]) {
@@ -115,6 +122,7 @@ export async function exerciseCatalog(pages: Page[], url: Discovery, report: (st
     expect(newcomer.owners.filter(owner => owner === first.owners[0]).length).toBe(2);
     transfers(forwarder, 4, 0);
     transfers(newcomer, 0, 4);
+    if (live) report('reopened the local edit and its parent after withdrawal without another repair');
     report('new editor received four current shares and one withdrawal while the original editor was offline');
     if (live) {
         async function replay(expected: Result) {

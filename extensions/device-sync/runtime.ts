@@ -172,7 +172,20 @@ class Runtime {
         const [db, identity] = await Promise.all([cacheDb(), deviceIdentity()]);
         check(allowed(), 'network management unavailable');
         return this.networkManagement = require('./network/host').networkSession(db, {
-            identity, allowed, transport: this.transport, network: this.config.network
+            identity, allowed, transport: this.transport, network: this.config.network,
+            localHistories: async () => {
+                const histories = [];
+                for (const file of this.model.files) {
+                    if (!this.active(file) || !clean(this.model, file)) continue;
+                    const current = recoveryGuard(this.model, file, () => {
+                        check(allowed() && this.active(file) && clean(this.model, file), 'inactive history');
+                    });
+                    const vaultId = await scope(file);
+                    current();
+                    histories.push({ fileId: file.id, vaultId, current });
+                }
+                return histories;
+            }
         });
     }
     // A grant belongs to one vault. Changing that vault's storage must not

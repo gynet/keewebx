@@ -9,6 +9,8 @@ import { browserAdmissions } from '../network/pending';
 import { reconcileMembers } from '../network/roster-channel';
 import { stagedKey } from '../network/storage';
 import { bindProfile, profileKey, readProfile } from '../network/trust';
+import { snapshotRecords } from '../revisions/snapshots';
+import { sameBytes } from '../revisions/transaction';
 import { revisionTest } from './revision-storage-fixture';
 import { revisionTransfer } from './revision-transfer-fixture';
 
@@ -18,16 +20,22 @@ const state = { code: '', complete: false, error: '' };
 let approval: (() => Promise<void>) | undefined;
 
 type Discovery = string | { live: true };
+type Cache = Awaited<ReturnType<typeof open>>;
+type TrialHistory = { vaultId: string; childId: string; parentId: string };
+const trialFile = 'catalog-admin-local-edit';
+const trialBytes = new Uint8Array([0, 128, 255, 0, 42]).buffer;
 
-function manage(db: IDBDatabase, identity: Identity, stun: Discovery, interrupt = false, transport = trystero) {
+function manage(db: IDBDatabase, identity: Identity, stun: Discovery, interrupt = false, transport = trystero,
+    history?: TrialHistory, timeout = 25_000) {
     check(typeof stun === 'string' || stun?.live === true, 'missing discovery settings');
     const cancel = new AbortController();
     const host = networkSession(db, {
         identity, allowed: () => true, transport: interrupt ? dropReceipt(cancel, 'installed') : transport,
+        localHistories: history ? async () => [{ fileId: trialFile, vaultId: history.vaultId, current: allow }] : undefined,
         network: typeof stun === 'string' ? { relays: ['wss://relay.example.org'], stun: [stun] } : defaultNetwork()
     });
     cancel.signal.addEventListener('abort', host.close);
-    const timer = setTimeout(host.close, 25000);
+    const timer = setTimeout(host.close, timeout);
     host.signal.addEventListener('abort', () => clearTimeout(timer));
     return host;
 }
@@ -146,13 +154,60 @@ async function reconcile(stun: string, joined: number, action: 'offer' | 'reques
     } finally { host.close(); cache.db.close(); }
 }
 
+// The catalog was committed before the interrupted confirmation, but the
+// initial bytes were never transferred. Save a local edit that needs them.
+async function seedLocalEdit(stun: Discovery): Promise<TrialHistory> {
+    check(typeof stun !== 'string', 'expected live discovery');
+    const cache = await open();
+    const author = await device(cache);
+    const host = manage(cache.db, author, stun);
+    try {
+        const network = await host.open();
+        check(network && network.roster.list.adminKey === author.publicKey && network.shares.length === 2,
+            'expected recovered admin catalog');
+        const [share] = network.shares;
+        check(!await host.readInitial(share), 'unexpected initial copy');
+        const { vaultId, initialRevisionId: parentId } = share;
+        const revision = await revisionTest.signRevision(author, { vaultId, parents: [parentId], timestamp: 3 }, trialBytes);
+        const { revisionId: childId } = revision;
+        const records = snapshotRecords(trialFile, vaultId);
+        await cache.edit(store => {
+            store.add(trialBytes, trialFile);
+            records.setHead(store, childId);
+        });
+        const { snapshots } = cache.stores(trialFile, vaultId);
+        await snapshots.putIfAbsent({ revision, bytes: trialBytes }, allow);
+        const graph = await revisionTest.revisionGraph(vaultId, await snapshots.list(vaultId));
+        check(graph.revisions.length === 1 && !graph.heads.length &&
+            graph.pending.length === 1 && graph.pending[0] === childId &&
+            graph.missing.length === 1 && graph.missing[0] === parentId, 'expected one incomplete local edit');
+        return { vaultId, parentId, childId };
+    } finally { host.close(); cache.db.close(); }
+}
+
+async function checkLocalEdit(cache: Cache, { vaultId, childId, parentId }: TrialHistory) {
+    const { snapshots } = cache.stores(trialFile, vaultId);
+    const graph = await revisionTest.revisionGraph(vaultId, await snapshots.list(vaultId));
+    check(graph.revisions.length === 2 && !graph.pending.length && !graph.missing.length &&
+        graph.heads.length === 1 && graph.heads[0] === childId, 'incomplete local history');
+    const parent = await snapshots.read(vaultId, parentId);
+    const child = await snapshots.read(vaultId, childId);
+    check(parent && new TextDecoder().decode(parent.bytes) === vaultId, 'missing initial history bytes');
+    check(child && child.revision.parents[0] === parentId && sameBytes(child.bytes, trialBytes), 'local edit changed');
+    const [current] = await cache.values(IDBKeyRange.only(trialFile));
+    const [head] = await cache.values(IDBKeyRange.only(snapshotRecords(trialFile, vaultId).headKey));
+    check(head === childId && sameBytes(current, trialBytes), 'current file changed during history repair');
+}
+
 // Only the live trial stages synthetic bytes. Keep payloads inside the profile.
-async function catalog(stun: Discovery, joined: number, action: 'publish' | 'replace' | 'exchange' | 'interrupt' | 'remove') {
+async function catalog(stun: Discovery, joined: number, action: 'publish' | 'replace' | 'exchange' | 'interrupt' | 'remove',
+    history?: TrialHistory) {
     const cache = await open();
     const live = typeof stun !== 'string';
     const frames: string[] = [];
     const connections: string[] = [];
     let sent = 0;
+    let repaired = 0;
     const cancel = new AbortController();
     const transport: PairTransport = {
         open(route, events, mode) {
@@ -173,7 +228,9 @@ async function catalog(stun: Discovery, joined: number, action: 'publish' | 'rep
         }
     };
     const author = await device(cache);
-    const host = manage(cache.db, author, stun, false, transport);
+    // A live catalog may open one fresh connection before its first frame.
+    // Allow each connection the same budget as the single-attempt cases.
+    const host = manage(cache.db, author, stun, false, transport, live ? history : undefined, live ? 50_000 : 25_000);
     cancel.signal.addEventListener('abort', host.close);
     try {
         const network = await host.open();
@@ -210,8 +267,16 @@ async function catalog(stun: Discovery, joined: number, action: 'publish' | 'rep
             const peer = network.roster.list.members.find(member => member.joined === joined);
             check(peer, 'missing peer');
             if (live) {
-                const result = await host.catalog(peer.deviceId, 'with-initial');
+                const result = await host.catalog(peer.deviceId, 'with-initial').catch(error => {
+                    const step = frames.at(-1) ?? 'connecting';
+                    const attempts = connections.length;
+                    const expired = host.signal.aborted && !cancel.signal.aborted;
+                    const report = 'catalog phase=' + step + ' attempts=' + attempts + ' expired=' + expired;
+                    throw Error(report + ' ' + (error instanceof Error ? error.name : 'failed'));
+                });
                 check(result && result.missing === 0, 'incomplete initial exchange');
+                check(result.unresolved === 0, 'unresolved local history');
+                repaired = result.repaired;
                 check(result.sent === frames.filter(frame => frame === 'snapshot').length, 'wrong initial send count');
                 check(result.received === frames.filter(frame => frame === 'stored').length, 'wrong initial receive count');
             } else {
@@ -220,6 +285,7 @@ async function catalog(stun: Discovery, joined: number, action: 'publish' | 'rep
         }
         let copies = 0;
         if (live) {
+            if (history) await checkLocalEdit(cache, history);
             for (const share of network.shares) {
                 const saved = await host.readInitial(share);
                 check(saved && saved.revision.revisionId === share.initialRevisionId &&
@@ -228,7 +294,7 @@ async function catalog(stun: Discovery, joined: number, action: 'publish' | 'rep
                 copies++;
             }
         }
-        return { frames, sent, connections, copies, writes: network.generation - before,
+        return { frames, sent, connections, copies, repaired, writes: network.generation - before,
             ids: network.shares.map(item => item.shareId), owners: network.shares.map(item => item.originalOwner) };
     } finally { host.close(); cache.db.close(); }
 }
@@ -260,7 +326,7 @@ async function localProfile(existing = false) {
 }
 
 export const networkAdmission = {
-    catalog, localProfile, bindProfile, readProfile, generateIdentity,
+    catalog, seedLocalEdit, localProfile, bindProfile, readProfile, generateIdentity,
     retire, reconcile, advance, generateDiscoveryKeys, networkContact, reconcileMembers,
     start, state, finish, reconnect, browserAdmissions, initialize, device, networkSession, profileKey, deviceKey,
     accept() {

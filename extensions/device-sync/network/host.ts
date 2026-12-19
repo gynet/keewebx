@@ -6,6 +6,7 @@ import { finishAdmission } from './admission-channel';
 import { reconcileCatalog } from './catalog-channel';
 import { pairForNetwork, type NetworkPairEvents, type NetworkPairIntent } from './pair';
 import { browserAdmissions } from './pending';
+import { repairParents, type OpenHistory } from './repair';
 import { initialCopy } from './replicas';
 import { reconcileMembers } from './roster-channel';
 import { networkStorage } from './storage';
@@ -16,6 +17,7 @@ interface SessionOptions {
     transport: PairTransport;
     network: Network;
     allowed(): boolean;
+    localHistories?(): Promise<readonly OpenHistory[]>;
 }
 
 /** One short-lived management session. Only an explicit invitation creates
@@ -154,7 +156,13 @@ export function networkSession(db: IDBDatabase, options: SessionOptions) {
         }),
         catalog: (device: string, mode?: 'with-initial') => exclusive(async () => {
             check(registry, 'network not open');
-            return reconcileCatalog(db, registry, link, device, mode);
+            const copies = await reconcileCatalog(db, registry, link, device, mode);
+            if (!copies) return;
+            current();
+            const histories = await options.localHistories?.() ?? [];
+            current();
+            const repair = await repairParents(db, registry, histories, signal, current);
+            return { ...copies, ...repair };
         })
     });
 }

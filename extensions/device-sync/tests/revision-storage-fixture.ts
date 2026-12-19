@@ -1,6 +1,7 @@
 import { networkStorage } from '../network/storage';
 import { fileTransaction } from '../revisions/transaction';
-import { networkReplicas } from '../network/replicas';
+import { initialCopy, networkReplicas } from '../network/replicas';
+import { repairParents } from '../network/repair';
 import { encode, generateIdentity, hash, identity, nonce } from '@keewebx/crypto';
 import { approveEnrollment, openNetwork, proveNetworkMember, vaultMembership } from '@keewebx/mesh';
 import { browserIntroductions } from '../membership/introductions';
@@ -125,7 +126,7 @@ export const revisionTest = {
     completeLocalHistory,
     vaultScope: (root: string) => hash(encode('vault', root).buffer),
     observeOutbox, watchReport, pendingDestinations, savedReport, scheduleVaultQueue, open, snapshot, signer, file, vault, allow, failure, nonce, hash, fileRecords, revokeUploads, vaultStateKey,
-    networkStorage, fileTransaction, networkReplicas, openNetwork, proveNetworkMember, networkGroup,
+    networkStorage, fileTransaction, networkReplicas, initialCopy, repairParents, openNetwork, proveNetworkMember, networkGroup,
     revisionGraph, revisionNode, revisionQueue, signRevision, vaultMembership, approveEnrollment, browserMembership, browserIntroductions, browserSnapshots
 };
 
