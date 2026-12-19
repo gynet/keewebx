@@ -66,7 +66,7 @@ export async function runRevisionLink(options: ReturnType<typeof pinLink>, role:
     authorized();
 
     return runExchange({
-        name: 'revision', transport, room, identity, scope, peer, signal, check: authorized, retryOnPeerFailure: true,
+        name: 'revision', transport, room, identity, scope, peer, signal, check: authorized, peerFailure: 'interrupt',
         beforeDispatch: membership && (() => membership.current())
     }, create);
 }

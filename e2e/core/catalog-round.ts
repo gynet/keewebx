@@ -44,8 +44,17 @@ export async function exerciseCatalog(pages: Page[], url: Discovery, report: (st
         }));
     }
     type Action = Parameters<typeof networkAdmission.catalog>[2];
-    function run(page: Page, joined: number, action: Action = 'exchange') {
-        return page.evaluate(args => window.networkAdmission.catalog(...args), [url, joined, action] as const);
+    async function run(page: Page, joined: number, action: Action = 'exchange') {
+        const result = await page.evaluate(args => window.networkAdmission.catalog(...args), [url, joined, action] as const);
+        if (action === 'exchange') {
+            if (typeof url !== 'string' && result.connections.length === 2) {
+                expect(result.connections).toEqual(['initial', 'bundled']);
+                report('catalog connected on its one retry before sending data');
+            } else {
+                expect(result.connections).toEqual(['initial']);
+            }
+        }
+        return result;
     }
     await invite(owner);
     report('first editor paired and reloaded');
@@ -54,14 +63,14 @@ export async function exerciseCatalog(pages: Page[], url: Discovery, report: (st
     expect(lost.map(result => result.status)).toEqual(['rejected', 'rejected']);
     await Promise.all([admin.reload(), owner.reload()]);
     for (const result of await Promise.all([run(admin, 2), run(owner, 1)])) {
-        expect(result).toMatchObject({ ids: first.ids, writes: 0, rooms: 1, sent: 0 });
+        expect(result).toMatchObject({ ids: first.ids, writes: 0, sent: 0 });
         expect(result.frames.filter(op => op !== 'end')).toEqual(['roster', 'head', 'confirmed']);
     }
     report('lost confirmation recovered without a repeated write or transmission');
     const [published, replacement] = await Promise.all([run(admin, 2, 'publish'), run(owner, 1, 'replace')]);
     const [a, b] = await Promise.all([run(admin, 2), run(owner, 1)]);
-    expect(a).toMatchObject({ sent: 2, rooms: 1, writes: 1 });
-    expect(b).toMatchObject({ sent: 2, rooms: 1, writes: 1, ids: a.ids });
+    expect(a).toMatchObject({ sent: 2, writes: 1 });
+    expect(b).toMatchObject({ sent: 2, writes: 1, ids: a.ids });
     expect(a.ids).toHaveLength(4);
     expect(a.ids).toEqual(expect.arrayContaining(replacement.ids));
     expect(a.ids).not.toContain(first.ids[0]);
@@ -69,8 +78,8 @@ export async function exerciseCatalog(pages: Page[], url: Discovery, report: (st
     await owner.close();
     await invite(later);
     const [forwarder, newcomer] = await Promise.all([run(admin, 3), run(later, 1)]);
-    expect(forwarder).toMatchObject({ sent: 5, writes: 0, rooms: 1 });
-    expect(newcomer).toMatchObject({ sent: 0, ids: a.ids, owners: a.owners, writes: 1, rooms: 1 });
+    expect(forwarder).toMatchObject({ sent: 5, writes: 0 });
+    expect(newcomer).toMatchObject({ sent: 0, ids: a.ids, owners: a.owners, writes: 1 });
     expect(newcomer.owners.filter(owner => owner === first.owners[0])).toHaveLength(2);
     report('new editor received four current shares and one withdrawal while the original editor was offline');
     return [...published.ids, ...a.ids, ...a.owners];

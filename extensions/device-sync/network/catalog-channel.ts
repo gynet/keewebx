@@ -26,7 +26,8 @@ export async function reconcileCatalog(db: IDBDatabase, network: PrivateNetwork,
     const secret = await hash(encode('network-catalog-room', scope, link.secret).buffer);
     const room = await route(secret, link.network, 'catalog');
     const beforeDispatch = () => network.checkPeer(peer, roster.digest);
-    await runExchange({ name, transport, identity, peer, scope, room, signal, check: current, beforeDispatch },
+    await runExchange({ name, transport, identity, peer, scope, room, signal, check: current, beforeDispatch,
+        peerFailure: 'retry-once' },
         endpoint => exchangeCatalog(endpoint, network, peer));
     current();
     await beforeDispatch();

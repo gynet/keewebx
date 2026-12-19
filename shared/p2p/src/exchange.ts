@@ -1,6 +1,6 @@
 import { check, isDigest, type Identity } from '@keewebx/crypto';
 import { connect, type Session } from './session';
-import { ChannelInterrupted, type PairTransport, type Route } from './transport';
+import { ChannelInterrupted, type DiscoveryMode, type PairTransport, type Route } from './transport';
 
 export interface ExchangeOptions {
     readonly name: string;
@@ -10,8 +10,8 @@ export interface ExchangeOptions {
     readonly scope: string;
     readonly peer: string;
     readonly signal: AbortSignal;
-    /** End a failed connection early when the caller owns a retry loop. */
-    readonly retryOnPeerFailure?: boolean;
+    /** A queue owns its retry loop. A one-shot catalog can ask for one fresh connection. */
+    readonly peerFailure?: 'interrupt' | 'retry-once';
     check(): void;
     beforeDispatch?(): Promise<void>;
 }
@@ -32,12 +32,25 @@ export interface ExchangeHandler {
 }
 
 const idleLimit = 90_000;
+class PeerUnavailable extends ChannelInterrupted {}
 
 /** A finite exchange between two pinned identities. The caller derives a
  * distinct room and scope for each protocol, vault and direction. The sender
  * ends only after the last durable receipt, the recipient finishes on EOF.
  */
 export async function runExchange(options: ExchangeOptions, create: (endpoint: ExchangeEndpoint) => ExchangeHandler) {
+    try {
+        await attempt(options, create);
+    } catch (error) {
+        if (options.peerFailure !== 'retry-once' || !(error instanceof PeerUnavailable)) throw error;
+        // The transport reports this only before connection. The first room
+        // is closed, and a fresh attempt rechecks the caller before opening.
+        await attempt(options, create, 'bundled');
+    }
+}
+
+async function attempt(options: ExchangeOptions, create: (endpoint: ExchangeEndpoint) => ExchangeHandler,
+    mode?: DiscoveryMode) {
     const { name, transport, room, identity, scope, peer, signal, check: authorized, beforeDispatch: policy } = options;
     check(isDigest(scope) && /^04[0-9a-f]{128}$/.test(peer) && peer !== identity.publicKey, 'exchange target');
     authorized();
@@ -107,10 +120,8 @@ export async function runExchange(options: ExchangeOptions, create: (endpoint: E
                 check: current,
                 beforeHandshake: policy,
                 unreachable(reason) {
-                    // A failed connection cannot carry this batch. Release the
-                    // writer slot for retry instead of waiting for data timeout.
-                    if (options.retryOnPeerFailure && reason === 'peer') {
-                        fail(new ChannelInterrupted(name + ' peer unreachable'));
+                    if (options.peerFailure && reason === 'peer') {
+                        fail(new PeerUnavailable(name + ' peer unreachable'));
                     }
                 },
                 async ready() {
@@ -133,7 +144,7 @@ export async function runExchange(options: ExchangeOptions, create: (endpoint: E
                     if (!awaitingClose) return fail(new ChannelInterrupted(name + ' link closed'));
                     try { finish(); } catch (cause) { fail(cause); }
                 }
-            });
+            }, mode);
         });
     } finally {
         stopped = true;

@@ -52,3 +52,28 @@ for (const point of ['discovery', 'connection', 'hello', 'sign', 'proof']) {
         expect(frames).toEqual(['sign', 'proof'].includes(point) ? ['hello'] : []);
     });
 }
+
+test('an opted-in catalog retries a failed connection once after releasing the first room', async () => {
+    const [identity, remote] = await Promise.all([me(), me()]);
+    const order: string[] = [];
+    const transport: PairTransport = {
+        open(_room, events, mode) {
+            order.push(mode ?? 'initial');
+            queueMicrotask(() => {
+                events.unreachable?.('peer');
+                events.closed(Error('unhandled failure'));
+            });
+            return {
+                async send() { throw Error('unexpected data'); },
+                async close() { await Promise.resolve(); order.push('closed'); }
+            };
+        }
+    };
+    const result = runExchange({
+        name: 'catalog', identity, transport, room: { ...network, room: nonce(), secret: nonce() },
+        signal: new AbortController().signal, peer: remote.publicKey, scope: nonce(), peerFailure: 'retry-once',
+        check() {}
+    }, () => ({ async message() { throw Error('unexpected data'); } }));
+    await expect(result).rejects.toThrow('catalog peer unreachable');
+    expect(order).toEqual(['initial', 'closed', 'bundled', 'closed']);
+});

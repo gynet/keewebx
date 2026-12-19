@@ -148,11 +148,13 @@ async function reconcile(stun: string, joined: number, action: 'offer' | 'reques
 async function catalog(stun: Discovery, joined: number, action: 'publish' | 'replace' | 'exchange' | 'interrupt') {
     const cache = await open();
     const frames: string[] = [];
-    let rooms = 0, sent = 0;
+    const connections: string[] = [];
+    let sent = 0;
     const cancel = new AbortController();
     const transport: PairTransport = {
         open(route, events, mode) {
-            rooms++;
+            check(!frames.length, 'cannot restart a catalog after sending data');
+            connections.push(mode ?? 'initial');
             const channel = trystero.open(route, events, mode);
             return {
                 close: () => channel.close(),
@@ -186,7 +188,7 @@ async function catalog(stun: Discovery, joined: number, action: 'publish' | 'rep
             check(peer, 'missing peer');
             await host.catalog(peer.deviceId);
         }
-        return { frames, sent, rooms, writes: network.generation - before,
+        return { frames, sent, connections, writes: network.generation - before,
             ids: network.shares.map(item => item.shareId), owners: network.shares.map(item => item.originalOwner) };
     } finally { host.close(); cache.db.close(); }
 }
