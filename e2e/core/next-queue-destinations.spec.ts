@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
-import { checkSaved, editEntry, historyRows, offlineEditor, openSettings, openSyncPanel, reopen, simulateOffline } from './queue-editor';
+import { checkSaved, editEntry, goOnline, historyRows, offlineEditor, openSettings, openSyncPanel, reopen, simulateOffline } from './queue-editor';
+import { relay } from './loopback-relay';
 import { connectDelivery } from './queue-delivery';
 import { configuredDevices } from './queue-target';
 
@@ -116,4 +117,38 @@ test('a storage node has no two-way invitation and an ordinary device waits for 
     await expect(page.getByLabel('Share Tasks with Studio', { exact: true })).toHaveCount(0);
     await expect(page.getByLabel('Share Tasks with Tablet', { exact: true })).toBeDisabled();
     await expect(vault.getByLabel('Sync Tasks with Tablet', { exact: true })).toBeDisabled();
+});
+
+test('a headless label opens the catalog once without granting access or overriding a manual collapse', async ({ page }) => {
+    await simulateOffline(page);
+    await relay().install(page.context());
+    const { db, password } = await openSettings(page);
+    await configuredDevices(page, db.getDefaultGroup().uuid.id);
+    await reopen(page, password, 'Travel');
+    const enabled = await openSyncPanel(page);
+    await page.getByText('Advanced settings', { exact: true }).click();
+    await page.getByLabel('Device discovery relays (wss://)').fill('wss://relay.example.test');
+    await page.getByLabel('STUN servers (stun:)').fill('');
+    await page.getByRole('button', { name: 'Save connection settings' }).click();
+    await enabled.check();
+    const catalog = (name: string) => page.locator('.device-sync__peer').filter({ hasText: name }).locator('.shared-vaults details').first();
+    const kind = page.getByLabel('Device type for Tablet', { exact: true });
+    async function label(value: string) {
+        await kind.selectOption(value);
+        await expect(kind).toHaveValue(value);
+    }
+    await label('desktop');
+    await goOnline(page);
+    await expect(catalog('Studio')).toHaveJSProperty('open', true);
+    const tablet = catalog('Tablet');
+    await expect(tablet).toHaveJSProperty('open', false);
+    await label('headless');
+    await expect(tablet).toHaveJSProperty('open', true);
+    const share = tablet.getByRole('checkbox', { name: 'Share Tasks with Tablet', exact: true });
+    await expect(share).toBeEnabled();
+    await expect(share).not.toBeChecked();
+    await tablet.locator('summary').first().click();
+    await label('desktop');
+    await label('headless');
+    await expect(tablet).toHaveJSProperty('open', false);
 });
