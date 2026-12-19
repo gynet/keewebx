@@ -5,7 +5,7 @@ import type { ReceivedVault } from 'app/extension-host/sync-contribution';
 import { storageKey } from 'comp/settings/storage-namespace';
 import { t } from 'app/i18n';
 import { Icon } from 'ui-kit/mark';
-import { memberKind, presence, type MemberKind, type Presence } from './member-state';
+import { memberKind, memberNameLimit, normalizeMemberName, presence, type MemberKind, type Presence } from './member-state';
 import { runtime } from './runtime';
 import type { Device } from './store';
 import { deviceName } from './vault-status';
@@ -33,8 +33,46 @@ function statusLabel(status: Presence) {
     }
 }
 
+interface NameEditorProps {
+    name: string;
+    label: string;
+    placeholder: string;
+    save(value: string): void | Promise<void>;
+    close(): void;
+}
+
+function NameEditor({ name, label, placeholder, save, close }: NameEditorProps) {
+    const [draft, setDraft] = useState(name);
+    const [saving, setSaving] = useState(false);
+    const [error, setError] = useState(false);
+    async function submit() {
+        if (saving) return;
+        setSaving(true);
+        setError(false);
+        try {
+            await save(draft);
+            close();
+        } catch {
+            setSaving(false);
+            setError(true);
+        }
+    }
+    return <form class="device-sync__name-editor" onSubmit={e => { e.preventDefault(); void submit(); }}>
+        <label>{label}
+            <input type="text" maxLength={memberNameLimit} autoComplete="off" autoFocus disabled={saving}
+                value={draft} placeholder={placeholder} onInput={e => setDraft(e.currentTarget.value)} />
+        </label>
+        <small class="muted">{t('This label stays in this browser.')}</small>
+        {error && <small role="alert">{t('Could not save the device name.')}</small>}
+        <div class="device-sync__actions">
+            <button type="submit" class="pill pill--tinted" disabled={saving}>{t('Save name')}</button>
+            <button type="button" class="link" disabled={saving} onClick={close}>{t('Cancel')}</button>
+        </div>
+    </form>;
+}
+
 function readName() {
-    try { return localStorage.getItem(localName)?.trim().slice(0, 50) ?? ''; }
+    try { return normalizeMemberName(localStorage.getItem(localName) ?? ''); }
     catch { return ''; }
 }
 
@@ -43,36 +81,20 @@ export function ThisDevice() {
         (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
     const kind = mobile ? 'mobile' : 'desktop';
     const [name, setName] = useState(readName);
-    const [draft, setDraft] = useState<string>();
-    const [error, setError] = useState(false);
+    const [editing, edit] = useState(false);
     function save(value: string) {
-        const next = value.trim().slice(0, 50);
-        try {
-            if (next) localStorage.setItem(localName, next);
-            else localStorage.removeItem(localName);
-            setName(next);
-            setDraft(undefined);
-        } catch { setError(true); }
+        const next = normalizeMemberName(value);
+        if (next) localStorage.setItem(localName, next);
+        else localStorage.removeItem(localName);
+        setName(next);
     }
     return <div class="device-sync__self">
         <Icon name={icons[kind]} size={19} />
-        {draft === undefined ? <>
+        {editing ? <NameEditor name={name} label={t('This device name')} placeholder={kindLabel(kind)}
+            save={save} close={() => edit(false)} /> : <>
             <span><strong>{name || kindLabel(kind)}</strong> <small class="muted">{t('This device')}</small></span>
-            <button class="link" type="button" onClick={() => { setDraft(name); setError(false); }}>
-                {t('Rename')}
-            </button>
-        </> : <form onSubmit={e => { e.preventDefault(); save(draft); }}>
-            <label>{t('This device name')}
-                <input type="text" maxLength={50} autoComplete="off" value={draft} placeholder={kindLabel(kind)}
-                    onInput={e => setDraft(e.currentTarget.value)} />
-            </label>
-            <small class="muted">{t('This label stays in this browser.')}</small>
-            {error && <small role="alert">{t('Could not save the device name.')}</small>}
-            <div class="device-sync__actions">
-                <button type="submit" class="pill pill--tinted">{t('Save name')}</button>
-                <button type="button" class="link" onClick={() => setDraft(undefined)}>{t('Cancel')}</button>
-            </div>
-        </form>}
+            <button class="link" type="button" onClick={() => edit(true)}>{t('Rename')}</button>
+        </>}
     </div>;
 }
 
@@ -92,6 +114,7 @@ interface MembersProps {
 export function Members({ model, list, files, paired, manage, offline, canShare, receive, removed, failed }: MembersProps) {
     const sync = runtime(model);
     const { enabled } = sync.config;
+    const [editing, edit] = useState<string>();
     const [catalogs, setCatalogs] = useState<ReadonlySet<string>>(() => new Set());
     const connected = useCallback((key: string, ready: boolean) => {
         setCatalogs(previous => {
@@ -117,13 +140,17 @@ export function Members({ model, list, files, paired, manage, offline, canShare,
             return <div key={device.key} class="device-sync__peer">
                 <div class="device-sync__member">
                     <Icon name={kind ? icons[kind] : 'user-lock'} size={20} />
-                    <strong>{name}</strong>
+                    <span class="device-sync__member-name">
+                        <strong>{name}</strong>
+                        {manage && editing !== device.key && <button class="link" type="button"
+                            aria-label={t('Rename {}', name)} onClick={() => edit(device.key)}>{t('Rename')}</button>}
+                    </span>
                     <small data-presence={status}>{statusLabel(status)}</small>
                     {manage && <select aria-label={t('Device type for {}', name)} value={kind ?? ''}
                         onChange={event => {
                             const value = memberKind(event.currentTarget.value);
                             event.currentTarget.value = kind ?? '';
-                            void sync.labelDevice(device, value).catch(failed);
+                            void sync.labelDevice(device, { kind: value }).catch(failed);
                         }}>
                         <option value="">{kindLabel()}</option>
                         {(['desktop', 'mobile', 'headless'] as const).map(type =>
@@ -135,6 +162,10 @@ export function Members({ model, list, files, paired, manage, offline, canShare,
                         }
                     }}>{t('Remove device')}</button>}
                 </div>
+                {manage && editing === device.key && <NameEditor name={device.name} label={t('Device name')}
+                    placeholder={deviceName({ key: device.key, name: '' })}
+                    save={name => sync.labelDevice(device, { name })}
+                    close={() => edit(active => active === device.key ? undefined : active)} />}
                 {receive && enabled && <SharedVaults model={model} device={device} connected={connected}
                     offline={offline} canShare={canShare}
                     initialOpen={device.key === paired?.key || list.length === 1} receive={receive} />}

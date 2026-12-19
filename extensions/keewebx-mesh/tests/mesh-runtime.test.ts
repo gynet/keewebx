@@ -6,6 +6,7 @@ import type { ReplicationOptions } from '@keewebx/sync/replication';
 import type { AppModel } from 'models/app-model';
 import type { FileModel } from 'models/file-model';
 import type { Device, Peer, Removal, VaultState } from '../store';
+import type { MemberLabel } from '../member-state';
 
 const browser = Object.assign(new EventTarget(), { setTimeout, clearTimeout });
 const settings = Object.assign(new EventEmitter(), { disableOfflineStorage: false });
@@ -87,7 +88,7 @@ mock.module('@keewebx/p2p/browser', () => ({
         }
     }
 }));
-const saveDeviceKind = mock(async (_device: Device, _kind: string, current: () => boolean) => {
+const saveDeviceLabel = mock(async (_device: Device, _label: MemberLabel, current: () => boolean) => {
     await holdWrite;
     if (!current()) throw Error('stale pairing');
 });
@@ -100,7 +101,7 @@ mock.module('../store', () => ({
     devices: async () => installed, deviceIdentity: async () => identity,
     removalId: (key: string, vault: string) => key + '/' + vault,
     pendingRemovals: scan, clearRemoval: mock(), hasGrant: mock(), withdraw: mock(),
-    removeDevice: mock(), addDevice: mock(), saveDeviceKind,
+    removeDevice: mock(), addDevice: mock(), saveDeviceLabel,
     stopGrants(_store: unknown, _id: string, record: VaultState, scope: string, selected?: Peer) {
         for (const peer of selected ? [selected] : record.peers) {
             peer.paused = true;
@@ -581,19 +582,39 @@ test('going offline during outbox startup leaves pending work for a future sessi
     } finally { detach(); }
 });
 
+test('editing aliases refreshes only names and keeps the catalog and vault receipts current', async () => {
+    const sync = profile();
+    const detach = sync.attach();
+    try {
+        const catalog = sync.catalogVersion(), receipt = sync.receiptVersion(files[0]);
+        const previous = sync.deviceNameVersion;
+        await sync.labelDevice(device, { name: '  Pocket  ' });
+        expect(saveDeviceLabel).toHaveBeenCalledWith(device, { name: 'Pocket' }, expect.any(Function));
+        expect(sync.deviceNameVersion).toBe(previous + 1);
+        await sync.labelDevice(device, { name: '  ' });
+        expect(saveDeviceLabel).toHaveBeenCalledWith(device, { name: '' }, expect.any(Function));
+        expect(sync.deviceNameVersion).toBe(previous + 2);
+        expect(sync.catalogVersion()).toBe(catalog);
+        expect(sync.receiptVersion(files[0])).toBe(receipt);
+    } finally { detach(); }
+});
+
 test('editing the device type does not restart sync and a late write is refused after lock', async () => {
     const sync = profile();
     const detach = sync.attach();
     try {
         const version = sync.catalogVersion();
-        await sync.labelDevice(device, 'mobile');
+        const names = sync.deviceNameVersion;
+        await sync.labelDevice(device, { kind: 'mobile' });
         expect(sync.catalogVersion()).toBe(version);
-        expect(saveDeviceKind).toHaveBeenCalledWith(device, 'mobile', expect.any(Function));
+        expect(sync.deviceNameVersion).toBe(names);
+        expect(saveDeviceLabel).toHaveBeenCalledWith(device, { kind: 'mobile' }, expect.any(Function));
         let release!: () => void;
         holdWrite = new Promise(resolve => { release = resolve; });
-        const pending = sync.labelDevice(device, 'desktop');
+        const pending = sync.labelDevice(device, { name: 'Phone' });
         invalidate!();
         release();
         await expect(pending).rejects.toThrow('stale pairing');
+        expect(sync.deviceNameVersion).toBe(names);
     } finally { detach(); }
 });

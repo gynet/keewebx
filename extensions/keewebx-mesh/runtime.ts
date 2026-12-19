@@ -17,8 +17,8 @@ import { pair, type PairFailure, route } from '@keewebx/p2p/pairing';
 import { allowed, canManageDevices, canPairDevice, clean, eligible, ownsVault, recoveryGuard, vaultHost, reviewPlan } from './host';
 import { browserMembership } from './membership/registry';
 import type { StorageTarget } from './revisions/destinations';
-import type { MemberKind } from './member-state';
-import { addDevice, saveDeviceKind, cacheDb, Device, devices, removeDevice, deviceIdentity, Peer, grantSecret, state, stopGrants, update } from './store';
+import { normalizeMemberName, type MemberLabel } from './member-state';
+import { addDevice, saveDeviceLabel, cacheDb, Device, devices, removeDevice, deviceIdentity, Peer, grantSecret, state, stopGrants, update } from './store';
 import type { networkSession } from './network/host';
 import { observeOutbox } from './revisions/resume';
 import type { ConnectionState } from './progress';
@@ -330,12 +330,17 @@ class Runtime {
         this.tick();
         this.notify();
     }
-    async labelDevice(device: Device, kind?: MemberKind) {
+    private nameRevision = 0;
+    get deviceNameVersion() { return this.nameRevision; }
+    async labelDevice(device: Device, label: MemberLabel) {
         const generation = this.generation;
         const current = () => generation === this.generation && !this.stopped && canManageDevices(this.model);
         check(current(), 'locked');
-        await saveDeviceKind(device, kind, current);
-        if (current()) this.notify();
+        const change = 'name' in label ? { name: normalizeMemberName(label.name) } : label;
+        await saveDeviceLabel(device, change, current);
+        if (!current()) return;
+        if ('name' in change) this.nameRevision++;
+        this.notify();
     }
     async revoke(device: Device) {
         check(canManageDevices(this.model), 'locked');
@@ -533,7 +538,7 @@ class Runtime {
         const job = await pair(this.transport, await deviceIdentity(), 'device', this.config.network, invitation, {
             ...events, current: valid,
             paired: async peer => {
-                const device = { ...peer, name: name.trim().slice(0, 50) };
+                const device = { ...peer, name: normalizeMemberName(name) };
                 await addDevice(device, valid);
                 installed = device;
             },

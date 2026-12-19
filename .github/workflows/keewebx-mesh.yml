@@ -29,6 +29,11 @@ jobs:
       - run: bun run test
         if: matrix.shard == 1
         working-directory: extensions/keewebx-mesh
+      - name: Check device labels across offline restarts
+        if: matrix.shard == 1
+        run: >-
+          bunx playwright test -c e2e/offline/queue.config.ts
+          --project=${{ matrix.engine }} --grep @member-settings --forbid-only --retries=0
       - name: Check device settings, pairing and shared vaults
         run: >-
           bunx playwright test -c e2e/core-ci.playwright.config.ts

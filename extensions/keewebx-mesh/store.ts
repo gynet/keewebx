@@ -4,7 +4,7 @@ import { notifyFileCommit } from 'storage/file-changes';
 import { conflictCopies } from './revisions/conflict-copies';
 import { Storage } from 'storage';
 import { check, generateIdentity, identity, Identity, isDigest, nonce, hash, encode } from '@keewebx/crypto';
-import type { MemberKind } from './member-state';
+import type { MemberKind, MemberLabel } from './member-state';
 import type { Pair } from '@keewebx/p2p/pairing';
 import { watchFileTransaction } from 'storage/file-records';
 import { fileTransaction, sameBytes, type Operation } from './revisions/transaction';
@@ -132,11 +132,12 @@ export interface Device extends Pair {
 const devicesKey = ['device-sync-devices', 1];
 export const devices = async (): Promise<Device[]> => await transaction<Device[]>(devicesKey) || [];
 
-export async function saveDeviceKind(device: Device, kind: MemberKind | undefined, current: () => boolean) {
+export async function saveDeviceLabel(device: Device, label: MemberLabel, current: () => boolean) {
     await transaction<Device[]>(devicesKey, (list = [], store) => {
         const paired = list.find(entry => entry.key === device.key && entry.secret === device.secret);
         check(current() && paired, 'stale pairing');
-        if (kind) paired.kind = kind;
+        if ('name' in label) paired.name = label.name;
+        else if (label.kind) paired.kind = label.kind;
         else delete paired.kind;
         store.put(list, devicesKey);
     });

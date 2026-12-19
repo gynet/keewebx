@@ -88,10 +88,13 @@
 }
 .device-sync__self { min-height: 40px; }
 .device-sync__self small { margin-inline-start: 4px; }
-.device-sync__self form { display: grid; gap: 8px; grid-column: 2 / -1; }
+.device-sync__name-editor { display: grid; gap: 8px; }
+.device-sync__self .device-sync__name-editor { grid-column: 2 / -1; }
+.device-sync__peer .device-sync__name-editor { margin-block: 0 12px; }
 .device-sync__member { padding-block: 10px 6px; }
 .device-sync__member > svg, .device-sync__self > svg { color: var(--kx-acc); }
-.device-sync__member strong { min-width: 0; }
+.device-sync__member-name { min-width: 0; display: flex; align-items: center; flex-wrap: wrap; gap: 0 4px; }
+.device-sync__member-name strong { min-width: 0; }
 .device-sync__member small { justify-self: end; color: var(--kx-muted); }
 .device-sync__member [data-presence="online"] { color: var(--kx-text); }
 .device-sync__member small::before {
@@ -117,7 +120,8 @@
     min-height: 36px;
 }
 .device-sync__member button.link { font-weight: 400; font-size: 13px; color: var(--kx-muted); justify-self: end; }
-.device-sync__member button.link:hover { color: var(--kx-error); }
+.device-sync__member-name button.link:hover { color: var(--kx-acc); }
+.device-sync__member > button.link:hover { color: var(--kx-error); }
 .device-sync__members-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px; }
 .device-sync__members-heading small { color: var(--kx-muted); }
 @media (max-width: 520px) {

@@ -182,6 +182,7 @@ export function MeshSettings({ model, onManageLocalFile }: { model: AppModel; on
     // Without an unlocked vault, expose only this screen's newly approved
     // device. Never populate the list from older pairings in a locked profile.
     const list = canManage ? known : paired && canPair ? [paired] : [];
+    const latestPair = paired && list.find(device => device.key === paired.key);
     useEffect(() => {
         let active = true;
         if (canManage) void devices().then(value => {
@@ -228,8 +229,8 @@ export function MeshSettings({ model, onManageLocalFile }: { model: AppModel; on
         {!enabled && list.length > 0 && <small class="muted">{t('P2P sync is paused. Your pairings are saved.')}</small>}
         {enabled && <ConnectionStatus grant={grant} stop={stopTurn} />}
         {pairing}
-        {paired && enabled && list.some(device => device.key === paired.key) &&
-            <p class="device-sync__paired" role="status"><Icon name="check" size={18} />{t('Paired with {}', deviceName(paired))}</p>}
+        {latestPair && enabled &&
+            <p class="device-sync__paired" role="status"><Icon name="check" size={18} />{t('Paired with {}', deviceName(latestPair))}</p>}
         {draft && enabled && <small role="status">{t('Save your changes to use these settings for sync.')}</small>}
         {error && <p role="alert">{t('Check the server addresses and browser storage.')}</p>}
         {canPair && list.length > 0 && <Members model={model} list={list} files={files} paired={paired}

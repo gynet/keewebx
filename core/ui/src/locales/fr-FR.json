@@ -1632,6 +1632,8 @@
   "Sync paused": "Synchronisation en pause",
   "Not connected": "Non connecté",
   "Rename": "Renommer",
+  "Rename {}": "Renommer {}",
+  "Device name": "Nom de l’appareil",
   "This device name": "Nom de cet appareil",
   "This label stays in this browser.": "Ce nom reste dans ce navigateur.",
   "Could not save the device name.": "Impossible d’enregistrer le nom de l’appareil.",

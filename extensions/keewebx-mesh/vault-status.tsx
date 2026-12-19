@@ -11,6 +11,7 @@ import { t } from 'app/i18n';
 import { PauseVaultSync } from './vault-sync-method';
 import { hasPendingDrafts } from 'app/pending-drafts';
 import { hasSavedVersion, eligible } from './host';
+import { memberName } from './member-state';
 import { confirmationDate, progressFor, type ConnectionState, type Receipt } from './progress';
 import { runtime } from './runtime';
 import { cacheDb, devices, state, type VaultState } from './store';
@@ -108,6 +109,7 @@ export function useVaultReport(model: AppModel, file: FileModel, register?: Retu
     const ready = hasSavedVersion(model, file) && !hasPendingDrafts(file.id);
     const linked = file.storage === linkedFileStorage;
     const revision = sync.receiptVersion(file);
+    const nameVersion = sync.deviceNameVersion;
     const { id: fileId, db: database, editSeq, syncDate, created } = file;
     const received = model.fileInfos.get(fileId)?.shareSource;
     const root = vaultRoot(file);
@@ -133,8 +135,11 @@ export function useVaultReport(model: AppModel, file: FileModel, register?: Retu
             // Stopping a configured destination must remain possible when
             // unsaved changes prevent a current-version report.
             const hasStorage = ready ? queued !== undefined : await hasStorageSelection(file, record);
-            const peers = record.peers.map(({ name, key, head, confirmed, paused, removed, pending, pendingHead }) =>
-                ({ name, key, head, confirmed, paused, removed, pendingHead, pending: !!pending }));
+            const paired = received || record.copyGrants?.length || record.peers.length ? await devices() : [];
+            const peers = record.peers.map(peer => {
+                const { key, head, confirmed, paused, removed, pending, pendingHead } = peer;
+                return { name: memberName(peer, paired), key, head, confirmed, paused, removed, pendingHead, pending: !!pending };
+            });
             const saved = receipts?.contentHash ?? (bytes && await hash(bytes));
             const sharing: Report['sharing'] = { names: [], linked: new Set() };
             if (register && !received && !created) {
@@ -143,7 +148,7 @@ export function useVaultReport(model: AppModel, file: FileModel, register?: Retu
                 });
             }
             if (received || record.copyGrants?.length) {
-                for (const device of await devices()) {
+                for (const device of paired) {
                     if (received) {
                         if (received.owner !== await ownerTag(device, received.id)) continue;
                         sharing.source = device.key;
@@ -181,7 +186,7 @@ export function useVaultReport(model: AppModel, file: FileModel, register?: Retu
             if (active) setReport(fallback);
         });
         return () => { active = false; stop?.(); };
-    }, [sync, file, fileId, database, editSeq, syncDate, created, linked, ready, revision, received, root, reportVersion, register]);
+    }, [sync, file, fileId, database, editSeq, syncDate, created, linked, ready, revision, nameVersion, received, root, reportVersion, register]);
     const record = report?.file === file && report.fileId === fileId && report.database === database ? report : undefined;
     const targets = record?.sharing?.targets;
     useLayoutEffect(() => targets && register?.(file, targets), [file, targets, register]);

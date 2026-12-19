@@ -1,8 +1,22 @@
 import { expect, test } from 'bun:test';
-import { memberKind, presence } from '../member-state';
+import { memberKind, memberName, normalizeMemberName, presence } from '../member-state';
+
+test('local device labels are trimmed, bounded and may be cleared', () => {
+    expect(normalizeMemberName('  Office phone  ')).toBe('Office phone');
+    expect(normalizeMemberName('   ')).toBe('');
+    expect(normalizeMemberName('A'.repeat(80))).toBe('A'.repeat(50));
+});
+
+test('current aliases override historical names even when cleared, without changing a receipt', () => {
+    const receipt = Object.freeze({ key: 'first', name: 'Phone' });
+    const other = { key: 'second', name: 'Tablet' };
+    expect(memberName(receipt, [other, { key: 'first', name: 'Pocket' }])).toBe('Pocket');
+    expect(memberName(receipt, [{ key: 'first', name: '' }])).toBe('');
+    expect(memberName(receipt, [other])).toBe('Phone');
+});
 
 test('member labels are explicit and unknown types stay unclassified', () => {
-    for (const kind of ['desktop', 'mobile', 'headless']) expect(memberKind(kind)).toBe(kind);
+    for (const kind of ['desktop', 'mobile', 'headless'] as const) expect(memberKind(kind)).toBe(kind);
     for (const value of [true, undefined, 'phone', {}, '']) expect(memberKind(value)).toBeUndefined();
 });
 

@@ -11,6 +11,7 @@ import { t } from 'app/i18n';
 import { runtime } from './runtime';
 import { Icon } from 'ui-kit/mark';
 import type { Device } from './store';
+import { memberNameLimit } from './member-state';
 
 function pairingError(reason?: PairFailure, turnAllowed = false) {
     if (reason === 'expired') return t('This invitation is outside its 10-minute window. Check both device clocks and create a new code.');
@@ -184,7 +185,7 @@ function PairingSession({ model, onPaired }: Props) {
                 <input ref={picker} type="file" hidden accept={invitationFileAccept(navigator)} onChange={e => selected(e.currentTarget)} />
                 <details open>
                     <summary>{t('Other device name (optional)')}<Icon name="chevron" /></summary>
-                    <input type="text" maxLength={50} autoComplete="off" placeholder={t('e.g. Work laptop')} aria-label={t('Other device name (optional)')} value={name}
+                    <input type="text" maxLength={memberNameLimit} autoComplete="off" placeholder={t('e.g. Work laptop')} aria-label={t('Other device name (optional)')} value={name}
                         onInput={e => setName(e.currentTarget.value)} />
                 </details>
             </div>

@@ -5,7 +5,7 @@ import { revisionFixture } from './revision-fixture';
 import { activateVaultUtility } from './vault-utilities';
 import {
     addInvalidQueueRow, checkSaved, editEntry, historyRows, offlineEditor, openSettings, openSyncPanel,
-    reopen, stopControls
+    reopen, simulateOffline, stopControls
 } from './queue-editor';
 import { connectDelivery } from './queue-delivery';
 import { verifyDownload } from './queue-forks';
@@ -117,6 +117,63 @@ test('an offline tab cannot attribute a replacement file confirmation to its ope
     await expect(status).toContainText(different);
     await expect(status).not.toContainText(match);
     await expect(status).not.toContainText('Current version confirmed');
+});
+
+test('local aliases preserve confirmations across offline reloads', { tag: '@member-settings' }, async ({ page, context }) => {
+    await simulateOffline(page);
+    const { enabled, password, vault } = await openSettings(page);
+    await enabled.check();
+    const other = await context.newPage();
+    await revisionFixture('storage', new URL(page.url()).origin)(other);
+    const { fallback, confirmed } = await other.evaluate(async () => {
+        const { open, hash, nonce, signer, vaultStateKey } = window.revisionTest;
+        const cache = await open('FilesCache');
+        try {
+            const ids = (await cache.keys()).filter((key): key is string => typeof key === 'string');
+            if (ids.length !== 1) throw Error('expected one synthetic file');
+            const [bytes] = await cache.values(IDBKeyRange.only(ids[0]));
+            if (!(bytes instanceof ArrayBuffer)) throw Error('expected a saved vault');
+            const device = { key: (await signer()).publicKey, name: 'Phone', kind: 'mobile', secret: nonce() };
+            const peer = { ...device, head: await hash(bytes), confirmed: Date.now() };
+            await cache.edit(store => {
+                store.add([device], ['device-sync-devices', 1]);
+                store.put({ peers: [peer] }, vaultStateKey(ids[0]));
+            });
+            return { fallback: 'Device ' + device.key.slice(-6), confirmed: new Date(peer.confirmed).toISOString() };
+        } finally { cache.db.close(); }
+    });
+    await other.close();
+
+    const member = page.locator('.device-sync__peer');
+    const status = page.locator('.vault-p2p');
+    async function checkVault(name: string) {
+        await expect(status.locator('strong')).toHaveText(name);
+        await expect(status.locator('time')).toHaveAttribute('datetime', confirmed);
+        await expect(status).toContainText('Last confirmation matches this saved version');
+    }
+    async function rename(from: string, value: string, expected: string) {
+        await openSyncPanel(page);
+        const edit = member.getByRole('button', { name: 'Rename ' + from, exact: true });
+        await expect(edit).toBeVisible();
+        await edit.click();
+        const field = member.getByLabel('Device name', { exact: true });
+        await expect(field).toHaveValue(from);
+        await field.fill(value);
+        await member.getByRole('button', { name: 'Save name', exact: true }).click();
+        await expect(member.getByLabel('Device type for ' + expected, { exact: true })).toHaveValue('mobile');
+        await expect(vault.getByLabel('Sync Tasks with ' + expected, { exact: true })).toBeChecked();
+        expect(await member.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+        await page.getByRole('button', { name: 'Back to vault', exact: true }).click();
+        await checkVault(expected);
+        await reopen(page, password, 'Travel');
+        await checkVault(expected);
+    }
+    await reopen(page, password, 'Travel');
+    await checkVault('Phone');
+    await page.setViewportSize({ width: 320, height: 740 });
+    const name = 'Pocket'.repeat(8);
+    await rename('Phone', ' ' + name + ' ', name);
+    await rename(name, '   ', fallback);
 });
 
 test('a paused extension leaves offline edits in the primary file without staging history', async ({ page }) => {
