@@ -15,7 +15,7 @@ const usage = `Usage: keewebx-headless <command> [options]
        keewebx-headless <-h|--help|--version>
 
 Commands
-  <init|status|history|check|recover|start> <directory>
+  <init|status|history|check|recover|watch> <directory>
   list <directory> [--vault <id>]
   receipt <directory> --vault <id> --revision <id>
   export <directory> <new-file> --vault <id> [--revision <id>]
@@ -25,7 +25,7 @@ Commands
   inbox <directory> --vault <id> (parent IPC only)
 
 For split storage, add --data-dir <path> for the first directory.
-Use start to monitor a store. Both repair and complete preview changes by default.
+Use watch to monitor a store. Both repair and complete preview changes by default.
 Add --watch to complete --apply to keep copying new versions from a local source.`;
 
 function printStatus({ vaults, revisions, bytes }: StoreStatus) {
@@ -76,7 +76,9 @@ function parseCommand(args: string[]) {
             watch: { type: 'boolean', multiple: true }
         }
     });
-    const [command, state, other] = positionals;
+    const [operation, state, other] = positionals;
+    // Older storage-only cli.js deployments use start for the local monitor.
+    const command = operation === 'start' ? 'watch' : operation;
     if (Object.values(values).some(entries => entries.length > 1)) return;
     const watch = values.watch?.[0] === true;
     const apply = values.apply?.[0] === true;
@@ -127,12 +129,12 @@ function parseCommand(args: string[]) {
     }
     if (positionals.length !== 2 || outputData !== undefined) return;
     if (command === 'init' || command === 'check' || command === 'status' ||
-        command === 'start' || command === 'recover' || command === 'history') {
+        command === 'watch' || command === 'recover' || command === 'history') {
         return { command, directory } as const;
     }
 }
 
-export async function main(args: string[]): Promise<number> {
+export async function main(args: string[], invalidUsage = usage): Promise<number> {
     if (args.length === 1 && args[0] === '--version') {
         console.log(`keewebx-headless ${version}`);
         return 0;
@@ -152,7 +154,7 @@ Examples
         if (!(error instanceof TypeError)) throw error;
     }
     if (!request) {
-        console.error(usage);
+        console.error(invalidUsage);
         return 2;
     }
     const { command, directory } = request;
@@ -196,7 +198,7 @@ Examples
         } else if (command === 'rebuild') {
             const { revisions, bytes } = await rebuildStore(directory, request.destination);
             console.log(`Rebuilt and verified ${revisions} revisions and ${bytes} ciphertext bytes.`);
-        } else if (command === 'start') {
+        } else if (command === 'watch') {
             await untilStopped(async signal => {
                 for await (const status of watchStore(directory, signal)) printStatus(status);
             });

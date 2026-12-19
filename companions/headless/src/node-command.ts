@@ -1,11 +1,13 @@
-import { lstatSync } from 'node:fs';
+import { Database } from 'bun:sqlite';
+import { lstatSync, mkdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { headlessTransport } from '@keewebx/p2p/headless';
 import { untilStopped } from './cli';
-import { StorageError } from './errors';
+import { StorageError, storageError } from './errors';
 import { requireSeparateDirectories } from './files';
 import { nodeConfig } from './node-config';
 import { issueInvitation } from './pair-device';
-import { pairTerminal } from './pair-terminal';
+import { pairTerminal, PairTerminalError } from './pair-terminal';
 import { openProfile } from './profile';
 import { servePeer } from './serve';
 import { initStore, openStore, type HeadlessStore } from './store';
@@ -18,8 +20,24 @@ export const help = `KeeWebX Headless
   keewebx-headless start     Pair by QR on first use, then stay online
   keewebx-headless unpair    Forget all local pairings and keep stored copies
 
-Configuration is optional. Both commands accept --config <file>.
-Defaults are used unless ~/.keewebx-headless.json exists.`;
+No configuration is required. Both commands accept --dir <path> or --config <file>.
+Settings default to ~/.keewebx-headless.json when present.`;
+
+// Only one listener may announce this identity. A separate, empty SQLite
+// file provides a process lock released by the OS even after an abrupt exit.
+function claimProfile(directory: string) {
+    const file = join(directory, 'listener.lock');
+    const info = lstatSync(file, { throwIfNoEntry: false });
+    if (info && (!info.isFile() || info.nlink !== 1 || info.size !== 0)) throw new StorageError('unsafe-path');
+    const lock = new Database(file);
+    try {
+        lock.exec('PRAGMA busy_timeout=0; BEGIN IMMEDIATE');
+        return lock;
+    } catch (error) {
+        lock.close();
+        throw storageError(error);
+    }
+}
 
 async function listen(profile: Profile, devices: Devices, store: HeadlessStore, signal: AbortSignal) {
     if (signal.aborted) return;
@@ -39,6 +57,10 @@ async function listen(profile: Profile, devices: Devices, store: HeadlessStore, 
     try {
         await Promise.all(peers);
         if (!signal.aborted) throw group.signal.reason;
+    } catch (error) {
+        if (!(error instanceof StorageError && error.code === 'store-changed') ||
+            (await profile.pairedDevices()).length) throw error;
+        console.log('Local pairings removed. Node stopped.');
     } finally {
         clearInterval(watcher);
         signal.removeEventListener('abort', stop);
@@ -50,7 +72,11 @@ async function listen(profile: Profile, devices: Devices, store: HeadlessStore, 
 async function start(paths: ReturnType<typeof nodeConfig>) {
     let status = 0;
     await untilStopped(async signal => {
+        if (paths.dir && !lstatSync(paths.dir, { throwIfNoEntry: false })) {
+            mkdirSync(paths.dir, { mode: 0o700 });
+        }
         const profile = await openProfile(paths.profile, true);
+        using lock = claimProfile(paths.profile);
         let devices = await profile.pairedDevices();
         if (!lstatSync(paths.store, { throwIfNoEntry: false })) initStore(paths.store);
         requireSeparateDirectories(paths.profile, paths.store);
@@ -58,13 +84,8 @@ async function start(paths: ReturnType<typeof nodeConfig>) {
         try {
             if (!devices.length) {
                 if (signal.aborted) return;
-                if (!process.stdout.isTTY && !paths.invitationFile) {
-                    console.error('First start needs an interactive terminal for the QR code or invitationFile in the configuration.');
-                    status = 1;
-                    return;
-                }
-                console.log('Scan the QR code in Mesh within 10 minutes. Confirm only if both codes match.');
                 const terminal = pairTerminal(paths.invitationFile);
+                console.log('Pair in Mesh within 10 minutes. Confirm only if both codes match.');
                 const result = await issueInvitation(headlessTransport, profile, terminal, signal);
                 if (result !== 'paired') {
                     console.error('Pairing stopped (%s).', result);
@@ -95,20 +116,17 @@ export async function nodeCommand(command: 'start' | 'unpair', args: string[]) {
         console.log(help);
         return 0;
     }
-    if (args.length && (args.length !== 2 || args[0] !== '--config')) {
-        console.error(help);
-        return 2;
-    }
     let config: ReturnType<typeof nodeConfig>;
-    try { config = nodeConfig(args[1]); }
+    try { config = nodeConfig(args); }
     catch {
-        console.error('Could not read the node configuration. Check the JSON and directory settings.');
+        console.error('Use --dir <path> or --config <file>. Check the JSON and directory settings.');
         return 2;
     }
     try {
         return command === 'start' ? await start(config) : await unpair(config.profile);
     } catch (error) {
-        const reason = error instanceof StorageError ? error.code : 'check the profile, store and pairing terminal';
+        const reason = error instanceof StorageError ? (error.code === 'busy' ? 'profile or store already in use' : error.code) :
+            error instanceof PairTerminalError ? error.message : 'check the profile and store';
         console.error('Mesh stopped (%s).', reason);
         return 1;
     }

@@ -58,7 +58,7 @@ If interrupted, reopen **Local version history** to see how many copies remain t
 
 ### I have a local revision store. Which file should I export?
 
-[List the stored versions](../companions/headless/README.md#find-a-vault-and-select-a-revision) first. When the history is complete and has one tip, [export it](../companions/headless/README.md#export-a-stored-file) to a new file. For multiple branches, export each by its revision ID to a separate file and compare the contents. Keep all candidates while any parent versions are missing.
+[List the stored versions](../companions/headless/STORAGE.md#find-a-vault-and-select-a-revision) first. When the history is complete and has one tip, [export it](../companions/headless/STORAGE.md#export-a-stored-file) to a new file. For multiple branches, export each by its revision ID to a separate file and compare the contents. Keep all candidates while any parent versions are missing.
 
 ## What the automated check covers
 

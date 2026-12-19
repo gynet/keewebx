@@ -3,8 +3,9 @@ import { dirname } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 import { invitationTerminal } from '@keewebx/p2p/qr';
 
-const chooseFile = 'Choose a new invitation file with --out <file>.';
-const needTerminal = 'Use a wider interactive terminal or specify --out <file> to save the invitation.';
+export class PairTerminalError extends Error {}
+const chooseFile = 'Choose a new writable path for invitationFile.';
+const needTerminal = 'Use a wide interactive terminal or set invitationFile in the configuration.';
 
 // Read just the first complete answer. A pipe can split a line across writes,
 // or close with an incomplete answer. Neither case implies approval.
@@ -35,14 +36,14 @@ function answer(signal: AbortSignal): Promise<boolean> {
 
 export function pairTerminal(outputFile?: string) {
     const output = process.stdout;
-    if (!output.isTTY && outputFile === undefined) throw Error(needTerminal);
+    if (!output.isTTY && outputFile === undefined) throw new PairTerminalError(needTerminal);
     if (outputFile !== undefined) {
         let exists;
         try {
             accessSync(dirname(outputFile), constants.W_OK);
             exists = lstatSync(outputFile, { throwIfNoEntry: false });
-        } catch { throw Error(chooseFile); }
-        if (!outputFile || exists) throw Error(chooseFile);
+        } catch { throw new PairTerminalError(chooseFile); }
+        if (!outputFile || exists) throw new PairTerminalError(chooseFile);
     }
 
     return {
@@ -53,11 +54,11 @@ export function pairTerminal(outputFile?: string) {
                 // Exclusive creation still applies if someone created the file
                 // after the initial check but before the invitation was ready.
                 try { writeFileSync(outputFile, text, { flag: 'wx', mode: 0o600 }); }
-                catch { throw Error(chooseFile); }
+                catch { throw new PairTerminalError(chooseFile); }
                 output.write('Invitation saved. Open it on the other device.\n');
             }
             if (fits) output.write(`Scan this code on the other device.\n${qr}\n`);
-            else if (outputFile === undefined) throw Error(needTerminal);
+            else if (outputFile === undefined) throw new PairTerminalError(needTerminal);
         },
         async confirm(code: string, signal: AbortSignal) {
             if (signal.aborted || !/^[A-Za-z0-9]{10}$/.test(code)) return false;

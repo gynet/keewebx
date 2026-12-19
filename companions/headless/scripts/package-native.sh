@@ -28,7 +28,7 @@ package="$stage/$name"
 mkdir "$package" "$stage/check"
 install -m 755 dist/keewebx-headless "$package/keewebx-headless"
 bun --no-install scripts/native-notices.ts > "$stage/THIRD-PARTY-NOTICES.txt"
-install -m 644 ../../LICENSE README.md dist/cli.js "$stage/THIRD-PARTY-NOTICES.txt" "$package/"
+install -m 644 ../../LICENSE README.md STORAGE.md dist/cli.js "$stage/THIRD-PARTY-NOTICES.txt" "$package/"
 if [[ "$platform" == linux ]]; then
     mkdir "$package/systemd"
     install -m 644 systemd/keewebx-follow.service "$package/systemd/"

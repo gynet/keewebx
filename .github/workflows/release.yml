@@ -48,6 +48,8 @@ jobs:
     needs: plan
     if: needs.plan.outputs.beta == 'true'
     uses: ./.github/workflows/headless-node.yml
+    with:
+      include_pairing: true
 
   web:
     name: ${{ needs.plan.outputs.title }} / Web

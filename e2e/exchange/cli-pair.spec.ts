@@ -33,6 +33,10 @@ function startNode(executable: string, config: string) {
         }, { timeout, message }).toBe(true);
     }
     return {
+        async expectStopped() {
+            await expect.poll(() => child.exitCode, { timeout: 15_000,
+                message: 'Waiting for unpair to stop the running node' }).toBe(0);
+        },
         invitation(path: string) {
             return waitFor('Waiting for the first invitation', () =>
                 (statSync(path, { throwIfNoEntry: false })?.size ?? 0) > 0, 20_000);
@@ -195,11 +199,12 @@ test('start pairs once and stays online, restart reuses the pairing and unpair k
     await expect(kind).toHaveValue('headless');
     await expect(member).toBeVisible();
     await expect(share).toBeChecked();
-    await cli.stop();
     expect(invitationStamp()).toBe(before);
     cli.checkDevices(1);
     cli.checkBackup();
     cli.unpair();
+    await second.expectStopped();
+    await cli.stop();
     cli.checkDevices(0);
     cli.checkBackup();
 });

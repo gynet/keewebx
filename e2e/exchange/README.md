@@ -38,9 +38,11 @@ Set `KEEWEBX_HEADLESS_EXECUTABLE` to the absolute path of the resulting
 `companions/headless/dist/keewebx-headless`, then run
 `bunx playwright test -c e2e/exchange/cli-pair.config.ts`. The browser
 imports a new invitation file using the regular Mesh UI. The trial uses
-live discovery and compares the two codes before confirming. A browser
-reload and a fresh CLI process verify persistence on each side. No vault
-is shared. Silver includes this check separately from storage delivery.
+live discovery and compares the two codes before confirming. The first
+`start` process stays online after pairing. The test checks an empty store,
+explicitly shares a synthetic vault and verifies its encrypted snapshot.
+A second `start` reconnects without another invitation or a duplicate write.
+Finally, `unpair` forgets the peer and retains the verified snapshot.
 
 ## Live discovery and SQLite delivery
 
@@ -56,7 +58,7 @@ This opt-in trial uses two browser processes on one machine and the app's
 default discovery services. A synthetic pairing and vault membership are
 provided up front. The editor selects the storage destination in KeeWebX Mesh
 and saves three edits offline. The receiver runs the shared batch handler
-in headless Chromium. The host uses the [inbox client](../../companions/headless/README.md#persistent-storage-worker)
+in headless Chromium. The host uses the [inbox client](../../companions/headless/STORAGE.md#persistent-storage-worker)
 to start the bundled CLI's `inbox` command in a separate Bun process.
 The worker keeps the SQLite store open across batches.
 Only local storage calls cross this process boundary.

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test';
+import { Database } from 'bun:sqlite';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -60,6 +61,7 @@ test('native help focuses on starting and unpairing without initializing the nod
     expect(help).toMatch(/\bstart\b/);
     expect(help).toMatch(/\bunpair\b/);
     expect(help).toContain('--config');
+    expect(help).toContain('--dir');
     expect(help).not.toMatch(/\b(rebuild|inbox|repair|complete)\b/);
     expect(opened).toBe(0);
     expect(existsSync(profile) || existsSync(store)).toBe(false);
@@ -129,6 +131,34 @@ test('unpair removes only paired records and is safe to repeat', async () => {
     }
 });
 
+test('a directory works without settings and never falls back to a different pairing', async () => {
+    const other = await paired(profile);
+    const dir = join(root, 'node data');
+    writeFileSync(join(home, '.keewebx-headless.json'), JSON.stringify({ profile }));
+    expect(run('start', '--dir', 'node data').error).toContain('invitationFile');
+    expect(storeStatus(join(dir, 'store')).revisions).toBe(0);
+    const saved = await paired(join(dir, 'profile'));
+    expect(run('start', '--dir', dir)).toMatchObject({ status: 0, opened: 1 });
+    writeFileSync(join(home, '.keewebx-headless.json'), JSON.stringify({ dir }));
+    expect(run('start')).toMatchObject({ status: 0, opened: 1 });
+    expect(run('unpair', '--dir', dir).status).toBe(0);
+    expect(await saved.devices()).toHaveLength(0);
+    expect(await other.devices()).toHaveLength(1);
+    expect(storeStatus(join(dir, 'store')).revisions).toBe(0);
+});
+
+test('a second start cannot take over a running profile', async () => {
+    await paired(profile);
+    const db = new Database(join(profile, 'listener.lock'));
+    try {
+        db.exec('BEGIN IMMEDIATE');
+        const duplicate = run('start');
+        expect(duplicate).toMatchObject({ status: 1, opened: 0 });
+        expect(duplicate.error).toContain('already in use');
+    } finally { db.close(); }
+    expect(run('start')).toMatchObject({ status: 0, opened: 1 });
+});
+
 test('an explicit config can override just the profile using a home-relative path', async () => {
     const selected = await paired(join(home, 'selected'));
     const other = await paired(profile);
@@ -140,7 +170,8 @@ test('an explicit config can override just the profile using a home-relative pat
 
 test('incomplete unpair arguments never clear the default profile', async () => {
     const device = await paired(profile);
-    for (const args of [['--config'], ['--config', ''], ['--config', 'missing', '--config', 'other']]) {
+    for (const args of [['--config'], ['--config', ''], ['--config', 'missing', '--config', 'other'],
+        ['--dir'], ['--dir', ''], ['--dir', '--config'], ['--dir', 'a', '--config', 'b']]) {
         expect(run('unpair', ...args).status).toBe(2);
     }
     expect((await device.devices()).length).toBe(1);

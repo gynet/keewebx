@@ -51,7 +51,7 @@ for (const columns of [undefined, width - 1]) {
     test(`${columns ? 'narrow' : 'redirected'} output requires a file and emits no invitation`, () => {
         const missing = run('pairTerminal().invite(invitation)', columns);
         expect(missing.status).toBe(1);
-        expect(missing.error).toContain('--out <file>');
+        expect(missing.error).toContain('invitationFile');
         expect(missing.out).toBe('');
         expect(readdirSync(root)).toEqual([]);
         const saved = run('pairTerminal("invite").invite(invitation)', columns);
@@ -70,7 +70,7 @@ test('invalid destinations fail at setup, and a file created during pairing is n
     for (const file of ['existing', 'missing/file']) {
         const result = run(`pairTerminal("${file}")`);
         expect(result.status).toBe(1);
-        expect(result.error).toContain('--out <file>');
+        expect(result.error).toContain('invitationFile');
     }
     const result = run(`
         const terminal = pairTerminal('invite');

@@ -2,6 +2,10 @@ name: KeeWebX Headless
 
 on:
   workflow_call:
+    inputs:
+      include_pairing:
+        type: boolean
+        default: false
   workflow_dispatch:
     inputs:
       suite:
@@ -16,8 +20,8 @@ permissions:
 
 jobs:
   pairing:
-    name: Headless CLI / Browser pairing
-    if: inputs.suite == 'pairing'
+    name: Headless CLI / Pair, reconnect and unpair
+    if: inputs.include_pairing || inputs.suite == 'pairing'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -28,7 +32,7 @@ jobs:
       - run: bun run build
       - run: bun run build:native
         working-directory: companions/headless
-      - name: Pair the native CLI with a browser using live discovery
+      - name: Verify first start, explicit sharing, restart and unpair with live discovery
         env:
           KEEWEBX_CHROMIUM_EXECUTABLE: /usr/bin/google-chrome
           KEEWEBX_HEADLESS_EXECUTABLE: ${{ github.workspace }}/companions/headless/dist/keewebx-headless

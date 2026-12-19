@@ -392,7 +392,7 @@ test('local CLI validates arguments, verifies disk contents and redacts native e
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
     test(`local monitor reports external commits and closes on ${signal}`, async () => {
         const { snapshot } = await fixture();
-        const child = Bun.spawn([process.execPath, join(import.meta.dir, '../src/cli.ts'), 'start', directory], {
+        const child = Bun.spawn([process.execPath, join(import.meta.dir, '../src/cli.ts'), 'watch', directory], {
             stdout: 'pipe', stderr: 'pipe'
         });
         const lines = createInterface({ input: Readable.fromWeb(child.stdout) });

@@ -32,7 +32,7 @@ on the default branch. Smoke uses one job and Bronze uses three. Silver
 uses four jobs for browser pairs, four for browser-to-SQLite delivery,
 seven for concurrent editors, three for
 [live discovery](exchange/README.md#live-catalog-recovery) and two for
-[Compose upgrades and recovery](../companions/headless/README.md#exercise-a-container-upgrade).
+[Compose upgrades and recovery](../companions/headless/STORAGE.md#exercise-a-container-upgrade).
 Live discovery covers catalog repair, inbox delivery and CLI pairing on
 individual runners. The local Silver command skips live discovery and Compose. To include two additional
 cloud peers, follow the [cloud instructions](exchange/README.md).

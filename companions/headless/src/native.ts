@@ -27,7 +27,7 @@ async function run(args: string[]) {
         }
     }
     // Existing storage scripts and the internal IPC worker use the same binary.
-    return main(args);
+    return main(args, 'Use keewebx-headless start or keewebx-headless unpair. See --help.');
 }
 
 try { process.exitCode = await run(process.argv.slice(2)); }
