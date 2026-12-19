@@ -2,6 +2,7 @@ import { parseArgs } from 'node:util';
 import { isDigest } from '@keewebx/crypto';
 import { StorageError } from './errors';
 import { backupStore } from './backup';
+import { runInbox } from './inbox';
 import type { StoreLocation } from './files';
 import {
     checkStore, initStore, recoverStore, rebuildStore, storeStatus, storeHistory, watchStore,
@@ -76,6 +77,9 @@ function parseCommand(args: string[]) {
         return { command, directory, source, vault, apply: values.apply?.[0] === true } as const;
     }
     if (values.apply || sourceData !== undefined) return;
+    if (command === 'inbox' && positionals.length === 2 && outputData === undefined && vault) {
+        return { command, directory, vault } as const;
+    }
     if (command === 'list' && positionals.length === 2 && outputData === undefined) {
         return { command, directory, vault } as const;
     }
@@ -100,6 +104,7 @@ async function main(args: string[]): Promise<number> {
     if (!request) {
         console.error('Usage: bun src/cli.ts <init|status|history|check|recover|start> <directory> [--data-dir <path>]');
         console.error('       bun src/cli.ts list <directory> [--vault <id>] [--data-dir <path>]');
+        console.error('       bun src/cli.ts inbox <directory> --vault <id> [--data-dir <path>] (parent IPC only)');
         console.error('       bun src/cli.ts receipt <directory> --vault <id> --revision <id> [--data-dir <path>]');
         console.error('       bun src/cli.ts rebuild <directory> <new-directory> [--data-dir <path>] [--output-data-dir <path>]');
         console.error('       bun src/cli.ts backup <directory> <name> --backup-dir <path> [--data-dir <path>]');
@@ -114,6 +119,8 @@ async function main(args: string[]): Promise<number> {
             console.log('Initialized private revision storage.');
         } else if (command === 'status') {
             printStatus(storeStatus(directory));
+        } else if (command === 'inbox') {
+            await runInbox(directory, request.vault);
         } else if (command === 'list') {
             const result = request.vault
                 ? await storeRevisionIndex(directory, request.vault)
@@ -160,4 +167,7 @@ async function main(args: string[]): Promise<number> {
     }
 }
 
-if (import.meta.main) process.exitCode = await main(process.argv.slice(2));
+if (import.meta.main) {
+    try { process.exitCode = await main(process.argv.slice(2)); }
+    finally { if (process.connected) process.disconnect(); }
+}

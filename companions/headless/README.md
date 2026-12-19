@@ -33,6 +33,37 @@ to exercise browser restarts and recovery after a writer exits. The
 **Headless storage** workflow on `ci/headless-node` runs the native suite
 and recovery trials on Linux and macOS, each on x64 and ARM64.
 
+## Persistent storage worker
+
+A local host can keep SQLite in its own Bun process. Start one worker
+for an initialized store and one vault. The host still owns discovery,
+the peer session and delivery receipts. The worker uses the inherited
+Node.js IPC channel and opens no listening port.
+
+```js
+import { spawn } from 'node:child_process';
+
+const worker = spawn('bun', ['--no-install', 'dist/cli.js', 'inbox', directory, '--vault', vaultId], {
+    stdio: ['ignore', 'ignore', 'inherit', 'ipc'], serialization: 'json'
+});
+```
+
+Pass `--data-dir <path>` for split storage. Wait for `{type: 'ready'}` and
+send one message at a time with `worker.send()`. A reply arrives on the
+worker's `message` event. Snapshot bytes use standard padded Base64.
+
+| Request | Reply |
+| --- | --- |
+| `{type: 'read', revisionId}` | `{type: 'missing'}` or `{type: 'snapshot', revision, bytes}` |
+| `{type: 'put', revision, bytes}` | `{type: 'stored'}` after durable readback |
+
+The worker keeps one store handle until the parent disconnects or the
+worker receives SIGINT or SIGTERM. Wait for exit before switching stores.
+A failed operation ends the process. If the reply was lost, reopen the
+worker and read the revision by ID before sending the payload again.
+The [browser trial](../../e2e/exchange/README.md#live-discovery-and-sqlite-delivery)
+exercises the bundled CLI across a restart.
+
 ## Local commands
 
 Run these commands from `companions/headless` after installing the workspace dependencies. Choose a new directory under a trusted parent on a local POSIX filesystem with SQLite locking, hard links and directory fsync support. The adapter uses SQLite 3.43 or later to check column sizes before loading their contents.
