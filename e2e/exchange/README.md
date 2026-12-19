@@ -45,8 +45,9 @@ This opt-in trial uses two browser processes on one machine and the app's
 default discovery services. A synthetic pairing and vault membership are
 provided up front. The editor selects the storage destination in KeeWebX Mesh
 and saves three edits offline. The receiver runs the shared batch handler
-in headless Chromium. A separate Bun process runs the bundled CLI's
-`inbox` command and keeps the SQLite store open across batches.
+in headless Chromium. The host uses the [inbox client](../../companions/headless/README.md#persistent-storage-worker)
+to start the bundled CLI's `inbox` command in a separate Bun process.
+The worker keeps the SQLite store open across batches.
 Only local storage calls cross this process boundary.
 
 The receiver stops after the first commit, before confirming it. The editor
@@ -73,12 +74,16 @@ data and leave traces, screenshots and video disabled.
    the sender. After concurrent changes and a withdrawal, the original
    editor closes. A third profile recovers the four current copies and the
    withdrawal from the remaining peer. Local removal survives a restart.
-2. Two editors pair using an invitation file in the app. The test then uses
-   the catalog API to enroll both editors and prepare a synthetic KDBX history.
-   Pairing alone leaves the catalog unchanged. Both editors start **Repair
+2. Two editors pair using an invitation file in the app. The fixture enrolls
+   both editors in the same catalog and creates local KDBX versions. Pairing
+   alone leaves the catalog unchanged. The owner opens **Local version history**
+   and chooses **Share branch history**. Both editors then start **Repair
    version history** under **Shared vaults**. The receiver must restore three
    missing versions on the first run and zero on the second. Unlocking the
    vault again must preserve the current edit and show one complete branch.
+
+See [the editor recovery steps](../../docs/kdbx-round-trip.md#can-another-editor-help-restore-missing-versions)
+for branch selection, interrupted sharing and later saves.
 
 ## Concurrent editing
 

@@ -37,6 +37,16 @@ For a browser copy with saved versions, open **Extensions → KeeWebX Mesh → L
 
 If the button says **history incomplete**, the file is available but some earlier versions are missing. You can download the last available file on each such branch. It stays separate from complete branches until the missing versions arrive. Downloading does not change the open file or confirm an upload.
 
+### Can another editor help restore missing versions?
+
+Both editors must already belong to the same shared catalog. Pairing devices alone does not add them to a catalog.
+
+1. On the device that created the complete branch, open **Extensions → KeeWebX Mesh → Local version history**. The current saved file must match the tip of that branch. All its versions must come from this device.
+2. Check the version count and choose **Share branch history**. This prepares the current branch and its earlier versions for other editors in the catalog. Other branches stay local. You can prepare the copies offline.
+3. Bring both devices online. On each one, open **Shared vaults** for the other editor and choose **Repair version history**. The receiver fills gaps in its history and keeps its current file.
+
+If interrupted, reopen **Local version history** to see how many copies remain to prepare. Completed copies survive a restart. Choose **Share branch history** again to include later saves.
+
 ### I have a local revision store. Which file should I export?
 
 [List the stored versions](../companions/headless/README.md#find-a-vault-and-select-a-revision) first. When the history is complete and has one tip, [export it](../companions/headless/README.md#export-a-stored-file) to a new file. For multiple branches, export each by its revision ID to a separate file and compare the contents. Keep all candidates while any parent versions are missing.
