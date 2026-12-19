@@ -35,7 +35,7 @@ function printStatus({ vaults, revisions, bytes }: StoreStatus) {
     console.log(`Stored: ${vaults} ${vaultLabel}, ${revisions} ${revisionLabel}, ${bytes} ciphertext ${byteLabel}.`);
 }
 
-async function untilStopped(run: (signal: AbortSignal) => Promise<void>) {
+export async function untilStopped(run: (signal: AbortSignal) => Promise<void>) {
     const controller = new AbortController();
     const stop = () => controller.abort();
     process.on('SIGINT', stop);

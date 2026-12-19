@@ -12,7 +12,7 @@
     },
     "companions/headless": {
       "name": "@keewebx/headless",
-      "version": "0.5.0-beta.1",
+      "version": "0.5.0-beta.2",
       "dependencies": {
         "@keewebx/crypto": "workspace:*",
         "@keewebx/p2p": "workspace:*",
@@ -68,7 +68,7 @@
     },
     "core/ui": {
       "name": "@keewebx/ui",
-      "version": "0.5.0-beta.1",
+      "version": "0.5.0-beta.2",
       "dependencies": {
         "@keewebx/backup-history": "workspace:*",
         "@keewebx/browser-auth": "workspace:*",

@@ -71,8 +71,8 @@ cmp "$stage/THIRD-PARTY-NOTICES.txt" "$stage/check/$name/THIRD-PARTY-NOTICES.txt
     actual=$(./keewebx-headless --version)
     [[ "$actual" == "keewebx-headless $version" ]] || { echo "Unexpected version: $actual" >&2; exit 1; }
     ./keewebx-headless --help
-    ./keewebx-headless pair --help
-    ./keewebx-headless devices --help
+    ./keewebx-headless start --help
+    ./keewebx-headless unpair --help
 )
 (
     cd "$stage"

@@ -7,6 +7,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./catalog": "./src/catalog.ts",
+    "./retry": "./src/retry.ts",
     "./exchange": "./src/exchange.ts",
     "./replication": "./src/replication.ts",
     "./revision": "./src/revision.ts",

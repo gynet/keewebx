@@ -250,11 +250,18 @@ export function profileFiles(directory: string, create: boolean) {
                     const info = lstatSync(file);
                     requirePrivate(info);
                     if (info.size > 16384) throw new StorageError('unsafe-path');
-                    const unchanged = trackPath(file, true);
+                    const checkPeer = trackFiles(trackPath(file, true));
                     const result = readConfig(file);
-                    ensureCurrent();
-                    if (!unchanged()) throw new StorageError('store-changed');
-                    return result;
+                    const current = () => { ensureCurrent(); checkPeer(); };
+                    current();
+                    return {
+                        bytes: result, current,
+                        remove() {
+                            current();
+                            unlinkSync(file);
+                            flushDirectory(root);
+                        }
+                    };
                 },
                 add(id: string, data: Uint8Array) {
                     if (!isDigest(id)) throw new StorageError('unsafe-path');

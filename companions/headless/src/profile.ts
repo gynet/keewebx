@@ -20,8 +20,26 @@ export async function openProfile(directory: string, create = false) {
     const { ensureCurrent, add, read } = record;
     const peerId = (key: string) => hash(new TextEncoder().encode(key).buffer);
     ensureCurrent();
+    async function pairedDevices() {
+        ensureCurrent();
+        const devices: { peer: Pair; current(): void; remove(): void }[] = [];
+        for (const file of readdirSync(directory).sort()) {
+            if (!file.endsWith('.peer')) continue;
+            const id = file.slice(0, -5);
+            const { bytes, current, remove } = read(id);
+            const value = deserialize(bytes);
+            const peer: Pair = value?.peer;
+            check(value?.version === 1 && value.owner === local.publicKey &&
+                typeof peer?.key === 'string' && isDigest(peer.secret) && await peerId(peer.key) === id,
+                'unexpected device record');
+            current();
+            devices.push({ peer, current, remove });
+        }
+        ensureCurrent();
+        return devices;
+    }
     return {
-        local, ensureCurrent,
+        local, ensureCurrent, pairedDevices,
         async save(peer: Pair, current: () => boolean) {
             const id = await peerId(peer.key);
             const bytes = serialize({ version: 1, owner: local.publicKey, peer }, { binaryType: 'nodebuffer' });
@@ -29,20 +47,7 @@ export async function openProfile(directory: string, create = false) {
             add(id, bytes);
         },
         async devices() {
-            ensureCurrent();
-            const devices: Pair[] = [];
-            for (const file of readdirSync(directory).sort()) {
-                if (!file.endsWith('.peer')) continue;
-                const id = file.slice(0, -5);
-                const value = deserialize(read(id));
-                const peer: Pair = value?.peer;
-                check(value?.version === 1 && value.owner === local.publicKey &&
-                    typeof peer?.key === 'string' && isDigest(peer.secret) && await peerId(peer.key) === id,
-                    'unexpected device record');
-                devices.push(peer);
-            }
-            ensureCurrent();
-            return devices;
+            return (await pairedDevices()).map(device => device.peer);
         }
     };
 }
