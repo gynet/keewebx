@@ -77,8 +77,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v6
-      - uses: oven-sh/setup-bun@v2.2.0
-      - run: bun install
+      # Exercise Headless profiles on the same runtime that builds the CLI.
+      - uses: ./.github/actions/storage-tools
       - run: bun run test
       - run: bun run build
       - name: Validate KDBX XML and open edited files in KeePassXC

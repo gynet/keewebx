@@ -35,7 +35,9 @@ examples below, replace `bun src/cli.ts` with the path to the executable.
 `start` monitors local storage. To follow one vault between two local stores,
 see [Keep a local copy up to date](#keep-a-local-copy-up-to-date).
 
-To build from a checkout, install the workspace dependencies, then run
+For this Beta, use Bun 1.3.11 to build from source, matching the packaged
+CLI and its profile format. Run `bun install --frozen-lockfile` at the
+repository root, then run
 `bun run build:cli && bun run build:native && bun run package:native` from
 `companions/headless`. The archive under `dist/` includes the standalone
 executable, the storage-only `cli.js` for Bun, notices and the source revision
