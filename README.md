@@ -58,6 +58,13 @@ npx http-server . -a 127.0.0.1 -p 8080
 
 Open `http://127.0.0.1:8080/` in your browser.
 
+For testing the shell cache and application update, inject the appropriate origins into the runtime configuration file: 
+
+```
+echo "globalThis.__KEEWEBX_APP_UPDATE_RUNTIME__ = { origins: ['http://127.0.0.1:8080'] };" > dist/runtime-config.js
+npx http-server . -a 127.0.0.1 -p 8080
+```
+
 Keep the HTML files and bundled assets together. HTTPS or localhost enables features that require a secure context. Passkeys also depend on browser and authenticator support. Direct `file://` use reads the bundled assets without a service worker and blocks communication with `keewebx.app` and its subdomains. Your configured WebDAV synchronization and other external services remain available. Website icons are downloaded directly instead of through an app server.
 
 WebDAV and other optional network features still make requests when you use them from a downloaded copy.

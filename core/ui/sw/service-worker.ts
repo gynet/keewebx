@@ -8,6 +8,8 @@ declare const __KEEWEBX_BUILD_SHA_SHORT__: string;
 // worker takes over.
 declare const __KEEWEBX_BUILD_TIME__: string;
 
+self.importScripts('runtime-config.js');
+
 const VERSION = __KEEWEBX_BUILD_SHA_SHORT__ + ':' + __KEEWEBX_BUILD_TIME__;
 
 function deps(): ShellDeps {
