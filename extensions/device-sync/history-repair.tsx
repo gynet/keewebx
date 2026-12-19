@@ -10,6 +10,7 @@ interface Counts {
     repaired: number;
     missing: number;
     unresolved: number;
+    skipped: number;
 }
 
 type Status = 'hidden' | 'idle' | 'busy' | 'failed' | Counts;
@@ -53,7 +54,7 @@ export function HistoryRepair({ model, peer, offline }: { model: AppModel; peer:
     }
 
     async function run() {
-        if (running.current || offline) return;
+        if (running.current || offline || sync.repairingHistory) return;
         const job = new AbortController();
         running.current = job;
         setStatus('busy');
@@ -74,7 +75,7 @@ export function HistoryRepair({ model, peer, offline }: { model: AppModel; peer:
             {status === 'busy' ? <>
                 <small role="status">{t('Syncing…')}</small>
                 <button type="button" class="link" onClick={cancel}>{t('Cancel')}</button>
-            </> : <button type="button" class="pill" disabled={offline} onClick={() => void run()}>
+            </> : <button type="button" class="pill" disabled={offline || sync.repairingHistory} onClick={() => void run()}>
                 {t('Repair version history')}
             </button>}
         </div>
@@ -82,6 +83,7 @@ export function HistoryRepair({ model, peer, offline }: { model: AppModel; peer:
         {typeof status === 'object' && <small role="status">
             {t('Versions restored · {}', String(status.repaired))}
             {(status.unresolved > 0 || status.missing > 0) && <> · {t('Some versions are still unavailable.')}</>}
+            {status.skipped > 0 && <> · {t('Vaults skipped · {}. Finish saving and try again.', String(status.skipped))}</>}
         </small>}
     </div>;
 }

@@ -54,6 +54,7 @@ class Runtime {
     private cancelPairing?: () => void;
     private networkManagement?: ReturnType<typeof networkSession>;
     private managementRequest = 0;
+    private repairing = false;
     private pauseNotSaved = false;
     get temporaryPause() { return this.pauseNotSaved; }
     get config() { return this.current; }
@@ -164,7 +165,7 @@ class Runtime {
         return !this.stopped && this.config.enabled && !document.hidden && navigator.onLine !== false &&
             eligible(this.model, file);
     }
-    async manageNetwork() {
+    async manageNetwork(onSkippedVault?: () => void) {
         const generation = this.generation;
         const request = ++this.managementRequest;
         const allowed = () => generation === this.generation && request === this.managementRequest &&
@@ -179,7 +180,11 @@ class Runtime {
             localHistories: async () => {
                 const histories = [];
                 for (const file of this.model.files) {
-                    if (!this.active(file) || !clean(this.model, file)) continue;
+                    if (!this.active(file)) continue;
+                    if (!clean(this.model, file)) {
+                        onSkippedVault?.();
+                        continue;
+                    }
                     const current = recoveryGuard(this.model, file, () => {
                         // An edit in one open vault must not interrupt other
                         // transfers. The immutable history never replaces edits.
@@ -193,20 +198,31 @@ class Runtime {
             }
         });
     }
+    get repairingHistory() { return this.repairing; }
     async repairHistory(peer: string, signal: AbortSignal) {
+        // Each device has its own panel, but the runtime owns one session.
+        // Reserve it before the first asynchronous read to prevent supersession.
         signal.throwIfAborted();
-        const session = await this.manageNetwork();
-        const stop = () => session.close();
+        check(!this.repairing, 'history repair in progress');
+        this.repairing = true;
+        let session: ReturnType<typeof networkSession> | undefined;
+        const stop = () => session?.close();
+        let skipped = 0;
         try {
+            this.notify();
+            session = await this.manageNetwork(() => { skipped++; });
             signal.throwIfAborted();
             signal.addEventListener('abort', stop, { once: true });
             const network = await session.open();
             check(network, 'network not open');
-            return await session.catalog(peer, 'with-history');
+            const result = await session.catalog(peer, 'with-history');
+            return result && { ...result, skipped };
         } finally {
             signal.removeEventListener('abort', stop);
             stop();
             if (this.networkManagement === session) this.networkManagement = undefined;
+            this.repairing = false;
+            this.notify();
         }
     }
     // A grant belongs to one vault. Changing that vault's storage must not

@@ -79,9 +79,15 @@ test('two editors repair missing KDBX history from settings without changing the
             await expect(page.getByRole('button', { name: 'Repair version history' })).toBeEnabled();
         }));
         console.log('PASS repair action available on both editors after restart');
-        await Promise.all(pages.map(page => page.getByRole('button', { name: 'Repair version history' }).click()));
-        await expect(guest.getByText('Versions restored · 3', { exact: true })).toBeVisible({ timeout: 65_000 });
-        await expect(owner.getByText('Versions restored · 0', { exact: true })).toBeVisible();
+        const repair = async (expected: number) => {
+            await Promise.all(pages.map(page => page.getByRole('button', { name: 'Repair version history' }).click()));
+            await Promise.all(pages.map(page => expect(page.getByText(
+                'Versions restored · ' + (page === guest ? expected : 0), { exact: true }
+            )).toBeVisible({ timeout: 65_000 })));
+        };
+        await repair(3);
+        await repair(0);
+        console.log('PASS repeated repair from both settings panels added no versions');
         await reopen(guest, password, 'Travel');
         await openSyncPanel(guest);
         await guest.locator('summary').filter({ hasText: 'Local version history' }).click();

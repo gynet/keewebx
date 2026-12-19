@@ -1658,6 +1658,7 @@
   "Could not finish repair. Keep both devices online and try again.": "La réparation n’a pas pu aboutir. Gardez les deux appareils en ligne et réessayez.",
   "Versions restored · {}": "Versions restaurées · {}",
   "Some versions are still unavailable.": "Certaines versions restent indisponibles.",
+  "Vaults skipped · {}. Finish saving and try again.": "Coffres ignorés · {}. Terminez l’enregistrement et réessayez.",
   "Share with {}": "Partager avec {}",
   "Keep the vault unlocked and Device Sync open. Unlock the encrypted copy on {} to start two-way sync.": "Gardez le coffre déverrouillé et la synchronisation des appareils ouverte. Déverrouillez la copie chiffrée sur {} pour démarrer la synchronisation dans les deux sens.",
   "Copy only. Manage sync below.": "Copie uniquement. Gérez la synchronisation ci-dessous.",

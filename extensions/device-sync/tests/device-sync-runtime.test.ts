@@ -161,6 +161,23 @@ test('management is local until requested and expires on lock, replacement or st
     } finally { detach(); }
 });
 
+test('a second device cannot supersede pending history repair and cancel releases the slot', async () => {
+    const sync = profile();
+    const detach = sync.attach();
+    const job = new AbortController();
+    try {
+        const pending = sync.repairHistory(device.key, job.signal);
+        expect(sync.repairingHistory).toBe(true);
+        const other = sync.repairHistory(nonce(), new AbortController().signal);
+        job.abort(new Error('canceled by user'));
+        await expect(other).rejects.toThrow('history repair in progress');
+        await expect(pending).rejects.toThrow('canceled by user');
+        expect(sync.repairingHistory).toBe(false);
+        await expect(sync.repairHistory(device.key, job.signal)).rejects.toThrow('canceled by user');
+        expect(sync.repairingHistory).toBe(false);
+    } finally { detach(); }
+});
+
 test('a superseded or detached management request cannot open a session after an asynchronous read', async () => {
     const sync = profile();
     const detach = sync.attach();
