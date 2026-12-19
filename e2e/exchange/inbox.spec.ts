@@ -1,4 +1,4 @@
-import { chromium, expect, test, type BrowserContext } from '@playwright/test';
+import { chromium, expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -17,6 +17,14 @@ test('the editor recovers a lost SQLite receipt after both endpoints reopen usin
     const directory = join(root, 'storage');
     const writes: string[] = [];
     let receiver: BrowserContext | undefined;
+    async function progress(node: Page) {
+        const inbox = await node.evaluate(() => window.revisionInbox.progress());
+        const active = await page.evaluate(async () => {
+            const locks = (await navigator.locks.query()).held ?? [];
+            return locks.filter(lock => lock.name?.startsWith('["keewebx-revision-')).length;
+        });
+        console.log('Delivery', JSON.stringify({ inbox, active, writes: writes.length }));
+    }
     function disk(operation: string, input?: unknown) {
         const output = execFileSync('bun', ['--no-install', 'companions/headless/tests/browser-inbox.ts', directory, operation],
             { input: JSON.stringify(input), timeout: 10000, encoding: 'utf8' });
@@ -63,7 +71,9 @@ test('the editor recovers a lost SQLite receipt after both endpoints reopen usin
         console.log('PASS selected through settings, offline edit queued');
         await first.evaluate(({ list, secret }) => window.revisionInbox.start(list, secret, true), { list, secret });
         await goOnline(page);
-        await expect.poll(() => first.evaluate(() => window.revisionInbox.state()), { timeout: 80000 }).toBe('interrupted');
+        try {
+            await expect.poll(() => first.evaluate(() => window.revisionInbox.state()), { timeout: 80000 }).toBe('interrupted');
+        } finally { await progress(first); }
         await first.context().close();
         receiver = undefined;
         expect(writes.length).toBe(1);
@@ -75,11 +85,22 @@ test('the editor recovers a lost SQLite receipt after both endpoints reopen usin
         const second = await openReceiver();
         await second.evaluate(({ list, secret }) => window.revisionInbox.start(list, secret, false), { list, secret });
         await goOnline(page);
-        await expect.poll(rows, { timeout: 80000 }).toEqual({ queued: 0, snapshots: 1, receipts: 1 });
+        try {
+            await expect.poll(rows, { timeout: 80000 }).toEqual({ queued: 0, snapshots: 1, receipts: 1 });
+        } finally { await progress(second); }
         expect(writes.length).toBe(1);
         console.log('PASS receiver process restart and editor reload recovered receipt without retransmission');
         await editEntry(page, 'Offline edit', 'Subsequent edit');
-        await expect.poll(rows, { timeout: 60000 }).toEqual({ queued: 0, snapshots: 2, receipts: 2 });
+        let last = '';
+        await expect.poll(async () => {
+            const status = await second.evaluate(() => window.revisionInbox.progress());
+            const text = JSON.stringify(status);
+            if (last !== text) {
+                last = text;
+                await progress(second);
+            }
+            return rows();
+        }, { timeout: 60000 }).toEqual({ queued: 0, snapshots: 2, receipts: 2 });
         expect(new Set(writes).size).toBe(2);
         expect(writes.length).toBe(2);
         const history = disk('history', { vaultId: target.vaultId });

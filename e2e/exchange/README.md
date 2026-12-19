@@ -31,6 +31,29 @@ After `bun run build:e2e:pair`, run
 Install `keepassxc-cli` on PATH or set `KEEWEBX_KEEPASSXC_CLI` for the
 independent reader. Actions always requires this check.
 
+## Live discovery and SQLite delivery
+
+Run the following from the repository root with Chromium installed for
+Playwright, or set `KEEWEBX_CHROMIUM_EXECUTABLE` to a local Chrome binary.
+
+```sh
+bun run build
+bunx playwright test -c e2e/exchange/inbox.config.ts
+```
+
+This opt-in trial uses two browser processes on one machine and the app's
+default discovery services. A synthetic pairing and vault membership are
+provided up front. The editor selects the storage destination in Device
+Sync and saves an edit offline. The receiver runs the shared batch handler
+in headless Chromium. Each read or write opens the same SQLite store in
+a separate Bun process. Only local storage calls cross this process boundary.
+
+The receiver stops after the first commit, before confirming it. The editor
+reloads and the receiver reopens its profile. The trial checks that the
+editor recovers the receipt without a second upload, then sends another edit
+and leaves a single complete history. It requires live discovery and uses
+direct connections. It does not test pairing, a relay or a standalone daemon.
+
 ## Concurrent editing
 
 Each group uses a separate runner per editor. One editor saves the common

@@ -1,8 +1,8 @@
 // A headless browser provides the same discovery and data channels as the
 // editor. Only local disk operations cross the process boundary to SQLite.
 import { vaultMembership, type SignedMembership } from '@keewebx/mesh';
-import { trystero } from '@keewebx/p2p/browser';
-import type { VaultRevision } from '@keewebx/sync/revision';
+import { rtcDiagnostics, trystero } from '@keewebx/p2p/browser';
+import type { RevisionStore, VaultRevision } from '@keewebx/sync/revision';
 import { serveRevisionBatches } from '@keewebx/sync/revision-transfer';
 import { defaultNetwork } from '../services';
 import { revisionTest } from './revision-storage-fixture';
@@ -33,6 +33,12 @@ async function prepare(owner: string, vaultId: string) {
 }
 
 let state: 'idle' | 'listening' | 'interrupted' | 'failed' = 'idle';
+let opened = 0, closed = 0;
+
+function progress() {
+    const { discovery, route, failure } = rtcDiagnostics.snapshot();
+    return { state, opened, closed, discovery, route, failure };
+}
 
 async function start(list: SignedMembership, secret: string, interrupt: boolean) {
     const identity = await localDevice();
@@ -46,26 +52,30 @@ async function start(list: SignedMembership, secret: string, interrupt: boolean)
     };
     current();
     state = 'listening';
+    function openBatch(): RevisionStore & { close(): void } {
+        opened++;
+        return {
+            async read(id, revisionId) {
+                const row = await window.readSnapshot(id, revisionId);
+                if (row) return { revision: row.revision, bytes: Uint8Array.from(row.bytes).buffer };
+            },
+            async putIfAbsent({ revision, bytes }, guard) {
+                guard();
+                await window.saveSnapshot({ revision, bytes: [...new Uint8Array(bytes)] });
+                // Terminate only after a real commit, before the sender can receive a receipt.
+                if (interrupt) controller.abort();
+            },
+            async list() { throw Error('unexpected list'); },
+            close() { closed++; }
+        };
+    }
     void serveRevisionBatches({
         transport: trystero, network: defaultNetwork(), signal: controller.signal,
         identity, vaultId, peer: { key: ownerKey, secret },
         grant: (id, peer) => id === vaultId && peer === ownerKey ? digest : undefined,
         membership: { digest, async current() { current(); } }
-    }, () => ({
-        async read(id, revisionId) {
-            const row = await window.readSnapshot(id, revisionId);
-            if (row) return { revision: row.revision, bytes: Uint8Array.from(row.bytes).buffer };
-        },
-        async putIfAbsent({ revision, bytes }, guard) {
-            guard();
-            await window.saveSnapshot({ revision, bytes: [...new Uint8Array(bytes)] });
-            // Terminate only after a real commit, before the sender can receive a receipt.
-            if (interrupt) controller.abort();
-        },
-        async list() { throw Error('unexpected list'); },
-        close() {} // Each disk call already closed its own SQLite handle.
-    })).catch(() => { state = controller.signal.aborted ? 'interrupted' : 'failed'; });
+    }, openBatch).catch(() => { state = controller.signal.aborted ? 'interrupted' : 'failed'; });
 }
 
-export const revisionInbox = { prepare, start, state: () => state };
+export const revisionInbox = { prepare, start, progress, state: () => state };
 Object.assign(window, { revisionInbox });
