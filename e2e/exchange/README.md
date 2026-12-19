@@ -43,8 +43,8 @@ bunx playwright test -c e2e/exchange/inbox.config.ts
 
 This opt-in trial uses two browser processes on one machine and the app's
 default discovery services. A synthetic pairing and vault membership are
-provided up front. The editor selects the storage destination in Device
-Sync and saves three edits offline. The receiver runs the shared batch handler
+provided up front. The editor selects the storage destination in KeeWebX Mesh
+and saves three edits offline. The receiver runs the shared batch handler
 in headless Chromium. A separate Bun process runs the bundled CLI's
 `inbox` command and keeps the SQLite store open across batches.
 Only local storage calls cross this process boundary.
@@ -61,14 +61,24 @@ without a browser host.
 
 ## Live catalog recovery
 
-Run `bunx playwright test -c e2e/exchange/catalog-live.config.ts` to start
-three independent Chromium processes using the default discovery services.
-The trial pairs an editor, drops a catalog confirmation, reloads both
-profiles and checks that reconciliation sends no duplicate events. After
-concurrent changes and a withdrawal, the original editor closes. A newly
-paired third profile must learn all four current shares and the withdrawal
-from the remaining peer. The trial covers catalog entries only. It does
-not fetch vault contents.
+Run `bun run build` followed by `bunx playwright test -c e2e/exchange/catalog-live.config.ts`.
+The two trials use the default discovery services and direct connections
+between separate Chromium processes on a single host. They use synthetic
+data and leave traces, screenshots and video disabled.
+
+1. Three profiles exchange a catalog. After a lost confirmation, reopening
+   both profiles must send no duplicate events. The receiver repairs an
+   incomplete local edit. A second interruption after one ancestor has been
+   saved must leave only one version to fetch. An unrelated branch stays on
+   the sender. After concurrent changes and a withdrawal, the original
+   editor closes. A third profile recovers the four current copies and the
+   withdrawal from the remaining peer. Local removal survives a restart.
+2. Two editors pair using an invitation file in the app. The test then uses
+   the catalog API to enroll both editors and prepare a synthetic KDBX history.
+   Pairing alone leaves the catalog unchanged. Both editors start **Repair
+   version history** under **Shared vaults**. The receiver must restore three
+   missing versions on the first run and zero on the second. Unlocking the
+   vault again must preserve the current edit and show one complete branch.
 
 ## Concurrent editing
 

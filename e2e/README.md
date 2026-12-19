@@ -24,19 +24,21 @@ because the builds share output directories. CI uses independent machines.
 All tiers require Chromium and Firefox. Bronze and Silver also need
 `keepassxc-cli` on PATH or in `KEEWEBX_KEEPASSXC_CLI`. Local Silver
 launches isolated processes and exchanges files in a temporary directory.
-Record this as a local rehearsal. The Silver jobs on Actions run on separate
-machines. Both use synthetic data and a test delivery callback.
+Record this as a local rehearsal. The matching Silver jobs on Actions run on
+separate machines. Both use synthetic data and a test delivery callback.
 
 The **Storage E2E** workflow runs all three tiers on pushes to
 `ci/storage-exchange`. Smoke uses one job and Bronze uses three. Silver
 uses four jobs for browser pairs, four for browser-to-SQLite delivery,
-seven for concurrent editors and two for
+seven for concurrent editors, two for
+[live discovery](exchange/README.md#live-catalog-recovery) and two for
 [Compose upgrades and recovery](../companions/headless/README.md#exercise-a-container-upgrade).
-The local Silver command skips Compose. To include two additional
+Each live job uses independent Chrome processes on one runner with a stock
+build. The local Silver command skips live discovery and Compose. To include two additional
 cloud peers, follow the [cloud instructions](exchange/README.md).
 
 Manual dispatch accepts `smoke`, `bronze`, `silver` or `all`. The daily
-06:37 UTC GitHub schedule runs all 21 unattended jobs when the workflow is
+06:37 UTC GitHub schedule runs all 23 unattended jobs when the workflow is
 on the default branch. Scheduled runs never wait for a cloud peer. Keep
 the wider **Storage platforms** matrix and physical device trials separate
 from these results.

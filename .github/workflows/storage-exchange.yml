@@ -79,6 +79,24 @@ jobs:
         if: matrix.suite == 'delivery'
         run: bun run test:e2e:recovery
 
+  live:
+    if: inputs.tier == '' || inputs.tier == 'silver' || inputs.tier == 'all'
+    name: Silver / live discovery / ${{ matrix.suite }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [catalog-live, inbox]
+    steps:
+      - *source
+      - uses: ./.github/actions/storage-tools
+      - run: bun run build
+      - name: Exercise the stock editor and independent browser processes
+        env:
+          KEEWEBX_CHROMIUM_EXECUTABLE: /usr/bin/google-chrome
+        run: bunx playwright test -c e2e/exchange/${{ matrix.suite }}.config.ts
+
   silver:
     if: inputs.tier == '' || inputs.tier == 'silver' || inputs.tier == 'all'
     name: Silver / ${{ matrix.pair }} / ${{ matrix.side }} / ${{ matrix.browser || 'Bun' }}
