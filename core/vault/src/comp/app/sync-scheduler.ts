@@ -152,9 +152,14 @@ class SyncScheduler {
         clearTimeout(entry.timer);
         entry.timer = setTimeout(() => {
             entry.timer = undefined;
+            // A received snapshot advances editSeq after its local write.
+            // Recheck at dispatch so a completed save cannot trigger another
+            // exchange. Remote storage may still need a revision check.
+            const { file } = entry;
+            if (!file.storage && !file.modified && !file.dirty) return;
             // A running sync reschedules itself when it ends.
-            if (this.enabled() && entry.file.active && !entry.file.syncing) {
-                this.sync(entry.file, () => {});
+            if (this.enabled() && file.active && !file.syncing) {
+                this.sync(file, () => {});
             }
         }, delay);
     }

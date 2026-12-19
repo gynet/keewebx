@@ -185,6 +185,37 @@ for (const mode of ['local', 'remote-cache', 'remote-no-cache', 'stat-error'] as
     });
 }
 
+async function watchSaves(storage: string | null = null) {
+    const { file } = await setup(storage);
+    file.set({ dirty: false, modified: false, created: false });
+    const sync = mock(() => {});
+    const scheduler = new SyncScheduler(sync, () => true, () => {}, { debounce: 0, retry: [0] });
+    scheduler.watch(file);
+    return { file, sync };
+}
+
+test('publishing a saved peer snapshot does not start another browser save', async () => {
+    const { file, sync } = await watchSaves();
+    // Applying an incoming snapshot advances the edit sequence after storage
+    // has already committed and read back the same bytes.
+    file.set({ editSeq: file.editSeq + 1, syncDate: new Date() });
+    await settle();
+    expect(sync).not.toHaveBeenCalled();
+    file.setModified();
+    await settle();
+    expect(sync).toHaveBeenCalledTimes(1);
+});
+
+for (const storage of [null, 'webdav']) {
+    test(`a save completed before the debounce expires retains only remote checks (${storage ?? 'browser'})`, async () => {
+        const { file, sync } = await watchSaves(storage);
+        file.setModified();
+        file.set({ dirty: false, modified: false });
+        await settle();
+        expect(sync).toHaveBeenCalledTimes(storage ? 1 : 0);
+    });
+}
+
 test('a clean cached WebDAV vault reports a failed remote check until the server confirms it', async () => {
     const { file } = await setup('webdav');
     const scheduler = new SyncScheduler(() => {}, () => false, () => {});
