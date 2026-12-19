@@ -10,6 +10,8 @@ export interface ExchangeOptions {
     readonly scope: string;
     readonly peer: string;
     readonly signal: AbortSignal;
+    /** End a failed connection early when the caller owns a retry loop. */
+    readonly retryOnPeerFailure?: boolean;
     check(): void;
     beforeDispatch?(): Promise<void>;
 }
@@ -107,7 +109,9 @@ export async function runExchange(options: ExchangeOptions, create: (endpoint: E
                 unreachable(reason) {
                     // A failed connection cannot carry this batch. Release the
                     // writer slot for retry instead of waiting for data timeout.
-                    if (reason === 'peer') fail(new ChannelInterrupted(name + ' peer unreachable'));
+                    if (options.retryOnPeerFailure && reason === 'peer') {
+                        fail(new ChannelInterrupted(name + ' peer unreachable'));
+                    }
                 },
                 async ready() {
                     current();

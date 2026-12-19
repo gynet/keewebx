@@ -50,8 +50,9 @@ a separate Bun process. Only local storage calls cross this process boundary.
 
 The receiver stops after the first commit, before confirming it. The editor
 reloads and the receiver reopens its profile. The trial checks that the
-editor recovers the receipt without a second upload, then sends another edit
-and leaves a single complete history. It requires live discovery and uses
+editor recovers the receipt without a second upload, then saves two more
+edits in quick succession. After reload, all three receipts must be present
+and the stored head must match the editor. It requires live discovery and uses
 direct connections. It does not test pairing, a relay or a standalone daemon.
 
 ## Concurrent editing

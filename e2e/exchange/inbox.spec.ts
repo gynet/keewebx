@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { revisionInbox, Stored } from '../../extensions/device-sync/tests/revision-inbox-fixture';
 import { editEntry, goOnline, historyRows, openSettings, openSyncPanel, reopen, simulateOffline } from '../core/queue-editor';
+import { localVersion } from '../core/queue-forks';
 import { configuredDevices } from '../core/queue-target';
 import { revisionFixture } from '../core/revision-fixture';
 
@@ -63,7 +64,8 @@ test('the editor recovers a lost SQLite receipt after both endpoints reopen usin
         await expect(choice).toBeChecked();
         const grantId = await selection();
         if (!grantId) throw Error('No storage destination');
-        const rows = () => historyRows({ other, target: { ...target, grantId } });
+        const editor = { other, target: { ...target, grantId } };
+        const rows = () => historyRows(editor);
         await reopen(page, password, 'Travel');
         await editEntry(page, 'Travel', 'Offline edit');
         const pending = { queued: 1, snapshots: 1, receipts: 0 };
@@ -91,6 +93,10 @@ test('the editor recovers a lost SQLite receipt after both endpoints reopen usin
         expect(writes.length).toBe(1);
         console.log('PASS receiver process restart and editor reload recovered receipt without retransmission');
         await editEntry(page, 'Offline edit', 'Subsequent edit');
+        // Do not wait for delivery before editing again. Both versions must
+        // survive even if the first connection attempt needs to be retried.
+        await expect.poll(async () => (await rows()).snapshots).toBe(2);
+        await editEntry(page, 'Subsequent edit', 'Latest edit');
         let last = '';
         await expect.poll(async () => {
             const status = await second.evaluate(() => window.revisionInbox.progress());
@@ -100,16 +106,19 @@ test('the editor recovers a lost SQLite receipt after both endpoints reopen usin
                 await progress(second);
             }
             return rows();
-        }, { timeout: 60000 }).toEqual({ queued: 0, snapshots: 2, receipts: 2 });
-        expect(new Set(writes).size).toBe(2);
-        expect(writes.length).toBe(2);
+        }, { timeout: 60000 }).toEqual({ queued: 0, snapshots: 3, receipts: 3 });
+        expect(new Set(writes).size).toBe(3);
+        expect(writes.length).toBe(3);
+        const latest = await localVersion(editor);
         const history = disk('history', { vaultId: target.vaultId });
         expect(history.missing.length).toBe(0);
         expect(history.pending.length).toBe(0);
-        expect(history.heads.length === 1 && history.heads[0] === writes[1]).toBe(true);
+        expect(history.heads.length === 1 && history.heads[0] === latest.id).toBe(true);
+        await reopen(page, password, 'Latest edit');
+        expect(await rows()).toEqual({ queued: 0, snapshots: 3, receipts: 3 });
         await openSyncPanel(page);
         await expect(vault).toContainText('Storage receipts for this version · 1 of 1');
-        console.log('PASS subsequent save, two durable versions, two receipts and a single complete head');
+        console.log('PASS successive saves, three durable versions, three receipts and one matching head after reload');
     } finally {
         await receiver?.close();
         rmSync(root, { recursive: true, force: true });
