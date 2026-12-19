@@ -27,7 +27,8 @@ trap 'rm -rf "$stage"' EXIT
 package="$stage/$name"
 mkdir "$package" "$stage/check"
 install -m 755 dist/keewebx-headless "$package/keewebx-headless"
-install -m 644 ../../LICENSE README.md dist/cli.js "$package/"
+bun --no-install scripts/native-notices.ts > "$stage/THIRD-PARTY-NOTICES.txt"
+install -m 644 ../../LICENSE README.md dist/cli.js "$stage/THIRD-PARTY-NOTICES.txt" "$package/"
 if [[ "$platform" == linux ]]; then
     mkdir "$package/systemd"
     install -m 644 systemd/keewebx-follow.service "$package/systemd/"
@@ -49,15 +50,21 @@ Built with Bun $runtime
 https://github.com/oven-sh/bun/tree/bun-v$runtime
 
 Run ./keewebx-headless --help to get started.
-The standalone binary includes Bun. To use a different runtime, run bun cli.js --help.
+The standalone binary includes Bun. For storage commands with a separate Bun runtime, run bun cli.js --help.
+See BUN-LICENSE.md and THIRD-PARTY-NOTICES.txt for dependency licenses.
 EOF
 
 # Preserve the executable bit through artifact downloads and test the exact
 # archive before moving it into the output directory.
 COPYFILE_DISABLE=1 tar -czf "$stage/$name.tar.gz" -C "$stage" "$name"
 tar -xzf "$stage/$name.tar.gz" -C "$stage/check"
+cmp "$stage/THIRD-PARTY-NOTICES.txt" "$stage/check/$name/THIRD-PARTY-NOTICES.txt"
 (
     cd "$stage/check/$name"
+    for dependency in werift trystero qrcode-generator; do
+        grep -q "^## $dependency@" THIRD-PARTY-NOTICES.txt || { echo "Missing $dependency notice." >&2; exit 1; }
+    done
+    grep -q 'The WebRTC project authors' THIRD-PARTY-NOTICES.txt || { echo 'Missing libwebrtc notice.' >&2; exit 1; }
     export PATH=''
     actual=$(./keewebx-headless --version)
     [[ "$actual" == "keewebx-headless $version" ]] || { echo "Unexpected version: $actual" >&2; exit 1; }

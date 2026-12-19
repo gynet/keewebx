@@ -5,8 +5,13 @@ import { createRtcDiagnostics } from './rtc-diagnostics';
 import { createRoomIce } from './rtc-config';
 import { observeRoute } from './rtc-route';
 
-const monitor = createRtcDiagnostics();
-export const rtcDiagnostics = monitor.diagnostics;
+export function rtcTransport(implementation?: typeof RTCPeerConnection) {
+    const monitor = createRtcDiagnostics(() => typeof (implementation ?? globalThis.RTCPeerConnection) === 'function');
+    const transport: PairTransport = { open: roomOpener(monitor, implementation) };
+    return { transport, diagnostics: monitor.diagnostics };
+}
+
+export const { transport: trystero, diagnostics: rtcDiagnostics } = rtcTransport();
 
 // Direct-only pairing can proceed without stats. Catalog names and sync
 // metadata need the same protection as bytes.
@@ -25,8 +30,9 @@ function binding(description: RTCSessionDescription | null) {
 }
 
 // Keep all vendor types, peer IDs, ICE configuration and SDP inside this adapter.
-export const trystero: PairTransport = {
-    open(route, events, mode) {
+function roomOpener(monitor: ReturnType<typeof createRtcDiagnostics>,
+    implementation?: typeof RTCPeerConnection): PairTransport['open'] {
+    return function open(route, events, mode) {
         validateNetwork(route);
         check(isDigest(route.secret) && isDigest(route.room), 'route');
         const abort = new AbortController();
@@ -41,7 +47,7 @@ export const trystero: PairTransport = {
             negotiating = true;
             clearTimeout(relayCheck);
             if (!target) events.negotiating?.();
-        })));
+        })), implementation);
         const { turn, rtcPolyfill, rtcConfig } = ice;
         const join = () => joinRoom({
             appId: 'keewebx-pair-v1',
@@ -193,5 +199,5 @@ export const trystero: PairTransport = {
             },
             close
         };
-    }
-};
+    };
+}

@@ -20,7 +20,7 @@ interface Channel {
 
 // One adapter can own several rooms (including a passive retry listener).
 // Summarize joined peers only. Never attribute one peer's path to another.
-export function createRtcDiagnostics() {
+export function createRtcDiagnostics(available = () => typeof RTCPeerConnection === 'function') {
     const channels = new Set<Channel>();
     const listeners = new Set<(value: RtcSnapshot) => void>();
     let failure: Failure | null = null;
@@ -35,7 +35,7 @@ export function createRtcDiagnostics() {
         const common = (side: 'local' | 'remote') =>
             pairs.length && pairs.every(p => p[side] === pairs[0][side]) ? pairs[0][side] : 'unknown';
         const next: RtcSnapshot = {
-            webrtc: typeof RTCPeerConnection === 'function',
+            webrtc: available(),
             discovery: !active.length ? 'idle' : active.every(c => c.online()) ? 'online' :
                 failure === 'discovery' ? 'offline' : 'connecting',
             route: !pairs.length ? 'idle' : mixed ? 'mixed' : relayed.length ? 'relay' :

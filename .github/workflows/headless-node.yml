@@ -2,7 +2,7 @@ name: Headless storage
 
 on:
   push:
-    branches: [ci/headless-node]
+    branches: [ci/headless-node, ci/headless-pair]
   workflow_call:
   workflow_dispatch:
 
@@ -10,7 +10,26 @@ permissions:
   contents: read
 
 jobs:
+  pairing:
+    if: github.ref == 'refs/heads/ci/headless-pair'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/storage-tools
+      - run: bun run build
+      - run: bun run build:native
+        working-directory: companions/headless
+      - name: Pair the native CLI with a browser using live discovery
+        env:
+          KEEWEBX_CHROMIUM_EXECUTABLE: /usr/bin/google-chrome
+          KEEWEBX_HEADLESS_EXECUTABLE: ${{ github.workspace }}/companions/headless/dist/keewebx-headless
+        run: bunx playwright test -c e2e/exchange/cli-pair.config.ts
+
   native:
+    if: github.ref != 'refs/heads/ci/headless-pair'
     name: Native storage / ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: ${{ matrix.os == 'macos-26' && 45 || 16 }}

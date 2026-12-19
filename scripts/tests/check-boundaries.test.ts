@@ -28,6 +28,11 @@ function check(sources: Record<string, string>) {
                 symlinkSync(path.join(root, dir), path.join(root, 'node_modules', pkg.name), 'junction');
                 for (const target of Object.values(pkg.exports ?? {})) {
                     if (typeof target === 'string') write(path.join(dir, target));
+                    else if (target && typeof target === 'object') {
+                        for (const file of Object.values(target)) {
+                            if (typeof file === 'string') write(path.join(dir, file));
+                        }
+                    }
                 }
                 if (pkg.exports?.['.'] !== './index.ts') {
                     write(dir + '/tsconfig.json', config);
@@ -63,12 +68,19 @@ test('workspace exports resolve to the right owner and nested packages are visit
         'shared/sync/src/index.ts': "import type { Guard } from '@keewebx/mesh'; export { type Guard } from '@keewebx/mesh'",
         'shared/mesh/src/index.ts': "import '@keewebx/crypto'",
         'shared/backup/src/index.ts': "import '@keewebx/crypto'",
-        'companions/headless/src/index.ts': "import '@keewebx/sync/revision'; import 'bun:sqlite'",
+        'companions/headless/src/index.ts': "import '@keewebx/sync/revision'; import 'bun:sqlite'; import '@keewebx/p2p/headless'",
         'extensions/connect/tests/ignored.ts': "import '@keewebx/missing'",
         'extensions/webdav/ignored.spec.ts': "import '@keewebx/missing'",
         'extensions/themes/node_modules/ignored/index.ts': "import '@keewebx/missing'"
     });
-    expect(result).toEqual({ errors: [], checked: 15 });
+    expect(result).toEqual({ errors: [], checked: 16 });
+});
+
+test('the browser extension cannot import the native WebRTC implementation', () => {
+    const { errors } = check({ 'extensions/keewebx-mesh/index.ts': "import '@keewebx/p2p/headless'" });
+    expect(errors).toEqual([
+        'extensions/keewebx-mesh/index.ts:1: Only the headless companion may use the native transport (@keewebx/p2p/headless)'
+    ]);
 });
 
 test('a parent cannot lend its permissions to a nested workspace', () => {

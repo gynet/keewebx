@@ -16,7 +16,8 @@ function guardWrites(channel: RTCDataChannel, grant: TurnGrant) {
 
 // Trystero merges multiple ICE options and may have outstanding offers that
 // aren't visible in room.getPeers(). Own the constructor and peers per room.
-export function createRoomIce(network: Network, signal: AbortSignal, notify?: () => void) {
+export function createRoomIce(network: Network, signal: AbortSignal, notify?: () => void,
+    RTCPeerConnection = globalThis.RTCPeerConnection) {
     check(typeof RTCPeerConnection === 'function', 'WebRTC unavailable');
     const { turn } = network;
     const peers = new Set<RTCPeerConnection>();

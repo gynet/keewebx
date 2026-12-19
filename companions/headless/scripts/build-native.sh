@@ -10,4 +10,4 @@ case "$(uname -s)/$(uname -m)" in
     *) echo "Unsupported host for KeeWebX Headless" >&2; exit 1 ;;
 esac
 
-bun build src/cli.ts --compile --target="$target" --outfile=dist/keewebx-headless
+bun build src/native.ts --compile --target="$target" --outfile=dist/keewebx-headless

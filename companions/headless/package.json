@@ -18,6 +18,7 @@
   },
   "dependencies": {
     "@keewebx/crypto": "workspace:*",
+    "@keewebx/p2p": "workspace:*",
     "@keewebx/sync": "workspace:*"
   },
   "devDependencies": {

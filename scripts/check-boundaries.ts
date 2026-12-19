@@ -173,6 +173,10 @@ function typeOnly(node: Node): boolean {
 }
 
 function boundaryError(source: Workspace, from: string, target: Workspace, to: string, request: string, node: Node) {
+    if (to === transport + 'headless.d.ts' || to === transport + 'headless.ts') {
+        if (source.name === 'headless' && request === '@keewebx/p2p/headless') return;
+        return 'Only the headless companion may use the native transport';
+    }
     if (to.startsWith(transport) && source.name !== 'mesh-extension' && !from.startsWith(transport)) {
         return 'Only KeeWebX Mesh may use the browser transport';
     }

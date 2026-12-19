@@ -87,14 +87,18 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [catalog-live, inbox]
+        suite: [catalog-live, inbox, cli-pair]
     steps:
       - *source
       - uses: ./.github/actions/storage-tools
       - run: bun run build
+      - run: bun run build:native
+        if: matrix.suite == 'cli-pair'
+        working-directory: companions/headless
       - name: Exercise the stock editor and independent browser processes
         env:
           KEEWEBX_CHROMIUM_EXECUTABLE: /usr/bin/google-chrome
+          KEEWEBX_HEADLESS_EXECUTABLE: ${{ github.workspace }}/companions/headless/dist/keewebx-headless
         run: bunx playwright test -c e2e/exchange/${{ matrix.suite }}.config.ts
 
   silver:

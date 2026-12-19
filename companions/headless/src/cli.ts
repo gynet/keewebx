@@ -132,7 +132,7 @@ function parseCommand(args: string[]) {
     }
 }
 
-async function main(args: string[]): Promise<number> {
+export async function main(args: string[]): Promise<number> {
     if (args.length === 1 && args[0] === '--version') {
         console.log(`keewebx-headless ${version}`);
         return 0;

@@ -211,6 +211,47 @@ function readConfig(config: string) {
     finally { closeSync(fd); }
 }
 
+/** Immutable records for a device profile, outside the revision database. */
+export function profileFiles(directory: string) {
+    const root = rootPath(directory);
+    if (realpathSync(dirname(root)) !== dirname(root)) throw new StorageError('unsafe-path');
+    if (!lstatSync(root, { throwIfNoEntry: false })) {
+        mkdirSync(root, { mode: 0o700 });
+        flushDirectory(dirname(root));
+    }
+    requirePrivate(lstatSync(root), true);
+    const current = trackFiles(trackPath(root));
+    const device = join(root, 'device.v1');
+    function publish(path: string, data: Uint8Array, guard: () => void) {
+        guard();
+        const written = publishFile(path + '.pending', path, data, guard);
+        flushDirectory(root);
+        guard();
+        assertFile(path, written);
+    }
+    return {
+        create(data: Uint8Array) { publish(device, data, current); },
+        open() {
+            current();
+            const stat = lstatSync(device, { throwIfNoEntry: false });
+            if (!stat) return;
+            requirePrivate(stat);
+            if (stat.size > 16384) throw new StorageError('unsafe-path');
+            const check = trackFiles(trackPath(device, true));
+            const bytes = readConfig(device);
+            function ensureCurrent() { current(); check(); }
+            ensureCurrent();
+            return {
+                bytes, ensureCurrent,
+                add(id: string, data: Uint8Array) {
+                    if (!isDigest(id)) throw new StorageError('unsafe-path');
+                    publish(join(root, id + '.peer'), data, ensureCurrent);
+                }
+            };
+        }
+    };
+}
+
 export function openDirectory(directory: StoreLocation) {
     const { database, config } = paths(directory, false);
     const sameDatabase = trackPath(database);
