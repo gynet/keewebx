@@ -16,10 +16,13 @@ export interface Network {
     stun: string[];
     /** Live capability. Never restore it from a serialized preference or a peer. */
     turn?: TurnGrant;
+    /** Optional per-session permission to request a relay after a failed direct negotiation. */
+    requestRelay?(signal: AbortSignal): Promise<TurnGrant>;
 }
 export interface Route extends Network {
     room: string;
     secret: string;
+    relayRoute?(signal: AbortSignal): Promise<Route>;
 }
 /** A transport interruption can be retried with a fresh authenticated session. */
 export class ChannelInterrupted extends Error {}

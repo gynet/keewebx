@@ -5,8 +5,8 @@ import type { openProfile } from './profile';
 
 type Outcome = 'paired' | 'cancelled' | 'save-failed' | 'unconfirmed' | PairFailure;
 
-// Match the browser's discovery services. The standalone node uses direct
-// connections only and needs no browser preferences or hosted integration.
+// Match the browser's discovery services. A running node can also supply
+// a callback for requesting a temporary relay after direct negotiation fails.
 export function pairingNetwork(): Network {
     return {
         relays: ['wss://relay.damus.io', 'wss://nos.lol', 'wss://relay.primal.net'],
@@ -15,7 +15,7 @@ export function pairingNetwork(): Network {
 }
 
 export async function issueInvitation(transport: PairTransport, profile: Awaited<ReturnType<typeof openProfile>>,
-    terminal: ReturnType<typeof pairTerminal>, signal: AbortSignal): Promise<Outcome> {
+    terminal: ReturnType<typeof pairTerminal>, signal: AbortSignal, network = pairingNetwork()): Promise<Outcome> {
     if (signal.aborted) return 'cancelled';
     const attempt = new AbortController();
     const done = Promise.withResolvers<Outcome>();
@@ -31,7 +31,7 @@ export async function issueInvitation(transport: PairTransport, profile: Awaited
     signal.addEventListener('abort', cancel, { once: true });
     try {
         profile.ensureCurrent();
-        job = await pair(transport, profile.local, 'device', pairingNetwork(), undefined, {
+        job = await pair(transport, profile.local, 'device', network, undefined, {
             current,
             invite: terminal.invite,
             compare(code) {

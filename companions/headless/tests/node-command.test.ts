@@ -22,7 +22,11 @@ beforeEach(() => {
     // at the transport boundary, before any external discovery can occur.
     preload = join(root, 'offline.ts');
     writeFileSync(preload, `
-        import { headlessTransport } from ${JSON.stringify(require.resolve('@keewebx/p2p/headless'))};
+        import { mock } from 'bun:test';
+        const headlessTransport = {};
+        mock.module(${JSON.stringify(require.resolve('@keewebx/p2p/headless'))}, () => ({
+            createHeadlessTransport: () => headlessTransport
+        }));
         let stopping = false;
         headlessTransport.open = () => {
             console.log('TEST_OPEN');

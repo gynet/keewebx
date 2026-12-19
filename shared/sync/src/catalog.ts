@@ -33,6 +33,9 @@ function validate(bytes: ArrayBuffer) {
 export async function catalog(transport: PairTransport, me: Identity, network: Network, peer: Pair,
     events: {
         current(): boolean;
+        /** A passive node can wait indefinitely until a peer actually arrives. */
+        negotiating?(): void;
+        unreachable?(reason: 'relay' | 'peer'): void;
         list(): Promise<Offer[]>;
         read(offer: Offer): Promise<ArrayBuffer>;
         changed(value: CatalogState): void;
@@ -48,7 +51,15 @@ export async function catalog(transport: PairTransport, me: Identity, network: N
     const notify = (declined = false) => events.changed({ available: [...remote.values()], requested, declined, ready });
     const session = connect(transport, address, me, 'catalog-v1', peer.key, {
         check: guard,
-        negotiating() { matched = true; },
+        negotiating() {
+            matched = true;
+            events.negotiating?.();
+        },
+        unreachable: events.unreachable,
+        connected() {
+            if (!matched) events.negotiating?.();
+            matched = true;
+        },
         async ready() {
             const offers = await events.list();
             guard();

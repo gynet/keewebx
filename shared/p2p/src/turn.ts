@@ -3,17 +3,16 @@ import { networkHost } from './hostname';
 
 export type TurnKind = 'self-hosted' | 'third-party';
 
-export interface TurnInput {
-    kind: TurnKind;
+export type TurnInput = ({ kind: TurnKind } | { kind: 'keewebx'; expiresAt: number }) & {
     url: string;
     username: string;
     credential: string;
 }
 
 export interface TurnGrant {
-    readonly kind: TurnKind;
+    readonly kind: TurnInput['kind'];
     readonly url: string;
-    /** Unix time in milliseconds, derived from the REST username. */
+    /** Unix time in milliseconds, bounded by the provider lifetime. */
     readonly expiresAt: number;
     readonly signal: AbortSignal;
     revoke(): void;
@@ -46,6 +45,13 @@ export function turnExpiry(username: string): number | undefined {
 function parse(input: TurnInput) {
     try {
         const { kind, url, username, credential } = input;
+        if (input.kind === 'keewebx') {
+            // The hosted issuer returns opaque credentials with an explicit lifetime.
+            check(url === normalizeTurnUrl(url) && url.startsWith('turns:') && url.endsWith(':443?transport=tcp'), 'provider');
+            check([username, credential].every(s => typeof s === 'string' && /^[!-~]{16,512}$/.test(s)), 'response');
+            check(Number.isSafeInteger(input.expiresAt) && input.expiresAt <= Date.now() + 600_000, 'duration');
+            return { kind: input.kind, url, username, credential, expiresAt: input.expiresAt };
+        }
         check(kind === 'self-hosted' || kind === 'third-party', 'kind');
         const expiresAt = turnExpiry(username);
         check(expiresAt !== undefined, 'username');

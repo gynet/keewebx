@@ -134,6 +134,6 @@ export function TurnSettings({ grant, session, allow, stop }: TurnControls) {
                 </select>
             </label>
             <TurnFields key={draft} session={session} signal={grant?.signal} kind={draft} allow={allow} dismiss={dismiss} />
-        </> : grant && <button type="button" class="link" onClick={() => setDraft(grant.kind)}>{t('Change TURN settings')}</button>}
+        </> : grant && <button type="button" class="link" onClick={() => { if (grant.kind !== 'keewebx') setDraft(grant.kind); }}>{t('Change TURN settings')}</button>}
     </fieldset>;
 }

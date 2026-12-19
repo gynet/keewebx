@@ -63,7 +63,7 @@ mock.module('trystero', () => ({
     joinRoom: (config: Parameters<typeof room>[0]) => latest = room(config),
     getRelaySockets: () => sockets
 }));
-const { trystero, rtcDiagnostics } = await import('../src/browser/trystero');
+const { trystero, rtcDiagnostics, rtcTransport } = await import('../src/browser/trystero');
 
 test('a constructor wrapper that bypasses the room guards cannot leave an active offer', () => {
     let unguarded: TestPeer | undefined;
@@ -199,8 +199,8 @@ function stats(local = 'host', remote = 'prflx') {
 const copy = ['data', '1', 'tag', 'copy', 'id'];
 const payload = new Uint8Array([1, 2, 3]);
 const events: ChannelEvents = { async connected() {}, async message() {}, closed() {} };
-async function joined(report = stats(), overrides: Partial<ChannelEvents> = {}, turn?: TurnGrant) {
-    const channel = trystero.open({ ...address, turn }, { ...events, ...overrides });
+async function joined(report = stats(), overrides: Partial<ChannelEvents> = {}, turn?: TurnGrant, transport = trystero) {
+    const channel = transport.open({ ...address, turn }, { ...events, ...overrides });
     latest.connection.getStats = async () => report;
     latest.join();
     await Bun.sleep(0);
@@ -654,7 +654,62 @@ function grant(kind: TurnKind = 'self-hosted', url = 'turn:private.invalid:3478?
     });
 }
 
-test('both TURN grant kinds add one server and allow direct or fully identified relayed paths', async () => {
+test('a hosted relay requires a verified local relay candidate, including during pairing', async () => {
+    const turn = createTurnGrant({
+        kind: 'keewebx', url: 'turns:relay.example:443?transport=tcp', expiresAt: Date.now() + 60_000,
+        username: 'synthetic-username', credential: 'synthetic-credential'
+    });
+    const onRelay = mock(() => {});
+    const { transport } = rtcTransport(globalThis.RTCPeerConnection, onRelay);
+    try {
+        for (const report of [stats(), stats('host', 'relay'), stats('relay', 'missing')]) {
+            const channel = await joined(report, {}, turn, transport);
+            try {
+                expect(latest.config.rtcConfig.iceTransportPolicy).toBe('relay');
+                await expect(channel.send(['hello', 'key', 'challenge'])).rejects.toThrow('verified route');
+                expect(latest.sent).toHaveLength(0);
+            } finally { await channel.close(); }
+        }
+        const rejected = await joined(stats('host', 'relay'), {}, turn, transport);
+        try {
+            expect(await latest.receive({ byteLength: payload.length, metadata: copy })).toBe(false);
+        } finally { await rejected.close(); }
+        expect(onRelay).not.toHaveBeenCalled();
+
+        for (const remote of ['prflx', 'relay']) {
+            onRelay.mockClear();
+            const channel = await joined(stats('relay', remote), {}, turn, transport);
+            try {
+                const send = latest.action.send;
+                latest.action.send = async () => { throw Error('write failed'); };
+                await expect(channel.send(copy, payload)).rejects.toThrow('write failed');
+                expect(onRelay).not.toHaveBeenCalled();
+                latest.action.send = send;
+                await channel.send(copy, payload);
+                await channel.send(copy, payload);
+                expect(onRelay).toHaveBeenCalledTimes(1);
+                expect(onRelay).toHaveBeenCalledWith();
+                latest.connection.getStats = async () => stats('host', 'relay');
+                await expect(channel.send(copy, payload)).rejects.toThrow('verified route');
+                expect(latest.sent).toHaveLength(2);
+            } finally { await channel.close(); }
+        }
+    } finally { turn.revoke(); }
+});
+
+test('direct and custom relay traffic never reports use of the hosted relay', async () => {
+    const onRelay = mock(() => {});
+    const { transport } = rtcTransport(globalThis.RTCPeerConnection, onRelay);
+    for (const turn of [undefined, grant(), grant('third-party')]) {
+        const channel = await joined(turn ? stats('relay', 'relay') : stats(), {}, turn, transport);
+        try {
+            await channel.send(copy, payload);
+            expect(onRelay).not.toHaveBeenCalled();
+        } finally { await channel.close(); turn?.revoke(); }
+    }
+});
+
+test('both custom TURN grant kinds add one server and allow direct or fully identified relayed paths', async () => {
     const seen: string[] = [];
     const off = rtcDiagnostics.subscribe(value => seen.push(JSON.stringify(value)));
     try {

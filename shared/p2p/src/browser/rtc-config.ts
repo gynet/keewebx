@@ -20,6 +20,7 @@ export function createRoomIce(network: Network, signal: AbortSignal, notify?: ()
     RTCPeerConnection = globalThis.RTCPeerConnection) {
     check(typeof RTCPeerConnection === 'function', 'WebRTC unavailable');
     const { turn } = network;
+    const relayOnly = turn?.kind === 'keewebx';
     const peers = new Set<RTCPeerConnection>();
     const stun = new Set(network.stun.map(url => url.toLowerCase()));
     const iceServers: RTCIceServer[] = network.stun.map(urls => ({ urls }));
@@ -27,6 +28,7 @@ export function createRoomIce(network: Network, signal: AbortSignal, notify?: ()
 
     function verify(config: RTCConfiguration) {
         check(!signal.aborted && network.turn === turn, 'ICE policy changed');
+        if (relayOnly) check(config.iceTransportPolicy === 'relay', 'relay-only transport required');
         // Re-read the live grant even for direct traffic in a TURN-enabled room.
         const expected = turn && turnServer(turn);
         let found = false;
@@ -101,13 +103,15 @@ export function createRoomIce(network: Network, signal: AbortSignal, notify?: ()
             if (peers.delete(this)) super.close();
         }
     }
+    const rtcConfig: RTCConfiguration = { iceServers };
+    if (relayOnly) rtcConfig.iceTransportPolicy = 'relay';
     return {
         turn,
-        rtcConfig: { iceServers },
+        rtcConfig,
         rtcPolyfill: RoomPeer,
         checkPeer(pc?: RTCPeerConnection) {
             if (pc) check(peers.has(pc), 'unexpected peer connection');
-            verify(pc ? pc.getConfiguration() : { iceServers });
+            verify(pc ? pc.getConfiguration() : rtcConfig);
         },
         stop() {
             for (const pc of peers) {

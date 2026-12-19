@@ -1,14 +1,16 @@
 import { Database } from 'bun:sqlite';
 import { lstatSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { headlessTransport } from '@keewebx/p2p/headless';
+import { createHeadlessTransport } from '@keewebx/p2p/headless';
+import type { Network, PairTransport } from '@keewebx/p2p/transport';
 import { untilStopped } from './cli';
 import { StorageError, storageError } from './errors';
 import { requireSeparateDirectories } from './files';
 import { nodeConfig } from './node-config';
-import { issueInvitation } from './pair-device';
+import { issueInvitation, pairingNetwork } from './pair-device';
 import { pairTerminal, PairTerminalError } from './pair-terminal';
 import { openProfile } from './profile';
+import { NodeRelay } from './relay';
 import { servePeer } from './serve';
 import { initStore, openStore, type HeadlessStore } from './store';
 
@@ -39,14 +41,15 @@ function claimProfile(directory: string) {
     }
 }
 
-async function listen(profile: Profile, devices: Devices, store: HeadlessStore, signal: AbortSignal) {
+async function listen(profile: Profile, devices: Devices, store: HeadlessStore, signal: AbortSignal,
+    transport: PairTransport, network: Network) {
     if (signal.aborted) return;
     const group = new AbortController();
     const stop = () => group.abort();
     signal.addEventListener('abort', stop, { once: true });
     console.log('Waiting for paired devices. Open Mesh > Shared vaults in the unlocked browser.');
     const peers = devices.map(({ peer, current }) => servePeer({
-        transport: headlessTransport, local: profile.local, peer, current,
+        transport, network, local: profile.local, peer, current,
         signal: group.signal, store, log: message => console.log(message)
     }));
     // Detect a local unpair even while the browser is idle.
@@ -77,6 +80,9 @@ async function start(paths: ReturnType<typeof nodeConfig>) {
         }
         const profile = await openProfile(paths.profile, true);
         using lock = claimProfile(paths.profile);
+        using relay = paths.relay ? new NodeRelay(message => console.log(message)) : undefined;
+        const network: Network = { ...pairingNetwork(), stun: paths.stun, requestRelay: relay?.request };
+        const transport = createHeadlessTransport(() => console.log('Mesh connected via KeeWebX Relay.'));
         let devices = await profile.pairedDevices();
         if (!lstatSync(paths.store, { throwIfNoEntry: false })) initStore(paths.store);
         requireSeparateDirectories(paths.profile, paths.store);
@@ -86,7 +92,7 @@ async function start(paths: ReturnType<typeof nodeConfig>) {
                 if (signal.aborted) return;
                 const terminal = pairTerminal(paths.invitationFile);
                 console.log('Pair in Mesh within 10 minutes. Confirm only if both codes match.');
-                const result = await issueInvitation(headlessTransport, profile, terminal, signal);
+                const result = await issueInvitation(transport, profile, terminal, signal, network);
                 if (result !== 'paired') {
                     console.error('Pairing stopped (%s).', result);
                     status = result === 'cancelled' ? 130 : 1;
@@ -96,7 +102,7 @@ async function start(paths: ReturnType<typeof nodeConfig>) {
                 if (!devices.length) throw new StorageError('store-changed');
                 console.log('Device paired.');
             }
-            await listen(profile, devices, store, signal);
+            await listen(profile, devices, store, signal, transport, network);
         } finally { store.close(); }
     });
     return status;

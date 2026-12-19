@@ -35,7 +35,10 @@ export function SharedVaults({ model, device, initialOpen, receive, connected, o
     const [shared, setShared] = useState<Map<string, ShareMode>>();
     const [error, setError] = useState(false);
     const [busy, setBusy] = useState(false);
-    const [browse, setBrowse] = useState(initialOpen);
+    // A saved node can be labeled or come online after this row mounts.
+    // Follow the default until the user chooses to expand or collapse it.
+    const [expanded, setBrowse] = useState<boolean>();
+    const browse = expanded ?? initialOpen;
     const awaitingList = useRef(false);
     const [revision, refresh] = useState(0);
     const opened = model.files.filter(file => eligible(model, file));
@@ -145,12 +148,16 @@ export function SharedVaults({ model, device, initialOpen, receive, connected, o
     const shareable = owned.filter(file => shared?.has(file.id) ||
         (canShare(file, device.key) && !view?.available.some(offer => view.matches.get(offer.id) === file)));
     return <div class="shared-vaults">
-        <details open={browse} onToggle={event => setBrowse(event.currentTarget.open)}>
+        <details open={browse} onToggle={event => {
+            if (event.currentTarget.open !== browse) setBrowse(event.currentTarget.open);
+        }}>
             <summary><Icon name="folder" />{t('Shared vaults')} {shared?.size ? <span class="muted">({shared.size})</span> : null}</summary>
             {browse && <HistoryRepair model={model} peer={device.key} offline={offline} />}
             {shareable.length > 0 && <div>
                 <strong>{t('Share with {}', name)}</strong>
-                <small class="muted">{t('Keep the vault unlocked and Mesh open. Unlock the encrypted copy on {} to start two-way sync.', name)}</small>
+                <small class="muted">{device.kind === 'headless'
+                    ? t('Keep the vault unlocked and Mesh open while the node saves an encrypted copy.')
+                    : t('Keep the vault unlocked and Mesh open. Unlock the encrypted copy on {} to start two-way sync.', name)}</small>
                 {shareable.map(file => <label class="cardlist__row" key={file.id}>
                     <span>{vaultDisplayName(model, file)}
                         {ambiguous(file) && <small>{t('Multiple local copies')}</small>}
@@ -167,7 +174,7 @@ export function SharedVaults({ model, device, initialOpen, receive, connected, o
                         }} />
                 </label>)}
             </div>}
-            <div>
+            {(device.kind !== 'headless' || !!view?.available.length) && <div>
                 <strong>{t('Shared by {}', name)}</strong>
                 {!view?.ready ? <small class="muted">{t('Open Shared vaults on both devices and keep both pages visible.')}</small>
                     : !view.available.length && <small class="muted">{t('No vaults shared yet.')}</small>}
@@ -193,7 +200,7 @@ export function SharedVaults({ model, device, initialOpen, receive, connected, o
                     </div>;
                 })}
                 {view?.declined && <small role="status">{t('This vault is no longer available.')}</small>}
-            </div>
+            </div>}
         </details>
         {error && <small role="alert">{t('Could not update sync data. Check browser storage and try again.')}</small>}
     </div>;

@@ -1,6 +1,6 @@
 import { check, encode, hash, Identity, isDigest, nonce } from '@keewebx/crypto';
 import { connect, Session } from './session';
-import { checkTurn, type DiscoveryMode, type Network, type PairTransport } from './transport';
+import { checkTurn, type DiscoveryMode, type Network, type PairTransport, type Route } from './transport';
 
 export interface Pair {
     key: string;
@@ -44,12 +44,12 @@ export function parseInvitation(text: string) {
 type Purpose = 'pair' | 'pair-retry' | 'sync' | 'catalog' | 'notice' | 'revision' | 'enroll' | 'revoke' |
     'refresh' | 'introduce' | 'presence' | 'roster' | 'admit' | 'recovery';
 
-export async function route(secret: string, network: Network, purpose: Purpose) {
+export async function route(secret: string, network: Network, purpose: Purpose): Promise<Route> {
     check(isDigest(secret), 'secret');
     // The room is also authenticated in the session transcript. Both endpoints
     // must choose the same TURN operator category and endpoint. Neither the URL
     // nor temporary credentials belong in the invitation or on discovery relays.
-    const config = { ...network };
+    const { requestRelay, ...config } = network;
     const { turn } = config;
     if (turn !== undefined) checkTurn(turn);
     const derive = (label: string) => hash((turn
@@ -57,7 +57,16 @@ export async function route(secret: string, network: Network, purpose: Purpose) 
         : encode(purpose, label, secret)).buffer);
     const [room, password] = await Promise.all([derive('room'), derive('password')]);
     if (turn) checkTurn(turn);
-    return { ...config, room, secret: password };
+    const address: Route = { ...config, room, secret: password };
+    if (requestRelay && !turn) {
+        address.relayRoute = async signal => {
+            const grant = await requestRelay(signal);
+            signal.throwIfAborted();
+            check(grant.kind === 'keewebx', 'unexpected relay provider');
+            return route(secret, { ...config, turn: grant }, purpose);
+        };
+    }
+    return address;
 }
 
 export interface PairEvents {
@@ -186,7 +195,7 @@ export async function pair(transport: PairTransport, me: Identity, scope: string
     }
     const context = JSON.stringify([scope, version, expiry, issuer]);
     function open(mode?: DiscoveryMode) {
-        let negotiating = false;
+        let negotiating = false, relaying = false;
         const attempt = connect(transport, mode ? fallback : address, me, context, undefined, {
             check: current,
             negotiating() {
@@ -196,6 +205,13 @@ export async function pair(transport: PairTransport, me: Identity, scope: string
                 // Allow ICE a full attempt even when discovery was slow.
                 if (!mode && !retried) watch(directMs, () => void retry('peer'));
                 else if (issuing) watch(bundledMs, () => fail('peer'));
+            },
+            relaying() {
+                // The relay attempt has its own bounded deadline. An earlier
+                // discovery or direct timer must not tear down this invitation.
+                clearTimeout(watchdog);
+                relaying = true;
+                events.retrying?.();
             },
             unreachable(reason) {
                 if (attempt === listener) {
@@ -241,7 +257,8 @@ export async function pair(transport: PairTransport, me: Identity, scope: string
                 }
                 await finish();
             },
-            closed: () => draining ? complete() : fail(connected && !key ? 'handshake' : 'interrupted')
+            closed: () => draining ? complete() :
+                fail(!connected && relaying ? 'peer' : connected && !key ? 'handshake' : 'interrupted')
         }, mode);
         return attempt;
     }

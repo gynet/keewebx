@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test';
+import { expect, jest, test } from 'bun:test';
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -62,7 +62,7 @@ async function fixture(options: Partial<Pick<Parameters<typeof servePeer>[0], 's
     }
 
     return {
-        pump, connect, retries, logs, result,
+        pump, connect, retries, logs, result, endpoints: wire.endpoints,
         async stop() {
             controller.abort();
             sender?.stop();
@@ -73,6 +73,29 @@ async function fixture(options: Partial<Pick<Parameters<typeof servePeer>[0], 's
         }
     };
 }
+
+test('idle discovery stays online, but a stalled negotiation and a discovery outage trigger retries', async () => {
+    const server = await fixture();
+    try {
+        await server.pump(() => server.endpoints.length === 1);
+        jest.useFakeTimers();
+        jest.advanceTimersByTime(3_600_000);
+        const first = server.endpoints[0];
+        expect(first.closed).toBe(false);
+        first.events.negotiating!();
+        jest.advanceTimersByTime(45_000);
+        jest.useRealTimers();
+        await server.pump(() => server.endpoints.length === 2);
+        expect(first.closed).toBe(true);
+        server.endpoints[1].events.unreachable!('relay');
+        await server.pump(() => server.endpoints.length === 3);
+        expect(server.logs).toEqual(['Mesh discovery unavailable. Retrying.']);
+        expect(server.retries).toHaveLength(2);
+    } finally {
+        jest.useRealTimers();
+        await server.stop();
+    }
+});
 
 test('presence alone can reconnect without requesting shared files', async () => {
     const server = await fixture();

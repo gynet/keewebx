@@ -5,9 +5,9 @@ import { createRtcDiagnostics } from './rtc-diagnostics';
 import { createRoomIce } from './rtc-config';
 import { observeRoute } from './rtc-route';
 
-export function rtcTransport(implementation?: typeof RTCPeerConnection) {
+export function rtcTransport(implementation?: typeof RTCPeerConnection, onRelay?: () => void) {
     const monitor = createRtcDiagnostics(() => typeof (implementation ?? globalThis.RTCPeerConnection) === 'function');
-    const transport: PairTransport = { open: roomOpener(monitor, implementation) };
+    const transport: PairTransport = { open: roomOpener(monitor, implementation, onRelay) };
     return { transport, diagnostics: monitor.diagnostics };
 }
 
@@ -31,7 +31,7 @@ function binding(description: RTCSessionDescription | null) {
 
 // Keep all vendor types, peer IDs, ICE configuration and SDP inside this adapter.
 function roomOpener(monitor: ReturnType<typeof createRtcDiagnostics>,
-    implementation?: typeof RTCPeerConnection): PairTransport['open'] {
+    implementation?: typeof RTCPeerConnection, onRelay?: () => void): PairTransport['open'] {
     return function open(route, events, mode) {
         validateNetwork(route);
         check(isDigest(route.secret) && isDigest(route.room), 'route');
@@ -49,6 +49,8 @@ function roomOpener(monitor: ReturnType<typeof createRtcDiagnostics>,
             if (!target) events.negotiating?.();
         })), implementation);
         const { turn, rtcPolyfill, rtcConfig } = ice;
+        const requireLocalRelay = turn?.kind === 'keewebx';
+        let relayReported = false;
         const join = () => joinRoom({
             appId: 'keewebx-pair-v1',
             password: route.secret,
@@ -164,7 +166,7 @@ function roomOpener(monitor: ReturnType<typeof createRtcDiagnostics>,
                 const error = reason === 'interrupted' ? new ChannelInterrupted('ICE interrupted') :
                     Error(turn ? 'verified route required' : 'direct route required');
                 void close(error, true);
-            }, { turnUrl: turn?.url, isCurrent: configurationCurrent });
+            }, { turnUrl: turn?.url, requireLocalRelay, isCurrent: configurationCurrent });
             if (abort.signal.aborted) return;
             local = binding(connection.localDescription);
             remote = binding(connection.remoteDescription);
@@ -192,10 +194,16 @@ function roomOpener(monitor: ReturnType<typeof createRtcDiagnostics>,
                 check(currentPeer(), 'closed');
                 const opts = { target, signal: abort.signal };
                 if (!beforeDispatch && !turn && !bytes && pairingFrame(frame)) return action.send(frame, opts);
-                return path.send(() => {
+                await path.send(() => {
                     check(currentPeer(), 'closed');
                     return bytes ? action.send(bytes, { ...opts, metadata: frame }) : action.send(frame, opts);
                 }, beforeDispatch);
+                // A grant, an offer or a remote relay candidate alone does not
+                // establish use of the hosted relay by this channel.
+                if (requireLocalRelay && onRelay && !relayReported && !abort.signal.aborted) {
+                    relayReported = true;
+                    try { onRelay(); } catch { /* Reporting must never turn a completed send into a retry. */ }
+                }
             },
             close
         };

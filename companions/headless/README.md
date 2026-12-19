@@ -10,18 +10,36 @@ Open a terminal in the extracted package and run
 
 1. On first use, scan the QR code in **Mesh** within ten minutes. Compare
    the two codes. Type `yes` on the node only if they match.
-2. Keep the command running. In the unlocked browser, open **Mesh → Shared
-   vaults** under this device. The browser shows **Online** when connected.
-   Expand this section if it is collapsed.
+2. Keep the command running. Open **Mesh** in the unlocked browser. Set the
+   device type to **Headless** to open **Shared vaults** automatically on
+   future visits. The browser shows **Online** when connected.
 3. Select the vaults you want to share. Wait for **Snapshot saved.** on
    the node. Pairing alone transfers no files.
 
 Use Ctrl+C to stop. Run the same command to reconnect with the saved pairing.
 An offline peer is retried automatically. A restart does not require a new QR code.
 
-The node uses direct connections. Keep the Mesh panel visible while sharing.
+Keep the Mesh panel visible while sharing.
 It saves encrypted KDBX copies on a fresh listing and skips unchanged copies.
 A listing is refreshed on a new connection or a change in sharing.
+
+## Connection
+
+Beta 3 tries a direct connection first. Both devices need internet access
+for Mesh discovery, including on the same LAN. The node keeps listening
+when the browser is closed.
+
+For fallback, open [KeeWebX Beta](https://beta.keewebx.app/app), open
+**Mesh** and allow **KeeWebX Relay (TURN)** when a direct connection fails.
+Headless allows this by default. The browser must opt in. The standalone
+web download supports direct connections with Headless.
+
+Only a failed direct negotiation with a discovered peer triggers a request
+to the Beta service. The terminal prints `Mesh connected via KeeWebX Relay.`
+when the node uses the relay. Temporary access lasts up to ten minutes,
+is shared by the running node's sessions and is never saved to disk.
+After expiry the next failed direct negotiation can request access again.
+If the browser asks for another attempt, allow it in Mesh. Service limits apply.
 The node does not unlock vaults, publish stored copies, merge edits, or
 use hosted TURN. **Online** indicates a live connection. Check the terminal
 to confirm a backup. See [storage maintenance](STORAGE.md) for exports and recovery.
@@ -57,6 +75,8 @@ to reuse a profile created with a custom path in Beta 1, use
 | `profile` | `~/.keewebx-headless` | Device identity and saved pairings |
 | `store` | `~/.keewebx-headless-store` | Encrypted snapshots and local history |
 | `invitationFile` | Omitted | Also write the first invitation to a new file for import |
+| `relay` | `true` | Set to `false` to use direct connections only |
+| `stun` | Mesh default | Optional array of STUN URLs for direct connection discovery |
 
 Use separate directories for the profile and the store. The parent directories
 must already exist. Both commands accept `--config <file>`. Relative paths

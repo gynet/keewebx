@@ -1,5 +1,6 @@
 import { check, encode, hash, Identity, isDigest, nonce, verify } from '@keewebx/crypto';
 import { Channel, ChannelEvents, DiscoveryMode, PairTransport, Route, maxBytes } from './transport';
+import { openChannel } from './relay-fallback';
 
 export interface Session {
     send(fields: string[], bytes?: ArrayBuffer, beforeDispatch?: () => Promise<void>): Promise<void>;
@@ -13,6 +14,7 @@ export function connect(transport: PairTransport, route: Route, me: Identity, sc
     events: {
         check(): void;
         negotiating?: ChannelEvents['negotiating'];
+        relaying?(): void;
         unreachable?: ChannelEvents['unreachable'];
         connected?(): void;
         beforeHandshake?(): Promise<void>;
@@ -38,7 +40,7 @@ export function connect(transport: PairTransport, route: Route, me: Identity, sc
         guard();
         await channel.send(frame, undefined, authorizeHandshake);
     }
-    channel = transport.open(route, {
+    channel = openChannel(transport, route, {
         negotiating: events.negotiating && (() => {
             if (!closed && !local) events.negotiating?.();
         }),
@@ -90,7 +92,11 @@ export function connect(transport: PairTransport, route: Route, me: Identity, sc
             closed = true;
             events.closed(error);
         }
-    }, mode);
+    }, mode, {
+        current: guard,
+        relaying: events.relaying,
+        select(next) { route = next; }
+    });
     let queue = Promise.resolve();
     return {
         send(fields, bytes, beforeDispatch) {

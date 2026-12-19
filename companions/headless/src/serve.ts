@@ -1,6 +1,6 @@
 import type { Identity } from '@keewebx/crypto';
 import type { Pair } from '@keewebx/p2p/pairing';
-import type { PairTransport } from '@keewebx/p2p/transport';
+import type { Network, PairTransport } from '@keewebx/p2p/transport';
 import { catalog, type Offer } from '@keewebx/sync/catalog';
 import { backoffDelay, waitForRetry } from '@keewebx/sync/retry';
 import { saveCatalogCopy } from './catalog-backup';
@@ -9,6 +9,7 @@ import type { HeadlessStore } from './store';
 
 interface PeerOptions {
     transport: PairTransport;
+    network?: Network;
     local: Identity;
     peer: Pair;
     signal: AbortSignal;
@@ -22,7 +23,7 @@ const copyTimeout = 90_000;
 
 // A listing is valid for exactly one connection. The remote browser publishes a
 // fresh listing on share changes. Never re-use an offer across a reconnect.
-async function session({ transport, local, peer, signal, current, store, log }: PeerOptions) {
+async function session({ transport, network = pairingNetwork(), local, peer, signal, current, store, log }: PeerOptions) {
     const listed = Promise.withResolvers<Offer[]>();
     const closed = Promise.withResolvers<void>();
     let pending: ReturnType<typeof Promise.withResolvers<ArrayBuffer | undefined>> | undefined;
@@ -39,11 +40,20 @@ async function session({ transport, local, peer, signal, current, store, log }: 
         return true;
     }
     signal.addEventListener('abort', stop, { once: true });
-    let deadline = setTimeout(stop, listingTimeout);
+    // A quiet room is normal for a resident node. Timing out while idle
+    // would put it into backoff just when the browser might open Mesh.
+    let deadline: ReturnType<typeof setTimeout> | undefined;
     try {
         try {
-            channel = await catalog(transport, local, pairingNetwork(), peer, {
+            channel = await catalog(transport, local, network, peer, {
                 current: available,
+                negotiating() {
+                    deadline ??= setTimeout(stop, network.requestRelay ? 75_000 : listingTimeout);
+                },
+                unreachable(reason) {
+                    if (reason === 'relay') log('Mesh discovery unavailable. Retrying.');
+                    stop();
+                },
                 async list() { return []; },
                 async read() { throw Error('No outbound offers'); },
                 changed(state) {

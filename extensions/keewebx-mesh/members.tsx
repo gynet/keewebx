@@ -171,11 +171,12 @@ export function Members({ model, list, files, paired, manage, offline, canShare,
                     close={() => edit(active => active === device.key ? undefined : active)} />}
                 {manage && (destinations > 0 || kind === 'headless') && <small class="muted">
                     {destinations > 0 ? t('Open vaults using this device for storage · {}', String(destinations)) :
-                        t('Pairing alone does not send files. Choose a configured node under Storage destinations for each vault.')}
+                        t('Pairing alone does not send files. Choose vaults under Shared vaults or, if available, Storage destinations.')}
                 </small>}
                 {receive && enabled && <SharedVaults model={model} device={device} connected={connected}
                     offline={offline} canShare={canShare}
-                    initialOpen={kind !== 'headless' && (device.key === paired?.key || list.length === 1)} receive={receive} />}
+                    initialOpen={kind === 'headless' ? !offline : device.key === paired?.key || list.length === 1}
+                    receive={receive} />}
             </div>;
         })}
         {manage && <small class="muted">{t('Device types are labels you choose in this browser.')}</small>}

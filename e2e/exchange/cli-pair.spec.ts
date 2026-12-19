@@ -173,10 +173,10 @@ test('start pairs once and stays online, restart reuses the pairing and unpair k
     await expect(kind).toHaveValue('headless');
     await expect(hint).toBeVisible();
     await expect(page.getByRole('group', { name: 'Storage destinations' })).toHaveCount(0);
-    // On reload, an unshared headless catalog opens only on explicit request.
+    // Opening Mesh reconnects a saved node even before the first share.
     const catalog = devices.locator('.shared-vaults details').first();
-    await expect(catalog).toHaveJSProperty('open', false);
-    await catalog.locator('summary').first().click();
+    await expect(catalog).toHaveJSProperty('open', true);
+    await expect(catalog).toContainText('while the node saves an encrypted copy.');
     await online(first);
     const share = catalog.getByRole('checkbox', { name: 'Share Empty fixture with ' + deviceName, exact: true });
     await expect(share).not.toBeChecked();

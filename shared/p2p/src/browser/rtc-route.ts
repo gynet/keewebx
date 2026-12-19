@@ -9,6 +9,7 @@ export interface RtcRoute {
 
 interface RoutePolicy {
     readonly turnUrl?: string;
+    readonly requireLocalRelay?: boolean;
     isCurrent(): boolean;
 }
 
@@ -115,10 +116,11 @@ export function observeRoute(pc: RTCPeerConnection, signal: AbortSignal,
     let timer: ReturnType<typeof setTimeout>;
 
     function relayAllowed() {
-        return !!policy.turnUrl && current.route === 'relay' && current.local !== 'unknown' && current.remote !== 'unknown';
+        return !!policy.turnUrl && current.route === 'relay' && current.local !== 'unknown' && current.remote !== 'unknown' &&
+            (!policy.requireLocalRelay || current.local === 'relay');
     }
     function allowed() {
-        return current.route === 'direct' || relayAllowed();
+        return current.route === 'direct' ? !policy.requireLocalRelay : relayAllowed();
     }
     function reject() {
         blocked(current.route === 'relay' && !policy.turnUrl ? 'relay' : 'unverified');
