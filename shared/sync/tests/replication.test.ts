@@ -10,10 +10,11 @@ test('retries back off, add jitter, then wait for a user or network event', () =
     expect(retryDelay(0)).toBeUndefined();
 });
 
-async function peers() {
+async function peers(autoConnect = true) {
     const keys = await Promise.all([generateIdentity().then(identity), generateIdentity().then(identity)]);
     keys.sort((a, b) => a.publicKey < b.publicKey ? -1 : 1);
     const wire: ChannelEvents[] = [];
+    const closes = [0, 0];
     const queue: (() => Promise<void>)[] = [];
     let notify: (() => void) | undefined;
     const next = () => new Promise<void>(resolve => { notify = resolve; });
@@ -26,7 +27,7 @@ async function peers() {
                     notify?.();
                     notify = undefined;
                 },
-                async close() { events.closed(); }
+                async close() { closes[i]++; events.closed(); }
             };
         }
     };
@@ -56,7 +57,6 @@ async function peers() {
             }
         })
     }));
-    await Promise.all(wire.map((events, i) => events.connected(bindings[i], bindings[1 - i])));
     async function drain() {
         let count = 0;
         while (queue.length) {
@@ -64,9 +64,48 @@ async function peers() {
             await queue.shift()!();
         }
     }
-    await drain();
-    return { links, wire, next, drain, queue, watches, allowed, progress, confirmations, lost };
+    async function connect() {
+        await Promise.all(wire.map((events, i) => events.connected(bindings[i], bindings[1 - i])));
+        await drain();
+    }
+    if (autoConnect) await connect();
+    return { links, wire, next, drain, queue, watches, allowed, progress, confirmations, lost, closes, connect };
 }
+
+test('only a failed peer attempt releases the waiting session for bounded retry', async () => {
+    const { links, wire, lost, closes, confirmations } = await peers(false);
+    wire[0].unreachable?.('relay');
+    await Promise.resolve();
+    expect(lost).toEqual([0, 0]);
+    wire[0].unreachable?.('peer');
+    wire[0].unreachable?.('peer');
+    await Promise.resolve();
+    expect(lost).toEqual([1, 0]);
+    expect(closes).toEqual([1, 0]);
+    expect(confirmations).toEqual([0, 0]);
+    await Promise.all(links.map(link => link.close()));
+    expect(closes).toEqual([1, 1]);
+});
+
+test('a connection winning the same turn supersedes a failed candidate', async () => {
+    const { links, wire, lost, closes, confirmations, connect } = await peers(false);
+    wire[0].unreachable?.('peer');
+    await connect();
+    wire[1].unreachable?.('peer');
+    await Promise.resolve();
+    expect(lost).toEqual([0, 0]);
+    expect(closes).toEqual([0, 0]);
+    expect(confirmations).toEqual([1, 1]);
+    await Promise.all(links.map(link => link.close()));
+});
+
+test('closing a waiting session cancels a queued failure without waking the runtime', async () => {
+    const { links, wire, lost, closes } = await peers(false);
+    wire[1].unreachable?.('peer');
+    await Promise.all(links.map(link => link.close()));
+    expect(lost).toEqual([0, 0]);
+    expect(closes).toEqual([1, 1]);
+});
 
 test('either end can wake the authenticated session and concurrent notifications do not start duplicate rounds', async () => {
     const { links, next, drain, queue, watches, progress, confirmations } = await peers();

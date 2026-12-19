@@ -36,6 +36,8 @@ export function replicate(options: ReplicationOptions): Replication {
     let round: ReturnType<typeof exchange> | undefined;
     let state: SyncProgress | undefined;
     let stopped = false;
+    let connected = false;
+    let closing: Promise<void> | undefined;
     let unsubscribe: (() => void) | undefined;
     const current = () => {
         check(!stopped, 'closed');
@@ -80,14 +82,31 @@ export function replicate(options: ReplicationOptions): Replication {
         progress(state);
         await session.send(['changed']);
     }
+    function close() {
+        stop();
+        return closing ??= session.close();
+    }
+    function interrupt() {
+        lost();
+        // The owner already knows the session failed. Keep the rejected
+        // close promise available to explicit callers without a second loss.
+        void close().catch(() => {});
+    }
     function changed() {
-        void wake().catch(() => {
-            lost();
-            void session.close();
-        });
+        void wake().catch(interrupt);
     }
     const session = connect(transport, route, identity, vault, peer, {
         check: current,
+        connected() { connected = true; },
+        unreachable(reason) {
+            // Leave discovery running if just one discovery service failed.
+            // An explicit peer failure can use the runtime's normal backoff
+            // without also waiting for the silent-peer timeout.
+            if (reason !== 'peer') return;
+            queueMicrotask(() => {
+                if (!connected && !stopped) interrupt();
+            });
+        },
         closed: lost,
         ready: begin,
         async message(fields, bytes) {
@@ -97,13 +116,7 @@ export function replicate(options: ReplicationOptions): Replication {
             await round.receive(fields, bytes);
         }
     });
-    return {
-        changed,
-        close() {
-            stop();
-            return session.close();
-        }
-    };
+    return { changed, close };
 }
 
 export { retryDelay } from './retry';
