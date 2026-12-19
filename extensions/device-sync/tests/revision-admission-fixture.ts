@@ -16,7 +16,9 @@ import { sameBytes } from '../revisions/transaction';
 import { revisionTest } from './revision-storage-fixture';
 import { revisionTransfer } from './revision-transfer-fixture';
 
-const { open, allow } = revisionTest;
+const { allow } = revisionTest;
+let editorFiles = false;
+const open = () => revisionTest.open(editorFiles ? 'FilesCache' : undefined);
 const { initialize, device, trystero, dropReceipt } = revisionTransfer;
 const state = { code: '', complete: false, error: '' };
 let approval: (() => Promise<void>) | undefined;
@@ -56,7 +58,10 @@ function manage(db: IDBDatabase, identity: Identity, stun: Discovery, interrupt 
 
 async function start(stun: Discovery, invitation?: string) {
     const cache = await open();
-    if (!(await cache.keys(IDBKeyRange.only(deviceKey()))).length) await initialize({ empty: true });
+    if (!(await cache.keys(IDBKeyRange.only(deviceKey()))).length) {
+        check(!editorFiles, 'editor has not paired');
+        await initialize({ empty: true });
+    }
     const host = manage(cache.db, await device(cache), stun);
     function close() {
         host.close();
@@ -420,7 +425,47 @@ async function localProfile(existing = false) {
     return { cache, identity, activity, session, events, create };
 }
 
+async function publishHistory(root: string, versions: number[][]) {
+    check(editorFiles && versions.length > 0, 'missing editor versions');
+    const cache = await open();
+    const author = await device(cache);
+    const host = manage(cache.db, author, { live: true });
+    try {
+        check(await host.open(), 'no enrolled editor');
+        const vaultId = await revisionTest.vaultScope(root);
+        let parent = '';
+        let share: Awaited<ReturnType<typeof host.publishInitial>> | undefined;
+        for (const [index, input] of versions.entries()) {
+            const bytes = Uint8Array.from(input).buffer;
+            const revision = await revisionTest.signRevision(author, {
+                vaultId, parents: parent ? [parent] : [], timestamp: index + 1
+            }, bytes);
+            if (share) await host.publishVersion(share, { revision, bytes });
+            else share = await host.publishInitial({ revision, bytes });
+            parent = revision.revisionId;
+        }
+        return parent;
+    } finally { host.close(); cache.db.close(); }
+}
+
+async function seedEditor(root: string, parent: string) {
+    check(editorFiles, 'missing editor');
+    const cache = await open();
+    try {
+        const files = (await cache.keys()).filter((key): key is string => typeof key === 'string');
+        check(files.length === 1, 'expected a single open KDBX');
+        const [file] = files;
+        const [bytes] = await cache.values(IDBKeyRange.only(file));
+        check(bytes instanceof ArrayBuffer, 'no saved KDBX');
+        const vaultId = await revisionTest.vaultScope(root);
+        const revision = await revisionTest.signRevision(await device(cache),
+            { vaultId, parents: [parent], timestamp: 4 }, bytes);
+        await cache.stores(file, vaultId).snapshots.putIfAbsent({ revision, bytes }, allow);
+    } finally { cache.db.close(); }
+}
+
 export const networkAdmission = {
+    useEditorFiles() { editorFiles = true; }, publishHistory, seedEditor,
     catalog, seedLocalEdit, publishBranch, seedBranch, localProfile, offlineRegistry,
     bindProfile, readProfile, generateIdentity,
     retire, reconcile, advance, generateDiscoveryKeys, networkContact, reconcileMembers,

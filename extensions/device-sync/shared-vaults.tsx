@@ -9,6 +9,7 @@ import { getSessionAccess } from 'comp/app/session-access';
 import { t } from 'app/i18n';
 import { vaultDisplayName } from 'app/vault-location';
 import { openCatalog } from './discovery';
+import { HistoryRepair } from './history-repair';
 import { clean, eligible, ownsVault } from './host';
 import { runtime } from './runtime';
 import { state, type Device } from './store';
@@ -146,6 +147,7 @@ export function SharedVaults({ model, device, initialOpen, receive, connected, o
     return <div class="shared-vaults">
         <details open={browse} onToggle={event => setBrowse(event.currentTarget.open)}>
             <summary><Icon name="folder" />{t('Shared vaults')} {shared?.size ? <span class="muted">({shared.size})</span> : null}</summary>
+            {browse && <HistoryRepair model={model} peer={device.key} offline={offline} />}
             {shareable.length > 0 && <div>
                 <strong>{t('Share with {}', name)}</strong>
                 <small class="muted">{t('Keep the vault unlocked and Device Sync open. Unlock the encrypted copy on {} to start two-way sync.', name)}</small>

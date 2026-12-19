@@ -193,6 +193,22 @@ class Runtime {
             }
         });
     }
+    async repairHistory(peer: string, signal: AbortSignal) {
+        signal.throwIfAborted();
+        const session = await this.manageNetwork();
+        const stop = () => session.close();
+        try {
+            signal.throwIfAborted();
+            signal.addEventListener('abort', stop, { once: true });
+            const network = await session.open();
+            check(network, 'network not open');
+            return await session.catalog(peer, 'with-history');
+        } finally {
+            signal.removeEventListener('abort', stop);
+            stop();
+            if (this.networkManagement === session) this.networkManagement = undefined;
+        }
+    }
     // A grant belongs to one vault. Changing that vault's storage must not
     // tear down authenticated sessions or clear receipts for its siblings.
     private detachVault(file: FileModel) {
