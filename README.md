@@ -132,6 +132,7 @@ The build writes the app to `dist/`. Serve that directory or run `bun run dev` t
 | [companions](companions) | KeeWebX Headless CLI and encrypted revision storage |
 
 See the [architecture guide](ARCHITECTURE.md) for package boundaries and tests.
+For offline sync and multi-editor KDBX scenarios, see [Testing KeeWebX Mesh](extensions/keewebx-mesh/README.md).
 
 ## License and credits
 
