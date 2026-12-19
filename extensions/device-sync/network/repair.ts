@@ -1,8 +1,10 @@
 import { check } from '@keewebx/crypto';
 import type { PrivateNetwork, SharedVault } from '@keewebx/mesh';
+import { planRepair } from '@keewebx/sync/revision-history';
 import { withVaultLock } from '../revisions/schedule';
 import { browserSnapshots, localVersionGraph, snapshotRecords } from '../revisions/snapshots';
 import { initialCopy } from './replicas';
+import { stagedHistory } from './history';
 import { existingRegistry } from './registry';
 import { networkStorage } from './storage';
 
@@ -24,7 +26,7 @@ export async function recoverStagedParents(db: IDBDatabase, history: OpenHistory
     finally { network.close(); }
 }
 
-/** Repair only a parent explicitly referenced by an existing local child.
+/** Repair only ancestors referenced by existing local children.
  * The host supplies open files. The network cannot name files, create a new
  * branch, replace the primary file or advance the selected local version. */
 export async function repairParents(db: IDBDatabase, network: PrivateNetwork, histories: readonly OpenHistory[],
@@ -51,21 +53,35 @@ export async function repairParents(db: IDBDatabase, network: PrivateNetwork, hi
             guard();
             let graph = await localVersionGraph(db, fileId, vaultId, guard);
             for (const share of candidates) {
-                if (!graph.missing.includes(share.initialRevisionId)) continue;
-                const snapshot = await initialCopy(db, network, share).read();
-                guard();
-                if (!snapshot) continue;
-                const pin = snapshotRecords(fileId, vaultId).pinIndex(graph.revisions);
-                const target = browserSnapshots(db, fileId, vaultId, guard, (op, proceed) =>
-                    storage.admit(generation, op, () => {
-                        if (op.store.transaction.mode === 'readwrite') pin(op);
-                        proceed();
-                    }));
-                await target.putIfAbsent(snapshot, guard);
-                check(await target.read(vaultId, share.initialRevisionId), 'missing saved parent');
+                if (!graph.missing.length) break;
+                const source = stagedHistory(db, network, share);
+                const root = { revisionId: share.initialRevisionId, parents: [] };
+                const rows = graph.missing.every(id => id === root.revisionId) ? [] : await source.list();
+                const { required } = planRepair(graph, [root, ...rows]);
+                if (!required.length) continue;
+                const records = snapshotRecords(fileId, vaultId);
+                const known = [...graph.revisions];
+                // Downloads are staged parent first. Import in reverse so an
+                // interrupted import never exposes an unrelated temporary head.
+                for (const id of [...required].reverse()) {
+                    const snapshot = id === root.revisionId
+                        ? await initialCopy(db, network, share).read() : await source.read(id);
+                    guard();
+                    if (!snapshot) continue;
+                    const pin = records.pinIndex(known);
+                    const target = browserSnapshots(db, fileId, vaultId, guard, (op, proceed) =>
+                        storage.admit(generation, op, () => {
+                            if (op.store.transaction.mode === 'readwrite') pin(op);
+                            proceed();
+                        }));
+                    await target.putIfAbsent(snapshot, guard);
+                    const saved = await target.read(vaultId, id);
+                    check(saved, 'missing saved parent');
+                    known.push(saved.revision);
+                    known.sort((a, b) => a.revisionId < b.revisionId ? -1 : a.revisionId > b.revisionId ? 1 : 0);
+                    repaired++;
+                }
                 graph = await localVersionGraph(db, fileId, vaultId, guard);
-                check(!graph.missing.includes(share.initialRevisionId), 'incomplete parent repair');
-                repaired++;
             }
             guard();
             unresolved += graph.missing.length;

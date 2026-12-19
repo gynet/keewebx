@@ -4,6 +4,7 @@ import type { Network, PairTransport } from '@keewebx/p2p';
 import { verifyRevisionSnapshot, type RevisionSnapshot } from '@keewebx/sync/revision';
 import { finishAdmission } from './admission-channel';
 import { reconcileCatalog } from './catalog-channel';
+import { stagedHistory } from './history';
 import { pairForNetwork, type NetworkPairEvents, type NetworkPairIntent } from './pair';
 import { browserAdmissions } from './pending';
 import { openRegistry } from './registry';
@@ -155,14 +156,21 @@ export function networkSession(db: IDBDatabase, options: SessionOptions) {
             check(registry, 'network not open');
             return initialCopy(db, registry, share).read();
         }),
-        catalog: (device: string, mode?: 'with-initial') => exclusive(async () => {
+        publishVersion: (share: ShareKey, snapshot: RevisionSnapshot) => exclusive(async () => {
+            check(registry && registry.deviceId === share.originalOwner, 'history owner');
+            await stagedHistory(db, registry, share).save(snapshot, current);
+        }),
+        catalog: (device: string, mode?: 'with-initial' | 'with-history') => exclusive(async () => {
             check(registry, 'network not open');
-            const copies = await reconcileCatalog(db, registry, link, device, mode);
+            const network = registry;
+            const targets = mode === 'with-history' ? await options.localHistories?.() ?? [] : undefined;
+            current();
+            const copies = await reconcileCatalog(db, network, link, device, mode, targets);
             if (!copies) return;
             current();
-            const histories = await options.localHistories?.() ?? [];
+            const histories = targets ?? await options.localHistories?.() ?? [];
             current();
-            const repair = await repairParents(db, registry, histories, signal, current);
+            const repair = await repairParents(db, network, histories, signal, current);
             return { ...copies, ...repair };
         })
     });

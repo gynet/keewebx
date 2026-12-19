@@ -1,4 +1,5 @@
 import { networkStorage } from '../network/storage';
+import { stagedHistory } from '../network/history';
 import { fileTransaction } from '../revisions/transaction';
 import { initialCopy, networkReplicas } from '../network/replicas';
 import { recoverStagedParents } from '../network/repair';
@@ -126,7 +127,8 @@ export const revisionTest = {
     completeLocalHistory,
     vaultScope: (root: string) => hash(encode('vault', root).buffer),
     observeOutbox, watchReport, pendingDestinations, savedReport, scheduleVaultQueue, open, snapshot, signer, file, vault, allow, failure, nonce, hash, fileRecords, revokeUploads, vaultStateKey,
-    networkStorage, fileTransaction, networkReplicas, initialCopy, recoverStagedParents, openNetwork, proveNetworkMember, networkGroup,
+    networkStorage, fileTransaction, networkReplicas, initialCopy, stagedHistory, recoverStagedParents,
+    openNetwork, proveNetworkMember, networkGroup,
     revisionGraph, revisionNode, revisionQueue, signRevision, vaultMembership, approveEnrollment, browserMembership, browserIntroductions, browserSnapshots
 };
 

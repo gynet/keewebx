@@ -17,6 +17,19 @@ export function stagedKey(networkId: string, key: string) {
     return [...networkKey(networkId), 'initial', key];
 }
 
+// Keep staged descendants under the same publication as the initial copy.
+// Sharing the same vault again creates an independent set of records.
+export function stagedHistoryKeys(networkId: string, key: string) {
+    const root = stagedKey(networkId, key);
+    const prefix = [...root, 'metadata'];
+    return {
+        root,
+        index: IDBKeyRange.bound(prefix, [...prefix, []]),
+        metadata: (id: string) => [...prefix, id],
+        payload: (hash: string) => [...root, 'payload', hash]
+    };
+}
+
 /** The registry verifies signatures. This generation protects local edits,
  * including catalog changes that leave the roster epoch unchanged. */
 export function networkStorage(db: IDBDatabase, networkId: string,
@@ -144,7 +157,9 @@ export function networkStorage(db: IDBDatabase, networkId: string,
                 // A stop event must never delete a local copy.
                 const previous = new Set(saved?.state.removed);
                 for (const id of snapshot.removed) {
-                    if (!previous.has(id)) store.delete(stagedKey(networkId, id));
+                    if (previous.has(id)) continue;
+                    const root = stagedKey(networkId, id);
+                    store.delete(IDBKeyRange.bound(root, [...root, []]));
                 }
                 if (signed) store.put(signed, profileKey());
                 const write = store.put(signed ? { ...row, seal: signed.signature } : row, key);

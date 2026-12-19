@@ -4,6 +4,7 @@ import type { PairTransport } from '@keewebx/p2p';
 import { defaultNetwork } from '../services';
 import { deviceKey } from '../records';
 import { networkContact } from '../network/contacts';
+import { stagedHistory } from '../network/history';
 import { networkSession } from '../network/host';
 import { openRegistry } from '../network/registry';
 import { browserAdmissions } from '../network/pending';
@@ -22,7 +23,8 @@ let approval: (() => Promise<void>) | undefined;
 
 type Discovery = string | { live: true };
 type Cache = Awaited<ReturnType<typeof open>>;
-type TrialHistory = { vaultId: string; childId: string; parentId: string };
+type TrialBranch = { first: string; second: string; sibling: string; tip: string };
+type TrialHistory = { vaultId: string; childId: string; parentId: string; branch?: TrialBranch };
 const trialFile = 'catalog-admin-local-edit';
 const trialBytes = new Uint8Array([0, 128, 255, 0, 42]).buffer;
 
@@ -197,11 +199,70 @@ async function seedLocalEdit(stun: Discovery): Promise<TrialHistory> {
     } finally { host.close(); cache.db.close(); }
 }
 
-async function checkLocalEdit(cache: Cache, { vaultId, childId, parentId }: TrialHistory) {
+// The owner offers only the two ancestors and an unrelated sibling. The test
+// preloads the signed tip on the other device, never the missing ancestors.
+const branchBytes = (version: number) => new Uint8Array([0, version, 255]).buffer;
+
+async function publishBranch(stun: Discovery) {
+    check(typeof stun !== 'string', 'expected live discovery');
+    const cache = await open();
+    const author = await device(cache);
+    const host = manage(cache.db, author, stun);
+    try {
+        const network = await host.open();
+        const share = network?.shares[0];
+        check(share && share.originalOwner === author.publicKey, 'expected owner publication');
+        const { vaultId, initialRevisionId } = share;
+        async function sign(parent: string, version: number) {
+            const bytes = branchBytes(version);
+            const revision = await revisionTest.signRevision(author,
+                { vaultId, parents: [parent], timestamp: version + 3 }, bytes);
+            return { bytes, revision };
+        }
+        const first = await sign(initialRevisionId, 1);
+        const second = await sign(first.revision.revisionId, 2);
+        const sibling = await sign(initialRevisionId, 3);
+        for (const snapshot of [first, second, sibling]) await host.publishVersion(share, snapshot);
+        const tip = await sign(second.revision.revisionId, 4);
+        return { first: first.revision.revisionId, second: second.revision.revisionId,
+            sibling: sibling.revision.revisionId, tip: tip.revision };
+    } finally { host.close(); cache.db.close(); }
+}
+
+async function seedBranch(history: TrialHistory, offer: Awaited<ReturnType<typeof publishBranch>>): Promise<TrialHistory> {
+    const cache = await open();
+    try {
+        const { snapshots } = cache.stores(trialFile, history.vaultId);
+        await snapshots.putIfAbsent({ revision: offer.tip, bytes: branchBytes(4) }, allow);
+        const seeded = { ...history, branch: { ...offer, tip: offer.tip.revisionId } };
+        await checkLocalEdit(cache, seeded, true);
+        return seeded;
+    } finally { cache.db.close(); }
+}
+
+async function checkLocalEdit(cache: Cache, { vaultId, childId, parentId, branch }: TrialHistory, waiting = false) {
     const { snapshots } = cache.stores(trialFile, vaultId);
     const graph = await revisionTest.revisionGraph(vaultId, await snapshots.list(vaultId));
-    check(graph.revisions.length === 2 && !graph.pending.length && !graph.missing.length &&
-        graph.heads.length === 1 && graph.heads[0] === childId, 'incomplete local history');
+    check(graph.heads.includes(childId), 'local edit no longer a head');
+    if (waiting) {
+        check(branch && graph.revisions.length === 3 && graph.pending.length === 1 && graph.pending[0] === branch.tip &&
+            graph.missing.length === 1 && graph.missing[0] === branch.second, 'expected incomplete remote branch');
+    } else {
+        check(!graph.pending.length && !graph.missing.length && graph.revisions.length === (branch ? 5 : 2),
+            'incomplete local history');
+        if (branch) {
+            check(graph.heads.length === 2 && graph.heads.includes(branch.tip), 'missing remote head');
+            const ids = [parentId, branch.first, branch.second, branch.tip];
+            for (const [i, version] of [1, 2, 4].entries()) {
+                const snapshot = await snapshots.read(vaultId, ids[i + 1]);
+                check(snapshot && snapshot.revision.parents[0] === ids[i] && sameBytes(snapshot.bytes, branchBytes(version)),
+                    'incorrect recovered branch');
+            }
+            check(!await snapshots.read(vaultId, branch.sibling), 'unrelated branch imported');
+        } else {
+            check(graph.heads.length === 1, 'unexpected local branch');
+        }
+    }
     const parent = await snapshots.read(vaultId, parentId);
     const child = await snapshots.read(vaultId, childId);
     check(parent && new TextDecoder().decode(parent.bytes) === vaultId, 'missing initial history bytes');
@@ -212,7 +273,8 @@ async function checkLocalEdit(cache: Cache, { vaultId, childId, parentId }: Tria
 }
 
 // Only the live trial stages synthetic bytes. Keep payloads inside the profile.
-async function catalog(stun: Discovery, joined: number, action: 'publish' | 'replace' | 'exchange' | 'interrupt' | 'remove',
+type CatalogAction = 'publish' | 'replace' | 'exchange' | 'interrupt' | 'remove' | 'interrupt-history' | 'resume' | 'history';
+async function catalog(stun: Discovery, joined: number, action: CatalogAction,
     history?: TrialHistory) {
     const cache = await open();
     const live = typeof stun !== 'string';
@@ -220,6 +282,9 @@ async function catalog(stun: Discovery, joined: number, action: 'publish' | 'rep
     const connections: string[] = [];
     let sent = 0;
     let repaired = 0;
+    let historySent = 0;
+    let historyReceived = 0;
+    let fetches = 0;
     const cancel = new AbortController();
     const transport: PairTransport = {
         open(route, events, mode) {
@@ -233,6 +298,7 @@ async function catalog(stun: Discovery, joined: number, action: 'publish' | 'rep
                         frames.push(frame[3]);
                         if (frame[3] === 'events') sent += JSON.parse(new TextDecoder().decode(bytes)).length;
                         if (action === 'interrupt' && frame[3] === 'confirmed') return cancel.abort();
+                        if (action === 'interrupt-history' && frame[3] === 'fetch' && ++fetches === 2) return cancel.abort();
                     }
                     return channel.send(frame, bytes, beforeDispatch);
                 }
@@ -278,7 +344,16 @@ async function catalog(stun: Discovery, joined: number, action: 'publish' | 'rep
             const peer = network.roster.list.members.find(member => member.joined === joined);
             check(peer, 'missing peer');
             if (live) {
-                const result = await host.catalog(peer.deviceId, 'with-initial').catch(error => {
+                const ancestors = action === 'history' || action === 'interrupt-history' || action === 'resume';
+                const staged = action === 'resume' && stagedHistory(cache.db, network, network.shares[0]);
+                if (staged) {
+                    check(history?.branch, 'missing local trial branch');
+                    await checkLocalEdit(cache, history, true);
+                    const saved = await staged.read(history.branch.first);
+                    check((await staged.list()).length === 1 && saved && sameBytes(saved.bytes, branchBytes(1)),
+                        'expected one persisted ancestor after interruption');
+                }
+                const result = await host.catalog(peer.deviceId, ancestors ? 'with-history' : 'with-initial').catch(error => {
                     const step = frames.at(-1) ?? 'connecting';
                     const attempts = connections.length;
                     const expired = host.signal.aborted && !cancel.signal.aborted;
@@ -288,6 +363,11 @@ async function catalog(stun: Discovery, joined: number, action: 'publish' | 'rep
                 check(result && result.missing === 0, 'incomplete initial exchange');
                 check(result.unresolved === 0, 'unresolved local history');
                 repaired = result.repaired;
+                if (ancestors) {
+                    historySent = result.historySent;
+                    historyReceived = result.historyReceived;
+                }
+                if (staged) check((await staged.list()).length === 2, 'unexpected additional ancestor');
                 check(result.sent === frames.filter(frame => frame === 'snapshot').length, 'wrong initial send count');
                 check(result.received === frames.filter(frame => frame === 'stored').length, 'wrong initial receive count');
             } else {
@@ -305,7 +385,8 @@ async function catalog(stun: Discovery, joined: number, action: 'publish' | 'rep
                 copies++;
             }
         }
-        return { frames, sent, connections, copies, repaired, writes: network.generation - before,
+        return { frames, sent, connections, copies, repaired, historySent, historyReceived,
+            writes: network.generation - before,
             ids: network.shares.map(item => item.shareId), owners: network.shares.map(item => item.originalOwner) };
     } finally { host.close(); cache.db.close(); }
 }
@@ -337,7 +418,8 @@ async function localProfile(existing = false) {
 }
 
 export const networkAdmission = {
-    catalog, seedLocalEdit, localProfile, offlineRegistry, bindProfile, readProfile, generateIdentity,
+    catalog, seedLocalEdit, publishBranch, seedBranch, localProfile, offlineRegistry,
+    bindProfile, readProfile, generateIdentity,
     retire, reconcile, advance, generateDiscoveryKeys, networkContact, reconcileMembers,
     start, state, finish, reconnect, browserAdmissions, initialize, device, networkSession, profileKey, deviceKey,
     accept() {

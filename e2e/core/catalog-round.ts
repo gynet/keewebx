@@ -46,11 +46,11 @@ export async function exerciseCatalog(pages: Page[], url: Discovery, report: (st
     }
     type Action = Parameters<typeof networkAdmission.catalog>[2];
     let history: Awaited<ReturnType<typeof networkAdmission.seedLocalEdit>> | undefined;
-    async function run(page: Page, joined: number, action: Action = 'exchange') {
+    async function run(page: Page, joined: number, action: Action = history?.branch ? 'history' : 'exchange') {
         const result = await page.evaluate(args => window.networkAdmission.catalog(...args),
             [url, joined, action, page === admin ? history : undefined] as const);
         if (live) expect(result.copies).toBe(result.ids.length);
-        if (action === 'exchange') {
+        if (action === 'exchange' || action === 'history' || action === 'resume') {
             if (live && result.connections.length === 2) {
                 expect(result.connections).toEqual(['initial', 'bundled']);
                 report('catalog connected on its one retry before sending data');
@@ -66,15 +66,22 @@ export async function exerciseCatalog(pages: Page[], url: Discovery, report: (st
         expect(actual.ids.length).toBe(expected.ids.length);
         expect(actual.ids.every((id, i) => id === expected.ids[i] && actual.owners[i] === expected.owners[i])).toBe(true);
     }
-    function transfers(result: Result, sent: number, received: number, repaired = 0) {
+    function transfers(result: Result, sent: number, received: number,
+        { repaired = 0, historySent = 0, historyReceived = 0 } = {}) {
         if (!live) return;
         expect(result.repaired).toBe(repaired);
+        expect(result.historySent).toBe(historySent);
+        expect(result.historyReceived).toBe(historyReceived);
         const count = (name: string) => result.frames.filter(frame => frame === name).length;
         expect(count('inventory')).toBe(1);
         expect(count('offers')).toBe(1);
         expect(count('revision')).toBe(sent);
         expect(count('snapshot')).toBe(sent);
         expect(count('stored')).toBe(received);
+        expect(count('ancestor')).toBe(historySent);
+        expect(count('fetch')).toBe(historyReceived);
+        expect(count('description')).toBe(historySent);
+        expect(count('describe')).toBe(historyReceived);
     }
     await invite(owner);
     report('first editor paired and reloaded');
@@ -94,10 +101,27 @@ export async function exerciseCatalog(pages: Page[], url: Discovery, report: (st
         const control = live ? result.frames.slice(0, 3) : result.frames.filter(op => op !== 'end');
         expect(control).toEqual(['roster', 'head', 'confirmed']);
     }
-    transfers(recovered, 0, 2, 1);
+    transfers(recovered, 0, 2, { repaired: 1 });
     transfers(source, 2, 0);
     report('lost confirmation recovered without replaying catalog events');
-    if (live) report('recovered two initial versions and repaired one history without replacing the local edit');
+    if (history) {
+        report('recovered two initial versions and repaired one history without replacing the local edit');
+        const offer = await owner.evaluate(url => window.networkAdmission.publishBranch(url), url);
+        history = await admin.evaluate(args => window.networkAdmission.seedBranch(...args), [history, offer] as const);
+        const cut = await Promise.allSettled([run(admin, 2, 'interrupt-history'), run(owner, 1)]);
+        expect(cut.map(result => result.status)).toEqual(['rejected', 'rejected']);
+        expect(cut[0].status === 'rejected' && String(cut[0].reason).includes('catalog phase=fetch')).toBe(true);
+        await Promise.all([admin.reload(), owner.reload()]);
+        const [resumed, provider] = await Promise.all([run(admin, 2, 'resume'), run(owner, 1)]);
+        for (const result of [resumed, provider]) {
+            sameShares(result, first);
+            expect(result.sent).toBe(0);
+            expect(result.writes).toBe(0);
+        }
+        transfers(resumed, 0, 0, { repaired: 2, historyReceived: 1 });
+        transfers(provider, 0, 0, { historySent: 1 });
+        report('resumed after one durable ancestor and fetched only the remaining version, leaving the sibling behind');
+    }
     const [published, replacement] = await Promise.all([run(admin, 2, 'publish'), run(owner, 1, 'replace')]);
     const [a, b] = await Promise.all([run(admin, 2), run(owner, 1)]);
     for (const result of [a, b]) {

@@ -4,6 +4,7 @@ import type { ExchangeEndpoint } from '@keewebx/p2p';
 import { decodeRevision, encodeRevision } from '@keewebx/sync/revision-codec';
 import type { VaultRevision } from '@keewebx/sync/revision';
 import { checkInitial, initialCopy, stagedShares } from './replicas';
+import type { exchangeHistory } from './history-exchange';
 
 type Phase = 'start' | 'inventory' | 'offers' | 'revision' | 'snapshot' | 'stored' | 'end' | 'done';
 
@@ -23,7 +24,8 @@ function unpack(bytes: ArrayBuffer | undefined, size: number) {
 /** Both endpoints already confirmed the same ordered catalog. Use its positions
  * rather than accepting file or revision IDs from the other device. A leading
  * format byte keeps even an empty inventory a nonempty binary frame. */
-export function exchangeInitial(db: IDBDatabase, network: PrivateNetwork, peer: string, endpoint: ExchangeEndpoint) {
+export function exchangeInitial(db: IDBDatabase, network: PrivateNetwork, peer: string, endpoint: ExchangeEndpoint,
+    history?: ReturnType<typeof exchangeHistory>) {
     const { digest } = network.roster;
     const ends = network.deviceId < peer;
     const tasks: { share: SharedVault; send: boolean }[] = [];
@@ -60,6 +62,10 @@ export function exchangeInitial(db: IDBDatabase, network: PrivateNetwork, peer: 
         endpoint.check();
         const task = tasks[position];
         if (!task) {
+            if (history) {
+                phase = 'done';
+                return history.ready(shares);
+            }
             phase = ends ? 'done' : 'end';
             if (ends) await endpoint.end();
             return;
@@ -74,6 +80,7 @@ export function exchangeInitial(db: IDBDatabase, network: PrivateNetwork, peer: 
 
     async function message(fields: string[], bytes?: ArrayBuffer) {
         endpoint.check();
+        if (history && phase === 'done') return history.message(fields, bytes);
         check(phase !== 'start' && phase !== 'done' && fields.length === 1 && fields[0] === phase, 'initial phase');
         if (phase === 'inventory') {
             const remote = unpack(bytes, shares.length);
@@ -128,7 +135,8 @@ export function exchangeInitial(db: IDBDatabase, network: PrivateNetwork, peer: 
         ready, message,
         result() {
             check(phase === 'done' && position === tasks.length, 'incomplete initial exchange');
-            return { sent: position - received, received, missing };
+            const extra = history?.result() ?? { historySent: 0, historyReceived: 0 };
+            return { sent: position - received, received, missing, ...extra };
         }
     };
 }
