@@ -267,6 +267,39 @@ test('stopping an idle receiver cancels its retry timer without reopening storag
     expect(closed).toBe(1);
 });
 
+test('a failed peer connection releases the publisher slot and retries the same pending save', async () => {
+    const f = await setup();
+    const id = await f.enqueue();
+    const next = wire();
+    const order: string[] = [];
+    let receiver: Promise<void> | undefined;
+    const transport: PairTransport = {
+        open(room, events) {
+            if (!order.length) {
+                queueMicrotask(() => {
+                    events.unreachable?.('peer');
+                    // An ignored failure must fail this test without waiting for the idle timeout.
+                    events.closed(Error('still waiting for an unreachable peer'));
+                });
+                return { async close() { order.push('close'); }, async send() { throw Error('offline'); } };
+            }
+            receiver = receiveRevisions({ ...f.to, transport: next.transport }, f.store);
+            return next.transport.open(room, events);
+        }
+    };
+    const publisher = revisionPublisher({ ...f.from, transport }, f.queue(), async () => {
+        expect([...f.pending.keys()]).toEqual([id]);
+        order.push('retry');
+    }, async attempt => {
+        try { await attempt(); } finally { order.push('release'); }
+    });
+    await publisher.wake();
+    await receiver;
+    expect(order).toEqual(['close', 'release', 'retry', 'release']);
+    expect([...f.stored.keys()]).toEqual([id]);
+    expect(f.pending.size).toBe(0);
+});
+
 test('publisher retries a dropped link and picks up saves made during the same batch', async () => {
     const f = await setup();
     const first = await f.enqueue();

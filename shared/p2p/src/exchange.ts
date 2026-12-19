@@ -104,6 +104,11 @@ export async function runExchange(options: ExchangeOptions, create: (endpoint: E
             session = connect(transport, room, identity, scope, peer, {
                 check: current,
                 beforeHandshake: policy,
+                unreachable(reason) {
+                    // A failed connection cannot carry this batch. Release the
+                    // writer slot for retry instead of waiting for data timeout.
+                    if (reason === 'peer') fail(new ChannelInterrupted(name + ' peer unreachable'));
+                },
                 async ready() {
                     current();
                     if (policy) await policy();
