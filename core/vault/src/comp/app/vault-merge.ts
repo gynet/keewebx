@@ -278,21 +278,36 @@ function alignHistory(base: KdbxEntry, left: KdbxEntry, right: KdbxEntry, limit?
 // Replaying a reviewed note should reproduce the saved text. When a user
 // subsequently reverts a line, the common base alone cannot distinguish
 // that edit from a line that never changed.
-function retainsNoteEdits(before: unknown, older: KdbxEntry, newer: KdbxEntry) {
+function retainedNoteDecision(before: unknown, older: KdbxEntry, newer: KdbxEntry): 'keep' | 'review' | undefined {
     const incoming = older.fields.get('Notes');
     const current = newer.fields.get('Notes');
-    const replay = mergeNotes(before, current, incoming, () => 'local');
-    if (replay === undefined) return false;
-    if (replay === current) return true;
+    let competing = false;
+    const replay = mergeNotes(before, current, incoming, () => {
+        competing = true;
+        return 'local';
+    });
+    if (replay === undefined) return;
+    if (replay === current) return 'keep';
 
-    // Accept a reversal only if the unambiguous previous save already
-    // contained every incoming edit without a line choice. The old entry
-    // itself, a tied timestamp or a different fork is insufficient.
-    const previous = newer.history.at(-1);
-    if (!previous || previous.lastModTime <= older.lastModTime || previous.lastModTime >= newer.lastModTime ||
-        newer.history.some((row, i) => i < newer.history.length - 1 && row.lastModTime >= previous.lastModTime)) return false;
-    const saved = previous.fields.get('Notes');
-    return typeof saved === 'string' && mergeNotes(before, saved, incoming) === saved;
+    // Preserve the existing line choices when there are overlapping edits.
+    // Otherwise an uncertain replay could overwrite an undo with no review.
+    const uncertain = competing ? undefined : 'review';
+
+    // Further saves can move the merged text deeper into history. Look for
+    // a saved version containing every incoming edit without a line choice.
+    // Verify the entire suffix, including saves after that version, because
+    // an out-of-order or tied timestamp makes the sequence ambiguous.
+    let last = older.lastModTime;
+    let incorporated = false;
+    for (const row of newer.history) {
+        if (last === older.lastModTime && row.lastModTime <= last) continue;
+        if (row.lastModTime <= last || row.lastModTime >= newer.lastModTime) return uncertain;
+        last = row.lastModTime;
+        if (incorporated) continue;
+        const saved = row.fields.get('Notes');
+        incorporated = typeof saved === 'string' && mergeNotes(before, saved, incoming) === saved;
+    }
+    return incorporated ? 'keep' : uncertain;
 }
 
 function combineEntry(base: KdbxEntry, left: KdbxEntry, right: KdbxEntry,
@@ -330,9 +345,11 @@ function combineEntry(base: KdbxEntry, left: KdbxEntry, right: KdbxEntry,
         let selected = local;
         // Check before the one-sided shortcut. The entire note may have
         // been deliberately restored to its original text.
-        if (field === 'Notes' && retainedBranch && !same(local, remote) && older.lastModTime >= base.lastModTime &&
-            (history.retention || retainsRevision(older, base)) && retainsNoteEdits(before, older, newer)) {
-            selected = newer.fields.get(field);
+        const retained = field === 'Notes' && retainedBranch && !same(local, remote) && older.lastModTime >= base.lastModTime &&
+            (history.retention || retainsRevision(older, base)) ? retainedNoteDecision(before, older, newer) : undefined;
+        if (retained === 'keep') selected = newer.fields.get(field);
+        else if (retained === 'review') {
+            if (choose(field, { original: before, local, remote }) === 'remote') selected = remote;
         } else if (same(local, before)) selected = remote;
         else if (!same(remote, before) && !same(local, remote)) {
             const notes = field === 'Notes' ? mergeNotes(before, local, remote, line => choose(field, line)) : undefined;

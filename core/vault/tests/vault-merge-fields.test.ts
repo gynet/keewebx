@@ -727,7 +727,7 @@ async function cappedNotes(minor: number, scenario: typeof historyCases[number] 
 }
 
 for (const minor of [0, 1]) {
-    test.each(historyCases)(`a full Notes history retains both edits after %s in KDBX 4.${minor}`, async scenario => {
+    test.each([...historyCases])(`a full Notes history retains both edits after %s in KDBX 4.${minor}`, async scenario => {
         const { original, left, right, entry, open } = await cappedNotes(minor, scenario);
         const review = scenario === 'line review';
         left.cleanup({ historyRules: true });
@@ -919,9 +919,11 @@ for (const minor of [0, 1]) {
     });
 
     test.each([
-        ['first line', 'open\ngreen\nupdated'],
-        ['whole note', 'open\nblue\nnone']
-    ])(`replaying a merged branch preserves an explicit Notes revert of the %s in KDBX 4.${minor}`, async (_, reverted) => {
+        ['first line', ['open\ngreen\nupdated']],
+        ['whole note', ['open\nblue\nnone']],
+        ['first line followed by two saves', ['open\ngreen\nupdated', 'open\ngreen\nlater', 'open\nyellow\nlater']],
+        ['whole note followed by another save', ['open\nblue\nnone', 'open\nblue\nlater']]
+    ] as const)(`replaying a merged branch preserves an explicit Notes revert of the %s in KDBX 4.${minor}`, async (_, edits) => {
         const { original, open, branch } = await multilineNotes(minor, 'open\nblue\nnone');
         const base = await open(original);
         const old = await branch('closed\nblue\nnone');
@@ -933,10 +935,15 @@ for (const minor of [0, 1]) {
         const merged = await open(await here.save());
         const entry = merged.getDefaultGroup().entries[0];
         expect(entry.fields.get('Notes')).toBe('closed\ngreen\nnone');
-        entry.pushHistory();
-        entry.fields.set('Notes', reverted);
-        entry.times.lastModTime = new Date(300000);
-        const saved = await merged.save();
+        let saved = await merged.save();
+        for (const [index, text] of edits.entries()) {
+            const next = await open(saved);
+            const target = next.getDefaultGroup().entries[0];
+            target.pushHistory();
+            target.fields.set('Notes', text);
+            target.times.lastModTime = new Date(300000 + index * 10000);
+            saved = await next.save();
+        }
 
         async function replay(local: ArrayBuffer, remote: ArrayBuffer, side: 'local' | 'remote') {
             const target = await open(local);
@@ -947,8 +954,8 @@ for (const minor of [0, 1]) {
             const result = await open(await target.save());
             expect(plan.verify(result)).toBe(true);
             const retained = result.getDefaultGroup().entries[0];
-            expect(retained.fields.get('Notes')).toBe(reverted);
-            expect(retained.history).toHaveLength(entry.history.length);
+            expect(retained.fields.get('Notes')).toBe(edits.at(-1));
+            expect(retained.history).toHaveLength(entry.history.length + edits.length);
         }
         await replay(saved, old, 'local');
         await replay(old, saved, 'remote');
@@ -980,6 +987,39 @@ for (const minor of [0, 1]) {
         await checkReview();
         previous.times.lastModTime = new Date(300000); // Tied with the current edit.
         await checkReview();
+        previous.times.lastModTime = new Date(201000);
+        entry.pushHistory();
+        entry.history.at(-1)!.times.lastModTime = new Date(201000); // A second edit in the same second.
+        await checkReview();
+        entry.history.at(-1)!.times.lastModTime = new Date(200000); // Out-of-order after an apparent match.
+        await checkReview();
+    });
+
+    test(`same-second undo and save require a choice before a retained line can return in KDBX 4.${minor}`, async () => {
+        const { original, open, branch } = await multilineNotes(minor, 'open\nblue\nnone');
+        const base = await open(original), old = await branch('closed\nblue\nnone');
+        const latest = await open(old);
+        const merge = mergePlan(base, latest, await open(await branch('open\ngreen\nnone')));
+        if (typeof merge === 'string') throw Error('expected independent lines');
+        merge.apply();
+        const entry = latest.getDefaultGroup().entries[0];
+        entry.pushHistory();
+        entry.fields.set('Notes', 'open\ngreen\nupdated');
+        const saved = await latest.save();
+        for (const side of ['local', 'remote'] as const) {
+            const local = await open(side === 'local' ? saved : old);
+            const remote = await open(side === 'local' ? old : saved);
+            const preview = mergePlan(base, local, remote);
+            if (typeof preview === 'string') throw Error('expected an undo review');
+            expect(preview.conflicts.map(conflict => conflict.field)).toEqual(['Notes']);
+            expect(() => preview.apply()).toThrow('unresolved fields');
+            const resolved = mergePlan(base, local, remote, [side]);
+            if (typeof resolved === 'string') throw Error('expected a resolved note');
+            resolved.apply();
+            const result = await open(await local.save());
+            expect(resolved.verify(result)).toBe(true);
+            expect(result.getDefaultGroup().entries[0].fields.get('Notes')).toBe('open\ngreen\nupdated');
+        }
     });
 
     test(`mixed Notes lines reject incomplete or outdated choices in KDBX 4.${minor}`, async () => {
