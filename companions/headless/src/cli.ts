@@ -3,6 +3,7 @@ import { isDigest } from '@keewebx/crypto';
 import { StorageError } from './errors';
 import { backupStore } from './backup';
 import { runInbox } from './inbox';
+import { followVaultHistory } from './follow';
 import type { StoreLocation } from './files';
 import {
     checkStore, initStore, recoverStore, rebuildStore, storeStatus, storeHistory, watchStore,
@@ -16,17 +17,31 @@ function printStatus({ vaults, revisions, bytes }: StoreStatus) {
     console.log(`Stored: ${vaults} ${vaultLabel}, ${revisions} ${revisionLabel}, ${bytes} ciphertext ${byteLabel}.`);
 }
 
-async function start(directory: StoreLocation) {
+async function untilStopped(run: (signal: AbortSignal) => Promise<void>) {
     const controller = new AbortController();
     const stop = () => controller.abort();
     process.on('SIGINT', stop);
     process.on('SIGTERM', stop);
     try {
-        for await (const status of watchStore(directory, controller.signal)) printStatus(status);
+        await run(controller.signal);
     } finally {
         process.off('SIGINT', stop);
         process.off('SIGTERM', stop);
     }
+}
+
+function printCompletion(copied: number, heads: number) {
+    console.log(`Copied revisions: ${copied}. Complete heads: ${heads}.`);
+}
+
+function follow(directory: StoreLocation, source: StoreLocation, vault: string) {
+    return untilStopped(async signal => {
+        for await (const update of followVaultHistory(directory, source, vault, signal)) {
+            if (update.state === 'complete') printCompletion(update.copied, update.heads);
+            else if (update.state === 'waiting') console.log(`Waiting for missing ancestors: ${update.missing}.`);
+            else console.log('Store busy. Retrying.');
+        }
+    });
 }
 
 function parseCommand(args: string[]) {
@@ -39,11 +54,15 @@ function parseCommand(args: string[]) {
             'source-data-dir': { type: 'string', multiple: true },
             vault: { type: 'string', multiple: true },
             revision: { type: 'string', multiple: true },
-            apply: { type: 'boolean', multiple: true }
+            apply: { type: 'boolean', multiple: true },
+            watch: { type: 'boolean', multiple: true }
         }
     });
     const [command, state, other] = positionals;
     if (Object.values(values).some(entries => entries.length > 1)) return;
+    const watch = values.watch?.[0] === true;
+    const apply = values.apply?.[0] === true;
+    if (watch && (command !== 'complete' || !apply)) return;
     const data = values['data-dir']?.[0];
     const outputData = values['output-data-dir']?.[0];
     const sourceData = values['source-data-dir']?.[0];
@@ -74,7 +93,7 @@ function parseCommand(args: string[]) {
     if (command === 'complete' || command === 'repair') {
         if (positionals.length !== 3 || outputData !== undefined || !vault) return;
         const source = sourceData ? { state: other, data: sourceData } : other;
-        return { command, directory, source, vault, apply: values.apply?.[0] === true } as const;
+        return { command, directory, source, vault, apply, watch } as const;
     }
     if (values.apply || sourceData !== undefined) return;
     if (command === 'inbox' && positionals.length === 2 && outputData === undefined && vault) {
@@ -110,6 +129,7 @@ async function main(args: string[]): Promise<number> {
         console.error('       bun src/cli.ts backup <directory> <name> --backup-dir <path> [--data-dir <path>]');
         console.error('       bun src/cli.ts export <directory> <new-file> --vault <id> [--revision <id>] [--data-dir <path>]');
         console.error('       bun src/cli.ts <repair|complete> <target> <source> --vault <id> [--data-dir <path>] [--source-data-dir <path>] [--apply]');
+        console.error('       Add --watch to complete --apply for continuous local delivery.');
         return 2;
     }
     const { command, directory } = request;
@@ -138,9 +158,11 @@ async function main(args: string[]): Promise<number> {
         } else if (command === 'complete' || command === 'repair') {
             const { source, vault, apply } = request;
             const scope = command === 'repair' ? 'ancestors' : 'all-branches';
-            if (apply) {
+            if (request.watch) {
+                await follow(directory, source, vault);
+            } else if (apply) {
                 const { copied, heads } = await copyHistory(directory, source, vault, () => {}, scope);
-                console.log(`Copied revisions: ${copied.length}. Complete heads: ${heads.length}.`);
+                printCompletion(copied.length, heads.length);
             } else {
                 const { required, unavailable } = await previewHistory(directory, source, vault, scope);
                 console.log(`Required revisions: ${required.length}. Unavailable ancestors: ${unavailable.length}.`);
@@ -152,7 +174,9 @@ async function main(args: string[]): Promise<number> {
             const { revisions, bytes } = await rebuildStore(directory, request.destination);
             console.log(`Rebuilt and verified ${revisions} revisions and ${bytes} ciphertext bytes.`);
         } else if (command === 'start') {
-            await start(directory);
+            await untilStopped(async signal => {
+                for await (const status of watchStore(directory, signal)) printStatus(status);
+            });
         } else {
             const { revisions, bytes } = await (command === 'recover' ? recoverStore : checkStore)(directory);
             console.log(`Verified ${revisions} signed revisions and ${bytes} ciphertext bytes.`);

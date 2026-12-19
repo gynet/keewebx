@@ -26,7 +26,7 @@ bun test extensions/keewebx-mesh/tests/headless-sync.test.ts
 | `versions` | Revision graph, branch selection, missing parents and resumable transfers |
 | `conflicts` | Field and line merges, replay of reviewed notes, saving and reopening a merged file |
 | `sync` | Exchange, receipts, live updates and runtime scheduling |
-| `headless` | Multi-editor KDBX scenarios, the SQLite receiver, concurrent writers and recovery |
+| `headless` | Multi-editor KDBX scenarios, the SQLite receiver, continuous local copies, concurrent writers and backup recovery |
 
 ## Adding a case
 
@@ -46,6 +46,11 @@ host, exchange protocol and merge code. Tests can deliver a message, drop a
 receipt, choose a conflict resolution and read the final database directly.
 The editor shell, storage and message queue run in memory. These cases
 start after pairing and require no browser or discovery service.
+
+The [inbox test](../../companions/headless/tests/inbox-kdbx.test.ts) writes real
+KDBX snapshots through a separate Bun process. It restarts the worker, repeats
+a delivery, restores both a single tip and a fork from backups, then opens the
+exported files and compares their contents and history.
 
 Use [browser tests](../../e2e/exchange/README.md) for file selection, settings,
 IndexedDB transactions, discovery and the connection between actual clients.

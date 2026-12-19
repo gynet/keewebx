@@ -6,6 +6,7 @@ export {
 } from './store';
 export { StorageError, type StorageErrorCode } from './errors';
 export { backupStore } from './backup';
+export { followVaultHistory, type FollowUpdate } from './follow';
 export { receiveHeadlessRevisions, runHeadlessReceiver } from './receiver';
 export type { StoreLocation } from './files';
 export type { StorageReceipt } from './receipts';

@@ -33,7 +33,7 @@ const modules = new Map([
     ]],
     ['headless', [
         ...suites(mesh, 'headless-sync'),
-        ...suites('companions/headless', 'inbox-client', 'inbox-cli', 'receiver', 'receiver-link',
+        ...suites('companions/headless', 'inbox-client', 'inbox-cli', 'inbox-kdbx', 'follow', 'receiver', 'receiver-link',
             'history', 'concurrent-writers', 'recovery')
     ]]
 ]);

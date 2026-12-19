@@ -255,6 +255,36 @@ bun src/cli.ts check "$HOME/target"
 
 The tool keeps every branch for review in an editor. Repeating the command with unchanged stores copies zero revisions. The corresponding package calls are `planVaultCompletion(target, source, vaultId)` and `completeVaultHistory(target, source, vaultId, guard)`. The latter returns the copied revision IDs in order, along with the final heads, pending versions and missing ancestors.
 
+### Keep a local copy up to date
+
+Use `complete --apply --watch` to keep copying new versions of one vault while
+another local process writes to the source store. Both stores must already
+exist in separate directories on filesystems that support SQLite locking.
+For example, after reviewing the preview above, start the receiver in the
+foreground.
+
+```sh
+bun src/cli.ts complete "$HOME/target" "$HOME/source" --vault "$VAULT_ID" --apply --watch
+```
+
+The receiver checks for existing versions immediately, then checks the
+source's SQLite change counter every second. It opens the source read-only.
+It never replaces the target's existing versions or chooses between branches.
+If a parent is missing, the receiver waits for a commit on either side.
+If a writer holds the database busy during a copy, the receiver retries.
+Replacing either store stops the receiver so you can check the paths before
+restarting it.
+
+Stop with Ctrl+C or SIGTERM. After a restart, use the same command to resume
+from the revisions already committed to the target. There is no separate
+checkpoint file. Use `--data-dir` for split target storage and
+`--source-data-dir` for split source storage. The package API
+`followVaultHistory(target, source, vaultId, signal)` yields completion counts,
+missing-parent counts or a busy notification. Abort the signal to stop it.
+
+This mode needs two local SQLite stores. To receive from a remote editor,
+the host supplies a device session as described in [Receiving a batch](#receiving-a-batch).
+
 ## Rebuild a local store
 
 Stop writers before a planned migration and reserve space for a second database. Use a new directory outside the source.

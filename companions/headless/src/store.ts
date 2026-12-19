@@ -292,6 +292,24 @@ function dataVersion(db: Database): number {
     return result.data_version;
 }
 
+// SQLite change counters are meaningful only on the connection that sampled
+// them. Keep a read-only handle, without an open transaction between polls.
+export function observeStore(directory: StoreLocation) {
+    // Reopening for a copy must use the original paths even if a caller
+    // changes its working directory or reuses the options object.
+    const roots = storeRoots(directory);
+    const location = roots.state === roots.data ? roots.state : roots;
+    const { db, assertCurrent, storeId } = open(location, 'readonly');
+    return {
+        location, storeId, assertCurrent,
+        version() {
+            assertCurrent();
+            return dataVersion(db);
+        },
+        [Symbol.dispose]() { db.close(); }
+    };
+}
+
 type Reader = Pick<ReturnType<typeof open>, 'db' | 'assertCurrent'>;
 type Scan<T> = (db: Database, check: () => void) => Promise<T>;
 
