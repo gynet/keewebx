@@ -46,15 +46,17 @@ const rooms = new Set<symbol>();
 type Hooks = Parameters<typeof openCatalog>[4];
 let streaming = false;
 const catalogs: {
-    key: string; hooks: Hooks; stop: ReturnType<typeof mock>; refresh: ReturnType<typeof mock>; probe: ReturnType<typeof mock>
+    key: string; hooks: Hooks; stop: ReturnType<typeof mock>; refresh: ReturnType<typeof mock>;
+    probe: ReturnType<typeof mock>; rename: ReturnType<typeof mock>
 }[] = [];
 mock.module('../discovery', () => ({
     async openCatalog(_model: AppModel, _transport: unknown, _network: unknown, peer: Device, hooks: Hooks) {
         const stop = mock(() => {});
         const refresh = mock(async (_id: string) => {});
         const probe = mock(() => {});
-        catalogs.push({ key: peer.key, hooks, stop, refresh, probe });
-        return streaming ? { stop, streaming, refresh, probe } : { stop, probe };
+        const rename = mock(async (_name: string) => {});
+        catalogs.push({ key: peer.key, hooks, stop, refresh, probe, rename });
+        return streaming ? { stop, streaming, refresh, probe, rename } : { stop, probe, rename };
     }
 }));
 const pending: Removal[] = [];
@@ -116,6 +118,7 @@ const saveDeviceLabel = mock(async (_device: Device, _label: MemberLabel, curren
     await holdWrite;
     if (!current()) throw Error('stale pairing');
 });
+const saveProposedName = mock(async (_device: Device, _name: string, _current: () => boolean) => false);
 const scan = mock(async () => [...pending]);
 mock.module('../store', () => ({
     cacheDb: async () => ({}),
@@ -125,7 +128,7 @@ mock.module('../store', () => ({
     devices: async () => installed, deviceIdentity: async () => identity,
     removalId: (key: string, vault: string) => key + '/' + vault,
     pendingRemovals: scan, clearRemoval: mock(), hasGrant: mock(), withdraw: mock(),
-    removeDevice: mock(), addDevice: mock(), saveDeviceLabel, saveProposedName: mock(async () => false),
+    removeDevice: mock(), addDevice: mock(), saveDeviceLabel, saveProposedName,
     stopGrants(_store: unknown, _id: string, record: VaultState, scope: string, selected?: Peer) {
         for (const peer of selected ? [selected] : record.peers) {
             peer.paused = true;
@@ -175,6 +178,7 @@ beforeEach(async () => {
     wakeOutbox.mockClear();
     pending.length = 0;
     scan.mockClear();
+    saveProposedName.mockClear();
     holdWrite = undefined;
     settings.disableOfflineStorage = false;
     storage.getItem.mockImplementation(() => JSON.stringify({ enabled: true, network }));
@@ -816,6 +820,49 @@ test('going offline during outbox startup leaves pending work for a future sessi
         release.resolve();
         await expect(pending).rejects.toThrow('inactive outbox');
         expect(wakeOutbox).not.toHaveBeenCalled();
+    } finally { detach(); }
+});
+
+test('renaming this browser reaches active catalogs without interrupting transfers or reopening rooms', async () => {
+    installed = [{ ...device, kind: 'headless' }];
+    const sync = profile(), detach = sync.attach();
+    try {
+        await waitForCatalog();
+        const room = catalogs[0];
+        room.hooks.listing();
+        room.hooks.changed({ available: [], ready: true }, new Map());
+        const rename = mock(async (_value: string) => {});
+        const stop = sync.followNames({ rename });
+        const catalog = sync.catalogVersion(), receipt = sync.receiptVersion(files[0]);
+        sync.renameSelf('  Studio  ');
+        expect(storage.setItem).toHaveBeenCalledWith('deviceSync.localName.v1', 'Studio');
+        expect(rename).toHaveBeenCalledWith('Studio');
+        expect(room.rename).toHaveBeenCalledWith('Studio');
+        stop();
+        sync.renameSelf('Work');
+        expect(rename).toHaveBeenCalledTimes(1);
+        expect(room.rename).toHaveBeenCalledWith('Work');
+        expect(room.stop).not.toHaveBeenCalled();
+        expect(sync.catalogVersion()).toBe(catalog);
+        expect(sync.receiptVersion(files[0])).toBe(receipt);
+    } finally { detach(); }
+});
+
+test('remote names repaint only when committed on a still-current session', async () => {
+    const sync = profile(), detach = sync.attach();
+    try {
+        const revision = sync.deviceNameVersion;
+        await sync.proposed(device, 'Old', () => false);
+        expect(saveProposedName).not.toHaveBeenCalled();
+        await sync.proposed(device, 'Unchanged', () => true);
+        expect(sync.deviceNameVersion).toBe(revision);
+        let current = true;
+        saveProposedName.mockImplementationOnce(async () => { current = false; return true; });
+        await sync.proposed(device, 'Late', () => current);
+        expect(sync.deviceNameVersion).toBe(revision);
+        saveProposedName.mockResolvedValueOnce(true);
+        await sync.proposed(device, 'Updated', () => true);
+        expect(sync.deviceNameVersion).toBe(revision + 1);
     } finally { detach(); }
 });
 

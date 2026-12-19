@@ -80,6 +80,14 @@ async function openVaultSection(page: Page, vault: string, section: 'sharing' | 
 const manageSharing = (page: Page, vault = 'Travel') => openVaultSection(page, vault, 'sharing');
 const linkCopies = (page: Page, vault = 'Travel') => openVaultSection(page, vault, 'links');
 
+async function expectStopped(page: Page, timeout = 30000) {
+    // The last selected link collapses when the remote stop arrives.
+    const stopped = vaultPanel(page, 'Travel').getByText('Sync stopped on the other device', { exact: true });
+    await expect(stopped).toBeAttached({ timeout });
+    await linkCopies(page);
+    await expect(stopped).toBeVisible();
+}
+
 async function configure(p: Page, name: string, fresh = false, stun = '') {
     if (fresh) await button(p, 'Pair a device').click();
     else await settings(p);
@@ -832,9 +840,8 @@ test('three profiles reconnect, protect an active draft and stop one sync on bot
         await expect(tablet.locator('.vault-p2p')).toHaveCount(0, { timeout: 30000 });
         await settings(tablet);
         await expect(button(tablet, 'Remove device')).toHaveCount(1);
-        await linkCopies(tablet);
+        await expectStopped(tablet);
         await expect(checkbox(tablet, 'Travel')).not.toBeChecked();
-        await expect(tablet.getByText('Sync stopped on the other device')).toBeVisible();
         await button(tablet, 'Back to vault').click();
         await button(laptop, 'Back to vault').click();
         await expect(overview.locator('summary')).toHaveText('Mesh · 1 of 1 confirmed');
@@ -954,8 +961,7 @@ test('Mesh and a linked file are exclusive per vault without losing the pairing'
         await expect(checkbox(a, 'Travel')).not.toBeChecked();
         await expect(checkbox(a, 'Work')).toBeChecked();
         await settings(b);
-        await linkCopies(b);
-        await expect(b.getByText('Sync stopped on the other device')).toBeVisible({ timeout: 30000 });
+        await expectStopped(b);
         await expect(checkbox(b, 'Travel')).not.toBeChecked();
         await expect(checkbox(b, 'Work')).toBeChecked();
         await expect(button(b, 'Remove device')).toBeVisible();
@@ -1188,8 +1194,7 @@ test('empty device can open a shared vault and sync with its owner but cannot fo
         await expect(share).not.toBeChecked();
         await linkCopies(a);
         await expect(checkbox(a, 'Travel')).not.toBeChecked();
-        await linkCopies(b);
-        await expect(b.getByText('Sync stopped on the other device')).toBeVisible();
+        await expectStopped(b);
         await expect(syncWithLaptop).not.toBeChecked();
         await expect(b.getByText('No vaults shared yet.')).toBeVisible({ timeout: 30000 });
         await expect(reverse).toHaveCount(0);
@@ -1210,8 +1215,7 @@ test('empty device can open a shared vault and sync with its owner but cannot fo
         await share.click();
         await alreadyHere();
         await expect(a.getByText('1 selected · 1 synced before · 0 confirmed this version')).toBeVisible();
-        await linkCopies(b);
-        await expect(b.getByText('Sync stopped on the other device')).toBeVisible();
+        await expectStopped(b);
         await expect(syncWithLaptop).not.toBeChecked();
         await syncWithLaptop.click();
         await expect(syncWithLaptop).toBeChecked();
@@ -1238,6 +1242,8 @@ test('empty device can open a shared vault and sync with its owner but cannot fo
 
         // The recipient can also stop sync without losing the received vault.
         await syncWithLaptop.click();
+        await expect(vaultPanel(b, 'Travel').locator('details.vault-links')).toHaveJSProperty('open', false);
+        await linkCopies(b);
         await expect(syncWithLaptop).not.toBeChecked();
         await expect(a.locator('.vault-p2p')).toHaveCount(0, { timeout: 30000 });
         await button(b, 'Back to vault').click();
@@ -1411,8 +1417,7 @@ test('offline vault removal and unpair notify the peer without deleting other co
         await a.locator('.open-vaults__item').filter({ hasText: 'Travel' }).locator('.open-vaults__select').click();
         await expect(row(a, 'Travel Maps')).toBeVisible();
         await settings(a);
-        await linkCopies(a);
-        await expect(a.getByText('Sync stopped on the other device')).toBeVisible();
+        await expectStopped(a);
         await expect(checkbox(a, 'Travel')).not.toBeChecked();
         await expect(checkbox(a, 'Work')).toBeChecked();
         await activateVaultUtility(b, 'Open another vault');
@@ -1499,8 +1504,7 @@ for (const legacy of [false, true]) {
                 }));
                 await contexts[1].setOffline(false);
             }
-            await linkCopies(a);
-            await expect(a.getByText('Sync stopped on the other device')).toBeVisible({ timeout: 40000 });
+            await expectStopped(a, 40000);
             await expect(a.locator('.device-sync-notice')).toContainText('Device abc123 stopped syncing Travel.');
             await expect(checkbox(a, 'Travel')).not.toBeChecked();
             await expect(button(a, 'Remove device')).toHaveCount(1);

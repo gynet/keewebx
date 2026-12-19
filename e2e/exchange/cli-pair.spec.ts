@@ -198,7 +198,7 @@ test('start pairs once and stays online, restart reuses the pairing and unpair k
     async function manageSharing() {
         const summary = sharing.locator(':scope > summary');
         await expect(summary).toContainText('Manage sharing');
-        if (!await sharing.evaluate(el => el.open)) await summary.click();
+        if (!await sharing.evaluate(el => el.hasAttribute('open'))) await summary.click();
         await expect(sharing).toHaveJSProperty('open', true);
     }
     async function confirmed(backup: Locator) {

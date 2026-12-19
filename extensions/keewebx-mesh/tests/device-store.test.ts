@@ -17,10 +17,11 @@ function profile(...initial: Device[]) {
     io.db = {
         transaction() {
             let update: Device[] | undefined;
+            let aborted = false;
             const request = { result: structuredClone(list), onsuccess() {} };
             const tx = {
                 oncomplete() {}, onabort() {},
-                abort() { this.onabort(); },
+                abort() { aborted = true; this.onabort(); },
                 objectStore: () => ({
                     get: () => request,
                     put(next: Device[]) { writes++; update = structuredClone(next); }
@@ -28,6 +29,7 @@ function profile(...initial: Device[]) {
             };
             queueMicrotask(() => {
                 request.onsuccess();
+                if (aborted) return;
                 if (rollback && update) { tx.abort(); return; }
                 if (update) list = update;
                 tx.oncomplete();
