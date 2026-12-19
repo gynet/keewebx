@@ -1,6 +1,38 @@
-# Local revision storage
+# KeeWebX Headless
 
-This Bun package implements the shared `RevisionStore` for encrypted snapshots. The CLI runs locally, opens no network ports and holds no vault passwords or device keys.
+KeeWebX Headless stores encrypted snapshots using the shared `RevisionStore`.
+The CLI runs locally, opens no network ports and holds no vault passwords or
+device keys. It has no GUI or QR pairing. A host application supplies device
+discovery, pairing and transport for remote deliveries.
+
+## Try a standalone build
+
+Download the **Headless storage** workflow artifact for your platform and
+extract the ZIP. Choose Linux (glibc) or macOS, then x64 or ARM64. Linux x64
+uses Bun's baseline target and requires SSE4.2. These are CI builds. The
+macOS packages have no Developer ID signature or notarization.
+
+For example, on Linux x64, start with a new directory in your home folder.
+
+```sh
+tar -xzf keewebx-headless-linux-x64.tar.gz
+cd keewebx-headless-linux-x64
+./keewebx-headless --version
+./keewebx-headless --help
+./keewebx-headless init "$HOME/.keewebx-revisions"
+./keewebx-headless status "$HOME/.keewebx-revisions"
+```
+
+Run `init` only once per store. The executable includes its runtime. In the
+examples below, replace `bun src/cli.ts` with the path to the executable.
+`start` monitors local storage. To follow one vault between two local stores,
+see [Keep a local copy up to date](#keep-a-local-copy-up-to-date).
+
+To build from a checkout, install the workspace dependencies, then run
+`bun run build:cli && bun run build:native && bun run package:native` from
+`companions/headless`. The archive under `dist/` includes the standalone
+executable, the equivalent `cli.js` for Bun, notices and the source revision
+in `BUILD.txt`.
 
 ## Receiving a batch
 
@@ -35,7 +67,7 @@ and recovery trials on Linux and macOS, each on x64 and ARM64.
 
 ## Persistent storage worker
 
-A local host can keep SQLite in its own Bun process. Start one worker
+A local host can keep SQLite in its own process. Start one worker
 for an initialized store and one vault. The host still owns discovery,
 the peer session and delivery receipts. The worker uses the inherited
 Node.js IPC channel and opens no listening port.
@@ -56,6 +88,10 @@ try {
     await inbox.close();
 }
 ```
+
+To launch the standalone worker from Node.js without a Bun installation,
+replace the `openInbox` call above with
+`await openInbox({ executable: '/opt/keewebx/keewebx-headless' }, directory, vaultId)`.
 
 Pass a directory path or `{ state, data }` for a split store. Each snapshot
 contains a `revision` and its original `bytes` as an `ArrayBuffer`.
@@ -284,6 +320,39 @@ missing-parent counts or a busy notification. Abort the signal to stop it.
 
 This mode needs two local SQLite stores. To receive from a remote editor,
 the host supplies a device session as described in [Receiving a batch](#receiving-a-batch).
+
+### Start a local copy at boot on Linux
+
+The optional `systemd/keewebx-follow.service` in the Linux archive runs
+as the local user `keewebx`. Install the binary at
+`/opt/keewebx/keewebx-headless`. The example assumes two existing split
+stores owned by that user under `/var/lib/keewebx`. The source uses
+`source/state` and `source/data`. The target uses `target/state` and
+`target/data`. Create a new target once as that user if needed.
+
+From `/var/lib/keewebx`, run these commands as `keewebx`. Set `VAULT_ID`
+to a vault from the list and review the preview before enabling writes.
+
+```sh
+/opt/keewebx/keewebx-headless list source/state --data-dir source/data
+/opt/keewebx/keewebx-headless complete target/state source/state \
+    --data-dir target/data --source-data-dir source/data --vault "$VAULT_ID"
+```
+
+Put `VAULT_ID=<selected-id>` in `/etc/keewebx/follow.conf`. As an administrator,
+run the following from the extracted archive.
+
+```sh
+install -m 644 systemd/keewebx-follow.service /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable --now keewebx-follow.service
+systemctl status keewebx-follow.service
+```
+
+The unit restarts after an abnormal termination. A reported storage error
+leaves it stopped for inspection. Stop the unit and all other writers before
+an upgrade. Keep a separate pre-upgrade backup and restore it into new
+directories before rolling back to an older storage format.
 
 ## Rebuild a local store
 

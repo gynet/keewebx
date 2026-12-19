@@ -53,3 +53,20 @@ jobs:
           parent=$(mktemp -d "$RUNNER_TEMP/volume-kdbx.XXXXXXXX")
           trial=$(bun --no-install dist/volume-kdbx.js prepare "$parent")
           bun --no-install dist/volume-kdbx.js verify "$trial"
+          echo "KDBX_TRIAL=$trial" >> "$GITHUB_ENV"
+      - name: Build the standalone CLI and replay a KDBX delivery without Bun on PATH
+        working-directory: companions/headless
+        shell: bash
+        run: |
+          set -euo pipefail
+          bun run build:native
+          node --experimental-strip-types tests/native-inbox.mjs "$PWD/dist/keewebx-headless" "$KDBX_TRIAL"
+          bun run package:native
+      - name: Upload the tested native archive
+        uses: actions/upload-artifact@v7
+        with:
+          name: keewebx-headless-${{ runner.os }}-${{ runner.arch }}
+          path: companions/headless/dist/keewebx-headless-*.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14

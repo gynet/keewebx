@@ -15,12 +15,15 @@ export interface InboxClient {
 
 const timeout = 10000;
 
-/** Start a local worker for one initialized store and vault. Only one request
- * may be in flight. An interrupted write must be checked on a fresh worker. */
-export async function openInbox(cli: string, location: StoreLocation, vaultId: string): Promise<InboxClient> {
+/** Pass a script path to run it with Bun, or an executable to start it directly.
+ * Only one request may be in flight. Check interrupted writes on a fresh worker. */
+export async function openInbox(cli: string | { executable: string }, location: StoreLocation,
+    vaultId: string): Promise<InboxClient> {
     const paths = typeof location === 'string' ? [location] : [location.state, '--data-dir', location.data];
-    const runtime = process.versions.bun ? process.execPath : 'bun';
-    const child = spawn(runtime, ['--no-install', cli, 'inbox', ...paths, '--vault', vaultId],
+    const [command, ...args] = typeof cli === 'string'
+        ? [process.versions.bun ? process.execPath : 'bun', '--no-install', cli]
+        : [cli.executable];
+    const child = spawn(command, [...args, 'inbox', ...paths, '--vault', vaultId],
         { stdio: ['ignore', 'ignore', 'inherit', 'ipc'], serialization: 'json' });
     const exited = Promise.withResolvers<Error | undefined>();
     let pending: ReturnType<typeof Promise.withResolvers<Reply>> | undefined;

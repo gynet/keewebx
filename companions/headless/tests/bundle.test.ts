@@ -17,6 +17,7 @@ test('the standalone CLI uses shared revision logic without the app, KDBX engine
     const inputs = Object.keys(build.metafile.inputs).map(path => relative(root, resolve(path)));
     expect(inputs).toContain('shared/sync/src/revision.ts');
     for (const input of inputs) {
+        if (input === 'companions/headless/package.json') continue; // Bundled CLI version.
         expect(input).toMatch(/^(companions\/headless|shared\/[^/]+)\/src\//);
         expect(input).not.toContain('/browser/');
     }
@@ -25,8 +26,8 @@ test('the standalone CLI uses shared revision logic without the app, KDBX engine
     try {
         const bundle = join(cwd, 'cli.js');
         await Bun.write(bundle, build.outputs[0]);
-        function run(command: string, directory = 'store', ...args: string[]) {
-            const child = Bun.spawnSync([process.execPath, '--no-install', bundle, command, directory, ...args], {
+        function run(...args: string[]) {
+            const child = Bun.spawnSync([process.execPath, '--no-install', bundle, ...args], {
                 cwd, timeout: 5000
             });
             expect(child.stderr.toString()).toBe('');
@@ -34,7 +35,23 @@ test('the standalone CLI uses shared revision logic without the app, KDBX engine
             return child.stdout.toString();
         }
 
-        run('init');
+        const manifest = await Bun.file(join(import.meta.dir, '../package.json')).json();
+        expect(run('--version')).toBe(`keewebx-headless ${manifest.version}\n`);
+        const help = run('--help');
+        expect(run('-h')).toBe(help);
+        expect(help).toContain('Usage: keewebx-headless');
+        expect(help).toContain('keewebx-headless complete');
+        expect(help).toContain('--apply --watch');
+        for (const flag of ['--help', '-h', '--version']) {
+            const child = Bun.spawnSync([process.execPath, '--no-install', bundle, 'init', 'store', flag], {
+                cwd, timeout: 5000
+            });
+            expect(child.exitCode).toBe(2);
+            expect(child.stdout.toString()).toBe('');
+            expect(child.stderr.toString()).toContain('Usage:');
+        }
+
+        run('init', 'store');
         const vaultId = nonce();
         const store = openStore(join(cwd, 'store'));
         try {
@@ -43,12 +60,12 @@ test('the standalone CLI uses shared revision logic without the app, KDBX engine
             const revision = await signRevision(author, { vaultId, timestamp: 1, parents: [] }, bytes);
             await store.putIfAbsent({ revision, bytes }, () => {});
         } finally { store.close(); }
-        expect(run('history')).toContain('Complete heads: 1.');
-        expect(JSON.parse(run('list'))).toEqual({ vaults: [vaultId] });
+        expect(run('history', 'store')).toContain('Complete heads: 1.');
+        expect(JSON.parse(run('list', 'store'))).toEqual({ vaults: [vaultId] });
         const index = JSON.parse(run('list', 'store', '--vault', vaultId));
         expect(index.heads).toHaveLength(1);
         expect(index.revisions).toEqual([{ revisionId: index.heads[0], parents: [], timestamp: 1 }]);
-        expect(run('check')).toContain('3 ciphertext bytes');
+        expect(run('check', 'store')).toContain('3 ciphertext bytes');
         run('init', 'copy');
         // Repair cannot introduce a new branch into an empty vault.
         expect(run('repair', 'copy', 'store', '--vault', vaultId)).toContain('Required revisions: 0.');

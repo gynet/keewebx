@@ -1,5 +1,6 @@
 import { parseArgs } from 'node:util';
 import { isDigest } from '@keewebx/crypto';
+import { version } from '../package.json';
 import { StorageError } from './errors';
 import { backupStore } from './backup';
 import { runInbox } from './inbox';
@@ -9,6 +10,23 @@ import {
     checkStore, initStore, recoverStore, rebuildStore, storeStatus, storeHistory, watchStore,
     copyHistory, exportRevision, previewHistory, storeReceipt, storeVaultIds, storeRevisionIndex, type StoreStatus
 } from './store';
+
+const usage = `Usage: keewebx-headless <command> [options]
+       keewebx-headless <-h|--help|--version>
+
+Commands
+  <init|status|history|check|recover|start> <directory>
+  list <directory> [--vault <id>]
+  receipt <directory> --vault <id> --revision <id>
+  export <directory> <new-file> --vault <id> [--revision <id>]
+  backup <directory> <name> --backup-dir <path>
+  rebuild <directory> <new-directory> [--output-data-dir <path>]
+  <repair|complete> <target> <source> --vault <id> [--source-data-dir <path>] [--apply]
+  inbox <directory> --vault <id> (parent IPC only)
+
+For split storage, add --data-dir <path> for the first directory.
+Use start to monitor a store. Both repair and complete preview changes by default.
+Add --watch to complete --apply to keep copying new versions from a local source.`;
 
 function printStatus({ vaults, revisions, bytes }: StoreStatus) {
     const vaultLabel = vaults === 1 ? 'vault' : 'vaults';
@@ -115,21 +133,26 @@ function parseCommand(args: string[]) {
 }
 
 async function main(args: string[]): Promise<number> {
+    if (args.length === 1 && args[0] === '--version') {
+        console.log(`keewebx-headless ${version}`);
+        return 0;
+    }
+    if (args.length === 1 && (args[0] === '--help' || args[0] === '-h')) {
+        console.log(usage);
+        console.log(`
+Examples
+  keewebx-headless init ./store
+  keewebx-headless list ./store
+  keewebx-headless complete ./store ./source --vault "$VAULT_ID" --apply --watch`);
+        return 0;
+    }
     let request: ReturnType<typeof parseCommand>;
     try { request = parseCommand(args); }
     catch (error) {
         if (!(error instanceof TypeError)) throw error;
     }
     if (!request) {
-        console.error('Usage: bun src/cli.ts <init|status|history|check|recover|start> <directory> [--data-dir <path>]');
-        console.error('       bun src/cli.ts list <directory> [--vault <id>] [--data-dir <path>]');
-        console.error('       bun src/cli.ts inbox <directory> --vault <id> [--data-dir <path>] (parent IPC only)');
-        console.error('       bun src/cli.ts receipt <directory> --vault <id> --revision <id> [--data-dir <path>]');
-        console.error('       bun src/cli.ts rebuild <directory> <new-directory> [--data-dir <path>] [--output-data-dir <path>]');
-        console.error('       bun src/cli.ts backup <directory> <name> --backup-dir <path> [--data-dir <path>]');
-        console.error('       bun src/cli.ts export <directory> <new-file> --vault <id> [--revision <id>] [--data-dir <path>]');
-        console.error('       bun src/cli.ts <repair|complete> <target> <source> --vault <id> [--data-dir <path>] [--source-data-dir <path>] [--apply]');
-        console.error('       Add --watch to complete --apply for continuous local delivery.');
+        console.error(usage);
         return 2;
     }
     const { command, directory } = request;
@@ -185,7 +208,7 @@ async function main(args: string[]): Promise<number> {
     } catch (error) {
         console.error('Storage operation failed (%s).', error instanceof StorageError ? error.code : 'io');
         if (error instanceof StorageError && error.code === 'recovery-required') {
-            console.error('Stop writers and run bun src/cli.ts recover <directory> with the same directory options before retrying.');
+            console.error('Stop writers and rerun this tool with recover <directory> and the same directory options before retrying.');
         }
         return 1;
     }

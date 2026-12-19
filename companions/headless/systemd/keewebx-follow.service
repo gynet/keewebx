@@ -1,0 +1,16 @@
+[Unit]
+Description=Keep a local copy of one KeeWebX vault up to date
+RequiresMountsFor=/var/lib/keewebx/source/state /var/lib/keewebx/source/data /var/lib/keewebx/target/state /var/lib/keewebx/target/data
+
+[Service]
+Type=exec
+User=keewebx
+WorkingDirectory=/var/lib/keewebx
+EnvironmentFile=/etc/keewebx/follow.conf
+ExecStart=/opt/keewebx/keewebx-headless complete target/state source/state \
+    --data-dir target/data --source-data-dir source/data --vault ${VAULT_ID} --apply --watch
+Restart=on-abnormal
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
