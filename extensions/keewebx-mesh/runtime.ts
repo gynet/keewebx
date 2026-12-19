@@ -68,6 +68,7 @@ class Runtime {
     private links = new Map<string, Link>();
     private generation = 0;
     private catalogEpoch = 0;
+    private withdrawals = 0;
     private mutations = new WeakSet<FileModel>();
     private receiptVersions = new WeakMap<FileModel, number>();
     private disconnects = new Set<Disconnected>();
@@ -272,6 +273,7 @@ class Runtime {
     private async changeVault(file: FileModel, action: 'add' | 'withdraw' | { review: Peer }, change: () => Promise<void | Peer>) {
         check(!this.mutations.has(file), 'vault change in progress');
         this.mutations.add(file);
+        if (action === 'withdraw') this.withdrawals++;
         let added: Peer | void = undefined;
         let held: Link | undefined;
         let committed = false;
@@ -292,6 +294,7 @@ class Runtime {
             if (typeof action === 'string') this.removals.wake();
         } finally {
             this.mutations.delete(file);
+            if (action === 'withdraw') this.withdrawals--;
             if (held && this.links.get(this.index(file, held.peer.key)) === held) {
                 delete held.savingReview;
                 if (committed && held.status === 'review' && this.active(file) && clean(this.model, file)) {
@@ -349,11 +352,15 @@ class Runtime {
     }
     async revoke(device: Device) {
         check(canManageDevices(this.model), 'locked');
+        this.withdrawals++;
         this.reset();
         const current = this.generation;
         try {
             await removeDevice(device, () => current === this.generation && canManageDevices(this.model));
-        } finally { this.refresh(); }
+        } finally {
+            this.withdrawals--;
+            this.refresh();
+        }
     }
     catalogVersion() { return this.catalogEpoch; }
     async allowCopy(file: FileModel, device: Device, enabled: boolean) {
@@ -708,8 +715,10 @@ class Runtime {
             if (!this.active(file)) this.detachVault(file);
         }
         const deliver = () => !document.hidden && navigator.onLine !== false && canPairDevice(this.model);
+        // A catalog spans multiple vaults. Do not reopen a room against the
+        // previous grant while a device or sharing removal is still committing.
         this.headless.tick(this.model, this.transport, this.config.network, () =>
-            !this.stopped && this.config.enabled && deliver() && canManageDevices(this.model) &&
+            !this.withdrawals && !this.stopped && this.config.enabled && deliver() && canManageDevices(this.model) &&
             this.model.files.some(file => file.active && !file.demo));
         if (deliver()) this.removals.tick(this.transport, this.config.network, deliver, () => canManageDevices(this.model), this.pendingCheck(), (device, id) => {
             // Stop data channels immediately, keeping the signed receipt channel

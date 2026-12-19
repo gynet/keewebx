@@ -272,6 +272,28 @@ test('only a matched headless peer starts the listing deadline and relabeling st
     } finally { detach(); }
 });
 
+test('a slow withdrawal cannot reopen the old headless listing on a later app tick', async () => {
+    installed = [{ ...device, kind: 'headless' }];
+    const opening = nextSession(records.get(files[0].id)!.peers[0]);
+    const sync = profile();
+    const held = Promise.withResolvers<void>();
+    using clock = deadlineClock();
+    const detach = sync.attach();
+    try {
+        await opening;
+        holdWrite = held.promise;
+        const pending = sync.allowCopy(files[0], device, false);
+        expect(catalogs[0].hooks.current()).toBe(false);
+        clock.advance(6000);
+        await Promise.resolve();
+        expect(catalogs).toHaveLength(1);
+        held.resolve();
+        await pending;
+        expect(records.get(files[0].id)!.copyGrants).toEqual([]);
+        expect(catalogs).toHaveLength(2);
+    } finally { held.resolve(); detach(); }
+});
+
 test('management is local until requested and expires on lock, replacement or storage policy change', async () => {
     const sync = profile();
     const detach = sync.attach();
