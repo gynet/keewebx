@@ -5,7 +5,8 @@
   "license": "MIT",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./inbox-client": "./src/inbox-client.ts"
   },
   "scripts": {
     "build:cli": "bun build src/cli.ts --target=bun --outfile=dist/cli.js",

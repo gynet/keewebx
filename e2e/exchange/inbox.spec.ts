@@ -4,12 +4,12 @@ import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { RevisionIndex } from '../../companions/headless/src/history';
+import { openInbox, type InboxClient } from '../../companions/headless/src/inbox-client';
 import type { revisionInbox, Stored } from '../../extensions/keewebx-mesh/tests/revision-inbox-fixture';
 import { editEntry, goOnline, historyRows, openSettings, openSyncPanel, reopen, simulateOffline } from '../core/queue-editor';
 import { localVersion } from '../core/queue-forks';
 import { configuredDevices } from '../core/queue-target';
 import { revisionFixture } from '../core/revision-fixture';
-import { openInbox } from './inbox-worker';
 
 declare global {
     interface Window { revisionInbox: typeof revisionInbox }
@@ -21,7 +21,7 @@ test('the editor recovers a lost SQLite receipt after both endpoints reopen usin
     const bundle = join(root, 'cli.js');
     const writes: string[] = [];
     let receiver: BrowserContext | undefined;
-    let worker: Awaited<ReturnType<typeof openInbox>> | undefined;
+    let worker: InboxClient | undefined;
     async function progress(node: Page) {
         const inbox = await node.evaluate(() => window.revisionInbox.progress());
         const active = await page.evaluate(async () => {
@@ -37,12 +37,13 @@ test('the editor recovers a lost SQLite receipt after both endpoints reopen usin
     async function attachStore(node: Page, vault: string) {
         const inbox = await openInbox(bundle, directory, vault);
         worker = inbox;
-        await node.exposeFunction('readSnapshot', (vaultId: string, revisionId: string) => {
+        await node.exposeFunction('readSnapshot', async (vaultId: string, revisionId: string): Promise<Stored | null> => {
             if (vaultId !== vault) throw Error('Unexpected inbox vault');
-            return inbox.read(revisionId);
+            const row = await inbox.read(revisionId);
+            return row ? { revision: row.revision, bytes: [...new Uint8Array(row.bytes)] } : null;
         });
         await node.exposeFunction('saveSnapshot', async (input: Stored) => {
-            await inbox.put(input);
+            await inbox.put({ revision: input.revision, bytes: Uint8Array.from(input.bytes).buffer });
             writes.push(input.revision.revisionId);
         });
     }

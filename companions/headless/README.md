@@ -40,6 +40,38 @@ for an initialized store and one vault. The host still owns discovery,
 the peer session and delivery receipts. The worker uses the inherited
 Node.js IPC channel and opens no listening port.
 
+After building the CLI with `bun run build:cli`, use the dedicated client
+from a Bun host or a TypeScript-capable Node.js 24 host with Bun on PATH.
+The client imports no SQLite bindings into the parent process.
+
+```ts
+import { openInbox } from '@keewebx/headless/inbox-client';
+
+const inbox = await openInbox('dist/cli.js', directory, vaultId);
+try {
+    for await (const snapshot of revisions) {
+        await inbox.put(snapshot);
+    }
+} finally {
+    await inbox.close();
+}
+```
+
+Pass a directory path or `{ state, data }` for a split store. Each snapshot
+contains a `revision` and its original `bytes` as an `ArrayBuffer`.
+`read(revisionId)` returns a snapshot or `undefined`. Wait for each operation
+before starting another. A concurrent request rejects immediately. Closing
+waits for an accepted operation and then for the worker to exit.
+
+A request times out after ten seconds and retires the worker. The
+`inbox.exited` promise resolves to an error if the worker fails, including
+while idle, or to `undefined` on a clean shutdown. After a failure, open a
+fresh client and read the revision before retrying an interrupted write.
+
+### Low-level IPC
+
+For hosts that manage their own child processes, use the same CLI directly.
+
 ```js
 import { spawn } from 'node:child_process';
 
