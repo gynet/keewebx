@@ -1,9 +1,6 @@
-name: Storage E2E
+name: KeeWebX Storage E2E
 
 on:
-  push:
-    branches: [ci/storage-exchange]
-  # Native scheduling takes over when this workflow reaches the default branch.
   schedule:
     - cron: '37 6 * * *'
   workflow_call:
@@ -105,6 +102,9 @@ jobs:
     if: inputs.tier == '' || inputs.tier == 'silver' || inputs.tier == 'all'
     name: Silver / ${{ matrix.pair }} / ${{ matrix.side }} / ${{ matrix.browser || 'Bun' }}
     runs-on: ${{ matrix.os }}
+    env: &pair-env
+      EXCHANGE_SIDE: ${{ matrix.side }}
+      EXCHANGE_PAIR: ${{ matrix.pair }}
     strategy:
       fail-fast: false
       matrix:
@@ -128,7 +128,7 @@ jobs:
         if: matrix.browser == ''
         run: sudo apt-get update
       - name: Install the independent file reader
-        if: matrix.side == 'runner' || !startsWith(matrix.pair, 'headless-')
+        if: env.EXCHANGE_SIDE == 'runner' || !startsWith(env.EXCHANGE_PAIR, 'headless-')
         run: sudo apt-get install -y --no-install-recommends keepassxc
       - name: Install the Actions artifact client outside the checkout
         run: |
@@ -138,10 +138,6 @@ jobs:
         run: bun run build:e2e:pair
       - name: Run the remote half of the storage test
         env:
-          EXCHANGE_SIDE: ${{ matrix.side }}
-          EXCHANGE_PAIR: ${{ matrix.pair }}
-          EXCHANGE_SIZE: ${{ matrix.size }}
-          EXCHANGE_INDEX: ${{ matrix.index }}
           GH_TOKEN: ${{ github.token }}
           EXCHANGE_RUN: ${{ github.run_id }}
           EXCHANGE_ATTEMPT: ${{ github.run_attempt }}
@@ -154,6 +150,9 @@ jobs:
     if: inputs.tier == '' || inputs.tier == 'silver' || inputs.tier == 'all'
     name: Silver / ${{ matrix.size }} editors / ${{ matrix.index }} / ${{ matrix.browser }}
     runs-on: ${{ matrix.os }}
+    env:
+      EXCHANGE_SIZE: ${{ matrix.size }}
+      EXCHANGE_INDEX: ${{ matrix.index }}
     timeout-minutes: 22
     strategy:
       fail-fast: false
@@ -220,11 +219,10 @@ jobs:
 
   cloud:
     # Without a live partner these jobs would just wait for a missing file.
-    if: >-
-      (inputs.tier != 'platforms' && github.event_name == 'push' && contains(github.event.head_commit.message, '[cloud-pair]')) ||
-      (inputs.cloud && (inputs.tier == 'silver' || inputs.tier == 'all'))
+    if: inputs.cloud && (inputs.tier == 'silver' || inputs.tier == 'all')
     name: Silver / cloud / ${{ matrix.pair }} / ${{ matrix.browser }}
     runs-on: ${{ matrix.os }}
+    env: *pair-env
     strategy:
       fail-fast: false
       matrix:

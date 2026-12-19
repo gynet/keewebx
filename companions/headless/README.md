@@ -110,8 +110,9 @@ has stayed the same.
 
 Run the [Silver receiver trial](../../e2e/exchange/README.md#browser-to-headless-storage)
 to exercise browser restarts and recovery after a writer exits. The
-**KeeWebX Headless** workflow on `ci/headless-node` runs the native suite
-and recovery trials on Linux and macOS, each on x64 and ARM64.
+**KeeWebX Headless** workflow offers two choices under **Run workflow**.
+Choose `native` for builds and recovery trials on Linux and macOS, each on
+x64 and ARM64. Choose `pairing` to pair the standalone CLI with Chromium.
 
 ## Persistent storage worker
 

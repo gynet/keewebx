@@ -1,17 +1,23 @@
 name: KeeWebX Headless
 
 on:
-  push:
-    branches: [ci/headless-node, ci/headless-pair]
   workflow_call:
   workflow_dispatch:
+    inputs:
+      suite:
+        description: Run native builds or pair the CLI with a browser
+        type: choice
+        options: [native, pairing]
+        default: native
+        required: true
 
 permissions:
   contents: read
 
 jobs:
   pairing:
-    if: github.ref == 'refs/heads/ci/headless-pair'
+    name: Headless CLI / Browser pairing
+    if: inputs.suite == 'pairing'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -29,7 +35,8 @@ jobs:
         run: bunx playwright test -c e2e/exchange/cli-pair.config.ts
 
   native:
-    if: github.ref != 'refs/heads/ci/headless-pair'
+    # Reusable calls from Release and Storage Platforms build all four targets.
+    if: inputs.suite != 'pairing'
     name: Headless CLI / ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: ${{ matrix.os == 'macos-26' && 45 || 16 }}

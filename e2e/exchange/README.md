@@ -133,9 +133,9 @@ only the built-in disposable fixture. Never supply a user file or profile.
 
 1. Use the same checkout on both hosts. Install the workspace dependencies,
    Chromium and KeePassXC CLI locally. Run `bun run build:e2e:pair`.
-2. Push the test code to `ci/storage-exchange` with `[cloud-pair]` in the
-   tip commit message. For a manual **Storage E2E** run, select `silver` or
-   `all` and enable `cloud`. Use the run ID and attempt number. The host needs
+2. In **KeeWebX Storage E2E**, choose **Run workflow** on the branch matching
+   your checkout. Select `silver` or `all` and enable `cloud`.
+   Use the run ID and attempt number. The host needs
    Git push access to the fixture branch, GitHub CLI and unzip for downloads.
 3. Start the host from the repository root while the runner is building.
 

@@ -1,8 +1,6 @@
-name: Storage platforms
+name: KeeWebX Storage Platforms
 
 on:
-  push:
-    branches: [ci/storage-platforms]
   workflow_dispatch:
 
 permissions:

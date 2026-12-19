@@ -27,20 +27,19 @@ launches isolated processes and exchanges files in a temporary directory.
 Record this as a local rehearsal. The matching Silver jobs on Actions run on
 separate machines. Both use synthetic data and a test delivery callback.
 
-The **Storage E2E** workflow runs all three tiers on pushes to
-`ci/storage-exchange`. Smoke uses one job and Bronze uses three. Silver
+The **KeeWebX Storage E2E** workflow runs all three tiers daily at 06:37 UTC
+on the default branch. Smoke uses one job and Bronze uses three. Silver
 uses four jobs for browser pairs, four for browser-to-SQLite delivery,
-seven for concurrent editors, two for
+seven for concurrent editors, three for
 [live discovery](exchange/README.md#live-catalog-recovery) and two for
 [Compose upgrades and recovery](../companions/headless/README.md#exercise-a-container-upgrade).
-Each live job uses independent Chrome processes on one runner with a stock
-build. The local Silver command skips live discovery and Compose. To include two additional
+Live discovery covers catalog repair, inbox delivery and CLI pairing on
+individual runners. The local Silver command skips live discovery and Compose. To include two additional
 cloud peers, follow the [cloud instructions](exchange/README.md).
 
-Manual dispatch accepts `smoke`, `bronze`, `silver` or `all`. The daily
-06:37 UTC GitHub schedule runs all 23 unattended jobs when the workflow is
-on the default branch. Scheduled runs never wait for a cloud peer. Keep
-the wider **Storage platforms** matrix and physical device trials separate
+Manual dispatch accepts `smoke`, `bronze`, `silver` or `all`. The 24 daily
+jobs run without external cloud peers. Keep
+the wider **KeeWebX Storage Platforms** matrix and physical device trials separate
 from these results.
 
 ## Interrupted storage recovery
@@ -239,7 +238,7 @@ the browser's origin-private file system. Firefox skips those picker cases.
 
 ## iOS Simulator
 
-The **Storage platforms** workflow runs a local-copy scenario on a fresh
+The **KeeWebX Storage Platforms** workflow runs a local-copy scenario on a fresh
 iPhone simulator. After building the app, run it on a Mac with
 `IOS_SCENARIO=storage MODEL='iPhone 16' IOS=latest bash e2e/ios/run.sh`.
 It supplies a synthetic file to the import handler, simulates an offline

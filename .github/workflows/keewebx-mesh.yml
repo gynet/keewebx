@@ -1,8 +1,6 @@
 name: KeeWebX Mesh
 
 on:
-  push:
-    branches: [ci/device-members]
   workflow_call:
   workflow_dispatch:
 

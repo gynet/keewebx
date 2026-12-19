@@ -115,7 +115,8 @@ jobs:
         working-directory: extensions/connect/client
         run: bunx tsc --noEmit
 
-  e2e-device-sync-turn:
+  e2e-mesh-turn:
+    name: KeeWebX Mesh / TURN reconnect
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
