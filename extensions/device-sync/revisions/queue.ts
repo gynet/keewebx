@@ -3,16 +3,45 @@ import {
     verifyRevision, verifyRevisionSnapshot, verifyStoredReceipt, type RevisionReceipt, type RevisionSnapshot, type VaultRevision
 } from '@keewebx/sync/revision';
 import type { QueuedRevision, RevisionQueueStore } from '@keewebx/sync/revision-queue';
+import { planRepair } from '@keewebx/sync/revision-history';
 import { notifyReportCommit } from './report-changes';
 import { queueRows } from './queue-rows';
 import { storageReceipts, vaultStateKey, type StorageGrant } from '../records';
 import type { VaultState } from '../store';
 import { snapshotRecords } from './snapshots';
-import { fileTransaction, listRecords, sameBytes, type Guard } from './transaction';
+import { fileTransaction, listRecords, sameBytes, type Guard, type Operation } from './transaction';
 
 interface BrowserOutbox extends RevisionQueueStore {
     stage(grant: StorageGrant, author: string, input: RevisionSnapshot, guard: Guard): Promise<boolean>;
     stored(grant: StorageGrant, revision: VaultRevision): Promise<boolean>;
+}
+
+// IndexedDB scans by revision ID, which does not reflect ancestry. Only
+// schedule rows already selected for this destination. Metadata decides
+// order, never eligibility. The publisher still reads each payload on demand.
+function orderUploads({ store, read, finish }: Operation<QueuedRevision[]>, metadata: (id: string) => IDBValidKey,
+    rows: QueuedRevision[]) {
+    if (rows.length < 2) return finish(rows);
+    const tasks = new Map(rows.map(row => [row.revisionId, row]));
+    const index: Pick<VaultRevision, 'revisionId' | 'parents'>[] = [];
+    for (const { revisionId, vaultId } of rows) {
+        read(store.get(metadata(revisionId)), (record: VaultRevision | undefined) => {
+            // Keep an orphaned task visible for cancellation. An upload
+            // still fails if its snapshot is missing or damaged.
+            if (record !== undefined) {
+                check(record?.revisionId === revisionId && record.vaultId === vaultId &&
+                    Array.isArray(record.parents) && record.parents.every(isDigest), 'wrong revision');
+            }
+            const parents = record?.parents.filter(id => tasks.has(id)) ?? [];
+            index.push({ revisionId, parents });
+            if (index.length !== rows.length) return;
+            // The repair planner uses a stack. Preserve scan order between
+            // independent rows and walk both parents of a merge before it.
+            const missing = [...tasks.keys()].reverse();
+            const plan = planRepair({ revisions: [], pending: [], missing }, index);
+            finish(plan.required.map(id => tasks.get(id)!));
+        });
+    }
 }
 
 /** Bind this store to the same file, vault and session as browserSnapshots.
@@ -157,7 +186,8 @@ export function browserRevisionQueue(db: IDBDatabase, fileId: string, vaultId: s
                 operation.read(operation.store.get(vaultStateKey(fileId)), state => {
                     const grantId = activeId(state, peer);
                     if (!grantId) return operation.finish([]);
-                    listRecords(operation, records.range(peer), cursor => {
+                    const finish = (rows: QueuedRevision[]) => orderUploads(operation, snapshots.metadata, rows);
+                    listRecords({ ...operation, finish }, records.range(peer), cursor => {
                         const row = readRow(cursor);
                         return row.grantId === grantId ? row : undefined;
                     });
