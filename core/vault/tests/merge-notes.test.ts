@@ -53,6 +53,24 @@ test('four independent editors converge in every delivery order including replay
     deliver(original, edits);
 });
 
+test('review an uncertain undo and a competing line without discarding later independent edits', () => {
+    const base = 'a\nb\nc\nd';
+    const older = 'A\nB\nc\nD';
+    const newer = 'a\nrevised\nC\nD';
+    for (const current of ['local', 'remote'] as const) {
+        const [left, right] = current === 'local' ? [newer, older] : [older, newer];
+        const lines: number[] = [];
+        const result = mergeNotes(base, left, right, ({ line }) => {
+            lines.push(line);
+            if (line === 1) return current;
+            return current === 'local' ? 'remote' : 'local';
+        }, current);
+        expect(lines).toEqual([1, 2]);
+        expect(result).toBe('a\nB\nC\nD');
+        expect(mergeNotes(base, left, right, undefined, current)).toBeUndefined();
+    }
+});
+
 test('notes beyond the line limit fall back to review without truncating the last edit', () => {
     const lines = Array.from({ length: 4096 }, (_, i) => String(i));
     const base = lines.join('\n');

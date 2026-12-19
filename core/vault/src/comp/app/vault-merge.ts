@@ -281,17 +281,11 @@ function alignHistory(base: KdbxEntry, left: KdbxEntry, right: KdbxEntry, limit?
 function retainedNoteDecision(before: unknown, older: KdbxEntry, newer: KdbxEntry): 'keep' | 'review' | undefined {
     const incoming = older.fields.get('Notes');
     const current = newer.fields.get('Notes');
-    let competing = false;
-    const replay = mergeNotes(before, current, incoming, () => {
-        competing = true;
-        return 'local';
-    });
-    if (replay === undefined) return;
+    const replay = mergeNotes(before, current, incoming, () => 'local');
+    // A one-line or structurally changed note cannot be aligned. Do not
+    // let the one-sided shortcut silently restore a discarded edit.
+    if (replay === undefined) return same(before, current) ? 'review' : undefined;
     if (replay === current) return 'keep';
-
-    // Preserve the existing line choices when there are overlapping edits.
-    // Otherwise an uncertain replay could overwrite an undo with no review.
-    const uncertain = competing ? undefined : 'review';
 
     // Further saves can move the merged text deeper into history. Look for
     // a saved version containing every incoming edit without a line choice.
@@ -301,13 +295,13 @@ function retainedNoteDecision(before: unknown, older: KdbxEntry, newer: KdbxEntr
     let incorporated = false;
     for (const row of newer.history) {
         if (last === older.lastModTime && row.lastModTime <= last) continue;
-        if (row.lastModTime <= last || row.lastModTime >= newer.lastModTime) return uncertain;
+        if (row.lastModTime <= last || row.lastModTime >= newer.lastModTime) return 'review';
         last = row.lastModTime;
         if (incorporated) continue;
         const saved = row.fields.get('Notes');
         incorporated = typeof saved === 'string' && mergeNotes(before, saved, incoming) === saved;
     }
-    return incorporated ? 'keep' : uncertain;
+    return incorporated ? 'keep' : 'review';
 }
 
 function combineEntry(base: KdbxEntry, left: KdbxEntry, right: KdbxEntry,
@@ -348,11 +342,10 @@ function combineEntry(base: KdbxEntry, left: KdbxEntry, right: KdbxEntry,
         const retained = field === 'Notes' && retainedBranch && !same(local, remote) && older.lastModTime >= base.lastModTime &&
             (history.retention || retainsRevision(older, base)) ? retainedNoteDecision(before, older, newer) : undefined;
         if (retained === 'keep') selected = newer.fields.get(field);
-        else if (retained === 'review') {
-            if (choose(field, { original: before, local, remote }) === 'remote') selected = remote;
-        } else if (same(local, before)) selected = remote;
-        else if (!same(remote, before) && !same(local, remote)) {
-            const notes = field === 'Notes' ? mergeNotes(before, local, remote, line => choose(field, line)) : undefined;
+        else if (!retained && same(local, before)) selected = remote;
+        else if (retained === 'review' || (!same(remote, before) && !same(local, remote))) {
+            const retainingSide = retained === 'review' ? (newer === left ? 'local' : 'remote') : undefined;
+            const notes = field === 'Notes' ? mergeNotes(before, local, remote, line => choose(field, line), retainingSide) : undefined;
             if (notes !== undefined) selected = notes;
             else if (choose(field, { original: before, local, remote }) === 'remote') selected = remote;
         }

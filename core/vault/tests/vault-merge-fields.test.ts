@@ -895,10 +895,10 @@ for (const minor of [0, 1]) {
                 expect(plan.verify(await open(await local.save()))).toBe(true);
             }
         }
-        const expectReview = (newer: Kdbx, older: Kdbx) => {
+        const expectReview = (newer: Kdbx, older: Kdbx, lines = [2]) => {
             const plan = mergePlan(base, newer, older);
             if (typeof plan === 'string') throw Error('expected an explicit choice');
-            expect(plan.conflicts.map(c => c.line)).toEqual([2]);
+            expect(plan.conflicts.map(c => c.line)).toEqual(lines);
             expect(() => plan.apply()).toThrow('unresolved fields');
         };
         const fresh = await open(saved);
@@ -915,7 +915,7 @@ for (const minor of [0, 1]) {
         expectReview(fresh, older);
         // The old branch also contains an independent line missing from this result.
         latest.fields.set('Notes', 'A\nB1\nc\nD2');
-        expectReview(fresh, await open(right));
+        expectReview(fresh, await open(right), [2, 3]);
     });
 
     test.each([
@@ -977,7 +977,7 @@ for (const minor of [0, 1]) {
         async function checkReview() {
             const next = mergePlan(base, await open(await latest.save()), await open(old));
             if (typeof next === 'string') throw Error('expected line review');
-            expect(next.conflicts.map(conflict => conflict.line)).toEqual([2]);
+            expect(next.conflicts.map(conflict => conflict.line)).toEqual([1, 2]);
             expect(() => next.apply()).toThrow('unresolved fields');
         }
         previous.fields.set('Notes', 'a\nB\nC'); // No evidence that A was ever incorporated.
@@ -993,6 +993,26 @@ for (const minor of [0, 1]) {
         await checkReview();
         entry.history.at(-1)!.times.lastModTime = new Date(200000); // Out-of-order after an apparent match.
         await checkReview();
+    });
+
+    test(`a retained single-line note cannot overwrite a complete undo in KDBX 4.${minor}`, async () => {
+        const { original, open, branch } = await multilineNotes(minor, 'original');
+        const base = await open(original);
+        const old = await branch('obsolete');
+        const latest = await open(old);
+        const entry = latest.getDefaultGroup().entries[0];
+        entry.pushHistory();
+        entry.fields.set('Notes', 'original');
+        entry.times.lastModTime = new Date(300000);
+        const saved = await latest.save();
+        for (const side of ['local', 'remote'] as const) {
+            const local = await open(side === 'local' ? saved : old);
+            const remote = await open(side === 'local' ? old : saved);
+            const preview = mergePlan(base, local, remote);
+            if (typeof preview === 'string') throw Error('expected review');
+            expect(preview.conflicts.map(c => [c.field, c.line])).toEqual([['Notes', undefined]]);
+            expect(() => preview.apply()).toThrow('unresolved fields');
+        }
     });
 
     test(`same-second undo and save require a choice before a retained line can return in KDBX 4.${minor}`, async () => {
@@ -1011,7 +1031,7 @@ for (const minor of [0, 1]) {
             const remote = await open(side === 'local' ? old : saved);
             const preview = mergePlan(base, local, remote);
             if (typeof preview === 'string') throw Error('expected an undo review');
-            expect(preview.conflicts.map(conflict => conflict.field)).toEqual(['Notes']);
+            expect(preview.conflicts.map(conflict => [conflict.field, conflict.line])).toEqual([['Notes', 1]]);
             expect(() => preview.apply()).toThrow('unresolved fields');
             const resolved = mergePlan(base, local, remote, [side]);
             if (typeof resolved === 'string') throw Error('expected a resolved note');

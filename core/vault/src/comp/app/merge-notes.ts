@@ -9,9 +9,11 @@ interface LineConflict {
     remote: string;
 }
 
-/** A resolver can request review for individual lines after alignment is known. */
+/** When a retained edit might undo a later reversal, the unchanged lines
+ * on the retaining side also need a choice. Keep its independent edits. */
 export function mergeNotes(base: unknown, local: unknown, remote: unknown,
-    choose?: (conflict: LineConflict) => 'local' | 'remote' | undefined): string | undefined {
+    choose?: (conflict: LineConflict) => 'local' | 'remote' | undefined,
+    retainingSide?: 'local' | 'remote'): string | undefined {
     if (typeof base !== 'string' || typeof local !== 'string' || typeof remote !== 'string') return;
     const separator = base.includes('\r\n') ? '\r\n' : '\n';
     const terminated = base.endsWith(separator);
@@ -38,8 +40,9 @@ export function mergeNotes(base: unknown, local: unknown, remote: unknown,
     // All structural checks must finish before recording the first decision.
     // Falling back to a whole-field choice afterwards would shift its index.
     for (let i = 0; i < original.length; i++) {
-        if (left[i] === original[i]) left[i] = right[i];
-        else if (right[i] !== original[i] && right[i] !== left[i]) {
+        if (left[i] === right[i]) continue;
+        if (left[i] === original[i] && retainingSide !== 'local') left[i] = right[i];
+        else if (right[i] !== original[i] || retainingSide === 'remote') {
             if (!choose) return;
             const side = choose({ line: i + 1, original: original[i], local: left[i], remote: right[i] });
             if (side === 'remote') left[i] = right[i];
