@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, mock, test } from 'bun:test';
-import { EventEmitter } from 'node:events';
+import EventEmitter from 'node:events';
 import { nonce } from '@keewebx/crypto';
 import { offerId } from '@keewebx/sync/catalog';
 import type { ReplicationOptions } from '@keewebx/sync/replication';
@@ -14,10 +14,18 @@ Object.assign(globalThis, { window: browser, document: new EventTarget(), localS
 const network = { relays: ['wss://example.org'], stun: [] };
 const identity = { publicKey: nonce() };
 const device: Device = { name: 'Phone', key: nonce(), secret: nonce() };
+const additional: Device = { name: 'Tablet', key: nonce(), secret: nonce() };
+let installed: Device[];
 const files = [{ id: 'work', active: true }, { id: 'travel', active: true }] as FileModel[];
 const records = new Map<string, VaultState>();
 const allowed = () => !settings.disableOfflineStorage;
 const guards = new Map<string, ReplicationOptions['guard']>();
+const connections = new Map<string, ReplicationOptions['guard'][]>();
+const reviewHost = mock((_model: AppModel, _file: FileModel, peer: Peer, current: () => void) => ({
+    async keepLocal() { await holdWrite; current(); },
+    async read() { await holdWrite; current(); return { head: 'saved', pending: peer.pendingHead }; },
+    async install() { current(); }
+}));
 const rooms = new Set<symbol>();
 const pending: Removal[] = [];
 let holdWrite: Promise<void> | undefined;
@@ -47,12 +55,13 @@ mock.module('comp/app/session-access', () => ({
 }));
 mock.module('../host', () => ({
     allowed, canManageDevices: allowed, canPairDevice: allowed, eligible: allowed, clean: allowed,
-    ownsVault: allowed, vaultHost: mock(), reviewPlan: mock(),
+    ownsVault: allowed, vaultHost: reviewHost, reviewPlan: async () => ({ apply: async () => new ArrayBuffer(1) }),
     recoveryGuard: (_model: AppModel, _file: FileModel, current: () => void) => current
 }));
 mock.module('@keewebx/sync/replication', () => ({
     retryDelay: () => undefined,
     replicate({ vault, guard }: ReplicationOptions) {
+        connections.set(vault, [...(connections.get(vault) ?? []), guard]);
         guards.set(vault, guard);
         return { close() {}, changed() {} };
     }
@@ -74,9 +83,10 @@ const scan = mock(async () => [...pending]);
 mock.module('../store', () => ({
     cacheDb: async () => ({}),
     state: async (id: string) => structuredClone(records.get(id)),
-    grantSecret: async (scope: string) => scope, removalId: mock(),
+    grantSecret: async (scope: string) => scope,
     inbox: async (_device: Device, recipient: string) => recipient,
-    devices: async () => [device], deviceIdentity: async () => identity,
+    devices: async () => installed, deviceIdentity: async () => identity,
+    removalId: (key: string, vault: string) => key + '/' + vault,
     pendingRemovals: scan, clearRemoval: mock(), hasGrant: mock(), withdraw: mock(),
     removeDevice: mock(), addDevice: mock(), saveDeviceKind,
     stopGrants(_store: unknown, _id: string, record: VaultState, scope: string, selected?: Peer) {
@@ -85,9 +95,9 @@ mock.module('../store', () => ({
             pending.push({ key: peer.key, scope, token: nonce(), expires: Date.now() + 60000 });
         }
     },
-    async update(id: string, edit: (record: VaultState) => void) {
+    async update(id: string, edit: (record: VaultState, store: { delete(): void }) => void) {
         await holdWrite;
-        edit(records.get(id)!);
+        edit(records.get(id)!, { delete() {} });
     }
 }));
 const { runtime } = await import('../runtime');
@@ -116,6 +126,8 @@ async function waitForGuard(vault: string) {
 }
 
 beforeEach(async () => {
+    installed = [device];
+    connections.clear();
     guards.clear();
     observers.length = 0;
     publisher.mockClear();
@@ -193,6 +205,95 @@ test('a superseded or detached management request cannot open a session after an
         expect(active.signal.aborted).toBe(true);
     } finally { detach(); }
     await expect(sync.manageNetwork()).rejects.toThrow('management unavailable');
+});
+
+test('adding a second editor leaves the first editor and the storage queue connected', async () => {
+    const file = files[0], vault = await scope(file);
+    records.get(file.id)!.storageGrants = [{ key: nonce(), scope: vault, grantId: nonce() }];
+    installed.push(additional);
+    const sync = profile(), detach = sync.attach();
+    try {
+        const original = await waitForGuard(vault);
+        const queue = await waitForObserver(0);
+        const version = sync.receiptVersion(file);
+        await sync.share(file, additional, true);
+        const deadline = Date.now() + 2000;
+        while (connections.get(vault)!.length < 2 && Date.now() < deadline) await Bun.sleep(5);
+        original('send');
+        expect(connections.get(vault)).toHaveLength(2);
+        expect(sync.status(file, additional)).toBe('waiting');
+        expect(sync.receiptVersion(file)).not.toBe(version);
+        expect(queue.signal.aborted).toBe(false);
+        expect(observers).toHaveLength(1);
+    } finally { detach(); }
+});
+
+test('closing the runtime before commit cannot start a new session or lose the existing editor', async () => {
+    const file = files[0], vault = await scope(file);
+    installed.push(additional);
+    const sync = profile(), detach = sync.attach();
+    const write = Promise.withResolvers<void>();
+    let adding: Promise<void>;
+    try {
+        const initial = await waitForGuard(vault);
+        holdWrite = write.promise;
+        adding = sync.share(file, additional, true);
+        initial('send');
+        await expect(sync.share(file, additional, true)).rejects.toThrow('vault change in progress');
+    } finally {
+        detach();
+        write.resolve();
+    }
+    await expect(adding).rejects.toThrow('stale device');
+    expect(sync.status(file, additional)).toBeUndefined();
+    expect(records.get(file.id)!.peers).toHaveLength(1);
+    expect(connections.get(vault)).toHaveLength(1);
+});
+
+for (const decision of ['keep', 'merge']) {
+    test(`${decision} pauses only the reviewed vault and keeps other deliveries running`, async () => {
+        const [file, other] = files;
+        const peer = records.get(file.id)!.peers[0];
+        const sibling = await scope(other);
+        records.get(other.id)!.storageGrants = [{ key: nonce(), scope: sibling, grantId: nonce() }];
+        const sync = profile(), detach = sync.attach();
+        const write = Promise.withResolvers<void>();
+        try {
+            const previous = await waitForGuard(peer.scope!);
+            const connected = await waitForGuard(sibling);
+            const queue = await waitForObserver(0);
+            const version = sync.receiptVersion(other);
+            guards.delete(peer.scope!);
+            holdWrite = write.promise;
+            const saving = decision === 'keep' ? sync.keepLocal(file, peer, 'saved') :
+                sync.resolve(file, peer, 'saved', ['local']);
+            const status = sync.status(other, device);
+            expect(() => previous('send')).toThrow();
+            await expect(sync.keepLocal(file, peer, 'saved')).rejects.toThrow('vault change in progress');
+            write.resolve();
+            await saving;
+            await waitForGuard(peer.scope!);
+            expect(status).toBe('waiting');
+            connected('send');
+            expect(sync.receiptVersion(other)).toBe(version);
+            expect(connections.get(sibling)).toHaveLength(1);
+            expect(queue.signal.aborted).toBe(false);
+            expect(observers).toHaveLength(1);
+        } finally { write.resolve(); detach(); }
+    });
+}
+
+test('a review that cannot open its vault still releases the slot and reconnects', async () => {
+    const file = files[0], peer = records.get(file.id)!.peers[0];
+    const sync = profile(), detach = sync.attach();
+    try {
+        await waitForGuard(peer.scope!);
+        guards.delete(peer.scope!);
+        reviewHost.mockImplementationOnce(() => { throw Error('closed during review'); });
+        await expect(sync.resolve(file, peer, 'saved', [])).rejects.toThrow('closed during review');
+        await waitForGuard(peer.scope!);
+        await sync.keepLocal(file, peer, 'saved');
+    } finally { detach(); }
 });
 
 test('withdrawal suspends the selected vault before persistence and wakes idle notice delivery', async () => {
@@ -316,7 +417,7 @@ test('legacy grants migrate once after unlock without changing a paused sibling'
         const detach = profile().attach();
         try {
             await waitForGuard(vault);
-            expect(active.scope).toBe(vault);
+            expect(records.get(files[0].id)!.peers[0].scope).toBe(vault);
             expect(active.grantId).toMatch(/^[a-f0-9]{64}$/);
             generation ??= active.grantId;
             expect(active.grantId).toBe(generation);

@@ -242,15 +242,28 @@ class Runtime {
             void link.session?.close();
         }
     }
-    private async changeGrants(file: FileModel, change: () => Promise<void>) {
-        check(!this.mutations.has(file), 'grant change in progress');
+    private async changeVault(file: FileModel, action: 'add' | 'withdraw' | 'review', change: () => Promise<void | Peer>) {
+        check(!this.mutations.has(file), 'vault change in progress');
         this.mutations.add(file);
-        this.detachVault(file);
+        let added: Peer | void = undefined;
         try {
-            await change();
-            this.removals.wake();
+            if (action === 'add') {
+                // Invalidate an unfinished selection read. Fully loaded vaults
+                // keep their sessions, receipts and storage queues.
+                this.catalogEpoch++;
+                this.loading.delete(file);
+            } else {
+                // Stop writes before the first read of a withdrawal or review.
+                this.detachVault(file);
+            }
+            added = await change();
+            if (action !== 'review') this.removals.wake();
         } finally {
             this.mutations.delete(file);
+            if (added) {
+                this.receiptVersions.set(file, (this.receiptVersions.get(file) ?? 0) + 1);
+                if (this.loaded.has(file) && this.active(file)) this.connectPeer(file, added);
+            }
             this.catalogEpoch++;
             this.tick();
             this.notify();
@@ -302,7 +315,7 @@ class Runtime {
         if (!enabled) {
             // Revoke live send and apply permissions before the first storage
             // read. Keep unrelated vaults and their signed receipts intact.
-            return this.changeGrants(file, () => this.setCopyGrant(file, device, false));
+            return this.changeVault(file, 'withdraw', () => this.setCopyGrant(file, device, false));
         }
         check(!this.mutations.has(file), 'grant change in progress');
         await this.setCopyGrant(file, device, true);
@@ -365,7 +378,7 @@ class Runtime {
         const current = () => access.state === 'open' && access.isCurrent(epoch) &&
             this.model.files.get(file.id) === file && file.active;
         check(current(), 'inactive');
-        await this.changeGrants(file, async () => {
+        await this.changeVault(file, 'withdraw', async () => {
             const vault = await scope(file);
             await update(file.id, (record, store) => {
                 check(current(), 'inactive');
@@ -417,10 +430,10 @@ class Runtime {
         }
     }
     private changePeer(file: FileModel, target: { peer: Peer } | { device: Device; enabled: boolean }) {
-        return this.changeGrants(file, async () => {
+        const enabled = 'device' in target && target.enabled;
+        return this.changeVault(file, enabled ? 'add' : 'withdraw', async () => {
             const generation = this.generation;
             const installed = await devices();
-            const enabled = 'device' in target && target.enabled;
             const device = 'device' in target ? target.device : installed.find(d => d.key === target.peer.key);
             check(device, 'device removed');
             const grant = await syncGrant(file, device);
@@ -428,6 +441,7 @@ class Runtime {
             if ('peer' in target) check(target.peer.secret === grant.secret, 'stale pairing');
             const source = this.model.fileInfos.get(file.id)?.shareSource;
             if (enabled && source) check(source.owner === await ownerTag(device, source.id), 'not the source device');
+            let selected: Peer | undefined;
             await update(file.id, (record, store) => {
                 check(generation === this.generation && eligible(this.model, file) &&
                     installed.some(d => d.key === device.key && d.secret === device.secret), 'stale device');
@@ -435,7 +449,7 @@ class Runtime {
                 if (enabled) {
                     check(this.model.fileInfos.get(file.id)?.shareSource === source, 'vault changed');
                     check(this.active(file) && clean(this.model, file), 'stale grant');
-                    enablePeer(record, store, grant);
+                    selected = enablePeer(record, store, grant);
                 } else if (existing) {
                     check(existing.secret === grant.secret, 'invalid device');
                     if ('peer' in target) check(existing.grantId === target.peer.grantId, 'stale grant');
@@ -443,22 +457,21 @@ class Runtime {
                     record.copyGrants = record.copyGrants?.filter(g => g.key !== device.key || !g.sync);
                 }
             });
+            return selected;
         });
     }
-    async keepLocal(file: FileModel, peer: Peer, expected: string) {
-        this.reset();
-        const generation = this.generation;
-        const current = () => check(this.active(file) && generation === this.generation, 'changed');
-        try {
+    keepLocal(file: FileModel, peer: Peer, expected: string) {
+        return this.changeVault(file, 'review', async () => {
+            const generation = this.generation;
+            const current = () => check(this.active(file) && generation === this.generation, 'changed');
             await vaultHost(this.model, file, peer, current, true).keepLocal(expected);
-        } finally { this.refresh(); }
+        });
     }
-    async resolve(file: FileModel, peer: Peer, expected: string, picks: ('local' | 'remote')[]) {
-        this.reset();
-        const generation = this.generation;
-        const current = () => check(this.active(file) && generation === this.generation && clean(this.model, file), 'changed');
-        const host = vaultHost(this.model, file, peer, current, true);
-        try {
+    resolve(file: FileModel, peer: Peer, expected: string, picks: ('local' | 'remote')[]) {
+        return this.changeVault(file, 'review', async () => {
+            const generation = this.generation;
+            const current = () => check(this.active(file) && generation === this.generation && clean(this.model, file), 'changed');
+            const host = vaultHost(this.model, file, peer, current, true);
             const local = await host.read();
             check(local.head === expected && local.pending === peer.pendingHead, 'changed');
             const plan = await reviewPlan(this.model, file, peer, local, current, picks);
@@ -466,7 +479,7 @@ class Runtime {
             const merged = await plan.apply();
             current();
             await host.install(local, merged);
-        } finally { this.refresh(); }
+        });
     }
     async request(invitation: string | undefined, name: string, events: {
         invite(text: string): void;
