@@ -63,8 +63,13 @@ editing the same entry offline. Each writes a different title, then imports
 all other branches. The first restart checks that each participant still
 has its own primary file and all concurrent branches.
 
-Editor zero reviews and merges one branch at a time. Every other editor
-imports each result, adopts the final version and restarts again. All
+Editor zero reviews and merges one branch at a time. The last editor
+receives the second merge before its parent. It must keep its own file
+and queue, offer no premature merge, and still report the gap after restart.
+It then reads the missing parent once. Replaying the same history must
+read no payloads. All other followers import the results in order.
+
+Each follower adopts the final version and restarts again. All
 participants check the same ordered IDs, a single tip, six or eight stored
 versions, no duplicate imports and the individual titles in the final file's
 history. These groups exchange immutable snapshots without acknowledging

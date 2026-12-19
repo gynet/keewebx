@@ -2,7 +2,7 @@ import { expect, type Page } from '@playwright/test';
 import { createHash } from 'node:crypto';
 import * as kdbx from '../../core/db/lib';
 import {
-    checkSaved, editEntry, historyRows, offlineEditor, reopen, stopControls, type EditorStorage
+    checkSaved, editEntry, historyRows, offlineEditor, openSyncPanel, reopen, stopControls, type EditorStorage
 } from '../core/queue-editor';
 import { completeFrom, localVersion, mergeDialog, showBranches, verifyCopy, type Saved } from '../core/queue-forks';
 import { checkpoint, pendingTasks, resumeEditor, resumeStorage, test } from '../core/queue-restart';
@@ -88,23 +88,73 @@ async function mergeBranch(page: Page, app: EditorStorage, branches: Saved[], in
     return localVersion(app);
 }
 
-async function converge(page: Page, wire: Group, state: Awaited<ReturnType<typeof editConcurrently>>) {
+type EditorState = Awaited<ReturnType<typeof editConcurrently>>;
+
+async function reopenBranches(page: Page, wire: Group, { client, branches, versions, tasks }: EditorState) {
+    const app = await resumeStorage(page, client);
+    await resumeEditor(page, app, title(wire.index));
+    await verifyCopy(app, branches[wire.index], versions, tasks);
+    await importVersions(app, versions, branches, []);
+    await showBranches(page, wire.size);
+    await barrier(wire, 'reopened', ids(versions));
+    return app;
+}
+
+async function expectPending(page: Page, app: EditorStorage, state: EditorState, child: Saved) {
+    const { panel } = stopControls(page);
+    await expect(panel).toContainText('Versions waiting for ancestors · 1');
+    await expect(panel).toContainText('Complete branches · ' + state.branches.length);
+    await expect(panel.getByRole('button', { name: /^Download version / })).toHaveCount(1);
+    await expect(panel.getByRole('button', {
+        name: /^(Review branch|Use branch|Use newer version|Compare merge results)/
+    })).toHaveCount(0);
+    await verifyCopy(app, state.branches.at(-1)!, [...state.versions, child], state.tasks);
+}
+
+// The last editor receives the second merge before the first. Keep the
+// missing parent outside its profile until that browser process has exited.
+async function receiveChildFirst(page: Page, wire: Group, state: EditorState) {
+    const app = await reopenBranches(page, wire, state);
+    const child = saved(await wire.receive<Snapshot>(0, 'merge-2'));
+    const missing = child.revision.parents.filter(id => id !== state.branches[2].id);
+    expect(missing).toHaveLength(1);
+    expect(await completeFrom(app, [child])).toEqual({
+        copied: [child.id], reads: [child.id], heads: ids(state.branches).sort(), pending: [child.id], missing
+    });
+    await expectPending(page, app, state, child);
+    return child;
+}
+
+async function converge(page: Page, wire: Group, state: EditorState, pending?: Saved) {
     const { client, branches } = state;
     const versions = [...state.versions];
     const tasks = [...state.tasks];
     const leader = wire.index === 0;
-    const app = await resumeStorage(page, client);
-    await resumeEditor(page, app, title(wire.index));
     const own = branches[wire.index];
-    await verifyCopy(app, own, versions, tasks);
-    await importVersions(app, versions, branches, []);
-    await showBranches(page, wire.size);
-    await barrier(wire, 'reopened', ids(versions));
+    const app = pending ? await resumeStorage(page, client) : await reopenBranches(page, wire, state);
+    if (pending) {
+        await resumeEditor(page, app, title(wire.index));
+        await openSyncPanel(page);
+        const { panel } = stopControls(page);
+        await panel.locator('summary').filter({ hasText: 'Local version history' }).click();
+        await expectPending(page, app, state, pending);
+        const parent = saved(await wire.receive<Snapshot>(0, 'merge-1'));
+        expect(parent.revision.parents).toEqual([branches[0].id, branches[1].id].sort());
+        expect(pending.revision.parents).toEqual([parent.id, branches[2].id].sort());
+        for (const merge of [parent, pending]) expect(merge.revision.deviceId).toBe(branches[0].revision.deviceId);
+        versions.push(parent, pending);
+        const heads = [pending, ...branches.slice(3)];
+        await importVersions(app, versions, heads, [parent]);
+        await expect(panel).toContainText('Versions waiting for ancestors · 0');
+        await expect(panel).toContainText('Complete branches · ' + heads.length);
+        await importVersions(app, versions, heads, []);
+        await verifyCopy(app, own, versions, tasks);
+    }
 
     // Fold in one named branch at a time. Each intermediate result must
     // leave every unselected branch available for the next review.
-    let tip = branches[0];
-    for (let i = 1; i < wire.size; i++) {
+    let tip = pending ?? branches[0];
+    for (let i = pending ? 3 : 1; i < wire.size; i++) {
         const stage = 'merge-' + i;
         const merged = leader ? await mergeBranch(page, app, branches, i) :
             saved(await wire.receive<Snapshot>(0, stage));
@@ -130,7 +180,9 @@ async function converge(page: Page, wire: Group, state: Awaited<ReturnType<typeo
 test('concurrent offline editors retain every branch and converge across restarts', async ({ runPair }, info) => {
     const wire = groupChannel(info.outputPath('exchange'));
     const state = await runPair.withSender(page => editConcurrently(page, wire));
-    const { tip, versions, tasks } = await runPair.withSender(page => converge(page, wire, state));
+    const pending = wire.index === wire.size - 1 ?
+        await runPair.withSender(page => receiveChildFirst(page, wire, state)) : undefined;
+    const { tip, versions, tasks } = await runPair.withSender(page => converge(page, wire, state, pending));
     await runPair.withSender(async page => {
         const app = await resumeStorage(page, state.client);
         await resumeEditor(page, app, title(wire.size - 1));
