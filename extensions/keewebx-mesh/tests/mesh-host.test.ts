@@ -1,92 +1,28 @@
 import { test, expect, mock, beforeEach } from 'bun:test';
-import { EventEmitter } from 'node:events';
-import { CryptoEngine, Kdbx, Credentials, ProtectedValue } from 'kdbxweb';
-import { argon2 } from '../../../core/db/test/test-support/argon2';
+import EventEmitter from 'node:events';
+import { Kdbx, Credentials, ProtectedValue } from 'kdbxweb';
 import type { AppModel } from 'models/app-model';
 import type { FileModel } from 'models/file-model';
 import type { VaultState } from '../store';
 import { offerId } from '@keewebx/sync/catalog';
 import { nonce, hash } from '@keewebx/crypto';
+import { installVaultFixtures, modelFixture } from './vault-fixture';
 
-CryptoEngine.setArgon2Impl(argon2);
-const browser = { isSecureContext: true, RTCPeerConnection: class {}, top: {} };
-browser.top = browser;
-const preferences = new Map<string, string>();
-Object.assign(globalThis, {
-    window: browser,
-    localStorage: { getItem: (key: string) => preferences.get(key) ?? null,
-        setItem: (key: string, value: string) => { preferences.set(key, value); } }
-});
-const session = new EventEmitter();
-const access = {
-    state: 'open', epoch: 1,
-    isCurrent(epoch: number) { return this.epoch === epoch; },
-    subscribeInvalidation(listener: () => void) {
-        session.on('invalidate', listener);
-        return () => session.off('invalidate', listener);
-    }
-};
 let draft = '', disk: ArrayBuffer, record: VaultState;
 let beforeCommit: () => void, afterCommit: () => void;
-const cache = { enabled: true };
-mock.module('storage', () => ({ Storage: { cache } }));
-mock.module('comp/app/session-access', () => ({ getSessionAccess: () => access }));
-mock.module('app/pending-drafts', () => ({ blocksVaultReplacement: (file: string) => draft === file }));
-mock.module('../store', () => ({
-    devices: mock(),
-    grantSecret: mock(), removalId: mock(),
-    deviceIdentity: mock(),
-    state: async () => structuredClone(record),
-    saved: async () => disk.slice(0),
-    async openConflictCopies(_id: string, _vaultId: string, guard: () => void) {
-        type Copies = Awaited<ReturnType<typeof import('../store').openConflictCopies>>;
-        const stage: Copies['stage'] = async (local, incoming, edit) => {
-            guard();
-            if (await hash(disk) !== local.head) throw Error('stale disk');
-            const staged = structuredClone(record);
-            edit(staged, structuredClone(incoming));
-            beforeCommit();
-            guard();
-            record = staged;
-            afterCommit();
-        };
-        return { stage };
-    },
-    async update(_id: string, edit: (value: VaultState) => void, expected: ArrayBuffer, next?: ArrayBuffer, guard?: () => void) {
-        const staged = structuredClone(record);
-        if (await hash(disk) !== await hash(expected)) throw Error('stale disk');
-        edit(staged);
-        beforeCommit();
-        guard?.();
+const { browser, cache, access, session, preferences } = installVaultFixtures(() => ({
+    disk, record,
+    commit(staged, next) {
         record = staged;
-        if (next) {
-            record.previous = expected.slice(0);
-            disk = next.slice(0);
-        }
+        if (next) disk = next;
         afterCommit();
     }
-}));
+}), id => draft === id, () => beforeCommit());
 const { rememberManagementVaults } = await import('../management');
 const { allowed, canManageDevices, canPairDevice, clean, eligible, vaultHost, reviewPlan, readSharedCopy, recoveryGuard }:
     typeof import('../host') = require('../host');
 const { listShared }: typeof import('../discovery') = require('../discovery');
 
-function modelFixture() {
-    const file = { id: 'personal', active: true, editSeq: 7, set(update: object) { Object.assign(this, update); },
-        reload: mock(() => {}), setOpenFile() {}, getLocalEditState() {} } as unknown as FileModel;
-    const info = { id: file.id, cacheInvalid: false, set() {} };
-    const settings = { canSaveTo: true, canOpen: true, canOpenSettings: true, canOpenStorage: true, disableOfflineStorage: false };
-    const files = [file];
-    Object.assign(files, {
-        get: (id: string) => files.find(f => f.id === id),
-        hasOpenFiles: () => files.some(f => f.active)
-    });
-    const fileInfos = Object.assign([info], {
-        get(id: string) { return fileInfos.find(item => item.id === id); }, save() {}
-    });
-    const model = { files, fileInfos, settings } as unknown as AppModel;
-    return { model, file, files, info, fileInfos, settings };
-}
 async function sharedFixture() {
     const fixture = modelFixture();
     const { file } = fixture;
