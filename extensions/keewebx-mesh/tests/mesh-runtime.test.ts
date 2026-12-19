@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, mock, test } from 'bun:test';
+import { afterEach, beforeEach, expect, jest, mock, test } from 'bun:test';
 import EventEmitter from 'node:events';
 import { nonce } from '@keewebx/crypto';
 import { offerId } from '@keewebx/sync/catalog';
@@ -22,12 +22,16 @@ const records = new Map<string, VaultState>();
 const allowed = () => !settings.disableOfflineStorage;
 const guards = new Map<string, ReplicationOptions['guard']>();
 const connections = new Map<string, ReplicationOptions['guard'][]>();
-const sessions = new Map<string, {
+interface Session {
     progress: ReplicationOptions['progress'];
     disconnected(): void;
     resumed: number;
     closed: boolean;
-}>();
+}
+const sessions = new EventEmitter();
+function nextSession(peer: Peer) {
+    return new Promise<Session>(resolve => sessions.once(peer.scope + '/' + peer.key, resolve));
+}
 const reviewHost = mock((_model: AppModel, _file: FileModel, peer: Peer, current: () => void) => ({
     async keepLocal() { await holdWrite; current(); },
     async read() { await holdWrite; current(); return { head: 'saved', pending: peer.pendingHead }; },
@@ -65,13 +69,14 @@ mock.module('../host', () => ({
     ownsVault: allowed, vaultHost: reviewHost, reviewPlan: async () => ({ apply: async () => new ArrayBuffer(1) }),
     recoveryGuard: (_model: AppModel, _file: FileModel, current: () => void) => current
 }));
+const retryDelay = mock((_failures: number): number | undefined => undefined);
 mock.module('@keewebx/sync/replication', () => ({
-    retryDelay: () => undefined,
-    replicate({ vault, guard, progress, disconnected }: ReplicationOptions) {
+    retryDelay,
+    replicate({ vault, peer, guard, progress, disconnected }: ReplicationOptions) {
         connections.set(vault, [...(connections.get(vault) ?? []), guard]);
         guards.set(vault, guard);
         const session = { progress, disconnected, resumed: 0, closed: false };
-        sessions.set(vault, session);
+        sessions.emit(vault + '/' + peer, session);
         return {
             async close() { session.closed = true; },
             changed() {},
@@ -141,7 +146,8 @@ async function waitForGuard(vault: string) {
 beforeEach(async () => {
     installed = [device];
     connections.clear();
-    sessions.clear();
+    sessions.removeAllListeners();
+    retryDelay.mockClear();
     guards.clear();
     observers.length = 0;
     publisher.mockClear();
@@ -302,11 +308,12 @@ for (const decision of ['keep', 'merge']) {
 for (const decision of ['keep', 'merge']) {
     test(`${decision} reuses only the waiting review session and resumes after commit`, async () => {
         const file = files[0], peer = records.get(file.id)!.peers[0];
+        const opening = nextSession(peer);
         const sync = profile(), detach = sync.attach();
         const write = Promise.withResolvers<void>();
         try {
             const guard = await waitForGuard(peer.scope!);
-            const session = sessions.get(peer.scope!)!;
+            const session = await opening;
             session.progress('review');
             holdWrite = write.promise;
             const saving = decision === 'keep' ? sync.keepLocal(file, peer, 'saved') :
@@ -326,14 +333,67 @@ for (const decision of ['keep', 'merge']) {
     });
 }
 
+test('after resolving one editor, a silent editor retries without interrupting the confirmed session', async () => {
+    const [file, other] = files;
+    const { peers } = records.get(file.id)!;
+    const [reviewer] = peers;
+    const late = { ...additional, scope: reviewer.scope, secret: reviewer.secret };
+    peers.push(late);
+    installed.push(additional);
+    records.get(other.id)!.peers = [];
+    const opening = Promise.all([nextSession(reviewer), nextSession(late)]);
+    const sync = profile();
+    jest.useFakeTimers();
+    const detach = sync.attach();
+    try {
+        const [first, previous] = await opening;
+        first.progress('review');
+        jest.advanceTimersByTime(55_000);
+        const reopening = nextSession(late);
+        await sync.resolve(file, reviewer, 'saved', ['local']);
+        expect(previous.closed).toBe(true);
+        expect(first.resumed).toBe(1);
+        first.progress('confirmed');
+
+        // The replacement has its own full opening deadline. The old timer
+        // would have fired just five seconds after the merge.
+        const silent = await reopening;
+        retryDelay.mockReturnValueOnce(3_000);
+        jest.advanceTimersByTime(59_999);
+        expect(silent.closed).toBe(false);
+        expect(retryDelay).not.toHaveBeenCalled();
+        jest.advanceTimersByTime(1);
+        expect(silent.closed).toBe(true);
+        expect(retryDelay).toHaveBeenCalledWith(1);
+        expect(sync.status(file, late)).toBe('waiting');
+
+        // First backoff is three seconds, ending on the next two-second tick.
+        const retrying = nextSession(late);
+        jest.advanceTimersByTime(2_999);
+        expect(connections.get(reviewer.scope!)).toHaveLength(3);
+        jest.advanceTimersByTime(1);
+        const retry = await retrying;
+        retry.progress('syncing');
+        retry.progress('review');
+        expect(sync.status(file, late)).toBe('review');
+        expect(sync.status(file, reviewer)).toBe('confirmed');
+        expect(first.closed).toBe(false);
+        expect(connections.get(reviewer.scope!)).toHaveLength(4);
+    } finally {
+        detach();
+        jest.useRealTimers();
+    }
+});
+
 for (const reason of ['lost', 'stale', 'lock']) {
     test(`a ${reason} review session never receives a resume signal`, async () => {
         const file = files[0], peer = records.get(file.id)!.peers[0];
+        const opening = nextSession(peer);
         const sync = profile(), detach = sync.attach();
         const write = Promise.withResolvers<void>();
         try {
             const guard = await waitForGuard(peer.scope!);
-            const session = sessions.get(peer.scope!)!;
+            const session = await opening;
             session.progress('review');
             holdWrite = write.promise;
             const saving = sync.resolve(file, peer, reason === 'stale' ? 'old' : 'saved', ['remote']);
