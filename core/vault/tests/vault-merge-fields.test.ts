@@ -702,7 +702,9 @@ async function multilineNotes(minor: number, notes = 'alpha\nbeta\ngamma') {
     return { original, open, branch };
 }
 
-async function cappedNotes(minor: number) {
+const historyCases = ['late edit', 'exact limit', 'line review'] as const;
+
+async function cappedNotes(minor: number, scenario: typeof historyCases[number] = 'late edit') {
     const { base, open } = await fixture();
     base.header.versionMinor = minor;
     base.meta.historyMaxItems = 6;
@@ -718,34 +720,39 @@ async function cappedNotes(minor: number) {
     }
     const original = await base.save();
     const left = await open(original), right = await open(original);
-    edit(left, 'first\nb', 106000);
+    if (scenario !== 'exact limit') edit(left, 'first\nb', 106000);
     edit(left, 'A\nb', 107000);
-    edit(right, 'a\nB', 107000);
+    edit(right, scenario === 'line review' ? 'other\nB' : 'a\nB', 107000);
     return { original, left, right, entry, edit, open };
 }
 
 for (const minor of [0, 1]) {
-    test(`a full Notes history drops only the oldest revisions after a late edit in KDBX 4.${minor}`, async () => {
-        const { original, left, right, entry, open } = await cappedNotes(minor);
+    test.each(historyCases)(`a full Notes history retains both edits after %s in KDBX 4.${minor}`, async scenario => {
+        const { original, left, right, entry, open } = await cappedNotes(minor, scenario);
+        const review = scenario === 'line review';
         left.cleanup({ historyRules: true });
         const base = await open(original), a = await left.save(), b = await right.save();
-        async function merge(local: ArrayBuffer, remote: ArrayBuffer) {
+        async function merge(local: ArrayBuffer, remote: ArrayBuffer, keep: 'local' | 'remote') {
             const here = await open(local);
-            const plan = mergePlan(base, here, await open(remote));
+            const plan = mergePlan(base, here, await open(remote), review ? [keep] : []);
             if (typeof plan === 'string') throw Error('expected a late Notes merge');
-            expect(plan.conflicts).toEqual([]);
+            expect(plan.conflicts.map(c => [c.field, c.line])).toEqual(review ? [['Notes', 1]] : []);
             plan.apply();
+            expect(entry(here).history).toHaveLength(6);
+            here.cleanup({ historyRules: true });
             const result = await open(await here.save());
             expect(plan.verify(result)).toBe(true);
             expect(entry(result).fields.get('Notes')).toBe('A\nB');
             const history = entry(result).history.map(v => v.fields.get('Notes'));
             expect(history).toHaveLength(6);
-            expect(history.slice(0, 4)).toEqual(['draft A', 'draft B', 'a\nb', 'first\nb']);
-            expect(history.slice(4).sort()).toEqual(['A\nb', 'a\nB']);
+            expect(history.slice(0, 4)).toEqual(scenario === 'exact limit'
+                ? ['old B', 'draft A', 'draft B', 'a\nb']
+                : ['draft A', 'draft B', 'a\nb', 'first\nb']);
+            expect(history.slice(4).sort()).toEqual(['A\nb', review ? 'other\nB' : 'a\nB']);
             return result;
         }
-        const merged = await merge(a, b);
-        expect(mergePlan(undefined, merged, await merge(b, a))).toBe('equal');
+        const merged = await merge(a, b, 'local');
+        expect(mergePlan(undefined, merged, await merge(b, a, 'remote'))).toBe('equal');
         const saved = await merged.save();
         for (const old of [a, b]) {
             for (const side of ['local', 'remote'] as const) {

@@ -249,12 +249,15 @@ function alignHistory(base: KdbxEntry, left: KdbxEntry, right: KdbxEntry, limit?
     const missingLeft = unmatchedHistory(base.history, left.history).length;
     const missingRight = unmatchedHistory(base.history, right.history).length;
     const missing = Math.max(missingLeft, missingRight);
-    if (!missing) return { left: left.history, right: right.history };
-    if (!limit || !Number.isSafeInteger(limit) || limit < 1 || missing >= base.history.length) return;
+    const intact = missing ? undefined : { left: left.history, right: right.history, retention: undefined };
+    if (!limit || !Number.isSafeInteger(limit) || limit < 1 || missing >= base.history.length) return intact;
+    // Both inputs can fit while their union plus the two edits exceeds the cap.
+    // Skip the suffix checks only when even that upper bound fits.
+    if (intact && left.history.length + right.history.length - base.history.length + 2 <= limit) return intact;
     const original = [...base.history, copyRevision(base)];
     const names = new Set([...base.fields.keys(), ...left.fields.keys(), ...right.fields.keys()]);
     names.delete('Notes');
-    if (typeof base.fields.get('Notes') !== 'string') return;
+    if (typeof base.fields.get('Notes') !== 'string') return intact;
     function matches(side: KdbxEntry, lost: number) {
         if (lost && side.history.length !== limit) return false;
         if (typeof side.fields.get('Notes') !== 'string' || !same(base.binaries, side.binaries)) return false;
@@ -262,12 +265,12 @@ function alignHistory(base: KdbxEntry, left: KdbxEntry, right: KdbxEntry, limit?
         return original.slice(lost).every((version, index) =>
             index < side.history.length && same(item(version), item(side.history[index])));
     }
-    if (!matches(left, missingLeft) || !matches(right, missingRight)) return;
+    if (!matches(left, missingLeft) || !matches(right, missingRight)) return intact;
     // Neither branch may bring back discarded history from the other one.
     return {
         left: left.history.slice(missing - missingLeft),
         right: right.history.slice(missing - missingRight),
-        shared: original.length - missing, limit
+        retention: { shared: original.length - missing, limit }
     };
 }
 
@@ -307,10 +310,11 @@ function combineEntry(base: KdbxEntry, left: KdbxEntry, right: KdbxEntry,
         if (same(local, before)) selected = remote;
         else if (!same(remote, before) && !same(local, remote)) {
             // A reviewed note can intentionally differ from both inputs. Skip
-            // its old choices only if we have the full chain and replaying all
-            // independent lines would reproduce the newer note exactly.
-            if (field === 'Notes' && retainedBranch && olderHistory.length === older.history.length &&
-                older.lastModTime >= base.lastModTime && retainsRevision(older, base)) {
+            // its old choices only if the chain is proven and replaying every
+            // independent line would reproduce the newer note exactly. Aligned
+            // histories already include the common entry after the surviving suffix.
+            if (field === 'Notes' && retainedBranch && older.lastModTime >= base.lastModTime &&
+                (history.retention || retainsRevision(older, base))) {
                 const replay = mergeNotes(before, local, remote, () => newer === left ? 'local' : 'remote');
                 if (replay !== undefined && replay === newer.fields.get(field)) {
                     combined.fields.set(field, replay);
@@ -339,10 +343,10 @@ function combineEntry(base: KdbxEntry, left: KdbxEntry, right: KdbxEntry,
         ...history.left, ...unmatchedHistory(history.right, history.left),
         copyRevision(left), copyRevision(right)
     ];
-    if (history.limit !== undefined && versions.length > history.limit) {
+    if (history.retention && versions.length > history.retention.limit) {
         // The cap may evict only the shared prefix, never a unique edit.
-        const drop = versions.length - history.limit;
-        if (drop > history.shared) return;
+        const drop = versions.length - history.retention.limit;
+        if (drop > history.retention.shared) return;
         versions.splice(0, drop);
     }
     combined.history = versions.sort((a, b) => a.lastModTime - b.lastModTime);
