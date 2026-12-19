@@ -195,7 +195,9 @@ test('start pairs once and stays online, restart reuses the pairing and unpair k
     await page.reload();
     await page.locator('#password').fill(password);
     await page.locator('#unlock').click();
-    await expect(page.locator('#sync-state')).toHaveText('Up to date', { timeout: 30_000 });
+    // Once Mesh is enabled the browser reports local persistence separately from peer status.
+    const localSave = page.locator('#sync-state');
+    await expect(localSave).toHaveText('Saved in browser', { timeout: 30_000 });
     await expect(devices).toHaveCount(0);
     const invitationStamp = () => statSync(cli.invitationFile, { throwIfNoEntry: false })?.ctimeMs;
     const before = invitationStamp();
@@ -209,7 +211,8 @@ test('start pairs once and stays online, restart reuses the pairing and unpair k
     const editor = page.locator('.entry-editor');
     await editor.getByLabel('Title', { exact: true }).fill('Saved with Mesh closed');
     await editor.getByRole('button', { name: 'Save', exact: true }).click();
-    await expect(page.locator('#sync-state')).toHaveText('Up to date', { timeout: 30_000 });
+    await expect(page.locator('.entry-row').filter({ hasText: 'Saved with Mesh closed' })).toBeVisible();
+    await expect(localSave).toHaveText('Saved in browser', { timeout: 30_000 });
     await second.snapshot('saved');
     await expect(devices).toHaveCount(0);
     cli.checkBackup(2);
