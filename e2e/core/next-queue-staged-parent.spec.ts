@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { openSettings, openSyncPanel, reopen, simulateOffline } from './queue-editor';
 import { revisionFixture } from './revision-fixture';
-import type { networkAdmission } from '../../extensions/device-sync/tests/revision-admission-fixture';
+import type { networkAdmission } from '../../extensions/keewebx-mesh/tests/revision-admission-fixture';
 
 declare global {
     interface Window { networkAdmission: typeof networkAdmission }

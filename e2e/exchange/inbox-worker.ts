@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import type { Stored } from '../../extensions/device-sync/tests/revision-inbox-fixture';
+import type { Stored } from '../../extensions/keewebx-mesh/tests/revision-inbox-fixture';
 
 type Reply = { type: 'ready' | 'missing' | 'stored' } |
     { type: 'snapshot'; revision: Stored['revision']; bytes: string };

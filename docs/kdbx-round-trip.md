@@ -33,7 +33,7 @@ These options require the local version history extension or the companion tool.
 
 ### Can I keep a version from before I paused syncing?
 
-For a browser copy with saved versions, open **Extensions → Device Sync → Local version history**. Choose **Download branch** to keep the file at the end of a branch. This also works when only one branch remains. A later edit made while paused can still be in your browser copy, so download that copy separately.
+For a browser copy with saved versions, open **Extensions → KeeWebX Mesh → Local version history**. Choose **Download branch** to keep the file at the end of a branch. This also works when only one branch remains. A later edit made while paused can still be in your browser copy, so download that copy separately.
 
 If the button says **history incomplete**, the file is available but some earlier versions are missing. You can download the last available file on each such branch. It stays separate from complete branches until the missing versions arrive. Downloading does not change the open file or confirm an upload.
 

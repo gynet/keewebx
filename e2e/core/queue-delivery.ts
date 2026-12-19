@@ -1,4 +1,4 @@
-import type { StoreCopy } from '../../extensions/device-sync/tests/local-upload';
+import type { StoreCopy } from '../../extensions/keewebx-mesh/tests/local-upload';
 import type { OfflineEditor } from './queue-editor';
 
 type Delivery = Pick<OfflineEditor, 'other' | 'target' | 'receiver'>;

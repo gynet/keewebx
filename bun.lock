@@ -72,8 +72,8 @@
         "@keewebx/backup-history": "workspace:*",
         "@keewebx/browser-auth": "workspace:*",
         "@keewebx/connect": "workspace:*",
-        "@keewebx/device-sync": "workspace:*",
         "@keewebx/linked-local-file": "workspace:*",
+        "@keewebx/mesh-extension": "workspace:*",
         "@keewebx/themes": "workspace:*",
         "@keewebx/ui-kit": "workspace:*",
         "@keewebx/webdav": "workspace:*",
@@ -166,8 +166,8 @@
       "name": "@keewebx/diagnostics",
       "version": "0.1.0",
     },
-    "extensions/device-sync": {
-      "name": "@keewebx/device-sync",
+    "extensions/keewebx-mesh": {
+      "name": "@keewebx/mesh-extension",
       "version": "0.1.0",
       "dependencies": {
         "@keewebx/crypto": "workspace:*",
@@ -183,7 +183,7 @@
         "kdbxweb": "workspace:@keewebx/db@*",
       },
     },
-    "extensions/device-sync/backup": {
+    "extensions/keewebx-mesh/backup": {
       "name": "@keewebx/backup-history",
       "version": "0.1.0",
       "dependencies": {
@@ -358,7 +358,7 @@
 
     "@keewebx/backup": ["@keewebx/backup@workspace:shared/backup"],
 
-    "@keewebx/backup-history": ["@keewebx/backup-history@workspace:extensions/device-sync/backup"],
+    "@keewebx/backup-history": ["@keewebx/backup-history@workspace:extensions/keewebx-mesh/backup"],
 
     "@keewebx/browser-auth": ["@keewebx/browser-auth@workspace:extensions/webdav/browser-auth"],
 
@@ -370,8 +370,6 @@
 
     "@keewebx/db": ["@keewebx/db@workspace:core/db"],
 
-    "@keewebx/device-sync": ["@keewebx/device-sync@workspace:extensions/device-sync"],
-
     "@keewebx/diagnostics": ["@keewebx/diagnostics@workspace:extensions/connect/diagnostics"],
 
     "@keewebx/extension-contract": ["@keewebx/extension-contract@workspace:core/extension-contract"],
@@ -381,6 +379,8 @@
     "@keewebx/linked-local-file": ["@keewebx/linked-local-file@workspace:extensions/linked-local-file"],
 
     "@keewebx/mesh": ["@keewebx/mesh@workspace:shared/mesh"],
+
+    "@keewebx/mesh-extension": ["@keewebx/mesh-extension@workspace:extensions/keewebx-mesh"],
 
     "@keewebx/p2p": ["@keewebx/p2p@workspace:shared/p2p"],
 

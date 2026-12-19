@@ -791,15 +791,15 @@ export function runtime(model: AppModel) {
     if (!installations.has(model)) installations.set(model, new Runtime(model, browserTransport));
     return installations.get(model)!;
 }
-export function useDeviceSyncEnabled(model: AppModel) {
+export function useMeshEnabled(model: AppModel) {
     const sync = runtime(model);
     const [, refresh] = useState(0);
     useEffect(() => sync.subscribe(() => refresh(n => n + 1)), [sync]);
     return sync.config.enabled;
 }
-export function useDeviceSync(model: AppModel) {
+export function useMesh(model: AppModel) {
     const sync = runtime(model);
-    const enabled = useDeviceSyncEnabled(model);
+    const enabled = useMeshEnabled(model);
     useEffect(() => {
         if (allowed(model) && getSessionAccess(model).state === 'open') rememberManagementVaults(model, enabled);
     });

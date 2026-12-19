@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import type { networkAdmission } from '../../extensions/device-sync/tests/revision-admission-fixture';
+import type { networkAdmission } from '../../extensions/keewebx-mesh/tests/revision-admission-fixture';
 import { revisionFixture } from './revision-fixture';
 
 declare global {

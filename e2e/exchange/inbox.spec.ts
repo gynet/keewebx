@@ -4,7 +4,7 @@ import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { RevisionIndex } from '../../companions/headless/src/history';
-import type { revisionInbox, Stored } from '../../extensions/device-sync/tests/revision-inbox-fixture';
+import type { revisionInbox, Stored } from '../../extensions/keewebx-mesh/tests/revision-inbox-fixture';
 import { editEntry, goOnline, historyRows, openSettings, openSyncPanel, reopen, simulateOffline } from '../core/queue-editor';
 import { localVersion } from '../core/queue-forks';
 import { configuredDevices } from '../core/queue-target';

@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import type { networkAdmission } from '../../extensions/device-sync/tests/revision-admission-fixture';
+import type { networkAdmission } from '../../extensions/keewebx-mesh/tests/revision-admission-fixture';
 
 declare global {
     interface Window { networkAdmission: typeof networkAdmission }

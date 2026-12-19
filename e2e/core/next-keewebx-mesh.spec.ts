@@ -43,7 +43,7 @@ async function open(page: Page, file: Awaited<ReturnType<typeof vault>>) {
 }
 async function settings(p: Page) {
     await activateVaultUtility(p, 'Extensions');
-    await button(p, 'Device Sync').click();
+    await button(p, 'KeeWebX Mesh').click();
     await expect(p.locator('.device-sync')).toBeVisible();
 }
 async function edit(p: Page, before: string, after: string, mobile = false, passwordEdit?: string) {
@@ -1238,7 +1238,7 @@ test('either peer can share, and unrelated vaults with the same name stay separa
         await expect(a.locator('#password')).toBeVisible();
         await expect(button(a, 'Pair a device')).toBeVisible();
         await button(a, 'Extensions').click();
-        await button(a, 'Device Sync').click();
+        await button(a, 'KeeWebX Mesh').click();
         await expect(a.getByText('Unlock a vault to share it or manage previously paired devices.')).toBeVisible();
         await expect(a.locator('.device-sync__peer')).toHaveCount(0);
         await expect(a.locator('.device-sync__vault')).toHaveCount(0);

@@ -159,7 +159,7 @@ function ExistingStorage({ model, file, onManageLocalFile }: Props & { onManageL
     </section>;
 }
 
-export function DeviceSyncSettings({ model, onManageLocalFile }: { model: AppModel; onManageLocalFile(): void }) {
+export function MeshSettings({ model, onManageLocalFile }: { model: AppModel; onManageLocalFile(): void }) {
     const sync = runtime(model);
     const receive = useContext(ReceiveVault);
     const canPair = canPairDevice(model);

@@ -150,7 +150,7 @@ export function SharedVaults({ model, device, initialOpen, receive, connected, o
             {browse && <HistoryRepair model={model} peer={device.key} offline={offline} />}
             {shareable.length > 0 && <div>
                 <strong>{t('Share with {}', name)}</strong>
-                <small class="muted">{t('Keep the vault unlocked and Device Sync open. Unlock the encrypted copy on {} to start two-way sync.', name)}</small>
+                <small class="muted">{t('Keep the vault unlocked and KeeWebX Mesh open. Unlock the encrypted copy on {} to start two-way sync.', name)}</small>
                 {shareable.map(file => <label class="cardlist__row" key={file.id}>
                     <span>{vaultDisplayName(model, file)}
                         {ambiguous(file) && <small>{t('Multiple local copies')}</small>}

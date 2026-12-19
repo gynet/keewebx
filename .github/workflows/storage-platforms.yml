@@ -44,7 +44,7 @@ jobs:
           --retries=0 --shard=${{ matrix.shard }}/4
 
   members:
-    uses: ./.github/workflows/device-sync.yml
+    uses: ./.github/workflows/keewebx-mesh.yml
 
   records:
     name: Revision history, merge and local catalog checks
@@ -58,7 +58,7 @@ jobs:
       - run: bun run check:boundaries
       - run: bun run --filter @keewebx/db build
       - run: |
-          bun test shared/mesh/tests/catalog-index.test.ts shared/sync/tests/revision-history.test.ts extensions/device-sync/tests/revision-resume.test.ts
+          bun test shared/mesh/tests/catalog-index.test.ts shared/sync/tests/revision-history.test.ts extensions/keewebx-mesh/tests/revision-resume.test.ts
           (cd core/vault && bun test tests/vault-merge-fields.test.ts)
           (cd core/ui && bun test tests/recent-removal.test.ts)
       - name: Type-check the editor and vault

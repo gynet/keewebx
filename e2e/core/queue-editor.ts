@@ -6,7 +6,7 @@ import { activateVaultUtility, openStartAutoSave } from './vault-utilities';
 
 export async function openSyncPanel(page: Page) {
     await activateVaultUtility(page, 'Extensions');
-    await page.getByRole('button', { name: 'Device Sync', exact: true }).filter({ visible: true }).click();
+    await page.getByRole('button', { name: 'KeeWebX Mesh', exact: true }).filter({ visible: true }).click();
     return page.getByLabel('Enable P2P sync');
 }
 

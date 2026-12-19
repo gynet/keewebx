@@ -100,8 +100,8 @@ function toBase64(buf: ArrayBuffer): string {
     return ByteUtils.bytesToBase64(buf);
 }
 
-export function Unlock({ model, showForm = true, extensionRequest = false, onCancelExtensionRequest, onPasskeySetup, canOpen, onOpened, onCreating, onSettings, onExtensions, onDeviceSync, received, consumed }: {
-    onDeviceSync?(trigger: HTMLButtonElement): void;
+export function Unlock({ model, showForm = true, extensionRequest = false, onCancelExtensionRequest, onPasskeySetup, canOpen, onOpened, onCreating, onSettings, onExtensions, onMesh, received, consumed }: {
+    onMesh?(trigger: HTMLButtonElement): void;
     received?: ReceivedVault; consumed?(): void;
     model: AppModel; showForm?: boolean; extensionRequest?: boolean; onCancelExtensionRequest?(): void; onPasskeySetup(id: string): void;
     canOpen?(): boolean; onOpened?(): void; onCreating?(busy: boolean): void; onSettings?(): void;
@@ -440,9 +440,9 @@ export function Unlock({ model, showForm = true, extensionRequest = false, onCan
                 {providers.map(provider => <button key={provider.name} class="add-row" disabled={busy} onClick={() => selectPane({ kind: 'provider', provider: provider.name })}>
                     <span class="add-row__icon"><Icon name="cloud" /></span>{providerTitle(provider.name)}
                 </button>)}
-                {!additional && onDeviceSync && !extensionRequest && vaultSync?.canPair(model) &&
+                {!additional && onMesh && !extensionRequest && vaultSync?.canPair(model) &&
                     <button type="button" class="add-row" disabled={busy}
-                        onClick={event => { if (admitted() && !busy) { leaveForExtensions(); onDeviceSync(event.currentTarget); } }}>
+                        onClick={event => { if (admitted() && !busy) { leaveForExtensions(); onMesh(event.currentTarget); } }}>
                         <span class="add-row__icon"><Icon name="mobile" /></span>{t('Pair a device')}
                     </button>}
                 {(model.settings.canImportXml || model.settings.canImportCsv) &&
@@ -628,12 +628,12 @@ function UnlockCard({ model, pane, onUnlock, onCancel, capturePasskeySetup, canO
             if (!file || !current()) return;
             if (pane.kind === 'file' && pane.received) {
                 try {
-                    if (!vaultSync) throw Error('Device Sync unavailable');
+                    if (!vaultSync) throw Error('KeeWebX Mesh unavailable');
                     await vaultSync.acceptCopy(model, file, pane.received, ByteUtils.arrayToBuffer(ByteUtils.base64ToBytes(pane.data)));
                 } catch {
                     // The vault is already open. Do not discard it or automatically
                     // re-enroll on later unlocks after the user stopped sharing.
-                    if (current()) window.alert(t('The vault opened, but sync could not start. Check Device Sync before editing.'));
+                    if (current()) window.alert(t('The vault opened, but sync could not start. Check KeeWebX Mesh before editing.'));
                 }
             } else if (destination.current) {
                 const target = destination.current;
@@ -780,7 +780,7 @@ function UnlockCard({ model, pane, onUnlock, onCancel, capturePasskeySetup, canO
                 {t('Unlock to save this vault and sync changes with its owner.')}
             </p>}
             {syncHistory && <p class="unlock-card__help">{vaultSync ? t('Manage this vault’s sync method after unlocking.') :
-                t('Open this vault in a build with Device Sync to change its storage.')}</p>}
+                t('Open this vault in a build with KeeWebX Mesh to change its storage.')}</p>}
             {localLinkAvailable && <LocalFileCheckbox checked={!!destinationName} disabled={busy || readingKey}
                 progress={choosingLocalFile ? t('Selecting file…') : undefined}
                 onChange={checked => void chooseDestination(checked)} error={destinationError}

@@ -128,7 +128,7 @@ The build writes the app to `dist/`. Serve that directory or run `bun run dev` t
 | --- | --- |
 | [core](core) | Browser app, KDBX engine, vault management and extension host |
 | [shared](shared) | TypeScript libraries for cryptography, P2P connections, permissions, sync and backups |
-| [extensions](extensions) | Linked Local File, WebDAV, Connect, Themes and Device Sync |
+| [extensions](extensions) | Linked Local File, WebDAV, Connect, Themes and KeeWebX Mesh |
 | [companions](companions) | KeeWebX Headless CLI and encrypted revision storage |
 
 See the [architecture guide](ARCHITECTURE.md) for package boundaries and tests.

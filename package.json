@@ -11,7 +11,7 @@
     "extensions/connect/client",
     "extensions/connect/diagnostics",
     "extensions/webdav/browser-auth",
-    "extensions/device-sync/backup",
+    "extensions/keewebx-mesh/backup",
     "companions/*"
   ],
   "scripts": {

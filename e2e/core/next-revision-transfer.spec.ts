@@ -2,7 +2,7 @@ import { expect, test, type BrowserContext } from '@playwright/test';
 import { randomBytes } from 'node:crypto';
 import * as kdbx from '../../core/db/lib';
 import { argon2 } from '../../core/db/test/test-support/argon2';
-import type { revisionTransfer } from '../../extensions/device-sync/tests/revision-transfer-fixture';
+import type { revisionTransfer } from '../../extensions/keewebx-mesh/tests/revision-transfer-fixture';
 import { relay } from './loopback-relay';
 import { startLoopbackStun } from './loopback-stun';
 import { revisionFixture } from './revision-fixture';

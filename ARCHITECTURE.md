@@ -33,7 +33,12 @@ Each extension exports its public entry points in its package manifest. Keep the
 - [WebDAV](extensions/webdav) owns remote file requests and connection screens. [Browser authentication](extensions/webdav/browser-auth) holds the optional sign-in policy.
 - [Connect](extensions/connect) includes the [app server](extensions/connect/server), the [handoff page and worker](extensions/connect/bridge), the [browser extension and userscript](extensions/connect/client) and [diagnostic event definitions](extensions/connect/diagnostics).
 - [Themes](extensions/themes) owns built-in palettes, imported packs and theme selection.
-- [Device Sync](extensions/device-sync) manages devices, network settings, per-vault sync, conflict review and browser persistence. [Backup history](extensions/device-sync/backup) has its own entry point so the host can enable it independently.
+- [KeeWebX Mesh](extensions/keewebx-mesh) manages devices, network settings, per-vault sync, conflict review and browser persistence. [Backup history](extensions/keewebx-mesh/backup) has its own entry point so the host can enable it independently.
+
+The browser extension uses `@keewebx/mesh-extension`. The shared catalog library uses `@keewebx/mesh`.
+Upgrades retain the `core.device-sync` extension ID, the `deviceSync.*` browser preferences and
+the `device-sync` IndexedDB key prefixes. Existing builds can still disable the extension with
+`KEEWEBX_DEVICE_SYNC=0`.
 
 ## Companion applications
 

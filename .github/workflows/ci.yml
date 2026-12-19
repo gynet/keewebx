@@ -447,7 +447,7 @@ jobs:
         env:
           KW_LOCAL_HTML_ENTRY: file://${{ github.workspace }}/dist/next.html
         run: bunx playwright test --config e2e/core-ci.playwright.config.ts --project=new-${{ matrix.browser }} e2e/core/next-webdav.spec.ts --grep 'preserves the original remote file on HTTP write failure' --workers=1
-      - name: Verify the offline build without Device Sync
+      - name: Verify the offline build without KeeWebX Mesh
         if: matrix.shard == 2
         env:
           KEEWEBX_DEVICE_SYNC: '0'

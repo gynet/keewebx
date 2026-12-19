@@ -138,7 +138,7 @@ lock tests. These use synthetic IndexedDB rows and control when each
 attempt can proceed.
 
 ```sh
-bun test extensions/device-sync/tests/revision-resume.test.ts
+bun test extensions/keewebx-mesh/tests/revision-resume.test.ts
 bunx playwright test -c e2e/offline/queue.config.ts 'next-queue-(resume|report|schedule)\.spec\.ts$'
 ```
 
@@ -250,7 +250,7 @@ From **Actions → iOS Simulator → Run workflow**, select the ref, iPhone and
 iOS version. The workflow runs only on demand. It builds the selected source,
 runs the KDBX checks and serves the resulting app on loopback. Safari WebDriver
 targets a new Apple simulator by UDID and checks the Demo list, GitHub entry,
-lock screen and Device Sync controls. It checks that the private network is
+lock screen and KeeWebX Mesh controls. It checks that the private network is
 off by default and that enabling it shows both ways to pair. It stops before
 creating an invitation or opening the camera. An unavailable runtime fails the run.
 Controls are activated through the DOM after checking visibility, enabled state
@@ -268,7 +268,7 @@ available. Use a clean `test-results/ios/` directory for each run. The script
 deletes only the simulator it created. This scenario covers Safari on the
 simulator. Hardware, network and installed extension behavior need separate tests.
 
-## Device Sync over TURN
+## KeeWebX Mesh over TURN
 
 With `turnserver` from coturn on your PATH and Playwright's Chromium and Firefox
 installed, run the following from the repository root.

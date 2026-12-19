@@ -4,7 +4,7 @@ import { localReceiver } from '../core/queue-delivery';
 import { testReceiver, type EditorStorage } from '../core/queue-editor';
 import type { Saved } from '../core/queue-forks';
 import { readInboxes } from '../pair/inboxes';
-import type { StoreCopy } from '../../extensions/device-sync/tests/local-upload';
+import type { StoreCopy } from '../../extensions/keewebx-mesh/tests/local-upload';
 import type { Channel } from './channel';
 
 type Request = Parameters<StoreCopy>[0];

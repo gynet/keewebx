@@ -53,10 +53,10 @@ function check(sources: Record<string, string>) {
 
 test('workspace exports resolve to the right owner and nested packages are visited once', () => {
     const result = check({
-        'core/ui/src/extension-host/vault-sync.ts': "require('@keewebx/device-sync')",
+        'core/ui/src/extension-host/vault-sync.ts': "require('@keewebx/mesh-extension')",
         'core/vault/src/extension-host/storage.ts': "import '@keewebx/webdav/storage'",
-        'extensions/device-sync/index.ts': "import '@keewebx/p2p/browser'; import '@keewebx/linked-local-file/contract'",
-        'extensions/device-sync/backup/storage.ts': "import '@keewebx/backup'",
+        'extensions/keewebx-mesh/index.ts': "import '@keewebx/p2p/browser'; import '@keewebx/linked-local-file/contract'",
+        'extensions/keewebx-mesh/backup/storage.ts': "import '@keewebx/backup'",
         'extensions/webdav/storage.ts': "import '@keewebx/browser-auth'",
         'extensions/connect/index.ts': "import './server'; import 'app/i18n'",
         'extensions/connect/client/userscript/src/index.ts': "import '@keewebx/diagnostics'",
@@ -73,14 +73,14 @@ test('workspace exports resolve to the right owner and nested packages are visit
 
 test('a parent cannot lend its permissions to a nested workspace', () => {
     const { errors } = check({
-        'extensions/device-sync/backup/index.ts': "import '@keewebx/p2p/browser'",
+        'extensions/keewebx-mesh/backup/index.ts': "import '@keewebx/p2p/browser'",
         'extensions/webdav/browser-auth/index.ts': "import '../storage'",
         'extensions/connect/client/src/index.ts': "import '../../server'",
         'extensions/connect/diagnostics/src/index.ts': "import '@keewebx/crypto'",
         'extensions/connect/client/userscript/src/index.ts': "import '@keewebx/connect'"
     });
     expect(errors.sort()).toEqual([
-        'extensions/device-sync/backup/index.ts:1: Only Device Sync may use the browser transport (@keewebx/p2p/browser)',
+        'extensions/keewebx-mesh/backup/index.ts:1: Only KeeWebX Mesh may use the browser transport (@keewebx/p2p/browser)',
         'extensions/webdav/browser-auth/index.ts:1: Use the public extension package entry point (../storage)',
         'extensions/connect/client/src/index.ts:1: Use the public extension package entry point (../../server)',
         'extensions/connect/diagnostics/src/index.ts:1: diagnostics must not import crypto (@keewebx/crypto)',
@@ -105,7 +105,7 @@ test('shared services stay independent and Mesh grants cannot enter Sync at runt
         ...[1, 2, 3].map(line => `shared/sync/src/index.ts:${line}: Sync may only import types from Mesh (@keewebx/mesh)`),
         'shared/mesh/src/index.ts:1: mesh must not import sync (@keewebx/sync)',
         'shared/backup/src/index.ts:1: backup must not import mesh (@keewebx/mesh)',
-        'companions/headless/src/index.ts:1: Only Device Sync may use the browser transport (@keewebx/p2p/browser)',
+        'companions/headless/src/index.ts:1: Only KeeWebX Mesh may use the browser transport (@keewebx/p2p/browser)',
         'companions/headless/src/index.ts:2: headless must not import vault (../../../core/vault/src)'
     ].sort());
 });
@@ -127,7 +127,7 @@ test('bare libraries and nested dependencies cannot impersonate a permitted work
 test('private implementations, incorrect hosts and unresolved aliases fail with a location', () => {
     const { errors } = check({
         'core/ui/src/index.ts': [
-            "export * from '@keewebx/device-sync';", "import '@keewebx/connect/server';",
+            "export * from '@keewebx/mesh-extension';", "import '@keewebx/connect/server';",
             "import '@keewebx/themes/private';", "require('vault/extensions/core/connect');",
             "import '../../../extensions/themes/private';"
         ].join('\n'),
@@ -138,7 +138,7 @@ test('private implementations, incorrect hosts and unresolved aliases fail with 
         'extensions/webdav/helper.ts': "import './storage'; import 'app/i18n'"
     });
     expect(errors.sort()).toEqual([
-        'core/ui/src/index.ts:1: Use the registered Device Sync contribution (@keewebx/device-sync)',
+        'core/ui/src/index.ts:1: Use the registered KeeWebX Mesh contribution (@keewebx/mesh-extension)',
         'core/ui/src/index.ts:2: Only the Connect frontend may import the Connect server (@keewebx/connect/server)',
         'core/ui/src/index.ts:3: Unresolved or mismatched workspace import (@keewebx/themes/private)',
         'core/ui/src/index.ts:4: Unresolved internal import (vault/extensions/core/connect)',

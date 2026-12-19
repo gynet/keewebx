@@ -22,8 +22,8 @@ const packages = [
     { name: 'mesh', dir: 'shared/mesh' },
     { name: 'backup', dir: 'shared/backup' },
     { name: 'headless', dir: 'companions/headless' },
-    { name: 'device-sync', dir: 'extensions/device-sync', entries: { '.': 'sync' } },
-    { name: 'backup-history', dir: 'extensions/device-sync/backup', entries: { '.': 'ui', './storage': 'storage' } },
+    { name: 'mesh-extension', dir: 'extensions/keewebx-mesh', entries: { '.': 'sync' } },
+    { name: 'backup-history', dir: 'extensions/keewebx-mesh/backup', entries: { '.': 'ui', './storage': 'storage' } },
     { name: 'connect', dir: 'extensions/connect', entries: { '.': 'ui', './server': 'server' } },
     { name: 'client-extension', dir: 'extensions/connect/client' },
     { name: 'diagnostics', dir: 'extensions/connect/diagnostics' },
@@ -61,7 +61,7 @@ const allowed: Record<Name, readonly Name[]> = {
     'client-extension': ['ui-kit', 'diagnostics', 'extension-contract'],
     diagnostics: [],
     connect: ['ui', 'vault', 'ui-kit', 'db'],
-    'device-sync': ['ui', 'vault', 'ui-kit', 'crypto', 'p2p', 'sync', 'mesh'],
+    'mesh-extension': ['ui', 'vault', 'ui-kit', 'crypto', 'p2p', 'sync', 'mesh'],
     'backup-history': ['ui', 'vault', 'ui-kit', 'db', 'backup'],
     'browser-auth': ['vault'],
     'linked-local-file': ['ui', 'vault', 'db'],
@@ -173,8 +173,8 @@ function typeOnly(node: Node): boolean {
 }
 
 function boundaryError(source: Workspace, from: string, target: Workspace, to: string, request: string, node: Node) {
-    if (to.startsWith(transport) && source.name !== 'device-sync' && !from.startsWith(transport)) {
-        return 'Only Device Sync may use the browser transport';
+    if (to.startsWith(transport) && source.name !== 'mesh-extension' && !from.startsWith(transport)) {
+        return 'Only KeeWebX Mesh may use the browser transport';
     }
     if (source === target) {
         if (from.startsWith(server) && !to.startsWith(server)) return 'Connect server must not import the frontend';
@@ -187,7 +187,7 @@ function boundaryError(source: Workspace, from: string, target: Workspace, to: s
         const entry = entries.get(to);
         if (!entry || request !== entry.request) return 'Use the public extension package entry point';
         if (entry.role === 'server') return 'Only the Connect frontend may import the Connect server';
-        if (entry.role === 'sync' && from !== syncHost) return 'Use the registered Device Sync contribution';
+        if (entry.role === 'sync' && from !== syncHost) return 'Use the registered KeeWebX Mesh contribution';
         if (source.name === 'ui') return;
         if (source.name === 'vault' && (entry.role === 'storage' || entry.role === 'contract')) return;
         if (source.entries && entry.role === 'contract') return;

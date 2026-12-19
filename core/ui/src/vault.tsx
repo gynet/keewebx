@@ -34,7 +34,7 @@ import { usePanelLayout } from './panel-layout';
 import { SidebarToggle, SidebarPanelIcon, useSidebarCollapse } from './sidebar-collapse';
 import { t } from './i18n';
 import { confirmDiscardDrafts, hasPendingDrafts, savePendingDrafts } from './pending-drafts';
-import { useDeviceSyncEnabled, VaultDeviceStatus } from './extension-host/vault-sync';
+import { useMeshEnabled, VaultDeviceStatus } from './extension-host/vault-sync';
 import { webDavSyncFailed } from '@keewebx/webdav';
 import { Notes } from './notes';
 import { safeWebsiteUrl } from './website-url';
@@ -335,7 +335,7 @@ export function Vault(props: {
     // Keep an inline draft mounted if a remote deletion/filter change removes its row.
     // Save checks membership and rejects the conflict; the user can copy or discard it.
     const entry = liveEntry ?? (retainedEntry.current && retainedEntry.current.id === selected && (retainedEntry.current.file as FileModel).active && hasPendingDrafts((retainedEntry.current.file as FileModel).id) ? retainedEntry.current : null);
-    const syncEnabled = useDeviceSyncEnabled(model);
+    const syncEnabled = useMeshEnabled(model);
     const deviceStatus = (file: FileModel) => syncEnabled && <VaultDeviceStatus model={model} file={file} />;
     const sync = files.length === 1 ? fileSyncState(files[0]) : model.syncScheduler.summary().state;
     const browserCopy = (file: FileModel) => syncEnabled && !file.storage && !file.demo;

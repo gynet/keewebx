@@ -9,7 +9,7 @@ import { state } from './store';
 import { runtime } from './runtime';
 import { download } from './download';
 
-export function DeviceSyncConflicts({ model }: { model: AppModel }) {
+export function MeshConflicts({ model }: { model: AppModel }) {
     const sync = runtime(model);
     const access = getSessionAccess(model);
     const [issues, setIssues] = useState<VaultConflict[]>([]);

@@ -19,7 +19,7 @@ export default defineConfig({
     projects: core.projects!.flatMap(project => modes.map(mode => ({
         ...project,
         name: project.name + '-' + mode.name,
-        testMatch: '**/next-device-sync.spec.ts',
+        testMatch: '**/next-keewebx-mesh.spec.ts',
         grep: mode.name === 'file-direct' ? /@first-sync|TURN needs explicit consent|locking a vault revokes/ : /@first-sync/,
         metadata: { ...mode.metadata, staticBuild: true },
         use: {

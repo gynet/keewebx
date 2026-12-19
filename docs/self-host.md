@@ -18,13 +18,13 @@ On `file://`, the app reads its assets directly from the extracted directory. It
 
 Browser storage is not a backup. Keep an encrypted KDBX copy outside the browser before clearing site data or moving to a different origin. Remote storage and browser extensions require separate configuration.
 
-## Device Sync on restricted networks
+## KeeWebX Mesh on restricted networks
 
 Leave **Direct only** selected if your devices can connect. If they cannot find each other, check that both devices can reach a common discovery relay. TURN helps when devices can find each other but the network blocks a direct WebRTC connection.
 
 For builds with **Custom TURN**, you can use a coturn server or a provider that issues compatible temporary credentials. This also works in local HTML when the browser supports WebRTC and the network is available.
 
-1. On both devices, enable Device Sync and open **Advanced settings → Custom TURN**.
+1. On both devices, enable KeeWebX Mesh and open **Advanced settings → Custom TURN**.
 2. Choose the same provider type and server URL on both devices. Use an explicit transport, such as `turn:turn.example.org:3478?transport=udp`, `turn:turn.example.org:3478?transport=tcp` or `turns:turn.example.org:443?transport=tcp` for TLS.
 3. Obtain a temporary username and password for each device. The username starts with a Unix expiry timestamp in seconds, within the next 24 hours, optionally followed by `:id`. Use the generated password. Keep the server’s signing secret on the server.
 4. Select **Apply and allow TURN in this tab** on each device. Check **Network diagnostics** for the actual connection path. The devices can still connect directly.

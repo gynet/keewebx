@@ -54,7 +54,7 @@ export function shareMode(record: VaultState, key: string, id: string): ShareMod
     return grant.sync === true ? 'sync' : 'copy';
 }
 
-export function DeviceSyncNotice({ model }: { model: AppModel }) {
+export function MeshNotice({ model }: { model: AppModel }) {
     const [notice, setNotice] = useState('');
     useEffect(() => {
         let timer: number | undefined;

@@ -7,7 +7,7 @@ import { hasSyncRecord } from 'app/extension-host/sync-history';
 import { t } from 'app/i18n';
 import { vaultDisplayName } from 'app/vault-location';
 
-async function usesDeviceSync(id: string) {
+async function usesMesh(id: string) {
     return (await state(id)).peers.some(peer => !peer.paused);
 }
 
@@ -23,7 +23,7 @@ export function useDeviceSelection(model: AppModel, id?: string, locked = false)
             const done = (selected: boolean | 'error') => {
                 if (attempt === token) setSelection({ id, selected });
             };
-            void (locked ? hasSyncRecord(id) : usesDeviceSync(id)).then(done, () => done('error'));
+            void (locked ? hasSyncRecord(id) : usesMesh(id)).then(done, () => done('error'));
         };
         read();
         const unsubscribe = !locked && runtime(model).subscribeSelection(read);

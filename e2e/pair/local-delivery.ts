@@ -1,8 +1,8 @@
-import { browserRevisionQueue } from '../../extensions/device-sync/revisions/queue';
-import { observeOutbox as observe } from '../../extensions/device-sync/revisions/resume';
-import { scheduleDestinationQueue } from '../../extensions/device-sync/revisions/schedule';
-import { browserSnapshots } from '../../extensions/device-sync/revisions/snapshots';
-import { localUpload } from '../../extensions/device-sync/tests/local-upload';
+import { browserRevisionQueue } from '../../extensions/keewebx-mesh/revisions/queue';
+import { observeOutbox as observe } from '../../extensions/keewebx-mesh/revisions/resume';
+import { scheduleDestinationQueue } from '../../extensions/keewebx-mesh/revisions/schedule';
+import { browserSnapshots } from '../../extensions/keewebx-mesh/revisions/snapshots';
+import { localUpload } from '../../extensions/keewebx-mesh/tests/local-upload';
 import { revisionQueue } from '../../shared/sync/src/revision-queue';
 
 // The fixture replaces the delivery callback. Real client startup, reconnect,
