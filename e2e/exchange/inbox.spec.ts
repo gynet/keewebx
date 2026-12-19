@@ -8,6 +8,7 @@ import { editEntry, goOnline, historyRows, openSettings, openSyncPanel, reopen, 
 import { localVersion } from '../core/queue-forks';
 import { configuredDevices } from '../core/queue-target';
 import { revisionFixture } from '../core/revision-fixture';
+import { openInbox } from './inbox-worker';
 
 declare global {
     interface Window { revisionInbox: typeof revisionInbox }
@@ -16,8 +17,10 @@ declare global {
 test('the editor recovers a lost SQLite receipt after both endpoints reopen using live discovery', async ({ page }) => {
     const root = mkdtempSync(join(realpathSync(tmpdir()), 'inbox-'));
     const directory = join(root, 'storage');
+    const bundle = join(root, 'cli.js');
     const writes: string[] = [];
     let receiver: BrowserContext | undefined;
+    let worker: Awaited<ReturnType<typeof openInbox>> | undefined;
     async function progress(node: Page) {
         const inbox = await node.evaluate(() => window.revisionInbox.progress());
         const active = await page.evaluate(async () => {
@@ -26,26 +29,40 @@ test('the editor recovers a lost SQLite receipt after both endpoints reopen usin
         });
         console.log('Delivery', JSON.stringify({ inbox, active, writes: writes.length }));
     }
-    function disk(operation: string, input?: unknown) {
-        const output = execFileSync('bun', ['--no-install', 'companions/headless/tests/browser-inbox.ts', directory, operation],
-            { input: JSON.stringify(input), timeout: 10000, encoding: 'utf8' });
-        return JSON.parse(output);
+    function cli(command: string, ...args: string[]) {
+        return execFileSync('bun', ['--no-install', bundle, command, directory, ...args],
+            { timeout: 10000, encoding: 'utf8' });
+    }
+    async function attachStore(node: Page, vault: string) {
+        const inbox = await openInbox(bundle, directory, vault);
+        worker = inbox;
+        await node.exposeFunction('readSnapshot', (vaultId: string, revisionId: string) => {
+            if (vaultId !== vault) throw Error('Unexpected inbox vault');
+            return inbox.read(revisionId);
+        });
+        await node.exposeFunction('saveSnapshot', async (input: Stored) => {
+            await inbox.put(input);
+            writes.push(input.revision.revisionId);
+        });
+    }
+    async function stopReceiver() {
+        const closing = Promise.all([receiver?.close(), worker?.close()]);
+        receiver = undefined;
+        worker = undefined;
+        await closing;
     }
     async function openReceiver() {
         receiver = await chromium.launchPersistentContext(join(root, 'profile'), {
             executablePath: process.env.KEEWEBX_CHROMIUM_EXECUTABLE, serviceWorkers: 'block'
         });
         const node = receiver.pages()[0];
-        await node.exposeFunction('readSnapshot', (vaultId: string, revisionId: string) => disk('read', { vaultId, revisionId }));
-        await node.exposeFunction('saveSnapshot', (input: Stored) => {
-            disk('put', input);
-            writes.push(input.revision.revisionId);
-        });
         await revisionFixture('inbox', new URL(page.url()).origin)(node);
         return node;
     }
     try {
-        disk('init');
+        execFileSync('bun', ['build', 'companions/headless/src/cli.ts', '--target=bun', '--outfile', bundle],
+            { timeout: 30000 });
+        cli('init');
         await simulateOffline(page);
         const { db, password, vault } = await openSettings(page);
         const first = await openReceiver();
@@ -71,20 +88,22 @@ test('the editor recovers a lost SQLite receipt after both endpoints reopen usin
         const pending = { queued: 1, snapshots: 1, receipts: 0 };
         await expect.poll(rows).toEqual(pending);
         console.log('PASS selected through settings, offline edit queued');
+        const historyOnDisk = () => JSON.parse(cli('list', '--vault', target.vaultId));
+        await attachStore(first, target.vaultId);
         await first.evaluate(({ list, secret }) => window.revisionInbox.start(list, secret, true), { list, secret });
         await goOnline(page);
         try {
             await expect.poll(() => first.evaluate(() => window.revisionInbox.state()), { timeout: 80000 }).toBe('interrupted');
         } finally { await progress(first); }
-        await first.context().close();
-        receiver = undefined;
+        await stopReceiver();
         expect(writes.length).toBe(1);
-        expect(disk('status').revisions).toBe(1);
+        expect(historyOnDisk().revisions).toHaveLength(1);
         expect(await rows()).toEqual(pending);
         console.log('PASS SQLite committed once and editor retained the unconfirmed task');
 
         await reopen(page, password, 'Offline edit');
         const second = await openReceiver();
+        await attachStore(second, target.vaultId);
         await second.evaluate(({ list, secret }) => window.revisionInbox.start(list, secret, false), { list, secret });
         await goOnline(page);
         try {
@@ -110,7 +129,9 @@ test('the editor recovers a lost SQLite receipt after both endpoints reopen usin
         expect(new Set(writes).size).toBe(3);
         expect(writes.length).toBe(3);
         const latest = await localVersion(editor);
-        const history = disk('history', { vaultId: target.vaultId });
+        await stopReceiver();
+        const history = historyOnDisk();
+        expect(history.revisions).toHaveLength(3);
         expect(history.missing.length).toBe(0);
         expect(history.pending.length).toBe(0);
         expect(history.heads.length === 1 && history.heads[0] === latest.id).toBe(true);
@@ -118,9 +139,9 @@ test('the editor recovers a lost SQLite receipt after both endpoints reopen usin
         expect(await rows()).toEqual({ queued: 0, snapshots: 3, receipts: 3 });
         await openSyncPanel(page);
         await expect(vault).toContainText('Storage receipts for this version · 1 of 1');
-        console.log('PASS successive saves, three durable versions, three receipts and one matching head after reload');
+        console.log('PASS restarted CLI, three durable versions, three receipts and one matching head after reload');
     } finally {
-        await receiver?.close();
-        rmSync(root, { recursive: true, force: true });
+        try { await stopReceiver(); }
+        finally { rmSync(root, { recursive: true, force: true }); }
     }
 });

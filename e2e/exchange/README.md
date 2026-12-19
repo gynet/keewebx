@@ -45,15 +45,18 @@ This opt-in trial uses two browser processes on one machine and the app's
 default discovery services. A synthetic pairing and vault membership are
 provided up front. The editor selects the storage destination in Device
 Sync and saves an edit offline. The receiver runs the shared batch handler
-in headless Chromium. Each read or write opens the same SQLite store in
-a separate Bun process. Only local storage calls cross this process boundary.
+in headless Chromium. A separate Bun process runs the bundled CLI's
+`inbox` command and keeps the SQLite store open across batches.
+Only local storage calls cross this process boundary.
 
 The receiver stops after the first commit, before confirming it. The editor
-reloads and the receiver reopens its profile. The trial checks that the
+reloads, the receiver reopens its profile and a new CLI process opens the
+same store. The trial checks that the
 editor recovers the receipt without a second upload, then saves two more
 edits in quick succession. After reload, all three receipts must be present
 and the stored head must match the editor. It requires live discovery and uses
-direct connections. It does not test pairing, a relay or a standalone daemon.
+direct connections. It does not test pairing, a relay or unattended discovery
+without a browser host.
 
 ## Concurrent editing
 
