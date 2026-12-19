@@ -9,7 +9,7 @@ declare global {
 
 test.use({ serviceWorkers: 'block' });
 
-test('opening local history offline repairs an already staged parent and preserves the edited vault',
+test('offline unlock repairs a staged parent before opening settings and preserves the edited vault',
     { tag: '@queue-smoke' }, async ({ page, context }) => {
         await simulateOffline(page);
         const { db, vault, password, enabled } = await openSettings(page);
@@ -19,7 +19,7 @@ test('opening local history offline repairs an already staged parent and preserv
         // if a catalog transfer finished while the editor was closed.
         db.getDefaultGroup().entries[0].fields.set('Title', 'Earlier title');
         const earlier = Array.from(new Uint8Array(await db.save()));
-        await setup.evaluate(async ({ root, earlier }) => {
+        const target = await setup.evaluate(async ({ root, earlier }) => {
             const { open, initialCopy, allow, vaultScope, signRevision } = window.revisionTest;
             const cache = await open('FilesCache');
             try {
@@ -37,22 +37,25 @@ test('opening local history offline repairs an already staged parent and preserv
                 network.close();
                 const child = await signRevision(author, { vaultId, timestamp: 2, parents: [revision.revisionId] }, current);
                 await cache.stores(file, vaultId).snapshots.putIfAbsent({ revision: child, bytes: current }, allow);
+                return { file, vaultId };
             } finally { cache.db.close(); }
         }, { root: db.getDefaultGroup().uuid.id, earlier });
-        await setup.close();
         await page.bringToFront();
         const summary = vault.locator('summary').filter({ hasText: 'Local version history' });
         await summary.click();
         await expect(vault).toContainText('Versions waiting for ancestors · 1');
+        await summary.click();
         await enabled.check();
-        async function complete() {
-            await expect(vault).toContainText('Saved versions · 2');
-            await expect(vault).toContainText('Complete branches · 1');
-            await expect(vault).toContainText('Versions waiting for ancestors · 0');
-        }
-        await complete();
         await reopen(page, password, 'Travel');
+        await expect.poll(() => setup.evaluate(async ({ file, vaultId }) => {
+            const cache = await window.revisionTest.open('FilesCache');
+            try { return (await cache.stores(file, vaultId).snapshots.list(vaultId)).length; }
+            finally { cache.db.close(); }
+        }, target)).toBe(2);
+        await setup.close();
         await openSyncPanel(page);
         await summary.click();
-        await complete();
+        await expect(vault).toContainText('Saved versions · 2');
+        await expect(vault).toContainText('Complete branches · 1');
+        await expect(vault).toContainText('Versions waiting for ancestors · 0');
     });

@@ -2,6 +2,7 @@ import { isWritableLocalVault, vaultRoot } from 'app/vault-sync-host';
 import { openedLocalHash, registerLocalSaves } from 'hooks/local-save';
 import { prepareLocalRevision } from './revisions/local-save';
 import { hasLocalVersions } from './revisions/snapshots';
+import { recoverStagedParents } from './network/repair';
 import { useEffect, useState } from 'preact/hooks';
 import { getSessionAccess } from 'comp/app/session-access';
 import { storageKey } from 'comp/settings/storage-namespace';
@@ -73,6 +74,8 @@ class Runtime {
     private stopped = false;
     private loading = new Map<FileModel, symbol>();
     private loaded = new Set<FileModel>();
+    private checkedHistory = new WeakMap<FileModel, FileModel['db']>();
+    private historyReads = new AbortController();
     private outboxes = new Map<FileModel, AbortController>();
     private index(file: FileModel, key: string) { return file.id + '/' + key; }
     private notify() { this.listeners.forEach(listener => listener()); }
@@ -178,7 +181,9 @@ class Runtime {
                 for (const file of this.model.files) {
                     if (!this.active(file) || !clean(this.model, file)) continue;
                     const current = recoveryGuard(this.model, file, () => {
-                        check(allowed() && this.active(file) && clean(this.model, file), 'inactive history');
+                        // An edit in one open vault must not interrupt other
+                        // transfers. The immutable history never replaces edits.
+                        check(allowed() && this.active(file), 'inactive history');
                     });
                     const vaultId = await scope(file);
                     current();
@@ -221,6 +226,9 @@ class Runtime {
     }
     private reset(resetNotices = true) {
         this.generation++;
+        this.historyReads.abort();
+        this.historyReads = new AbortController();
+        this.checkedHistory = new WeakMap();
         this.networkManagement?.close();
         this.networkManagement = undefined;
         this.catalogEpoch++;
@@ -588,6 +596,21 @@ class Runtime {
             };
         }
     }
+    // Finish an interrupted import even while offline or when the settings
+    // panel is closed. One check per open database, outside the network loop.
+    private async recoverHistory(file: FileModel) {
+        const { id: fileId, db: database } = file;
+        this.checkedHistory.set(file, database);
+        const { signal } = this.historyReads;
+        const current = recoveryGuard(this.model, file, () => {
+            check(!signal.aborted && this.config.enabled && !this.stopped &&
+                file.db === database && file.id === fileId && eligible(this.model, file), 'inactive history');
+        });
+        const [db, vaultId] = await Promise.all([cacheDb(), scope(file)]);
+        current();
+        if (!await hasLocalVersions(db, fileId, vaultId, current)) return;
+        await recoverStagedParents(db, { fileId, vaultId, current }, signal);
+    }
     private tick = () => {
         if (!this.config.enabled || this.stopped) return;
         for (const file of new Set([...this.loaded, ...this.loading.keys()])) {
@@ -606,7 +629,13 @@ class Runtime {
             this.notify();
         });
         for (const file of this.model.files) {
-            if (this.mutations.has(file) || !this.active(file) || !clean(this.model, file)) continue;
+            if (document.hidden || this.mutations.has(file) || !clean(this.model, file)) continue;
+            if (this.checkedHistory.get(file) !== file.db) {
+                // An unavailable local copy must not block live editing. The
+                // history panel can retry and report a persistent storage error.
+                void this.recoverHistory(file).catch(() => this.notify());
+            }
+            if (!this.active(file)) continue;
             if (this.loaded.has(file)) {
                 for (const [key, link] of this.links) {
                     if (link.file !== file || link.status === 'review') continue;

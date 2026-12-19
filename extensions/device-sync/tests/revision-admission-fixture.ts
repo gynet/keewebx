@@ -23,7 +23,7 @@ let approval: (() => Promise<void>) | undefined;
 
 type Discovery = string | { live: true };
 type Cache = Awaited<ReturnType<typeof open>>;
-type TrialBranch = { first: string; second: string; sibling: string; tip: string };
+type TrialBranch = { known: string; first: string; second: string; sibling: string; tip: string };
 type TrialHistory = { vaultId: string; childId: string; parentId: string; branch?: TrialBranch };
 const trialFile = 'catalog-admin-local-edit';
 const trialBytes = new Uint8Array([0, 128, 255, 0, 42]).buffer;
@@ -199,8 +199,8 @@ async function seedLocalEdit(stun: Discovery): Promise<TrialHistory> {
     } finally { host.close(); cache.db.close(); }
 }
 
-// The owner offers only the two ancestors and an unrelated sibling. The test
-// preloads the signed tip on the other device, never the missing ancestors.
+// The known predecessor and tip are already on the other device. Only the
+// two versions between them should be fetched, never the unrelated sibling.
 const branchBytes = (version: number) => new Uint8Array([0, version, 255]).buffer;
 
 async function publishBranch(stun: Discovery) {
@@ -219,12 +219,13 @@ async function publishBranch(stun: Discovery) {
                 { vaultId, parents: [parent], timestamp: version + 3 }, bytes);
             return { bytes, revision };
         }
-        const first = await sign(initialRevisionId, 1);
+        const known = await sign(initialRevisionId, 0);
+        const first = await sign(known.revision.revisionId, 1);
         const second = await sign(first.revision.revisionId, 2);
         const sibling = await sign(initialRevisionId, 3);
-        for (const snapshot of [first, second, sibling]) await host.publishVersion(share, snapshot);
+        for (const snapshot of [known, first, second, sibling]) await host.publishVersion(share, snapshot);
         const tip = await sign(second.revision.revisionId, 4);
-        return { first: first.revision.revisionId, second: second.revision.revisionId,
+        return { known: known.revision, first: first.revision.revisionId, second: second.revision.revisionId,
             sibling: sibling.revision.revisionId, tip: tip.revision };
     } finally { host.close(); cache.db.close(); }
 }
@@ -233,8 +234,9 @@ async function seedBranch(history: TrialHistory, offer: Awaited<ReturnType<typeo
     const cache = await open();
     try {
         const { snapshots } = cache.stores(trialFile, history.vaultId);
+        await snapshots.putIfAbsent({ revision: offer.known, bytes: branchBytes(0) }, allow);
         await snapshots.putIfAbsent({ revision: offer.tip, bytes: branchBytes(4) }, allow);
-        const seeded = { ...history, branch: { ...offer, tip: offer.tip.revisionId } };
+        const seeded = { ...history, branch: { ...offer, known: offer.known.revisionId, tip: offer.tip.revisionId } };
         await checkLocalEdit(cache, seeded, true);
         return seeded;
     } finally { cache.db.close(); }
@@ -245,15 +247,15 @@ async function checkLocalEdit(cache: Cache, { vaultId, childId, parentId, branch
     const graph = await revisionTest.revisionGraph(vaultId, await snapshots.list(vaultId));
     check(graph.heads.includes(childId), 'local edit no longer a head');
     if (waiting) {
-        check(branch && graph.revisions.length === 3 && graph.pending.length === 1 && graph.pending[0] === branch.tip &&
+        check(branch && graph.revisions.length === 4 && graph.pending.length === 1 && graph.pending[0] === branch.tip &&
             graph.missing.length === 1 && graph.missing[0] === branch.second, 'expected incomplete remote branch');
     } else {
-        check(!graph.pending.length && !graph.missing.length && graph.revisions.length === (branch ? 5 : 2),
+        check(!graph.pending.length && !graph.missing.length && graph.revisions.length === (branch ? 6 : 2),
             'incomplete local history');
         if (branch) {
             check(graph.heads.length === 2 && graph.heads.includes(branch.tip), 'missing remote head');
-            const ids = [parentId, branch.first, branch.second, branch.tip];
-            for (const [i, version] of [1, 2, 4].entries()) {
+            const ids = [parentId, branch.known, branch.first, branch.second, branch.tip];
+            for (const [i, version] of [0, 1, 2, 4].entries()) {
                 const snapshot = await snapshots.read(vaultId, ids[i + 1]);
                 check(snapshot && snapshot.revision.parents[0] === ids[i] && sameBytes(snapshot.bytes, branchBytes(version)),
                     'incorrect recovered branch');
@@ -350,8 +352,9 @@ async function catalog(stun: Discovery, joined: number, action: CatalogAction,
                     check(history?.branch, 'missing local trial branch');
                     await checkLocalEdit(cache, history, true);
                     const saved = await staged.read(history.branch.first);
-                    check((await staged.list()).length === 1 && saved && sameBytes(saved.bytes, branchBytes(1)),
-                        'expected one persisted ancestor after interruption');
+                    const prior = await staged.read(history.branch.known);
+                    check((await staged.list()).length === 2 && prior && sameBytes(prior.bytes, branchBytes(0)) &&
+                        saved && sameBytes(saved.bytes, branchBytes(1)), 'expected one reused and one received ancestor');
                 }
                 const result = await host.catalog(peer.deviceId, ancestors ? 'with-history' : 'with-initial').catch(error => {
                     const step = frames.at(-1) ?? 'connecting';
@@ -367,7 +370,7 @@ async function catalog(stun: Discovery, joined: number, action: CatalogAction,
                     historySent = result.historySent;
                     historyReceived = result.historyReceived;
                 }
-                if (staged) check((await staged.list()).length === 2, 'unexpected additional ancestor');
+                if (staged) check((await staged.list()).length === 3, 'unexpected additional ancestor');
                 check(result.sent === frames.filter(frame => frame === 'snapshot').length, 'wrong initial send count');
                 check(result.received === frames.filter(frame => frame === 'stored').length, 'wrong initial receive count');
             } else {

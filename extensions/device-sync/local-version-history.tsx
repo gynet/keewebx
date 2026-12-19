@@ -82,7 +82,8 @@ export function LocalVersionHistory({ model, file }: { model: AppModel; file: Fi
     const access = getSessionAccess(model), epoch = access.epoch;
     const { id, db: database, editSeq, syncDate } = file;
     const sync = runtime(model);
-    const ready = sync.config.enabled && clean(model, file) && ownsVault(model, file);
+    const canRecover = sync.config.enabled && clean(model, file);
+    const ready = canRecover && ownsVault(model, file);
     const [review, setReview] = useState<BranchReview>();
     const [expanded, setExpanded] = useState(false);
     const [view, setView] = useState<{ database: FileModel['db']; epoch: number; status: Status }>();
@@ -111,7 +112,7 @@ export function LocalVersionHistory({ model, file }: { model: AppModel; file: Fi
                 const opened = ready ? await sync.openedContentHash(file) : undefined;
                 const inspect = () => inspectHistory(db, id, vaultId, current, opened);
                 const history = await inspect();
-                if (ready && history.pending) {
+                if (canRecover && history.pending) {
                     const local = { fileId: id, vaultId, current };
                     try {
                         const result = await recoverStagedParents(db, local, controller.signal);
@@ -149,7 +150,7 @@ export function LocalVersionHistory({ model, file }: { model: AppModel; file: Fi
         }
         void start().catch(() => show('error'));
         return () => { active = false; controller.abort(); stop?.(); };
-    }, [model, file, id, database, access, epoch, expanded, ready, editSeq, syncDate, sync]);
+    }, [model, file, id, database, access, epoch, expanded, ready, canRecover, editSeq, syncDate, sync]);
     useEffect(() => setReview(undefined), [id, database, epoch, editSeq, ready]);
 
     if (!view || view.database !== database || view.epoch !== epoch || view.status === 'empty') return null;

@@ -3,7 +3,7 @@ import { shareKey, type PrivateNetwork, type SharedVault } from '@keewebx/mesh';
 import type { ExchangeEndpoint } from '@keewebx/p2p';
 import { decodeRevision, encodeRevision } from '@keewebx/sync/revision-codec';
 import type { VaultRevision } from '@keewebx/sync/revision';
-import { localVersionGraph } from '../revisions/snapshots';
+import { browserSnapshots, localVersionGraph } from '../revisions/snapshots';
 import { stagedHistory } from './history';
 import type { OpenHistory } from './repair';
 import { stagedShares } from './replicas';
@@ -28,6 +28,8 @@ async function* pull(db: IDBDatabase, network: PrivateNetwork, slots: Slots, his
             const current = () => { endpoint.check(); history.current(); };
             const graph = await localVersionGraph(db, history.fileId, history.vaultId, current);
             if (!graph.missing.length) continue;
+            const known = new Set(graph.revisions.map(row => row.revisionId));
+            const local = browserSnapshots(db, history.fileId, history.vaultId, current);
             if (!loaded) {
                 for (const row of await store.list()) available.add(row.revisionId);
                 loaded = true;
@@ -52,10 +54,18 @@ async function* pull(db: IDBDatabase, network: PrivateNetwork, slots: Slots, his
                     continue;
                 }
                 if (!revision.parents.every(parent => available.has(parent))) continue;
-                const reply = yield { fields: ['fetch', String(slot), id], current };
-                current();
-                check(reply.op === 'ancestor' && reply.bytes, 'expected history snapshot');
-                await store.save({ revision, bytes: reply.bytes }, current);
+                // A peer may have explicitly offered a predecessor we already
+                // have in this file. Reuse only the exact bytes, retaining the
+                // offered metadata. Never source an offer from local history.
+                const saved = known.has(id) && await local.read(share.vaultId, id);
+                if (saved) {
+                    await store.save({ revision, bytes: saved.bytes }, current);
+                } else {
+                    const reply = yield { fields: ['fetch', String(slot), id], current };
+                    current();
+                    check(reply.op === 'ancestor' && reply.bytes, 'expected history snapshot');
+                    await store.save({ revision, bytes: reply.bytes }, current);
+                }
                 available.add(id);
             }
         }
@@ -103,9 +113,8 @@ export function exchangeHistory(db: IDBDatabase, network: PrivateNetwork, peer: 
         const [op, slot, id] = fields;
         if (phase === 'pull') {
             check(fields.length === 1, 'history reply');
-            await next({ op, bytes });
             if (op === 'ancestor') historyReceived++;
-            return;
+            return next({ op, bytes });
         }
         check(phase === 'serve' && !bytes, 'history request');
         if (fields.length === 1) {
