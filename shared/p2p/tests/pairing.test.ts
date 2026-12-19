@@ -1,11 +1,11 @@
-import { test, expect, spyOn, jest, afterEach } from 'bun:test';
+import { test, expect, spyOn } from 'bun:test';
 import { nonce } from '@keewebx/crypto';
 import { pair, route, type Pair, type PairFailure } from '../src/pairing';
 import { connect, type Session } from '../src/session';
 import { createTurnGrant, validateNetwork, type Network, type PairTransport, type ChannelEvents } from '../src/transport';
 import { link, me, network } from './link';
+import { pairingClock } from './clock';
 
-afterEach(() => { jest.useRealTimers(); });
 async function settle() { for (let i = 0; i < 8; i++) await Promise.resolve(); }
 
 test('malformed, expired and overlong invitations never start discovery', async () => {
@@ -138,14 +138,14 @@ test('a lost final receipt interrupts only the side still waiting for confirmati
 });
 
 test('expiry while both saved receipts are in transit cannot confirm either pairing', async () => {
-    jest.useFakeTimers();
+    using clock = pairingClock();
     const { wire, jobs, saved, complete, failures, reasons } = await pairing();
     try {
         await jobs[0].accept!();
         await wire.step();
         await wire.step();
         expect(saved[0].secret).toBe(saved[1].secret);
-        jest.advanceTimersByTime(600000);
+        clock.advance(600000);
         expect(complete).toEqual([]);
         expect(failures.sort()).toEqual([0, 1]);
         expect(reasons).toEqual(['expired', 'expired']);
@@ -154,14 +154,14 @@ test('expiry while both saved receipts are in transit cannot confirm either pair
 });
 
 test('silent scanner retries once in the issuer’s passive room and still needs matching codes and approval', async () => {
-    jest.useFakeTimers();
+    using clock = pairingClock();
     const { wire, invite, jobs, codes, saved, retries, failures, complete } = await pendingPairing();
     const [issuer, listener, scanner] = wire.endpoints;
     expect(listener.mode).toBe('passive');
     expect(listener.address).toEqual(await route(JSON.parse(invite)[2], network, 'pair-retry'));
     expect(listener.address.room).not.toBe(issuer.address.room);
     expect(listener.address.secret).not.toBe(issuer.address.secret);
-    jest.advanceTimersByTime(25000);
+    clock.advance(25000);
     await settle();
     expect(retries).toEqual([1]);
     expect(scanner.closed).toBe(true);
@@ -177,7 +177,7 @@ test('silent scanner retries once in the issuer’s passive room and still needs
     expect(codes[0]).toBe(codes[1]);
     retry.events.unreachable!('peer');
     listener.events.unreachable!('relay');
-    jest.advanceTimersByTime(90000);
+    clock.advance(90000);
     expect(retries).toEqual([1]);
     expect(failures).toEqual([]);
     expect(saved).toEqual([]);
@@ -185,13 +185,13 @@ test('silent scanner retries once in the issuer’s passive room and still needs
     await jobs[0].accept!();
     await wire.drain();
     expect(complete).toEqual([0]);
-    jest.advanceTimersByTime(2000); // The issuer's leave event never arrives.
+    clock.advance(2000); // The issuer's leave event never arrives.
     expect(complete.sort()).toEqual([0, 1]);
     expect(wire.endpoints.every(e => e.closed)).toBe(true);
 });
 
 test('peer failure on both sides promotes the existing listener and never starts a third attempt', async () => {
-    jest.useFakeTimers();
+    using clock = pairingClock();
     const { wire, retries, failures, reasons } = await pendingPairing();
     const [issuer, listener, scanner] = wire.endpoints;
     scanner.events.unreachable!('peer');
@@ -203,7 +203,7 @@ test('peer failure on both sides promotes the existing listener and never starts
     issuer.events.unreachable!('relay');
     wire.endpoints[3].events.unreachable!('relay');
     listener.events.unreachable!('peer');
-    jest.advanceTimersByTime(600000);
+    clock.advance(600000);
     expect(failures).toEqual([1, 0]);
     expect(reasons).toEqual(['relay', 'peer']);
     expect(wire.endpoints).toHaveLength(4);
@@ -243,19 +243,19 @@ test('a second failed renewal stops both issuer subscriptions and reports the re
 });
 
 test('a bundled TURN offer can finish gathering before the scanner starts its one retry', async () => {
-    jest.useFakeTimers();
+    using clock = pairingClock();
     const turn = createTurnGrant({
         kind: 'self-hosted', url: 'turn:example.org?transport=udp',
         username: String(Math.floor(Date.now() / 1000) + 180), credential: btoa('synthetic-test-value')
     });
     const { jobs, retries, reasons } = await pendingPairing({ ...network, turn });
     try {
-        jest.advanceTimersByTime(30000);
+        clock.advance(30000);
         expect(retries).toEqual([]);
-        jest.advanceTimersByTime(15000);
+        clock.advance(15000);
         await settle();
         expect(retries).toEqual([1]);
-        jest.advanceTimersByTime(45000);
+        clock.advance(45000);
         expect(reasons).toEqual(['timeout']);
     } finally {
         jobs.forEach(job => job.stop());
@@ -264,25 +264,25 @@ test('a bundled TURN offer can finish gathering before the scanner starts its on
 });
 
 test('late discovery allows time for ICE and a silent retry retains the direct connection diagnosis', async () => {
-    jest.useFakeTimers();
+    using clock = pairingClock();
     const { wire, jobs, retries, reasons } = await pendingPairing();
     try {
         const scanner = wire.endpoints[2].events;
-        jest.advanceTimersByTime(11000);
+        clock.advance(11000);
         scanner.negotiating!();
-        jest.advanceTimersByTime(24999);
+        clock.advance(24999);
         scanner.negotiating!();
         expect(retries).toEqual([]);
-        jest.advanceTimersByTime(1);
+        clock.advance(1);
         await settle();
         expect(retries).toEqual([1]);
-        jest.advanceTimersByTime(45000);
+        clock.advance(45000);
         expect(reasons).toEqual(['peer']);
     } finally { jobs.forEach(job => job.stop()); }
 });
 
 test('relay failure renews discovery without shortening or extending the issuer’s ten-minute QR window', async () => {
-    jest.useFakeTimers();
+    using clock = pairingClock();
     const { wire, retries, failures, reasons, invite } = await pendingPairing();
     const [issuer, listener, scanner] = wire.endpoints;
     let release!: () => void;
@@ -301,13 +301,13 @@ test('relay failure renews discovery without shortening or extending the issuer�
     scanner.events.unreachable!('relay');
     await settle();
     expect(wire.endpoints[5].address).toEqual(listener.address);
-    jest.advanceTimersByTime(45000);
+    clock.advance(45000);
     expect(retries).toEqual([1]);
     expect(failures).toEqual([1]);
     expect(reasons).toEqual(['timeout']);
-    jest.advanceTimersByTime(JSON.parse(invite)[1] - Date.now() - 1);
+    clock.advance(JSON.parse(invite)[1] - Date.now() - 1);
     expect(failures).toEqual([1]);
-    jest.advanceTimersByTime(1);
+    clock.advance(1);
     expect(reasons).toEqual(['timeout', 'expired']);
     expect(wire.endpoints.every(e => e.closed)).toBe(true);
 });
@@ -329,7 +329,7 @@ test('a passive relay failure cannot interrupt working primary discovery or a la
 });
 
 test('cancel during leave cannot resurrect the old invitation or reopen a room', async () => {
-    jest.useFakeTimers();
+    using clock = pairingClock();
     const { wire, jobs, failures } = await pendingPairing();
     const [issuer, listener] = wire.endpoints;
     let release!: () => void;
@@ -338,21 +338,23 @@ test('cancel during leave cannot resurrect the old invitation or reopen a room',
     jobs.forEach(job => job.stop());
     release();
     await settle();
-    jest.advanceTimersByTime(600000);
+    clock.advance(600000);
     expect(wire.endpoints).toHaveLength(3);
     expect(failures).toEqual([]);
 });
 
-test('cancellation, invalidation and expiry cannot restart discovery', async () => {
-    jest.useFakeTimers();
+test('cancellation and invalidation cannot restart discovery', async () => {
+    using clock = pairingClock();
     const { jobs, wire, retries, active } = await pendingPairing();
     jobs[0].stop();
     wire.endpoints[0].events.unreachable!('relay');
     active[1] = false;
-    jest.advanceTimersByTime(600000);
+    clock.advance(600000);
     expect(retries).toEqual([]);
     expect(wire.endpoints.every(e => e.closed)).toBe(true);
+});
 
+test('expiry prevents a discovery retry', async () => {
     const expiring = await pendingPairing();
     const clock = spyOn(Date, 'now').mockReturnValue(JSON.parse(expiring.invite)[1]);
     try {
@@ -363,13 +365,13 @@ test('cancellation, invalidation and expiry cannot restart discovery', async () 
 });
 
 test('once hello starts, discovery errors cannot replace the channel and a silent handshake fails closed', async () => {
-    jest.useFakeTimers();
+    using clock = pairingClock();
     const { wire, retries, reasons, jobs } = await pendingPairing();
     const scanner = wire.endpoints[2].events;
     await scanner.connected(nonce(), nonce());
     scanner.unreachable!('peer');
     scanner.unreachable!('relay');
-    jest.advanceTimersByTime(70000);
+    clock.advance(70000);
     expect(retries).toEqual([]);
     expect(reasons).toEqual(['handshake']);
     jobs[0].stop();
