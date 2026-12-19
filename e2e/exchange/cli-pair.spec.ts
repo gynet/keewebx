@@ -1,5 +1,5 @@
 import { expect, test as base } from '@playwright/test';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { mkdtempSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
@@ -11,6 +11,7 @@ const deviceName = 'CLI fixture';
 interface Inviter {
     invitation: string;
     confirm(displayed: string): Promise<void>;
+    checkSavedDevice(): void;
 }
 
 const test = base.extend<{ inviter: Inviter }>({
@@ -20,8 +21,9 @@ const test = base.extend<{ inviter: Inviter }>({
         if (!executable || !isAbsolute(executable)) throw Error('Set KEEWEBX_HEADLESS_EXECUTABLE to an absolute path');
         const root = mkdtempSync(join(realpathSync(tmpdir()), 'cli-pair-'));
         const invitation = join(root, 'invite.kwx-pair');
+        const profile = join(root, 'profile');
         try {
-            const cli = spawn(executable, ['pair', '--profile', join(root, 'profile'), '--out', invitation], {
+            const cli = spawn(executable, ['pair', '--profile', profile, '--out', invitation], {
                 stdio: ['pipe', 'pipe', 'pipe']
             });
             let failed = false;
@@ -56,6 +58,16 @@ const test = base.extend<{ inviter: Inviter }>({
                         cli.stdin.end('yes\n');
                         await closed;
                         if (failed || cli.exitCode !== 0) throw Error('The CLI did not complete pairing');
+                    },
+                    checkSavedDevice() {
+                        const result = spawnSync(executable, ['devices', '--profile', profile], {
+                            stdio: ['ignore', 'pipe', 'ignore'], encoding: 'utf8',
+                            timeout: 10_000, killSignal: 'SIGKILL', maxBuffer: 4096
+                        });
+                        // Never include unexpected process output in a failure report.
+                        if (result.error || result.status !== 0 || result.stdout !== 'Saved devices: 1.\n') {
+                            throw Error('The reopened CLI profile did not report one saved device');
+                        }
                     }
                 });
             } finally {
@@ -87,6 +99,7 @@ test('the editor remembers a CLI device paired through default discovery', async
     const code = await panel.locator('.device-sync__code').innerText({ timeout: 90_000 });
     const member = page.getByRole('region', { name: 'Paired devices' }).getByText(deviceName, { exact: true });
     await Promise.all([inviter.confirm(code), member.waitFor({ timeout: 45_000 })]);
+    inviter.checkSavedDevice();
 
     await page.reload();
     await page.locator('#password').fill(password);

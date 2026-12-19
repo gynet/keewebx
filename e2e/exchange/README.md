@@ -31,6 +31,17 @@ After `bun run build:e2e:pair`, run
 Install `keepassxc-cli` on PATH or set `KEEWEBX_KEEPASSXC_CLI` for the
 independent reader. Actions always requires this check.
 
+## Native CLI pairing
+
+Run `bun run build` and `(cd companions/headless && bun run build:native)`.
+Set `KEEWEBX_HEADLESS_EXECUTABLE` to the absolute path of the resulting
+`companions/headless/dist/keewebx-headless`, then run
+`bunx playwright test -c e2e/exchange/cli-pair.config.ts`. The browser
+imports a new invitation file using the regular Mesh UI. The trial uses
+live discovery and compares the two codes before confirming. A browser
+reload and a fresh CLI process verify persistence on each side. No vault
+is shared. Silver includes this check separately from storage delivery.
+
 ## Live discovery and SQLite delivery
 
 Run the following from the repository root with Chromium installed for

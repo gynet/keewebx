@@ -2,14 +2,15 @@
 import { main } from './cli';
 
 const args = process.argv.slice(2);
-if (args[0] === 'pair') {
+if (args[0] === 'pair' || args[0] === 'devices') {
     const { pairCommand } = await import('./pair-command');
-    process.exitCode = await pairCommand(args.slice(1));
+    process.exitCode = await pairCommand(args[0], args.slice(1));
 } else {
     try {
         process.exitCode = await main(args);
         if (args.length === 1 && (args[0] === '--help' || args[0] === '-h')) {
-            console.log('\nPair a device\n  keewebx-headless pair [--profile <directory>] [--out <new-file>]');
+            console.log('\nPair a device\n  keewebx-headless pair [--profile <directory>] [--out <new-file>]' +
+                '\n  keewebx-headless devices [--profile <directory>]');
         }
     } finally { if (process.connected) process.disconnect(); }
 }

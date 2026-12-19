@@ -212,10 +212,10 @@ function readConfig(config: string) {
 }
 
 /** Immutable records for a device profile, outside the revision database. */
-export function profileFiles(directory: string) {
+export function profileFiles(directory: string, create: boolean) {
     const root = rootPath(directory);
     if (realpathSync(dirname(root)) !== dirname(root)) throw new StorageError('unsafe-path');
-    if (!lstatSync(root, { throwIfNoEntry: false })) {
+    if (create && !lstatSync(root, { throwIfNoEntry: false })) {
         mkdirSync(root, { mode: 0o700 });
         flushDirectory(dirname(root));
     }
@@ -243,6 +243,19 @@ export function profileFiles(directory: string) {
             ensureCurrent();
             return {
                 bytes, ensureCurrent,
+                read(id: string) {
+                    if (!isDigest(id)) throw new StorageError('unsafe-path');
+                    ensureCurrent();
+                    const file = join(root, id + '.peer');
+                    const info = lstatSync(file);
+                    requirePrivate(info);
+                    if (info.size > 16384) throw new StorageError('unsafe-path');
+                    const unchanged = trackPath(file, true);
+                    const result = readConfig(file);
+                    ensureCurrent();
+                    if (!unchanged()) throw new StorageError('store-changed');
+                    return result;
+                },
                 add(id: string, data: Uint8Array) {
                     if (!isDigest(id)) throw new StorageError('unsafe-path');
                     publish(join(root, id + '.peer'), data, ensureCurrent);

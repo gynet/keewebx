@@ -1,9 +1,10 @@
 # KeeWebX Headless
 
 KeeWebX Headless stores encrypted snapshots using the shared `RevisionStore`.
-The CLI runs locally, opens no network ports and holds no vault passwords or
-device keys. It has no GUI or QR pairing. A host application supplies device
-discovery, pairing and transport for remote deliveries.
+Storage commands run locally without network access or vault passwords.
+The standalone executable also supports direct device pairing from a
+terminal. Only `pair` starts discovery. Pairing alone does not share a
+vault or start a remote receiver.
 
 ## Try a standalone build
 
@@ -31,8 +32,49 @@ see [Keep a local copy up to date](#keep-a-local-copy-up-to-date).
 To build from a checkout, install the workspace dependencies, then run
 `bun run build:cli && bun run build:native && bun run package:native` from
 `companions/headless`. The archive under `dist/` includes the standalone
-executable, the equivalent `cli.js` for Bun, notices and the source revision
+executable, the storage-only `cli.js` for Bun, notices and the source revision
 in `BUILD.txt`.
+
+## Pair a device
+
+Run the standalone binary as the OS user that will own the node. In an
+interactive terminal with room for the QR code, run
+
+```sh
+./keewebx-headless pair
+```
+
+Open KeeWebX Mesh on the other device, enable sync and scan the code.
+For an invitation file, use the following command instead. Choose a new
+file each time. In a wide terminal this also prints the QR code.
+
+```sh
+./keewebx-headless pair --out invite.kwx-pair
+```
+
+Import the invitation in KeeWebX Mesh within ten minutes. Compare the two
+codes and type `yes` at the terminal only if they match. Press Enter to
+decline or Ctrl+C to cancel. Keep the process running until both sides
+finish. Delete the invitation file when done. Keep invitations and QR
+codes out of logs and screenshots.
+
+Run `./keewebx-headless devices` to count locally saved devices after a
+restart. This count does not imply availability or permission to read or
+write any vault. An interrupted final confirmation can leave a local record
+even if the other device has not finished.
+
+Both commands accept `--profile <directory>` and default to
+`~/.keewebx-headless`. Use a separate directory from revision stores and
+their backups. The first pairing initializes this directory. Keep it on
+persistent local storage. It contains the node's device identity and local
+pairings, uses the bundled runtime's structured clone format and is not
+an encrypted or portable export. Do not publish the profile or clone it to
+a second node. If the application cannot read the profile it stops.
+
+The native transport uses the same discovery services as the browser and
+tries a direct WebRTC connection. It does not require a browser on the
+node. Hosted TURN fallback and autonomous vault admission are not included.
+The batch receiver below still requires a configured host.
 
 ## Receiving a batch
 
