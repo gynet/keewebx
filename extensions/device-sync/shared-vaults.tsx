@@ -18,7 +18,9 @@ type Channel = Awaited<ReturnType<typeof openCatalog>>;
 type View = CatalogState & { matches: Map<string, FileModel | null>; channel: Channel };
 const retryMs = 4000;
 
-export function SharedVaults({ model, device, initialOpen, receive, connected }: {
+export function SharedVaults({ model, device, initialOpen, receive, connected, offline, canShare }: {
+    offline: boolean;
+    canShare(file: FileModel, key: string): boolean;
     connected(key: string, ready: boolean): void;
     model: AppModel; device: Device; initialOpen: boolean; receive(copy: ReceivedVault): void;
 }) {
@@ -49,13 +51,7 @@ export function SharedVaults({ model, device, initialOpen, receive, connected }:
     useLayoutEffect(() => {
         const update = () => refresh(n => n + 1);
         document.addEventListener('visibilitychange', update);
-        window.addEventListener('online', update);
-        window.addEventListener('offline', update);
-        return () => {
-            document.removeEventListener('visibilitychange', update);
-            window.removeEventListener('online', update);
-            window.removeEventListener('offline', update);
-        };
+        return () => document.removeEventListener('visibilitychange', update);
     }, [sync]);
     useLayoutEffect(() => {
         let active = true, timer: number | undefined, channel: Channel | undefined;
@@ -116,7 +112,7 @@ export function SharedVaults({ model, device, initialOpen, receive, connected }:
             clearTimeout(deadline);
             channel?.stop();
         };
-    }, [device.key, device.secret, config, version, revision, fileKey, browse, model]);
+    }, [device.key, device.secret, config, version, revision, fileKey, browse, model, offline]);
 
     useLayoutEffect(() => {
         if (!view?.requested) return;
@@ -146,7 +142,7 @@ export function SharedVaults({ model, device, initialOpen, receive, connected }:
     // Older copies have no provenance. Suppress the reverse offer when
     // the peer already offers that root, but keep existing grants revocable.
     const shareable = owned.filter(file => shared?.has(file.id) ||
-        !view?.available.some(offer => view.matches.get(offer.id) === file));
+        (canShare(file, device.key) && !view?.available.some(offer => view.matches.get(offer.id) === file)));
     return <div class="shared-vaults">
         <details open={browse} onToggle={event => setBrowse(event.currentTarget.open)}>
             <summary><Icon name="folder" />{t('Shared vaults')} {shared?.size ? <span class="muted">({shared.size})</span> : null}</summary>
@@ -161,7 +157,7 @@ export function SharedVaults({ model, device, initialOpen, receive, connected }:
                     <input type="checkbox" aria-label={t('Share {} with {}', vaultDisplayName(model, file), name)}
                         checked={!!shared?.has(file.id)}
                         disabled={busy || !shared || (!shared.has(file.id) &&
-                            (ambiguous(file) || !clean(model, file) || !validName(file.name.replace(/\.kdbx$/i, ''))))}
+                            (offline || ambiguous(file) || !clean(model, file) || !validName(file.name.replace(/\.kdbx$/i, ''))))}
                         onChange={event => {
                             const checked = event.currentTarget.checked;
                             event.currentTarget.checked = !checked;

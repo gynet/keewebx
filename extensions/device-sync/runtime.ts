@@ -327,28 +327,41 @@ class Runtime {
     share(file: FileModel, device: Device, enabled: boolean) {
         return this.changePeer(file, { device, enabled });
     }
-    changeStorageTarget(file: FileModel, device: Device, target: StorageTarget) {
-        return this.changeGrants(file, async () => {
-            const { key, checkpoint, selected } = target;
-            const generation = this.generation;
-            // This is a local choice. Offline saves can queue while the peer
-            // is unavailable, and a paused vault can still cancel a destination.
-            const current = recoveryGuard(this.model, file, () => {
-                check(!this.stopped && generation === this.generation && ownsVault(this.model, file) &&
-                    canManageDevices(this.model), 'vault changed');
-                if (!selected) check(this.config.enabled && clean(this.model, file), 'inactive');
-            });
-            const [db, vaultId, paired, owner] = await Promise.all([cacheDb(), scope(file), devices(), deviceIdentity()]);
-            current();
-            check(key === device.key && paired.some(d => d.key === key && d.secret === device.secret), 'stale pairing');
-            check(checkpoint.vaultId === vaultId && checkpoint.ownerKey === owner.publicKey, 'stale destination');
-            const registry = browserMembership(db, file.id, vaultId, owner.publicKey, current);
+    async changeStorageTarget(file: FileModel, device: Device, target: StorageTarget) {
+        const { key, checkpoint, selected } = target;
+        const generation = this.generation;
+        const fileId = file.id, database = file.db;
+        // Selecting storage needs no connection. Cancelling a selection is
+        // also available while the global switch has detached the runtime.
+        const current = recoveryGuard(this.model, file, () => {
+            check(generation === this.generation && ownsVault(this.model, file) &&
+                canManageDevices(this.model), 'vault changed');
+            if (!selected) check(!this.stopped && this.config.enabled && clean(this.model, file), 'inactive');
+        });
+        const [db, vaultId, paired, owner] = await Promise.all([cacheDb(), scope(file), devices(), deviceIdentity()]);
+        current();
+        check(key === device.key && paired.some(d => d.key === key && d.secret === device.secret), 'stale pairing');
+        check(checkpoint.vaultId === vaultId && checkpoint.ownerKey === owner.publicKey, 'stale destination');
+        const registry = browserMembership(db, fileId, vaultId, owner.publicKey, current);
+        check(!this.mutations.has(file), 'grant change in progress');
+        this.mutations.add(file);
+        // A storage change must not restart live editing or unrelated catalogs.
+        const previous = selected && this.outboxes.get(file);
+        previous?.abort();
+        try {
             if (selected) {
                 check(selected.key === key && await registry.deselect(selected), 'stale destination');
             } else {
                 await registry.select(owner.publicKey, key, checkpoint);
             }
-        });
+        } finally {
+            this.mutations.delete(file);
+            if (previous && this.outboxes.get(file) === previous) this.outboxes.delete(file);
+            if (generation === this.generation && file.id === fileId && file.db === database &&
+                this.loaded.has(file) && this.active(file)) {
+                this.resumeOutbox(db, file, vaultId);
+            }
+        }
     }
     private changePeer(file: FileModel, target: { peer: Peer } | { device: Device; enabled: boolean }) {
         return this.changeGrants(file, async () => {

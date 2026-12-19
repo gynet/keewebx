@@ -1,6 +1,6 @@
 import { vaultRoot } from 'app/vault-sync-host';
 import { linkedFileStorage } from '@keewebx/linked-local-file/contract';
-import { useEffect, useState } from 'preact/hooks';
+import { useCallback, useEffect, useLayoutEffect, useState } from 'preact/hooks';
 import type { AppModel } from 'models/app-model';
 import type { FileModel } from 'models/file-model';
 import { getSessionAccess } from 'comp/app/session-access';
@@ -83,9 +83,26 @@ async function hasStorageSelection(file: FileModel, record: VaultState) {
     return record.storageGrants.some(grant => grant.scope === vaultId);
 }
 
+type TargetMap = ReadonlyMap<string, StorageTarget>;
+
+// Share the settings report with the per-device catalogs. An absent report
+// means the vault is still loading, not that every device can edit it.
+export function useStorageTargets() {
+    const [targets, setTargets] = useState(() => new Map<FileModel, TargetMap>());
+    const register = useCallback((file: FileModel, choices: TargetMap) => {
+        setTargets(previous => new Map(previous).set(file, choices));
+        return () => setTargets(previous => {
+            const next = new Map(previous);
+            next.delete(file);
+            return next;
+        });
+    }, []);
+    return { register, canShare: (file: FileModel, key: string) => targets.get(file)?.has(key) === false };
+}
+
 // Both surfaces subscribe to runtime changes through their parent. Only read
 // IndexedDB when this vault's saved version, grants or receipts change.
-export function useVaultReport(model: AppModel, file: FileModel, includeTargets = false) {
+export function useVaultReport(model: AppModel, file: FileModel, register?: ReturnType<typeof useStorageTargets>['register']) {
     const sync = runtime(model);
     // Opening an untouched editor holds incoming writes but does not create a revision.
     const ready = hasSavedVersion(model, file) && !hasPendingDrafts(file.id);
@@ -120,7 +137,7 @@ export function useVaultReport(model: AppModel, file: FileModel, includeTargets 
                 ({ name, key, head, confirmed, paused, removed, pendingHead, pending: !!pending }));
             const saved = receipts?.contentHash ?? (bytes && await hash(bytes));
             const sharing: Report['sharing'] = { names: [], linked: new Set() };
-            if (includeTargets && !received && !created) {
+            if (register && !received && !created) {
                 sharing.targets = await storageTargets(await cacheDb(), fileId, await scope(file), record, () => {
                     if (!active || file.db !== database || file.id !== fileId) throw Error('vault changed');
                 });
@@ -164,8 +181,10 @@ export function useVaultReport(model: AppModel, file: FileModel, includeTargets 
             if (active) setReport(fallback);
         });
         return () => { active = false; stop?.(); };
-    }, [sync, file, fileId, database, editSeq, syncDate, created, linked, ready, revision, received, root, reportVersion, includeTargets]);
+    }, [sync, file, fileId, database, editSeq, syncDate, created, linked, ready, revision, received, root, reportVersion, register]);
     const record = report?.file === file && report.fileId === fileId && report.database === database ? report : undefined;
+    const targets = record?.sharing?.targets;
+    useLayoutEffect(() => targets && register?.(file, targets), [file, targets, register]);
     const latest = record?.ready === ready && record.linked === linked && record.editSeq === editSeq &&
         record.syncDate === syncDate && record.revision === revision && record.reportVersion === reportVersion;
     const valid = latest && !record.error;

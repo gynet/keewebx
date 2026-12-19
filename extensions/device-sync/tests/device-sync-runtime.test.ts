@@ -106,6 +106,14 @@ async function waitForRooms(count: number) {
     while (rooms.size !== count && Date.now() < deadline) await Bun.sleep(5);
     expect(rooms.size).toBe(count);
 }
+// The profile listener can open before replication starts for a given vault.
+async function waitForGuard(vault: string) {
+    const deadline = Date.now() + 2000;
+    while (!guards.has(vault) && Date.now() < deadline) await Bun.sleep(5);
+    const guard = guards.get(vault);
+    expect(guard).toBeDefined();
+    return guard!;
+}
 
 beforeEach(async () => {
     guards.clear();
@@ -175,8 +183,8 @@ test('withdrawal suspends the selected vault before persistence and wakes idle n
     const detach = sync.attach();
     try {
         await waitForRooms(1);
-        const guard = guards.get(await scope(files[0]))!;
-        const sibling = guards.get(await scope(files[1]))!;
+        const guard = await waitForGuard(await scope(files[0]));
+        const sibling = await waitForGuard(await scope(files[1]));
         expect(rooms.size).toBe(1);
         expect(scan).toHaveBeenCalledTimes(1);
         guard('send');
@@ -203,7 +211,7 @@ test('pausing from a conflict revokes the channel before device lookup and rejec
     const file = files[0], peer = records.get(file.id)!.peers[0];
     try {
         await waitForRooms(1);
-        const guard = guards.get(peer.scope!)!;
+        const guard = await waitForGuard(peer.scope!);
         guard('send');
         const stale = sync.pause(file, { ...peer, secret: nonce() });
         expect(() => guard('send')).toThrow();
@@ -290,9 +298,7 @@ test('legacy grants migrate once after unlock without changing a paused sibling'
         guards.clear();
         const detach = profile().attach();
         try {
-            const deadline = Date.now() + 2000;
-            while (!guards.has(vault) && Date.now() < deadline) await Bun.sleep(5);
-            expect(guards.has(vault)).toBe(true);
+            await waitForGuard(vault);
             expect(active.scope).toBe(vault);
             expect(active.grantId).toMatch(/^[a-f0-9]{64}$/);
             generation ??= active.grantId;

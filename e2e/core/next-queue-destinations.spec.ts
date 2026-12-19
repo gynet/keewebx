@@ -46,10 +46,29 @@ test('an offline storage choice survives reload and stopping the destination kee
     await expect(backup).toBeChecked();
     expect(await selection()).toBe(grantId);
     expect(await rows()).toEqual({ queued: 1, snapshots: 1, receipts: 0 });
+    await page.getByLabel('Enable P2P sync').uncheck();
+    await expect(vault).toContainText('Queued uploads · 1');
+    await expect(backup).toBeEnabled();
     await stop(true);
     await expect(backup).not.toBeChecked();
     await expect(vault).not.toContainText('Queued uploads');
     await expect(vault).not.toContainText('Storage receipts');
     expect(await selection()).toBeUndefined();
     expect(await rows()).toEqual({ queued: 0, snapshots: 1, receipts: 0 });
+});
+
+test('a storage node has no two-way invitation and an ordinary device waits for connectivity', async ({ page }) => {
+    await simulateOffline(page);
+    const { db, password, vault } = await openSettings(page);
+    await configuredDevices(page, db.getDefaultGroup().uuid.id);
+    await reopen(page, password, 'Travel');
+    await (await openSyncPanel(page)).check();
+    await expect(vault.getByLabel('Send new versions of Tasks to Studio')).toBeEnabled();
+    for (const name of ['Studio', 'Tablet']) {
+        const device = page.locator('.device-sync__peer').filter({ hasText: name });
+        await device.getByText('Shared vaults', { exact: true }).click();
+    }
+    await expect(page.getByLabel('Share Tasks with Studio', { exact: true })).toHaveCount(0);
+    await expect(page.getByLabel('Share Tasks with Tablet', { exact: true })).toBeDisabled();
+    await expect(vault.getByLabel('Sync Tasks with Tablet', { exact: true })).toBeDisabled();
 });

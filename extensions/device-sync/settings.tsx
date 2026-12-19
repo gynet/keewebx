@@ -19,7 +19,7 @@ import { defaultNetwork, parseServices, serviceFields } from './services';
 import { devices, Device, state } from './store';
 import { Icon } from 'ui-kit/mark';
 import { Members, ThisDevice } from './members';
-import { deviceName, DeviceReceipt, useVaultReport } from './vault-status';
+import { deviceName, DeviceReceipt, useStorageTargets, useVaultReport } from './vault-status';
 import { PauseVaultSync } from './vault-sync-method';
 import type { StorageTarget } from './revisions/destinations';
 import './settings.css';
@@ -47,11 +47,13 @@ function LinkedQueue({ model, file }: Props) {
     </>;
 }
 
-function SyncVault({ model, file, list }: Props & { list: Device[] }) {
+function SyncVault({ model, file, list, offline, register }: Props & {
+    list: Device[]; offline: boolean; register: ReturnType<typeof useStorageTargets>['register'];
+}) {
     const sync = runtime(model);
     const [error, setError] = useState(false);
     const [updating, setUpdating] = useState(false);
-    const report = useVaultReport(model, file, true);
+    const report = useVaultReport(model, file, register);
     const { selected, synced, confirmed, ready, sharing } = report;
     const label = vaultDisplayName(model, file);
     const targets = list.flatMap(device => {
@@ -111,7 +113,7 @@ function SyncVault({ model, file, list }: Props & { list: Device[] }) {
                     {linked && sync.config.enabled && <small class="muted">{t('To stop syncing, uncheck this vault under Shared vaults.')}</small>}
                 </span>
                 {!linked && <input type="checkbox" aria-label={t('Sync {} with {}', label, deviceName(device))}
-                    disabled={!checked && (!clean(model, file) || !sync.config.enabled)}
+                    disabled={!checked && (offline || !clean(model, file) || !sync.config.enabled)}
                     checked={checked} onChange={event => {
                         const enabled = event.currentTarget.checked;
                         event.currentTarget.checked = checked;
@@ -165,6 +167,17 @@ export function DeviceSyncSettings({ model, onManageLocalFile }: { model: AppMod
     const [paired, setPaired] = useState<Device>();
     const [version, repaint] = useState(0);
     const [known, setList] = useState<Device[]>([]);
+    const { register, canShare } = useStorageTargets();
+    const [offline, setOffline] = useState(navigator.onLine === false);
+    useEffect(() => {
+        const update = () => setOffline(navigator.onLine === false);
+        window.addEventListener('online', update);
+        window.addEventListener('offline', update);
+        return () => {
+            window.removeEventListener('online', update);
+            window.removeEventListener('offline', update);
+        };
+    }, []);
     // Without an unlocked vault, expose only this screen's newly approved
     // device. Never populate the list from older pairings in a locked profile.
     const list = canManage ? known : paired && canPair ? [paired] : [];
@@ -219,6 +232,7 @@ export function DeviceSyncSettings({ model, onManageLocalFile }: { model: AppMod
         {draft && enabled && <small role="status">{t('Save your changes to use these settings for sync.')}</small>}
         {error && <p role="alert">{t('Check the server addresses and browser storage.')}</p>}
         {canPair && list.length > 0 && <Members model={model} list={list} files={files} paired={paired}
+            offline={offline} canShare={canShare}
             manage={canManage} receive={receive} failed={() => setError(true)}
             removed={device => setPaired(previous => previous?.key === device.key ? undefined : previous)} />}
         {list.length > 0 && files.some(file => !file.storage) &&
@@ -228,7 +242,8 @@ export function DeviceSyncSettings({ model, onManageLocalFile }: { model: AppMod
             </div>}
         {canPair && !canManage && <small class="muted">{t('Unlock a vault to share it or manage previously paired devices.')}</small>}
         {!files.length && !canPair && <p>{t('Pairing is unavailable in this session.')}</p>}
-        {files.map(file => file.storage ? <ExistingStorage key={file.id} model={model} file={file} onManageLocalFile={onManageLocalFile} /> : <SyncVault key={file.id} model={model} file={file} list={list} />)}
+        {files.map(file => file.storage ? <ExistingStorage key={file.id} model={model} file={file} onManageLocalFile={onManageLocalFile} /> :
+            <SyncVault key={file.id} model={model} file={file} list={list} offline={offline} register={register} />)}
         <details key="network" class="device-sync__network" onToggle={e => setNetworkOpen(e.currentTarget.open)}>
             <summary>{t('Advanced settings')}<Icon name="chevron" /></summary>
             <p><strong>{t('Discovery relays and STUN servers never receive your vault or master password.')}</strong></p>

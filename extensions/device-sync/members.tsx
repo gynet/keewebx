@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'preact/hooks';
+import { useCallback, useState } from 'preact/hooks';
 import type { AppModel } from 'models/app-model';
 import type { FileModel } from 'models/file-model';
 import type { ReceivedVault } from 'app/extension-host/sync-contribution';
@@ -82,25 +82,17 @@ interface MembersProps {
     files: FileModel[];
     paired?: Device;
     manage: boolean;
+    offline: boolean;
+    canShare(file: FileModel, key: string): boolean;
     receive?: (copy: ReceivedVault) => void;
     removed(device: Device): void;
     failed(): void;
 }
 
-export function Members({ model, list, files, paired, manage, receive, removed, failed }: MembersProps) {
+export function Members({ model, list, files, paired, manage, offline, canShare, receive, removed, failed }: MembersProps) {
     const sync = runtime(model);
     const { enabled } = sync.config;
-    const [offline, setOffline] = useState(navigator.onLine === false);
     const [catalogs, setCatalogs] = useState<ReadonlySet<string>>(() => new Set());
-    useEffect(() => {
-        const update = () => setOffline(navigator.onLine === false);
-        window.addEventListener('online', update);
-        window.addEventListener('offline', update);
-        return () => {
-            window.removeEventListener('online', update);
-            window.removeEventListener('offline', update);
-        };
-    }, []);
     const connected = useCallback((key: string, ready: boolean) => {
         setCatalogs(previous => {
             if (previous.has(key) === ready) return previous;
@@ -144,6 +136,7 @@ export function Members({ model, list, files, paired, manage, receive, removed, 
                     }}>{t('Remove device')}</button>}
                 </div>
                 {receive && enabled && <SharedVaults model={model} device={device} connected={connected}
+                    offline={offline} canShare={canShare}
                     initialOpen={device.key === paired?.key || list.length === 1} receive={receive} />}
             </div>;
         })}
