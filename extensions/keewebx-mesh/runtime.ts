@@ -18,6 +18,7 @@ import { allowed, canManageDevices, canPairDevice, clean, eligible, ownsVault, r
 import { browserMembership } from './membership/registry';
 import type { StorageTarget } from './revisions/destinations';
 import { normalizeMemberName, type MemberLabel } from './member-state';
+import { HeadlessCatalogs } from './headless-catalogs';
 import { addDevice, saveDeviceLabel, cacheDb, Device, devices, removeDevice, deviceIdentity, Peer, grantSecret, state, stopGrants, update } from './store';
 import type { networkSession } from './network/host';
 import { observeOutbox } from './revisions/resume';
@@ -62,6 +63,7 @@ class Runtime {
     get config() { return this.current; }
     get turn() { return this.current.network.turn; }
     private removals = new RemovalDelivery();
+    readonly headless = new HeadlessCatalogs();
     private permissions = new Permissions();
     private links = new Map<string, Link>();
     private generation = 0;
@@ -246,6 +248,7 @@ class Runtime {
     // tear down authenticated sessions or clear receipts for its siblings.
     private detachVault(file: FileModel, retained?: Link) {
         this.catalogEpoch++;
+        this.headless.reset();
         this.loading.delete(file);
         this.loaded.delete(file);
         this.outboxes.get(file)?.abort();
@@ -312,6 +315,7 @@ class Runtime {
         this.networkManagement?.close();
         this.networkManagement = undefined;
         this.catalogEpoch++;
+        this.headless.reset();
         this.permissions.suspend();
         this.cancelPairing?.();
         if (resetNotices) this.removals.reset();
@@ -340,6 +344,7 @@ class Runtime {
         await saveDeviceLabel(device, change, current);
         if (!current()) return;
         if ('name' in change) this.nameRevision++;
+        else this.headless.relabel(device.key);
         this.notify();
     }
     async revoke(device: Device) {
@@ -383,6 +388,7 @@ class Runtime {
             record.copyGrants = grants;
         });
         if (!enabled) return;
+        this.headless.added(file, device.key);
         // Do not restart a catalog ICE negotiation to open the separate sync channel.
         if (selected && version === this.catalogVersion() && this.active(file)) this.connectPeer(file, selected);
         this.receiptVersions.set(file, (this.receiptVersions.get(file) ?? 0) + 1);
@@ -702,6 +708,9 @@ class Runtime {
             if (!this.active(file)) this.detachVault(file);
         }
         const deliver = () => !document.hidden && navigator.onLine !== false && canPairDevice(this.model);
+        this.headless.tick(this.model, this.transport, this.config.network, () =>
+            !this.stopped && this.config.enabled && deliver() && canManageDevices(this.model) &&
+            this.model.files.some(file => file.active && !file.demo));
         if (deliver()) this.removals.tick(this.transport, this.config.network, deliver, () => canManageDevices(this.model), this.pendingCheck(), (device, id) => {
             // Stop data channels immediately, keeping the signed receipt channel
             // open until the sender acknowledges durable delivery by leaving.
@@ -722,6 +731,7 @@ class Runtime {
             }
             if (!this.active(file)) continue;
             if (this.loaded.has(file)) {
+                this.headless.savedVersion(file);
                 for (const [key, link] of this.links) {
                     if (link.file !== file || link.status === 'review') continue;
                     if (link.retry && Date.now() >= link.retry) {
@@ -746,6 +756,7 @@ class Runtime {
                     if (record.storageGrants.some(g => g.scope === vaultId)) this.resumeOutbox(db, file, vaultId);
                 }
                 this.loaded.add(file);
+                this.headless.track(file, record.copyGrants);
                 for (const peer of record.peers) this.connectPeer(file, peer);
                 this.notify();
             }).catch(() => this.notify()).finally(() => { if (this.loading.get(file) === attempt) this.loading.delete(file); });

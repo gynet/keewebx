@@ -4,7 +4,8 @@ import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { Icon } from 'ui-kit/mark';
 import type { AppModel } from 'models/app-model';
 import type { FileModel } from 'models/file-model';
-import { offerId, ownerTag, validName, type CatalogState } from '@keewebx/sync/catalog';
+import { offerId, ownerTag, validName, type Offer } from '@keewebx/sync/catalog';
+import type { CatalogSession } from './headless-catalogs';
 import { getSessionAccess } from 'comp/app/session-access';
 import { t } from 'app/i18n';
 import { vaultDisplayName } from 'app/vault-location';
@@ -16,7 +17,6 @@ import { state, type Device } from './store';
 import { deviceName, shareMode, type ShareMode } from './vault-status';
 
 type Channel = Awaited<ReturnType<typeof openCatalog>>;
-type View = CatalogState & { matches: Map<string, FileModel | null>; channel: Channel };
 const retryMs = 4000;
 
 export function SharedVaults({ model, device, initialOpen, receive, connected, offline, canShare }: {
@@ -26,7 +26,8 @@ export function SharedVaults({ model, device, initialOpen, receive, connected, o
     model: AppModel; device: Device; initialOpen: boolean; receive(copy: ReceivedVault): void;
 }) {
     const sync = runtime(model);
-    const [view, setView] = useState<View>();
+    const headless = device.kind === 'headless';
+    const [view, setView] = useState<CatalogSession>();
     useLayoutEffect(() => {
         if (!view?.ready) return;
         connected(device.key, true);
@@ -64,6 +65,12 @@ export function SharedVaults({ model, device, initialOpen, receive, connected, o
         const current = () => active && sync.catalogVersion() === version &&
             sync.config === config && config.enabled && !document.hidden && navigator.onLine !== false && access.state === 'open' && access.isCurrent(epoch);
         setView(undefined);
+        function received({ id, name }: Offer, bytes: ArrayBuffer) {
+            void ownerTag(device, id).then(owner => {
+                if (current()) receive({ source: { id, owner }, name, bytes });
+            }).catch(() => { if (current()) setError(true); });
+        }
+        const unsubscribe = headless ? sync.headless.observe(device, { changed: setView, received }) : undefined;
         const retry = () => {
             if (!active) return;
             awaitingList.current = false;
@@ -87,6 +94,7 @@ export function SharedVaults({ model, device, initialOpen, receive, connected, o
             }
             if (!active) return;
             setShared(selected);
+            if (headless) return;
             // Do not contact a device merely because it appears in the paired list.
             if (!current() || (!browse && !selected.size)) return;
             deadline = window.setTimeout(expire, 30000);
@@ -98,12 +106,7 @@ export function SharedVaults({ model, device, initialOpen, receive, connected, o
                     clearTimeout(deadline);
                     if (current() && channel) setView({ ...value, matches, channel });
                 },
-                received(offer, bytes) {
-                    const { id, name } = offer;
-                    void ownerTag(device, id).then(owner => {
-                        if (current()) receive({ source: { id, owner }, name, bytes });
-                    }).catch(() => { if (current()) setError(true); });
-                },
+                received,
                 closed: retry
             });
             if (!current()) channel.stop();
@@ -111,18 +114,23 @@ export function SharedVaults({ model, device, initialOpen, receive, connected, o
         void start().catch(() => { if (current()) setError(true); retry(); });
         return () => {
             active = false;
+            unsubscribe?.();
             awaitingList.current = false;
             clearTimeout(timer);
             clearTimeout(deadline);
             channel?.stop();
         };
-    }, [device.key, device.secret, config, version, revision, fileKey, browse, model, offline]);
+    }, [device.key, device.secret, config, version, revision, fileKey, browse, model, offline, headless]);
 
+    function cancelRequest() {
+        if (headless) sync.headless.restart(device.key);
+        else refresh(n => n + 1);
+    }
     useLayoutEffect(() => {
         if (!view?.requested) return;
         // Tear down this particular session on timeout. A late file from that
         // session cannot satisfy a subsequent request for the same vault.
-        const timer = window.setTimeout(() => refresh(n => n + 1), 90000);
+        const timer = window.setTimeout(cancelRequest, 90000);
         return () => clearTimeout(timer);
     }, [view?.requested]);
 
@@ -135,7 +143,7 @@ export function SharedVaults({ model, device, initialOpen, receive, connected, o
     }
     async function share(file: FileModel, checked: boolean) {
         // Stop pending transfers immediately, before waiting for IndexedDB.
-        if (!checked) view?.channel.stop();
+        if (!checked && !headless) view?.channel.stop();
         await sync.allowCopy(file, device, checked);
         if (!checked) return;
         // Restarting ICE mid-negotiation strands the other peer on the old offer.
@@ -155,8 +163,8 @@ export function SharedVaults({ model, device, initialOpen, receive, connected, o
             {browse && <HistoryRepair model={model} peer={device.key} offline={offline} />}
             {shareable.length > 0 && <div>
                 <strong>{t('Share with {}', name)}</strong>
-                <small class="muted">{device.kind === 'headless'
-                    ? t('Keep the vault unlocked and Mesh open while the node saves an encrypted copy.')
+                <small class="muted">{headless
+                    ? t('Keep the vault unlocked and this tab visible while the node saves an encrypted copy.')
                     : t('Keep the vault unlocked and Mesh open. Unlock the encrypted copy on {} to start two-way sync.', name)}</small>
                 {shareable.map(file => <label class="cardlist__row" key={file.id}>
                     <span>{vaultDisplayName(model, file)}
@@ -174,7 +182,7 @@ export function SharedVaults({ model, device, initialOpen, receive, connected, o
                         }} />
                 </label>)}
             </div>}
-            {(device.kind !== 'headless' || !!view?.available.length) && <div>
+            {(!headless || !!view?.available.length) && <div>
                 <strong>{t('Shared by {}', name)}</strong>
                 {!view?.ready ? <small class="muted">{t('Open Shared vaults on both devices and keep both pages visible.')}</small>
                     : !view.available.length && <small class="muted">{t('No vaults shared yet.')}</small>}
@@ -191,7 +199,7 @@ export function SharedVaults({ model, device, initialOpen, receive, connected, o
                             stored ? <small>{t('Saved in this browser. Unlock it from your vaults.')}</small> :
                             requested ? <>
                                 <small role="status">{t('Opening shared vault…')}</small>
-                                <button type="button" class="link" onClick={() => refresh(n => n + 1)}>{t('Cancel')}</button>
+                                <button type="button" class="link" onClick={cancelRequest}>{t('Cancel')}</button>
                             </> :
                             <button type="button" class="pill" disabled={busy || !!view.requested}
                                 onClick={() => void run(() => view.channel.request(offer))}>

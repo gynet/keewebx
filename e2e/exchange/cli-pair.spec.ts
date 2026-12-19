@@ -14,7 +14,7 @@ function startNode(executable: string, config: string) {
     const closed = new Promise<void>(resolve => child.once('close', () => resolve()));
     let failed = false, paired = false, online = false;
     let code: string | undefined;
-    let snapshot: 'saved' | 'unchanged' | undefined;
+    const snapshots = { saved: 0, unchanged: 0 };
     child.once('error', () => { failed = true; });
     child.stdin.once('error', () => { failed = true; });
     // Never include the invitation, comparison code or unfiltered CLI output in a report.
@@ -23,8 +23,8 @@ function startNode(executable: string, config: string) {
         if (line === 'Device paired.') paired = true;
         if (line === 'Peer online.') online = true;
         if (line === 'Peer offline.') online = false;
-        if (line === 'Snapshot saved.') snapshot ??= 'saved';
-        if (line === 'Snapshot unchanged.') snapshot ??= 'unchanged';
+        if (line === 'Snapshot saved.') snapshots.saved++;
+        if (line === 'Snapshot unchanged.') snapshots.unchanged++;
     });
     function waitFor(message: string, condition: () => boolean, timeout = 90_000) {
         return expect.poll(() => {
@@ -51,7 +51,7 @@ function startNode(executable: string, config: string) {
             return waitFor('Waiting for the paired browser to connect', () => online);
         },
         snapshot(expected: 'saved' | 'unchanged') {
-            return waitFor('Waiting for the shared vault to reach the store', () => snapshot === expected);
+            return waitFor('Waiting for the shared vault to reach the store', () => snapshots[expected] > 0);
         },
         async stop() {
             if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM');
@@ -103,10 +103,12 @@ function nodeFixture(executable: string, root: string) {
                 throw Error('The store should be empty before sharing');
             }
         },
-        checkBackup() {
-            if (!/^Stored: 1 vault, 1 revision, [1-9]\d* ciphertext bytes\.$/.test(run('status', store)) ||
-                !/^Verified 1 signed revisions and [1-9]\d* ciphertext bytes\.$/.test(run('check', store))) {
-                throw Error('Expected one verified encrypted backup');
+        checkBackup(revisions = 1) {
+            const count = revisions === 1 ? '1 revision' : revisions + ' revisions';
+            const status = /^Stored: 1 vault, (\d+ revisions?), ([1-9]\d*) ciphertext bytes\.$/.exec(run('status', store));
+            if (!status || status[1] !== count ||
+                run('check', store) !== `Verified ${revisions} signed revisions and ${status[2]} ciphertext bytes.`) {
+                throw Error('Unexpected number of verified encrypted backups');
             }
         }
     };
@@ -176,7 +178,6 @@ test('start pairs once and stays online, restart reuses the pairing and unpair k
     // Opening Mesh reconnects a saved node even before the first share.
     const catalog = devices.locator('.shared-vaults details').first();
     await expect(catalog).toHaveJSProperty('open', true);
-    await expect(catalog).toContainText('while the node saves an encrypted copy.');
     await online(first);
     const share = catalog.getByRole('checkbox', { name: 'Share Empty fixture with ' + deviceName, exact: true });
     await expect(share).not.toBeChecked();
@@ -190,21 +191,40 @@ test('start pairs once and stays online, restart reuses the pairing and unpair k
     await expect(status).toHaveText(/^(Not connected|Connecting…)$/, { timeout: 45_000 });
     await expect(devices.getByText('0 of 1 online', { exact: true })).toBeVisible();
 
-    // Leave the browser untouched. Reopening the config must not issue another invitation.
+    // A fresh app session must resume the saved grant before Mesh is ever opened.
+    await page.reload();
+    await page.locator('#password').fill(password);
+    await page.locator('#unlock').click();
+    await expect(page.locator('#sync-state')).toHaveText('Up to date', { timeout: 30_000 });
+    await expect(devices).toHaveCount(0);
     const invitationStamp = () => statSync(cli.invitationFile, { throwIfNoEntry: false })?.ctimeMs;
     const before = invitationStamp();
     const second = cli.start();
-    await online(second);
+    await second.online();
     await second.snapshot('unchanged');
+    cli.checkBackup();
+
+    // Editing and saving with the settings panel closed must deliver exactly one new revision.
+    await page.getByRole('button', { name: 'New entry', exact: true }).click();
+    const editor = page.locator('.entry-editor');
+    await editor.getByLabel('Title', { exact: true }).fill('Saved with Mesh closed');
+    await editor.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.locator('#sync-state')).toHaveText('Up to date', { timeout: 30_000 });
+    await second.snapshot('saved');
+    await expect(devices).toHaveCount(0);
+    cli.checkBackup(2);
+
+    await openSyncPanel(page);
+    await online(second);
     await expect(kind).toHaveValue('headless');
     await expect(member).toBeVisible();
     await expect(share).toBeChecked();
     expect(invitationStamp()).toBe(before);
     cli.checkDevices(1);
-    cli.checkBackup();
+    cli.checkBackup(2);
     cli.unpair();
     await second.expectStopped();
     await cli.stop();
     cli.checkDevices(0);
-    cli.checkBackup();
+    cli.checkBackup(2);
 });

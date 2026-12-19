@@ -17,10 +17,16 @@ async function fixture(options: Partial<Pick<Parameters<typeof servePeer>[0], 's
     const [local, browser] = await Promise.all([me(), me()]);
     const secret = nonce();
     const controller = new AbortController();
+    const listening = Promise.withResolvers<void>();
     const retries: number[] = [];
     const logs: string[] = [];
     const running = servePeer({
-        local, peer: { key: browser.publicKey, secret }, transport: wire.transport, signal: controller.signal,
+        local, peer: { key: browser.publicKey, secret }, signal: controller.signal,
+        transport: { open(...args) {
+            const channel = wire.transport.open(...args);
+            listening.resolve();
+            return channel;
+        } },
         current() {}, log(message) { logs.push(message); }, ...options
     }, async ms => {
         if (retries.length >= 3) throw Error('Unexpected retry loop');
@@ -62,7 +68,7 @@ async function fixture(options: Partial<Pick<Parameters<typeof servePeer>[0], 's
     }
 
     return {
-        pump, connect, retries, logs, result, endpoints: wire.endpoints,
+        pump, connect, retries, logs, result, endpoints: wire.endpoints, listening: listening.promise,
         async stop() {
             controller.abort();
             sender?.stop();
@@ -75,13 +81,16 @@ async function fixture(options: Partial<Pick<Parameters<typeof servePeer>[0], 's
 }
 
 test('idle discovery stays online, but a stalled negotiation and a discovery outage trigger retries', async () => {
+    jest.useFakeTimers();
     const server = await fixture();
     try {
-        await server.pump(() => server.endpoints.length === 1);
-        jest.useFakeTimers();
+        await server.listening;
         jest.advanceTimersByTime(3_600_000);
+        jest.useRealTimers();
+        await Bun.sleep(1);
         const first = server.endpoints[0];
         expect(first.closed).toBe(false);
+        jest.useFakeTimers();
         first.events.negotiating!();
         jest.advanceTimersByTime(45_000);
         jest.useRealTimers();

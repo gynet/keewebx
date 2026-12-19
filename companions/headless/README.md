@@ -10,18 +10,20 @@ Open a terminal in the extracted package and run
 
 1. On first use, scan the QR code in **Mesh** within ten minutes. Compare
    the two codes. Type `yes` on the node only if they match.
-2. Keep the command running. Open **Mesh** in the unlocked browser. Set the
-   device type to **Headless** to open **Shared vaults** automatically on
-   future visits. The browser shows **Online** when connected.
-3. Select the vaults you want to share. Wait for **Snapshot saved.** on
+2. Keep the command running. In the unlocked browser, set the device type
+   to **Headless** in **Mesh**. This enables automatic reconnection when
+   you unlock the vault. The browser shows **Online** when connected.
+3. Under **Shared vaults**, select the vaults you want to share.
+   Wait for **Snapshot saved.** on
    the node. Pairing alone transfers no files.
 
 Use Ctrl+C to stop. Run the same command to reconnect with the saved pairing.
 An offline peer is retried automatically. A restart does not require a new QR code.
 
-Keep the Mesh panel visible while sharing.
-It saves encrypted KDBX copies on a fresh listing and skips unchanged copies.
-A listing is refreshed on a new connection or a change in sharing.
+You can close the Mesh panel. Keep the app tab visible and the vault
+unlocked. The browser pauses Mesh when the tab is hidden or locked.
+Headless saves encrypted KDBX copies when you reconnect, change sharing
+or save an updated vault. It skips unchanged copies.
 
 ## Connection
 
@@ -40,8 +42,9 @@ when the node uses the relay. Temporary access lasts up to ten minutes,
 is shared by the running node's sessions and is never saved to disk.
 After expiry the next failed direct negotiation can request access again.
 If the browser asks for another attempt, allow it in Mesh. Service limits apply.
-The node does not unlock vaults, publish stored copies, merge edits, or
-use hosted TURN. **Online** indicates a live connection. Check the terminal
+
+The node cannot unlock vaults, publish stored copies or merge edits.
+**Online** indicates a live connection. Check the terminal
 to confirm a backup. See [storage maintenance](STORAGE.md) for exports and recovery.
 
 ## Unpair

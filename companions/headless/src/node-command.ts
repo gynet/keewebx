@@ -47,7 +47,8 @@ async function listen(profile: Profile, devices: Devices, store: HeadlessStore, 
     const group = new AbortController();
     const stop = () => group.abort();
     signal.addEventListener('abort', stop, { once: true });
-    console.log('Waiting for paired devices. Open Mesh > Shared vaults in the unlocked browser.');
+    console.log('Waiting for paired devices. Keep the browser tab visible and the vault unlocked.');
+    console.log('In Mesh, set the device type to Headless for automatic reconnect.');
     const peers = devices.map(({ peer, current }) => servePeer({
         transport, network, local: profile.local, peer, current,
         signal: group.signal, store, log: message => console.log(message)

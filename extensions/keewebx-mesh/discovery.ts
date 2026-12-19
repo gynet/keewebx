@@ -27,6 +27,8 @@ export async function listShared(model: AppModel, peer: Device) {
 
 export async function openCatalog(model: AppModel, transport: PairTransport, network: Network, device: Device, hooks: {
     current(): boolean;
+    negotiating?(): void;
+    unreachable?(): void;
     listing(): void;
     changed(state: CatalogState, matches: Map<string, FileModel | null>): void;
     received(offer: Offer, bytes: ArrayBuffer): void;
@@ -45,6 +47,7 @@ export async function openCatalog(model: AppModel, transport: PairTransport, net
     check(current(), 'inactive');
     return catalog(transport, me, network, device, {
         current, closed: hooks.closed,
+        negotiating: hooks.negotiating, unreachable: hooks.unreachable,
         async list() {
             await verifyPeer();
             hooks.listing();

@@ -8,6 +8,7 @@ import type { AppModel } from 'models/app-model';
 import type { FileModel } from 'models/file-model';
 import type { Device, Peer, Removal, VaultState } from '../store';
 import type { MemberLabel } from '../member-state';
+import type { openCatalog } from '../discovery';
 
 const browser = Object.defineProperties(new EventTarget(), {
     setTimeout: { get: () => globalThis.setTimeout },
@@ -42,6 +43,15 @@ const reviewHost = mock((_model: AppModel, _file: FileModel, peer: Peer, current
     async install() { current(); }
 }));
 const rooms = new Set<symbol>();
+type Hooks = Parameters<typeof openCatalog>[4];
+const catalogs: { key: string; hooks: Hooks; stop: ReturnType<typeof mock> }[] = [];
+mock.module('../discovery', () => ({
+    async openCatalog(_model: AppModel, _transport: unknown, _network: unknown, peer: Device, hooks: Hooks) {
+        const stop = mock(() => {});
+        catalogs.push({ key: peer.key, hooks, stop });
+        return { stop };
+    }
+}));
 const pending: Removal[] = [];
 let holdWrite: Promise<void> | undefined;
 let invalidate: (() => void) | undefined;
@@ -149,6 +159,7 @@ async function waitForGuard(vault: string) {
 
 beforeEach(async () => {
     installed = [device];
+    catalogs.length = 0;
     connections.clear();
     sessions.removeAllListeners();
     retryDelay.mockClear();
@@ -174,6 +185,91 @@ beforeEach(async () => {
 afterEach(() => {
     expect(rooms.size).toBe(0);
     expect(settings.listenerCount('change')).toBe(0);
+});
+
+test('headless presence belongs to the app and a silent node keeps a single discovery room', async () => {
+    installed = [{ ...device, kind: 'headless' }, additional];
+    const opening = nextSession(records.get(files[0].id)!.peers[0]);
+    const sync = profile();
+    using clock = deadlineClock();
+    const detach = sync.attach();
+    try {
+        await opening;
+        expect(catalogs.map(room => room.key)).toEqual([device.key]);
+        const { hooks, stop } = catalogs[0];
+        clock.advance(120_000);
+        expect(stop).not.toHaveBeenCalled();
+        hooks.negotiating!();
+        hooks.listing();
+        hooks.changed({ available: [], ready: true }, new Map());
+        const changed = mock(() => {});
+        const subscribe = () => sync.headless.observe(device, { changed, received: mock() });
+        subscribe()();
+        const leave = subscribe();
+        expect(changed).toHaveBeenCalledTimes(2);
+        expect(catalogs).toHaveLength(1);
+        expect(stop).not.toHaveBeenCalled();
+        invalidate!();
+        expect(hooks.current()).toBe(false);
+        expect(stop).toHaveBeenCalledTimes(1);
+        expect(changed).toHaveBeenLastCalledWith();
+        leave();
+    } finally { detach(); }
+});
+
+test('a new share and each saved version refresh only the authorized node without an open panel', async () => {
+    installed = [{ ...device, kind: 'headless' }, { ...additional, kind: 'headless' }];
+    const file = files[0], stamp = file.editSeq;
+    records.get(file.id)!.copyGrants = [];
+    const opening = nextSession(records.get(file.id)!.peers[0]);
+    const sync = profile();
+    using clock = deadlineClock();
+    const detach = sync.attach();
+    try {
+        await opening;
+        for (const room of catalogs) room.hooks.listing();
+        file.editSeq = 1;
+        clock.advance(2000);
+        expect(catalogs).toHaveLength(2);
+        await sync.allowCopy(file, device, true);
+        expect(catalogs[0].stop).toHaveBeenCalledTimes(1);
+        clock.advance(2000);
+        await Promise.resolve(); // The newly opened channel has returned to the runtime.
+        catalogs[2].hooks.listing();
+        file.editSeq++;
+        clock.advance(4000);
+        expect(catalogs[2].stop).toHaveBeenCalledTimes(1);
+        expect(catalogs[1].stop).not.toHaveBeenCalled();
+        expect(catalogs.map(room => room.key)).toEqual([device.key, additional.key, device.key, device.key]);
+        browser.dispatchEvent(new Event('offline'));
+        expect(catalogs.every(room => !room.hooks.current())).toBe(true);
+    } finally {
+        file.editSeq = stamp;
+        detach();
+    }
+});
+
+test('only a matched headless peer starts the listing deadline and relabeling stops its retry', async () => {
+    installed = [{ ...device, kind: 'headless' }];
+    const opening = nextSession(records.get(files[0].id)!.peers[0]);
+    const sync = profile();
+    using clock = deadlineClock();
+    const detach = sync.attach();
+    try {
+        await opening;
+        const { hooks, stop } = catalogs[0];
+        hooks.negotiating!();
+        clock.advance(45_000);
+        expect(stop).toHaveBeenCalledTimes(1);
+        expect(catalogs).toHaveLength(1);
+        clock.advance(6000);
+        expect(catalogs).toHaveLength(2);
+        installed = [device];
+        await sync.labelDevice(device, { kind: 'mobile' });
+        expect(catalogs[1].stop).toHaveBeenCalledTimes(1);
+        clock.advance(10_000);
+        expect(catalogs).toHaveLength(2);
+    } finally { detach(); }
 });
 
 test('management is local until requested and expires on lock, replacement or storage policy change', async () => {

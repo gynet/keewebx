@@ -1687,7 +1687,7 @@
   "Vaults skipped · {}. Finish saving and try again.": "Coffres ignorés · {}. Terminez l’enregistrement et réessayez.",
   "Share with {}": "Partager avec {}",
   "Keep the vault unlocked and Mesh open. Unlock the encrypted copy on {} to start two-way sync.": "Gardez le coffre déverrouillé et Mesh ouvert. Déverrouillez la copie chiffrée sur {} pour démarrer la synchronisation dans les deux sens.",
-  "Keep the vault unlocked and Mesh open while the node saves an encrypted copy.": "Gardez le coffre déverrouillé et Mesh ouvert pendant que le nœud enregistre une copie chiffrée.",
+  "Keep the vault unlocked and this tab visible while the node saves an encrypted copy.": "Gardez le coffre déverrouillé et cet onglet visible pendant que le nœud enregistre une copie chiffrée.",
   "Copy only. Manage sync below.": "Copie uniquement. Gérez la synchronisation ci-dessous.",
   "Share {} with {}": "Partager {} avec {}",
   "Received": "Reçu",
