@@ -46,7 +46,9 @@ Taking a browser copy back to your desktop? [Download the edited KDBX file and c
 
 ## Run KeeWebX offline or self-host it
 
-Download `keewebx-new-<version>.zip` or `.tar.gz` from [Releases](https://github.com/gynet/keewebx/releases/latest), verify its accompanying SHA-256 checksum, and extract the complete archive.
+For [KeeWebX 0.5.0 Beta 1](https://github.com/gynet/KeeWebX/releases/tag/v0.5.0-beta.1), download the `keewebx-web-` ZIP or TAR.GZ archive. The [stable version](https://github.com/gynet/KeeWebX/releases/latest) uses the `keewebx-new-` prefix. Verify the matching SHA-256 checksum and extract the complete archive.
+
+The separate [Headless CLI](companions/headless/README.md) archives include the operating system and processor architecture in their names.
 
 Double-click `index.html` and you're good to go. To run a local HTTP server instead, install [Node.js](https://nodejs.org/en/download) and run this command from the extracted folder.
 

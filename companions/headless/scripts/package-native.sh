@@ -18,8 +18,8 @@ case "$(uname -m)" in
     *) echo 'Expected an x64 or ARM64 build host.' >&2; exit 1 ;;
 esac
 
-name="keewebx-headless-$platform-$arch"
 version=$(bun -p "require('./package.json').version")
+name="keewebx-headless-v$version-$platform-$arch"
 revision=$(git rev-parse --verify HEAD)
 runtime=$(bun --version)
 stage=$(mktemp -d "dist/.native.XXXXXXXX")
@@ -65,6 +65,8 @@ cmp "$stage/THIRD-PARTY-NOTICES.txt" "$stage/check/$name/THIRD-PARTY-NOTICES.txt
         grep -q "^## $dependency@" THIRD-PARTY-NOTICES.txt || { echo "Missing $dependency notice." >&2; exit 1; }
     done
     grep -q 'The WebRTC project authors' THIRD-PARTY-NOTICES.txt || { echo 'Missing libwebrtc notice.' >&2; exit 1; }
+    actual=$(bun --no-install cli.js --version)
+    [[ "$actual" == "keewebx-headless $version" ]] || { echo "Unexpected JS bundle version: $actual" >&2; exit 1; }
     export PATH=''
     actual=$(./keewebx-headless --version)
     [[ "$actual" == "keewebx-headless $version" ]] || { echo "Unexpected version: $actual" >&2; exit 1; }
@@ -72,5 +74,13 @@ cmp "$stage/THIRD-PARTY-NOTICES.txt" "$stage/check/$name/THIRD-PARTY-NOTICES.txt
     ./keewebx-headless pair --help
     ./keewebx-headless devices --help
 )
-mv "$stage/$name.tar.gz" dist/
-echo "Created dist/$name.tar.gz"
+(
+    cd "$stage"
+    shasum -a 256 "$name.tar.gz" > "$name.tar.gz.sha256"
+    shasum -a 256 --check "$name.tar.gz.sha256"
+)
+mv "$stage/$name.tar.gz" "$stage/$name.tar.gz.sha256" dist/
+if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
+    printf 'package_name=%s\n' "$name" >> "$GITHUB_OUTPUT"
+fi
+echo "Created dist/$name.tar.gz and dist/$name.tar.gz.sha256"

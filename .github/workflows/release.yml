@@ -1,267 +1,212 @@
-name: Release self-host bundle
-
-# Produces a static-site tarball + zip users can drop onto any HTTP server
-# (nginx, Caddy, S3+CF, GitHub Pages, `python3 -m http.server`, ...). This is
-# the "I don't want to use keewebx.app, I want to host it myself"
-# archive. The release contains static assets only.
-#
-# Triggers:
-#   - push of a tag `v*`   -> attach archives to the matching GitHub Release
-#   - workflow_dispatch    -> artifacts only, or publish an existing immutable tag
+name: KeeWebX Release
+run-name: KeeWebX / ${{ inputs.release_tag || (inputs.publish_beta && 'Publish Beta') || (github.ref_type == 'tag' && github.ref_name) || 'Build and verify' }}
 
 on:
   push:
-    tags:
-      - 'v*'
+    tags: ['v*', '!v*-extension']
   workflow_dispatch:
     inputs:
       release_tag:
-        description: 'Existing vX.Y.Z tag to publish; blank builds artifacts only'
+        description: Existing vX.Y.Z stable tag to rebuild and publish (leave blank for a new build)
         type: string
         required: false
+      publish_beta:
+        description: Publish the branch's Beta version as a GitHub prerelease
+        type: boolean
+        default: false
 
 permissions:
-  contents: write   # required to create/upload GitHub Releases
+  contents: read
 
 jobs:
-  build-and-package:
-    # Skip extension-specific tags (`v*-extension`). Those are handled by
-    # release-extension.yml which builds Chrome/Firefox/Edge packages from
-    # extensions/connect/client/. GitHub Actions tag filters don't support
-    # negation (e.g., `tags-ignore: 'v*-extension'` combined with
-    # `tags: 'v*'` is ignored), so we gate at the job level instead. On
-    # workflow_dispatch github.ref_name is the branch, which never matches.
-    if: ${{ !endsWith(inputs.release_tag || github.ref_name, '-extension') }}
+  plan:
+    name: Resolve version and source
     runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+      source: ${{ steps.plan.outputs.source }}
+      web: ${{ steps.plan.outputs.web }}
+      title: ${{ steps.plan.outputs.title }}
+      beta: ${{ steps.plan.outputs.beta }}
+      publish: ${{ steps.plan.outputs.publish }}
     steps:
       - uses: actions/checkout@v6
         with:
-          # Need full history so we can resolve the previous tag and
-          # diff commit messages between $PREV_TAG..$NEW_TAG for the
-          # release notes "What's new" section.
           fetch-depth: 0
-          ref: ${{ inputs.release_tag || github.ref }}
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - id: plan
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          PUBLISH_BETA: ${{ inputs.publish_beta }}
+        run: node scripts/release.mjs plan
 
-      - name: Resolve immutable source
-        id: source
+  headless:
+    name: ${{ needs.plan.outputs.title }}
+    needs: plan
+    if: needs.plan.outputs.beta == 'true'
+    uses: ./.github/workflows/headless-node.yml
+
+  web:
+    name: ${{ needs.plan.outputs.title }} / Web
+    needs: plan
+    runs-on: ubuntu-24.04
+    env:
+      SOURCE_SHA: ${{ needs.plan.outputs.source }}
+      VERSION: ${{ needs.plan.outputs.version }}
+      BASE: ${{ needs.plan.outputs.web }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.plan.outputs.source }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@v2.2.0
+        with:
+          bun-version: '1.3.11'
+      - run: bun install --frozen-lockfile
+      - name: Verify build inputs
+        run: |
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          bun test scripts/tests/build-entries.test.ts
+          if [[ -f scripts/tests/release.test.ts ]]; then bun test scripts/tests/release.test.ts; fi
+      - name: Build the Web app
+        env:
+          KEEWEBX_NEW_EXTENSION: '1'
+        run: env -u GITHUB_SHA GIT_SHA="$SOURCE_SHA" bun run build
+      - name: Check KDBX compatibility
         env:
           RELEASE_TAG: ${{ inputs.release_tag }}
         run: |
           set -euo pipefail
-          if [ -n "$RELEASE_TAG" ]; then
-            [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-            test "$(git rev-parse HEAD)" = "$(git rev-parse "refs/tags/$RELEASE_TAG^{commit}")"
-          fi
-          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-
-      - uses: oven-sh/setup-bun@v2.2.0
-      - uses: actions/setup-node@v6
-        with:
-          node-version: '22'
-
-      - name: Install (frozen lockfile)
-        run: bun install --frozen-lockfile
-
-      - name: Check build source resolution
-        run: bun test scripts/tests/build-entries.test.ts
-
-      - name: Build the app
-        run: env -u GITHUB_SHA GIT_SHA="$SOURCE_SHA" bun run build
-        env:
-          # Pin the build's embedded commit SHA to the CI commit so the
-          # live-demo drift check in deploy-pages.yml stays consistent.
-          SOURCE_SHA: ${{ steps.source.outputs.sha }}
-          KEEWEBX_NEW_EXTENSION: "1"
-
-      - name: Validate KDBX XML and open edited files in KeePassXC
-        env:
-          RELEASE_TAG: ${{ inputs.release_tag }}
-        run: |
-          # Only manual rebuilds can select a tag predating this workflow.
           if [[ -n "$RELEASE_TAG" ]] && git merge-base --is-ancestor HEAD refs/tags/v0.4.18; then
             echo '::notice::This release predates KDBX compatibility checks.'
             exit 0
           fi
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends keepassxc libxml2-utils
-          # v0.4.19 shipped the readback check before XML validation was added.
           if [[ "$RELEASE_TAG" == v0.4.19 ]]; then
             bun run check:keepassxc
           else
             bun run check:kdbx
           fi
-
-      - name: Verify static assets present in dist
-        run: |
-          set -e
-          cd dist
-          test -f index.html
-          test -f classic.html
-          test -f classic/index.html
-          test -f manifest-new.json
-          test -f next.html
-          test -f js/next.js
-          test -f css/next.css
-          test -s LICENSE
-          test -s THIRD-PARTY-LICENSES.md
-          test -f manifest.json
-          test -f browserconfig.xml
-          test -f icons/favicon-32x32.png
-          test -f icons/apple-touch-icon.png
-          test -f icons/safari-pinned-tab.svg
-          echo "All required static assets present."
-
-      - name: Verify build SHA injected into bundle
-        run: |
-          set -e
-          cd dist
-          grep -Fq "${SOURCE_SHA}" js/next.js
-          test -s service-worker.js
-          test ! -e js/app.js
-        env:
-          SOURCE_SHA: ${{ steps.source.outputs.sha }}
-
-      - name: Compute version label
-        id: version
-        env:
-          RELEASE_TAG: ${{ inputs.release_tag }}
-          GITHUB_SHA: ${{ steps.source.outputs.sha }}
-        run: |
-          set -e
-          if [ -n "$RELEASE_TAG" ]; then
-            VERSION="$RELEASE_TAG"
-          elif [ "${GITHUB_REF_TYPE}" = "tag" ]; then
-            VERSION="${GITHUB_REF_NAME}"
-          else
-            VERSION="dev-${GITHUB_SHA::7}"
-          fi
-          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
-          echo "Release version label: ${VERSION}"
-
-      - name: Package the app
-        id: pack
+      - name: Verify the Web build and package it
         run: |
           set -euo pipefail
-          VERSION="${{ steps.version.outputs.version }}"
+          for file in index.html classic.html classic/index.html next.html js/next.js css/next.css \
+              manifest-new.json manifest.json service-worker.js LICENSE THIRD-PARTY-LICENSES.md \
+              browserconfig.xml icons/favicon-32x32.png icons/apple-touch-icon.png icons/safari-pinned-tab.svg; do
+            test -s "dist/$file"
+          done
+          test ! -e dist/js/app.js
+          grep -Fq "$SOURCE_SHA" dist/js/next.js
           node scripts/package-web.mjs "$VERSION" artifacts
-
-      - name: Verify and smoke the actual extracted archive
+      - name: Verify and open both extracted Web archives
         run: |
           set -euo pipefail
           bunx playwright install --with-deps chromium
-          KW_LOCAL_HTML_BROWSERS=chromium node scripts/smoke-local-html-network.mjs > artifacts/smoke-local-html-network.json
-          VERSION="${{ steps.version.outputs.version }}"
+          KW_LOCAL_HTML_BROWSERS=chromium node scripts/smoke-local-html-network.mjs
           mkdir -p unpacked/zip unpacked/tar
-          BASE="keewebx-new-${VERSION}"
-          (cd artifacts && sha256sum -c "${BASE}.zip.sha256" && sha256sum -c "${BASE}.tar.gz.sha256")
-          unzip -tq "artifacts/${BASE}.zip"
-          unzip -q "artifacts/${BASE}.zip" -d unpacked/zip
-          tar -xzf "artifacts/${BASE}.tar.gz" -C unpacked/tar
-          diff -qr "unpacked/zip/${BASE}" "unpacked/tar/${BASE}"
-          for TYPE in zip tar; do
-            node scripts/smoke-standalone-artifact.mjs "unpacked/${TYPE}/${BASE}" > "artifacts/smoke-${TYPE}.json"
+          (cd artifacts && sha256sum -c "$BASE.zip.sha256" "$BASE.tar.gz.sha256")
+          unzip -tq "artifacts/$BASE.zip"
+          unzip -q "artifacts/$BASE.zip" -d unpacked/zip
+          tar -xzf "artifacts/$BASE.tar.gz" -C unpacked/tar
+          diff -qr "unpacked/zip/$BASE" "unpacked/tar/$BASE"
+          for format in zip tar; do
+            node scripts/smoke-standalone-artifact.mjs "unpacked/$format/$BASE"
           done
-
-      - name: Upload as workflow artifact (always)
-        uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@v7
         with:
-          name: keewebx-new-${{ steps.version.outputs.version }}
+          name: ${{ needs.plan.outputs.web }}
           path: |
             artifacts/*.zip
             artifacts/*.tar.gz
             artifacts/*.sha256
-            artifacts/smoke-*.json
+          compression-level: 0
           if-no-files-found: error
           retention-days: 30
 
-      - name: Compose release notes body (tag push only)
-        # Build a friendlier release body than softprops's default
-        # "**Full Changelog**: ...compare/..." one-liner. Sections:
-        #   - Live demo link at top
-        #   - "What's new" — commit subjects between PREV_TAG..NEW_TAG,
-        #     skipping merges, deduped
-        #   - Self-host pointer to the attached zip/tar.gz
-        #   - Full Changelog link (auto-resolved to previous tag)
-        # If there is no previous tag (first release ever), the diff
-        # falls back to "since beginning" and we omit the compare link.
-        if: startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != ''
-        id: notes
+  release:
+    name: ${{ needs.plan.outputs.title }} / Verify packages and release
+    needs: [plan, web, headless]
+    if: >-
+      !cancelled() && needs.web.result == 'success' &&
+      (needs.headless.result == 'success' || needs.plan.outputs.beta == 'false')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+      SOURCE_SHA: ${{ needs.plan.outputs.source }}
+      TITLE: ${{ needs.plan.outputs.title }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: keewebx-*
+          path: packages
+          merge-multiple: true
+      - name: Check every expected download and checksum
         run: |
           set -euo pipefail
-          NEW_TAG="${{ steps.version.outputs.version }}"
-          VERSION="${{ steps.version.outputs.version }}"
-          # Previous non-extension v* tag, sorted by version. `git tag
-          # --sort=-v:refname` lists newest first; we exclude the current
-          # tag and any -extension variant.
-          PREV_TAG=$(git tag --list 'v*' --sort=-v:refname \
-            | grep -v -- '-extension$' \
-            | grep -v -Fx "${NEW_TAG}" \
-            | head -n1 || true)
-          echo "Previous tag: ${PREV_TAG:-<none>}"
-          echo "Current tag:  ${NEW_TAG}"
-
-          if [ -n "${PREV_TAG}" ]; then
-            RANGE="${PREV_TAG}..${NEW_TAG}"
-          else
-            # First release — log everything reachable from NEW_TAG.
-            RANGE="${NEW_TAG}"
-          fi
-
-          # Commit subjects: skip merges, drop empty lines, dedupe
-          # while preserving order.
-          CHANGES=$(git log "${RANGE}" --no-merges --pretty=format:'%s' \
-            | awk 'NF && !seen[$0]++' \
-            | sed 's/^/- /')
-
-          if [ -z "${CHANGES}" ]; then
-            CHANGES="- (no commit messages between ${PREV_TAG:-start} and ${NEW_TAG})"
-          fi
-
+          echo "## $TITLE" >> "$GITHUB_STEP_SUMMARY"
+          node scripts/release.mjs verify packages "$VERSION" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Publish a Beta without changing the latest stable release
+        if: needs.plan.outputs.publish == 'true' && needs.plan.outputs.beta == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$SOURCE_SHA" = "$GITHUB_SHA"
+          test -s "docs/releases/$VERSION.md"
+          gh release create "$VERSION" --target "$SOURCE_SHA" --title "$TITLE" \
+            --notes-file "docs/releases/$VERSION.md" --prerelease --latest=false packages/*
+      - name: Compose stable release notes
+        if: needs.plan.outputs.publish == 'true' && needs.plan.outputs.beta == 'false'
+        env:
+          BASE: ${{ needs.plan.outputs.web }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse "refs/tags/$VERSION^{commit}")" = "$SOURCE_SHA"
+          previous=$(git tag --merged "$SOURCE_SHA" --list 'v*' --sort=-v:refname |
+            awk -v current="$VERSION" '/^v[0-9]+\.[0-9]+\.[0-9]+$/ && $0 != current && !found {print; found=1}')
           {
-            echo "## Live"
-            echo ""
-            echo "→ https://keewebx.app/demo"
-            echo ""
-            if [ -f "docs/releases/${NEW_TAG}.md" ]; then
-              cat "docs/releases/${NEW_TAG}.md"
-            elif [ -f "docs/release-${NEW_TAG#v}.md" ]; then
-              cat "docs/release-${NEW_TAG#v}.md"
+            echo "## [Live demo](https://keewebx.app/demo)"
+            echo
+            if [[ -s "docs/releases/$VERSION.md" ]]; then
+              cat "docs/releases/$VERSION.md"
+            elif [[ -s "docs/release-${VERSION#v}.md" ]]; then
+              cat "docs/release-${VERSION#v}.md"
             else
               echo "## What's new"
-              echo ""
-              echo "${CHANGES}"
+              git log "${previous:+$previous..}$SOURCE_SHA" --no-merges --format='%s' |
+                awk 'NF && !seen[$0]++ {print "- " $0}'
             fi
-            echo ""
+            echo
             echo "## Self-host"
-            echo ""
-            echo "Download the [ZIP](https://github.com/${GITHUB_REPOSITORY}/releases/download/${NEW_TAG}/keewebx-new-${VERSION}.zip) or [TAR](https://github.com/${GITHUB_REPOSITORY}/releases/download/${NEW_TAG}/keewebx-new-${VERSION}.tar.gz)."
-            echo ""
-            echo "Extract and open \`index.html\`, or serve the folder from a static HTTP server."
-            echo "Each archive has an attached \`.sha256\` checksum."
-            echo "See the bundled \`DEPLOY.md\` for the full self-host guide."
-            echo ""
-            echo "The original interface is available in the [Classic v0.4.12 archive](https://github.com/${GITHUB_REPOSITORY}/releases/tag/v0.4.12)."
-            echo ""
-            if [ -n "${PREV_TAG}" ]; then
-              echo "**Full Changelog**: https://github.com/${GITHUB_REPOSITORY}/compare/${PREV_TAG}...${NEW_TAG}"
+            url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$VERSION"
+            echo "Download the [ZIP]($url/$BASE.zip) or [TAR.GZ]($url/$BASE.tar.gz)."
+            echo "Verify its SHA-256 checksum and extract the full folder. See DEPLOY.md for setup."
+            echo
+            echo "The original interface is in the [Classic archive]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/v0.4.12)."
+            if [[ -n "$previous" ]]; then
+              echo "[Full changelog]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/$previous...$VERSION)"
             fi
           } > release-body.md
-
-          echo "::group::Composed release body"
-          cat release-body.md
-          echo "::endgroup::"
-
-      - name: Attach to GitHub Release (tag push only)
-        if: startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != ''
+      - name: Attach packages to the stable tag
+        if: needs.plan.outputs.publish == 'true' && needs.plan.outputs.beta == 'false'
         uses: softprops/action-gh-release@v3
         with:
-          tag_name: ${{ steps.version.outputs.version }}
-          files: |
-            artifacts/*.zip
-            artifacts/*.tar.gz
-            artifacts/*.sha256
+          name: ${{ needs.plan.outputs.title }}
+          tag_name: ${{ needs.plan.outputs.version }}
+          files: packages/*
           body_path: release-body.md
-          # generate_release_notes intentionally omitted: we build the
-          # body ourselves above. Leaving it on would append softprops's
-          # auto-summary AFTER our body, doubling content.
           fail_on_unmatched_files: true

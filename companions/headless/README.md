@@ -8,16 +8,22 @@ vault or start a remote receiver.
 
 ## Try a standalone build
 
-Download the **Headless storage** workflow artifact for your platform and
-extract the ZIP. Choose Linux (glibc) or macOS, then x64 or ARM64. Linux x64
-uses Bun's baseline target and requires SSE4.2. These are CI builds. The
-macOS packages have no Developer ID signature or notarization.
+Choose Linux (glibc) or macOS, then x64 or ARM64. Download the matching
+`keewebx-headless` archive and its `.sha256` file from the
+[Beta release](https://github.com/gynet/KeeWebX/releases/tag/v0.5.0-beta.1).
+The **KeeWebX Headless** workflow also provides both files inside a single
+ZIP per platform. Extract that ZIP before checking the archive.
+
+Linux x64 uses Bun's baseline target and requires SSE4.2. The macOS
+packages have no Developer ID signature or notarization.
 
 For example, on Linux x64, start with a new directory in your home folder.
 
 ```sh
-tar -xzf keewebx-headless-linux-x64.tar.gz
-cd keewebx-headless-linux-x64
+package=keewebx-headless-v0.5.0-beta.1-linux-x64
+shasum -a 256 --check "$package.tar.gz.sha256" &&
+    tar -xzf "$package.tar.gz" &&
+    cd "$package"
 ./keewebx-headless --version
 ./keewebx-headless --help
 ./keewebx-headless init "$HOME/.keewebx-revisions"
@@ -104,7 +110,7 @@ has stayed the same.
 
 Run the [Silver receiver trial](../../e2e/exchange/README.md#browser-to-headless-storage)
 to exercise browser restarts and recovery after a writer exits. The
-**Headless storage** workflow on `ci/headless-node` runs the native suite
+**KeeWebX Headless** workflow on `ci/headless-node` runs the native suite
 and recovery trials on Linux and macOS, each on x64 and ARM64.
 
 ## Persistent storage worker

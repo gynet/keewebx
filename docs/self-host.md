@@ -1,6 +1,6 @@
 # Self-host KeeWebX
 
-Download `keewebx-new-<version>.zip` or `.tar.gz` from the [latest release](https://github.com/gynet/keewebx/releases/latest) and verify the accompanying SHA-256 checksum. Extract the complete archive and double-click **index.html**. Both archive formats contain the app, offline assets and license notices.
+Download the Web ZIP or TAR.GZ archive from [Releases](https://github.com/gynet/KeeWebX/releases) and verify its accompanying SHA-256 checksum. Beta Web builds use `keewebx-web-`. Stable v0.4 builds use `keewebx-new-`. Extract the complete archive and double-click **index.html**. Both archive formats contain the app, offline assets and license notices.
 
 Self-hosted releases and local HTML have no app update checker or automatic updater. To update a static deployment, download a new release and replace the complete directory. Keep an encrypted KDBX backup. Existing bookmarks and app addresses using `next.html`, `classic.html`, or `classic/index.html` open the current interface. Upgrading in place keeps browser-stored vaults on the same origin.
 

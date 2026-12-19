@@ -3,6 +3,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
+import { webArchiveName } from './release.mjs';
 
 const [label, destination] = process.argv.slice(2);
 assert(label && /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(label) && destination,
@@ -15,7 +16,7 @@ const required = ['index.html', 'next.html', 'classic.html', 'classic/index.html
     'LICENSE', 'THIRD-PARTY-LICENSES.md'];
 for (const file of required) assert(readFileSync(path.join(dist, file)).length, `Missing/empty ${file}`);
 
-const base = `keewebx-new-${label}`;
+const base = webArchiveName(label);
 const stage = path.join(output, 'staging', base);
 assert(!existsSync(stage), `Staging directory already exists: ${stage}`);
 for (const ext of ['zip', 'tar.gz']) {
@@ -25,7 +26,8 @@ mkdirSync(stage, { recursive: true });
 cpSync(dist, stage, { recursive: true });
 cpSync('docs/self-host.md', path.join(stage, 'DEPLOY.md'));
 writeFileSync(path.join(stage, 'WEB-PACKAGE.json'), JSON.stringify({
-    schemaVersion: 1, interface: 'new', entry: 'index.html', deprecated: false
+    schemaVersion: 1, interface: 'new', entry: 'index.html', deprecated: false,
+    version: JSON.parse(readFileSync('core/ui/package.json', 'utf8')).version
 }, null, 2) + '\n');
 execFileSync('zip', ['-rq', path.join(output, `${base}.zip`), base], { cwd: path.dirname(stage) });
 execFileSync('tar', ['-czf', path.join(output, `${base}.tar.gz`), base], { cwd: path.dirname(stage) });

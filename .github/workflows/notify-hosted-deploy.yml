@@ -4,14 +4,18 @@ on:
   push:
     branches: [master]
   workflow_run:
-    workflows: [Release self-host bundle]
+    workflows: [KeeWebX Release]
     types: [completed]
 
 permissions: {}
 
 jobs:
   notify:
-    if: github.repository == 'gynet/keewebx' && (github.event_name == 'push' || github.event.workflow_run.conclusion == 'success')
+    if: >-
+      github.repository == 'gynet/keewebx' &&
+      (github.event_name == 'push' ||
+       (github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success' &&
+        startsWith(github.event.workflow_run.head_branch, 'v') && !contains(github.event.workflow_run.head_branch, '-')))
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ secrets.HOSTED_DEPLOY_TOKEN }}
