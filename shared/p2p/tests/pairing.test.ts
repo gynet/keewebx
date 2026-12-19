@@ -4,7 +4,7 @@ import { pair, route, type Pair, type PairFailure } from '../src/pairing';
 import { connect, type Session } from '../src/session';
 import { createTurnGrant, validateNetwork, type Network, type PairTransport, type ChannelEvents } from '../src/transport';
 import { link, me, network } from './link';
-import { pairingClock } from './clock';
+import { deadlineClock } from '../../../scripts/tests/deadline-clock';
 
 async function settle() { for (let i = 0; i < 8; i++) await Promise.resolve(); }
 
@@ -138,7 +138,7 @@ test('a lost final receipt interrupts only the side still waiting for confirmati
 });
 
 test('expiry while both saved receipts are in transit cannot confirm either pairing', async () => {
-    using clock = pairingClock();
+    using clock = deadlineClock();
     const { wire, jobs, saved, complete, failures, reasons } = await pairing();
     try {
         await jobs[0].accept!();
@@ -154,7 +154,7 @@ test('expiry while both saved receipts are in transit cannot confirm either pair
 });
 
 test('silent scanner retries once in the issuer’s passive room and still needs matching codes and approval', async () => {
-    using clock = pairingClock();
+    using clock = deadlineClock();
     const { wire, invite, jobs, codes, saved, retries, failures, complete } = await pendingPairing();
     const [issuer, listener, scanner] = wire.endpoints;
     expect(listener.mode).toBe('passive');
@@ -191,7 +191,7 @@ test('silent scanner retries once in the issuer’s passive room and still needs
 });
 
 test('peer failure on both sides promotes the existing listener and never starts a third attempt', async () => {
-    using clock = pairingClock();
+    using clock = deadlineClock();
     const { wire, retries, failures, reasons } = await pendingPairing();
     const [issuer, listener, scanner] = wire.endpoints;
     scanner.events.unreachable!('peer');
@@ -243,7 +243,7 @@ test('a second failed renewal stops both issuer subscriptions and reports the re
 });
 
 test('a bundled TURN offer can finish gathering before the scanner starts its one retry', async () => {
-    using clock = pairingClock();
+    using clock = deadlineClock();
     const turn = createTurnGrant({
         kind: 'self-hosted', url: 'turn:example.org?transport=udp',
         username: String(Math.floor(Date.now() / 1000) + 180), credential: btoa('synthetic-test-value')
@@ -264,7 +264,7 @@ test('a bundled TURN offer can finish gathering before the scanner starts its on
 });
 
 test('late discovery allows time for ICE and a silent retry retains the direct connection diagnosis', async () => {
-    using clock = pairingClock();
+    using clock = deadlineClock();
     const { wire, jobs, retries, reasons } = await pendingPairing();
     try {
         const scanner = wire.endpoints[2].events;
@@ -282,7 +282,7 @@ test('late discovery allows time for ICE and a silent retry retains the direct c
 });
 
 test('relay failure renews discovery without shortening or extending the issuer’s ten-minute QR window', async () => {
-    using clock = pairingClock();
+    using clock = deadlineClock();
     const { wire, retries, failures, reasons, invite } = await pendingPairing();
     const [issuer, listener, scanner] = wire.endpoints;
     let release!: () => void;
@@ -329,7 +329,7 @@ test('a passive relay failure cannot interrupt working primary discovery or a la
 });
 
 test('cancel during leave cannot resurrect the old invitation or reopen a room', async () => {
-    using clock = pairingClock();
+    using clock = deadlineClock();
     const { wire, jobs, failures } = await pendingPairing();
     const [issuer, listener] = wire.endpoints;
     let release!: () => void;
@@ -344,7 +344,7 @@ test('cancel during leave cannot resurrect the old invitation or reopen a room',
 });
 
 test('cancellation and invalidation cannot restart discovery', async () => {
-    using clock = pairingClock();
+    using clock = deadlineClock();
     const { jobs, wire, retries, active } = await pendingPairing();
     jobs[0].stop();
     wire.endpoints[0].events.unreachable!('relay');
@@ -365,7 +365,7 @@ test('expiry prevents a discovery retry', async () => {
 });
 
 test('once hello starts, discovery errors cannot replace the channel and a silent handshake fails closed', async () => {
-    using clock = pairingClock();
+    using clock = deadlineClock();
     const { wire, retries, reasons, jobs } = await pendingPairing();
     const scanner = wire.endpoints[2].events;
     await scanner.connected(nonce(), nonce());

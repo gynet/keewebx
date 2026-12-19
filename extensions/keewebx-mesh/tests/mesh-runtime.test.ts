@@ -1,4 +1,5 @@
-import { afterEach, beforeEach, expect, jest, mock, test } from 'bun:test';
+import { afterEach, beforeEach, expect, mock, test } from 'bun:test';
+import { deadlineClock } from '../../../scripts/tests/deadline-clock';
 import EventEmitter from 'node:events';
 import { nonce } from '@keewebx/crypto';
 import { offerId } from '@keewebx/sync/catalog';
@@ -8,7 +9,10 @@ import type { FileModel } from 'models/file-model';
 import type { Device, Peer, Removal, VaultState } from '../store';
 import type { MemberLabel } from '../member-state';
 
-const browser = Object.assign(new EventTarget(), { setTimeout, clearTimeout });
+const browser = Object.defineProperties(new EventTarget(), {
+    setTimeout: { get: () => globalThis.setTimeout },
+    clearTimeout: { get: () => globalThis.clearTimeout }
+});
 const settings = Object.assign(new EventEmitter(), { disableOfflineStorage: false });
 const storage = { getItem: mock((): string | null => null), setItem: mock(() => {}), removeItem: mock(() => {}) };
 Object.assign(globalThis, { window: browser, document: new EventTarget(), localStorage: storage });
@@ -343,12 +347,12 @@ test('after resolving one editor, a silent editor retries without interrupting t
     records.get(other.id)!.peers = [];
     const opening = Promise.all([nextSession(reviewer), nextSession(late)]);
     const sync = profile();
-    jest.useFakeTimers();
+    using clock = deadlineClock();
     const detach = sync.attach();
     try {
         const [first, previous] = await opening;
         first.progress('review');
-        jest.advanceTimersByTime(55_000);
+        clock.advance(55_000);
         const reopening = nextSession(late);
         await sync.resolve(file, reviewer, 'saved', ['local']);
         expect(previous.closed).toBe(true);
@@ -359,19 +363,19 @@ test('after resolving one editor, a silent editor retries without interrupting t
         // would have fired just five seconds after the merge.
         const silent = await reopening;
         retryDelay.mockReturnValueOnce(3_000);
-        jest.advanceTimersByTime(59_999);
+        clock.advance(59_999);
         expect(silent.closed).toBe(false);
         expect(retryDelay).not.toHaveBeenCalled();
-        jest.advanceTimersByTime(1);
+        clock.advance(1);
         expect(silent.closed).toBe(true);
         expect(retryDelay).toHaveBeenCalledWith(1);
         expect(sync.status(file, late)).toBe('waiting');
 
         // First backoff is three seconds, ending on the next two-second tick.
         const retrying = nextSession(late);
-        jest.advanceTimersByTime(2_999);
+        clock.advance(2_999);
         expect(connections.get(reviewer.scope!)).toHaveLength(3);
-        jest.advanceTimersByTime(1);
+        clock.advance(1);
         const retry = await retrying;
         retry.progress('syncing');
         retry.progress('review');
@@ -381,7 +385,6 @@ test('after resolving one editor, a silent editor retries without interrupting t
         expect(connections.get(reviewer.scope!)).toHaveLength(4);
     } finally {
         detach();
-        jest.useRealTimers();
     }
 });
 

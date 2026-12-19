@@ -1,4 +1,5 @@
 import { chromium, expect, test, type Browser, type Locator, type Page } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
 import type { networkAdmission } from '../../extensions/keewebx-mesh/tests/revision-admission-fixture';
 import { openSettings, openSyncPanel, reopen } from '../core/queue-editor';
 import { revisionFixture } from '../core/revision-fixture';
@@ -10,14 +11,24 @@ declare global {
 async function transferInvitation(owner: Page, button: Locator, picker: Locator) {
     const [invitation] = await Promise.all([owner.waitForEvent('download'), button.click()]);
     try {
-        await picker.setInputFiles(await invitation.path());
+        // The change handler reads the file asynchronously, after the picker returns.
+        await picker.setInputFiles({
+            name: invitation.suggestedFilename(), mimeType: 'application/octet-stream',
+            buffer: await readFile(await invitation.path())
+        });
     } finally { await invitation.delete(); }
 }
 
 async function compareCodes(panels: Locator[]) {
-    const codes = await Promise.all(panels.map(async panel => {
+    const codes = await Promise.all(panels.map(async (panel, index) => {
         const local = panel.locator('.device-sync__code');
-        await expect(local).toBeVisible({ timeout: 30_000 });
+        const error = panel.getByRole('alert');
+        // Leave room for discovery, a direct connection and one retry. A visible
+        // error should fail immediately, without waiting for the other editor.
+        await expect(local.or(error).first(), `Editor ${index + 1} did not finish connecting`)
+            .toBeVisible({ timeout: 90_000 });
+        if (await error.isVisible()) throw Error(`Editor ${index + 1} could not join`);
+        await expect(local).toBeVisible();
         return local.textContent();
     }));
     expect(!!codes[0] && codes[0] === codes[1]).toBe(true);
