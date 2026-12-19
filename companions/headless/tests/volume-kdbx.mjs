@@ -1,4 +1,4 @@
-// Only the portable trial loads KDBX support. The ordinary CLI and the
+// Only KDBX test fixtures load the editor. The ordinary CLI and the
 // lightweight text-only volume trial have no dependency on the file editor.
 import assert from 'node:assert/strict';
 import { Credentials, CryptoEngine, Kdbx, ProtectedValue } from '../../../core/db/lib';
@@ -8,7 +8,7 @@ import { runVolumeTrial } from './volume-restore.ts';
 CryptoEngine.setArgon2Impl(argon2);
 const credentials = () => new Credentials(ProtectedValue.fromString('disposable fixture'));
 
-await runVolumeTrial({
+export const kdbx = {
     async save(title, parent) {
         const db = parent
             ? await Kdbx.load(parent, credentials())
@@ -34,4 +34,6 @@ await runVolumeTrial({
             history: entry.history.map(item => item.fields.get('Title'))
         };
     }
-});
+};
+
+if (import.meta.main) await runVolumeTrial(kdbx);
