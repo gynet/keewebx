@@ -702,7 +702,86 @@ async function multilineNotes(minor: number, notes = 'alpha\nbeta\ngamma') {
     return { original, open, branch };
 }
 
+async function cappedNotes(minor: number) {
+    const { base, open } = await fixture();
+    base.header.versionMinor = minor;
+    base.meta.historyMaxItems = 6;
+    const entry = (db: Kdbx) => db.getDefaultGroup().entries[0];
+    function edit(db: Kdbx, notes: string, time: number) {
+        entry(db).pushHistory();
+        entry(db).fields.set('Notes', notes);
+        entry(db).times.lastModTime = new Date(time);
+    }
+    entry(base).fields.set('Notes', 'oldest');
+    for (const [i, text] of ['old A', 'old B', 'draft A', 'draft B', 'a\nb'].entries()) {
+        edit(base, text, 101000 + i * 1000);
+    }
+    const original = await base.save();
+    const left = await open(original), right = await open(original);
+    edit(left, 'first\nb', 106000);
+    edit(left, 'A\nb', 107000);
+    edit(right, 'a\nB', 107000);
+    return { original, left, right, entry, edit, open };
+}
+
 for (const minor of [0, 1]) {
+    test(`a full Notes history drops only the oldest revisions after a late edit in KDBX 4.${minor}`, async () => {
+        const { original, left, right, entry, open } = await cappedNotes(minor);
+        left.cleanup({ historyRules: true });
+        const base = await open(original), a = await left.save(), b = await right.save();
+        async function merge(local: ArrayBuffer, remote: ArrayBuffer) {
+            const here = await open(local);
+            const plan = mergePlan(base, here, await open(remote));
+            if (typeof plan === 'string') throw Error('expected a late Notes merge');
+            expect(plan.conflicts).toEqual([]);
+            plan.apply();
+            const result = await open(await here.save());
+            expect(plan.verify(result)).toBe(true);
+            expect(entry(result).fields.get('Notes')).toBe('A\nB');
+            const history = entry(result).history.map(v => v.fields.get('Notes'));
+            expect(history).toHaveLength(6);
+            expect(history.slice(0, 4)).toEqual(['draft A', 'draft B', 'a\nb', 'first\nb']);
+            expect(history.slice(4).sort()).toEqual(['A\nb', 'a\nB']);
+            return result;
+        }
+        const merged = await merge(a, b);
+        expect(mergePlan(undefined, merged, await merge(b, a))).toBe('equal');
+        const saved = await merged.save();
+        for (const old of [a, b]) {
+            for (const side of ['local', 'remote'] as const) {
+                const here = await open(side === 'local' ? saved : old);
+                const replay = mergePlan(base, here, await open(side === 'local' ? old : saved));
+                if (typeof replay === 'string') throw Error('expected a retained branch');
+                expect(replay.conflicts).toEqual([]);
+                expect(replay.apply()).toBe(side);
+                expect(replay.verify(await open(await here.save()))).toBe(true);
+            }
+        }
+    });
+
+    test(`a history limit cannot excuse missing Notes revisions in KDBX 4.${minor}`, async () => {
+        const { original, left, right, entry, edit, open } = await cappedNotes(minor);
+        const base = await open(original);
+        async function review(branch: Kdbx) {
+            const a = await open(await branch.save()), b = await open(await right.save());
+            expect(mergePlan(base, a, b)).toBe('review');
+            expect(mergePlan(base, b, a)).toBe('review');
+        }
+        const gap = await open(await left.save());
+        entry(gap).removeHistory(2);
+        await review(gap); // Full, but a middle revision was removed.
+        left.cleanup({ historyRules: true });
+        const short = await open(await left.save());
+        entry(short).removeHistory(0);
+        await review(short); // A valid suffix, but below the limit.
+        const missingBase = await open(await left.save());
+        entry(missingBase).removeHistory(4);
+        edit(missingBase, 'later\nb', 108000);
+        await review(missingBase);
+        right.meta.historyMaxItems = 7;
+        await review(left);
+    });
+
     test(`same-second changes to different Notes lines converge without duplicate history in KDBX 4.${minor}`, async () => {
         const { original, open, branch } = await multilineNotes(minor);
         const left = await branch('ALPHA\nbeta\ngamma');

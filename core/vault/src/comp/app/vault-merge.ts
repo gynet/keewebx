@@ -222,9 +222,9 @@ function copyRevision(entry: KdbxEntry) {
     return copy;
 }
 
-function retainsRevision(entry: KdbxEntry, previous: KdbxEntry) {
-    return entry.history.length > previous.history.length &&
-        !unmatchedHistory([...previous.history, copyRevision(previous)], entry.history).length;
+function retainsRevision(entry: KdbxEntry, previous: KdbxEntry, history = previous.history) {
+    return entry.history.length > history.length &&
+        !unmatchedHistory([...history, copyRevision(previous)], entry.history).length;
 }
 
 // Only merge by attachment name when both branches kept the entry fields.
@@ -242,8 +242,37 @@ function mergeAttachments(base: KdbxEntry, left: KdbxEntry, right: KdbxEntry, co
     return true;
 }
 
+// A normal save at the item limit drops a prefix. Only accept the exact
+// surviving suffix followed by the common entry, including same-second edits.
+// A missing middle revision or a shortened history still needs review.
+function alignHistory(base: KdbxEntry, left: KdbxEntry, right: KdbxEntry, limit?: number) {
+    const missingLeft = unmatchedHistory(base.history, left.history).length;
+    const missingRight = unmatchedHistory(base.history, right.history).length;
+    const missing = Math.max(missingLeft, missingRight);
+    if (!missing) return { left: left.history, right: right.history };
+    if (!limit || !Number.isSafeInteger(limit) || limit < 1 || missing >= base.history.length) return;
+    const original = [...base.history, copyRevision(base)];
+    const names = new Set([...base.fields.keys(), ...left.fields.keys(), ...right.fields.keys()]);
+    names.delete('Notes');
+    if (typeof base.fields.get('Notes') !== 'string') return;
+    function matches(side: KdbxEntry, lost: number) {
+        if (lost && side.history.length !== limit) return false;
+        if (typeof side.fields.get('Notes') !== 'string' || !same(base.binaries, side.binaries)) return false;
+        for (const name of names) if (!same(base.fields.get(name), side.fields.get(name))) return false;
+        return original.slice(lost).every((version, index) =>
+            index < side.history.length && same(item(version), item(side.history[index])));
+    }
+    if (!matches(left, missingLeft) || !matches(right, missingRight)) return;
+    // Neither branch may bring back discarded history from the other one.
+    return {
+        left: left.history.slice(missing - missingLeft),
+        right: right.history.slice(missing - missingRight),
+        shared: original.length - missing, limit
+    };
+}
+
 function combineEntry(base: KdbxEntry, left: KdbxEntry, right: KdbxEntry,
-    conflicts: FieldConflict[], picks: readonly FieldChoice[]) {
+    conflicts: FieldConflict[], picks: readonly FieldChoice[], limit?: number) {
     if (!same(shape(base), shape(left)) || !same(shape(base), shape(right))) return;
     // Never silently send a credential changed on one branch to a URL or
     // account changed independently on the other branch.
@@ -251,14 +280,18 @@ function combineEntry(base: KdbxEntry, left: KdbxEntry, right: KdbxEntry,
     const destinationChanged = (side: KdbxEntry) => changed(side, 'URL') || changed(side, 'UserName');
     if ((changed(left, 'Password') && destinationChanged(right)) ||
         (changed(right, 'Password') && destinationChanged(left))) return;
-    if (unmatchedHistory(base.history, left.history).length ||
-        unmatchedHistory(base.history, right.history).length) return;
+    const history = alignHistory(base, left, right, limit);
+    if (!history) return;
     const combined = copyRevision(left);
     if (!mergeAttachments(base, left, right, combined)) return;
     combined.parentGroup = left.parentGroup;
     const newer = left.lastModTime > right.lastModTime ? left : right;
     const older = newer === left ? right : left;
-    const retainedBranch = newer.lastModTime > older.lastModTime && retainsRevision(newer, older);
+    const newerHistory = newer === left ? history.left : history.right;
+    const olderHistory = older === left ? history.left : history.right;
+    // Replaying a late edit must not restore an evicted prefix from either side.
+    const retainedBranch = newer.lastModTime > older.lastModTime && newerHistory.length === newer.history.length &&
+        retainsRevision(newer, older, olderHistory);
     const priorConflicts = conflicts.length;
     const title = base.fields.get('Title');
     function choose(field: string, values: Pick<FieldConflict, 'line' | 'original' | 'local' | 'remote'>) {
@@ -276,7 +309,8 @@ function combineEntry(base: KdbxEntry, left: KdbxEntry, right: KdbxEntry,
             // A reviewed note can intentionally differ from both inputs. Skip
             // its old choices only if we have the full chain and replaying all
             // independent lines would reproduce the newer note exactly.
-            if (field === 'Notes' && retainedBranch && older.lastModTime >= base.lastModTime && retainsRevision(older, base)) {
+            if (field === 'Notes' && retainedBranch && olderHistory.length === older.history.length &&
+                older.lastModTime >= base.lastModTime && retainsRevision(older, base)) {
                 const replay = mergeNotes(before, local, remote, () => newer === left ? 'local' : 'remote');
                 if (replay !== undefined && replay === newer.fields.get(field)) {
                     combined.fields.set(field, replay);
@@ -301,10 +335,17 @@ function combineEntry(base: KdbxEntry, left: KdbxEntry, right: KdbxEntry,
         return retained;
     }
     // Keep the larger occurrence count for every shared revision, plus both edits.
-    combined.history = [
-        ...left.history, ...unmatchedHistory(right.history, left.history),
+    const versions = [
+        ...history.left, ...unmatchedHistory(history.right, history.left),
         copyRevision(left), copyRevision(right)
-    ].sort((a, b) => a.lastModTime - b.lastModTime);
+    ];
+    if (history.limit !== undefined && versions.length > history.limit) {
+        // The cap may evict only the shared prefix, never a unique edit.
+        const drop = versions.length - history.limit;
+        if (drop > history.shared) return;
+        versions.splice(0, drop);
+    }
+    combined.history = versions.sort((a, b) => a.lastModTime - b.lastModTime);
     combined.times.lastModTime = new Date(Math.max(left.lastModTime, right.lastModTime) + 1000);
     return combined;
 }
@@ -319,6 +360,8 @@ export function mergePlan(base: Kdbx | undefined, here: Kdbx, there: Kdbx, picks
     if (same(a, b)) return 'equal';
     if (!base) return 'review';
     const ancestor = snapshot(base);
+    const limit = base.meta.historyMaxItems;
+    const commonLimit = limit === here.meta.historyMaxItems && limit === there.meta.historyMaxItems ? limit : undefined;
     const conflicts: FieldConflict[] = [];
     const merged = new Map<string, KdbxEntry>();
     const lhs = objects(here), rhs = objects(there), originals = objects(base);
@@ -335,7 +378,7 @@ export function mergePlan(base: Kdbx | undefined, here: Kdbx, there: Kdbx, picks
         if (localEdit && remoteEdit && !same(local, remote)) {
             const l = lhs.get(id), r = rhs.get(id), initial = originals.get(id);
             if (!(l instanceof KdbxEntry && r instanceof KdbxEntry && initial instanceof KdbxEntry)) return 'review';
-            const entry = combineEntry(initial, l, r, conflicts, picks);
+            const entry = combineEntry(initial, l, r, conflicts, picks, commonLimit);
             if (!entry) return 'review';
             result.set(id, item(entry));
             merged.set(id, entry);
