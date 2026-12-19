@@ -5,6 +5,7 @@ import { Pairing } from './pairing';
 import { NetworkDiagnostics } from './network-diagnostics';
 import { ConflictHistory } from './conflict-history';
 import { LocalVersionHistory } from './local-version-history';
+import { HistoryCatalog } from './history-catalog';
 import { ConnectionStatus, TurnSettings } from './turn-settings';
 import { useLinkedFileName } from 'app/database-details';
 import { linkedFilePermission, linkedFileStorage } from '@keewebx/linked-local-file/contract';
@@ -235,6 +236,7 @@ export function MeshSettings({ model, onManageLocalFile }: { model: AppModel; on
             offline={offline} canShare={canShare}
             manage={canManage} receive={receive} failed={() => setError(true)}
             removed={device => setPaired(previous => previous?.key === device.key ? undefined : previous)} />}
+        {enabled && canManage && !draft && <HistoryCatalog model={model} devices={list} offline={offline} />}
         {list.length > 0 && files.some(file => !file.storage) &&
             <div class="device-sync__heading">
                 <h3>{t('Vault sync')}</h3>

@@ -22,6 +22,7 @@ export function HistoryRepair({ model, peer, offline }: { model: AppModel; peer:
     const [status, setStatus] = useState<Status>('hidden');
     const running = useRef<AbortController | undefined>(undefined);
     const version = sync.catalogVersion();
+    const membership = sync.membershipVersion;
 
     useEffect(() => {
         const view = new AbortController();
@@ -45,7 +46,7 @@ export function HistoryRepair({ model, peer, offline }: { model: AppModel; peer:
             running.current?.abort();
             running.current = undefined;
         };
-    }, [model, peer, version, offline]);
+    }, [model, peer, version, membership, offline]);
 
     function cancel() {
         running.current?.abort();
@@ -54,7 +55,7 @@ export function HistoryRepair({ model, peer, offline }: { model: AppModel; peer:
     }
 
     async function run() {
-        if (running.current || offline || sync.repairingHistory) return;
+        if (running.current || offline || sync.catalogBusy) return;
         const job = new AbortController();
         running.current = job;
         setStatus('busy');
@@ -75,7 +76,7 @@ export function HistoryRepair({ model, peer, offline }: { model: AppModel; peer:
             {status === 'busy' ? <>
                 <small role="status">{t('Syncing…')}</small>
                 <button type="button" class="link" onClick={cancel}>{t('Cancel')}</button>
-            </> : <button type="button" class="pill" disabled={offline || sync.repairingHistory} onClick={() => void run()}>
+            </> : <button type="button" class="pill" disabled={offline || sync.catalogBusy} onClick={() => void run()}>
                 {t('Repair version history')}
             </button>}
         </div>

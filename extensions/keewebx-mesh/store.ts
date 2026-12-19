@@ -65,6 +65,11 @@ async function transaction<T>(key: IDBValidKey, update?: (value: T, store: IDBOb
     });
 }
 
+// Viewing the catalog setup panel must not create a new device profile.
+export async function hasDeviceProfile() {
+    return (await transaction(deviceKey())) !== undefined;
+}
+
 let activeIdentity: Promise<Identity> | undefined;
 export function deviceIdentity() {
     if (!activeIdentity) activeIdentity = (async () => {

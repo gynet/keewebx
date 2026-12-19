@@ -18,6 +18,7 @@ interface Props {
 
 export function HistoryPublication({ model, file, vaultId, head, revisions }: Props) {
     const sync = runtime(model);
+    const membership = sync.membershipVersion;
     const { id: fileId, db: database, editSeq } = file;
     const [preview, setPreview] = useState<Publication>();
     const [status, setStatus] = useState<'idle' | 'busy' | 'failed'>('idle');
@@ -59,7 +60,7 @@ export function HistoryPublication({ model, file, vaultId, head, revisions }: Pr
         // An unavailable catalog must not hide local recovery actions.
         void inspect().catch(() => { if (!signal.aborted) setPreview(undefined); });
         return () => { controller.abort(); cancel.current = undefined; run.current = undefined; };
-    }, [model, file, fileId, database, editSeq, vaultId, head, revisions, sync, attempt]);
+    }, [model, file, fileId, database, editSeq, vaultId, head, revisions, sync, membership, attempt]);
 
     if (!preview || preview.head !== head) return null;
     if (!preview.remaining) return <small role="status">{t('Versions available for repair · {}', String(preview.count))}</small>;

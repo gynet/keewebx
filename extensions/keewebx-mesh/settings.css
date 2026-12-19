@@ -214,8 +214,13 @@
     font-size: inherit;
     color: var(--kx-link, var(--kx-acc));
 }
-.device-sync__network, .device-sync__network-report { border-top: 1px solid var(--kx-line); }
-:is(.device-sync__network, .device-sync__network-report) > summary {
+.device-sync__catalog > div, .device-sync__catalog > div > div:not(.device-sync__actions) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+}
+:is(.device-sync__network, .device-sync__network-report, .device-sync__catalog) { border-top: 1px solid var(--kx-line); }
+:is(.device-sync__network, .device-sync__network-report, .device-sync__catalog) > summary {
     display: flex;
     align-items: center;
     gap: 8px;
@@ -224,8 +229,8 @@
     color: var(--kx-muted);
     list-style: none;
 }
-:is(.device-sync__network, .device-sync__network-report) > summary::-webkit-details-marker { display: none; }
-:is(.device-sync__network, .device-sync__network-report)[open] > summary svg { transform: rotate(180deg); }
+:is(.device-sync__network, .device-sync__network-report, .device-sync__catalog) > summary::-webkit-details-marker { display: none; }
+:is(.device-sync__network, .device-sync__network-report, .device-sync__catalog)[open] > summary svg { transform: rotate(180deg); }
 :is(.device-sync__network, .device-sync__network-report) > small { display: block; line-height: 1.5; }
 .device-sync__turn {
     min-width: 0;

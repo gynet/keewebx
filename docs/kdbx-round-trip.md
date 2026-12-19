@@ -39,11 +39,20 @@ If the button says **history incomplete**, the file is available but some earlie
 
 ### Can another editor help restore missing versions?
 
-Both editors must already belong to the same shared catalog. Pairing devices alone does not add them to a catalog.
+Both editors need to join the same shared catalog. Device pairing leaves catalog membership unchanged.
+
+On each device, open **Extensions → KeeWebX Mesh → Shared history catalog**. If both devices already appear as editors, skip setup. Each browser can belong to one catalog.
+
+1. On the first device, choose **Create catalog and invite** or **Invite editor**. Download the invitation or show the code to the other editor.
+2. On the second device, choose **Join with catalog invitation** and select the file or a photo of the code. Keep both pages visible. The invitation expires after ten minutes.
+3. Compare the codes on both screens. If they match, choose **Codes match. Add editor** on the first device.
+4. Choose **Finish setup** on both devices. If you reload after approval, reopen **Shared history catalog** on both devices and finish the pending invitation before it expires.
+
+Once both editors are listed, choose which history to share.
 
 1. On the device that created the complete branch, open **Extensions → KeeWebX Mesh → Local version history**. The current saved file must match the tip of that branch. All its versions must come from this device.
 2. Check the version count and choose **Share branch history**. This prepares the current branch and its earlier versions for other editors in the catalog. Other branches stay local. You can prepare the copies offline.
-3. Bring both devices online. On each one, open **Shared vaults** for the other editor and choose **Repair version history**. The receiver fills gaps in its history and keeps its current file.
+3. Bring both devices online. In **Shared history catalog** on each device, find the other editor and choose **Repair version history**. Paired editors can also use this action under **Shared vaults**. The receiver fills gaps in its history and keeps its current file.
 
 If interrupted, reopen **Local version history** to see how many copies remain to prepare. Completed copies survive a restart. Choose **Share branch history** again to include later saves.
 

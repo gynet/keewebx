@@ -192,14 +192,16 @@ test('a second device cannot supersede pending history repair and cancel release
     const job = new AbortController();
     try {
         const pending = sync.repairHistory(device.key, job.signal);
-        expect(sync.repairingHistory).toBe(true);
+        expect(sync.catalogBusy).toBe(true);
         const other = sync.repairHistory(nonce(), new AbortController().signal);
+        const setup = sync.finishCatalog(nonce(), new AbortController().signal);
         job.abort(new Error('canceled by user'));
-        await expect(other).rejects.toThrow('history repair in progress');
+        await expect(other).rejects.toThrow('catalog operation in progress');
+        await expect(setup).rejects.toThrow('catalog operation in progress');
         await expect(pending).rejects.toThrow('canceled by user');
-        expect(sync.repairingHistory).toBe(false);
+        expect(sync.catalogBusy).toBe(false);
         await expect(sync.repairHistory(device.key, job.signal)).rejects.toThrow('canceled by user');
-        expect(sync.repairingHistory).toBe(false);
+        expect(sync.catalogBusy).toBe(false);
     } finally { detach(); }
 });
 

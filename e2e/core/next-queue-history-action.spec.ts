@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { networkAdmission } from '../../extensions/keewebx-mesh/tests/revision-admission-fixture';
-import { checkSaved, editEntry, offlineEditor, openSettings, openSyncPanel, reopen, simulateOffline } from './queue-editor';
+import { checkSaved, editEntry, goOnline, offlineEditor, openSettings, openSyncPanel, reopen, simulateOffline } from './queue-editor';
 import { revisionFixture } from './revision-fixture';
 
 declare global {
@@ -8,6 +8,50 @@ declare global {
 }
 
 test.use({ serviceWorkers: 'block' });
+
+test('opening the catalog and rejecting a bad invitation leaves the device unchanged', async ({ page, context }) => {
+    await simulateOffline(page);
+    const { enabled } = await openSettings(page);
+    await enabled.check();
+    const other = await context.newPage();
+    await revisionFixture('storage', new URL(page.url()).origin)(other);
+    const savedKeys = () => other.evaluate(async () => {
+        const cache = await window.revisionTest.open('FilesCache');
+        try { return await cache.keys(); } finally { cache.db.close(); }
+    });
+    const before = await savedKeys();
+    await page.bringToFront();
+    const catalog = page.locator('.device-sync__catalog');
+    const toggle = catalog.getByText('Shared history catalog', { exact: true });
+    const create = catalog.getByRole('button', { name: 'Create catalog and invite' });
+    const join = catalog.getByRole('button', { name: 'Join with catalog invitation' });
+    await toggle.click();
+    await expect(create).toBeDisabled();
+    await expect(join).toBeDisabled();
+    await goOnline(page);
+    await expect(create).toBeEnabled();
+    // A mobile file picker can return its selection before the tab becomes visible.
+    const setHidden = (hidden: boolean) => page.evaluate(hidden => {
+        if (hidden) Object.defineProperty(document, 'hidden', { value: true, configurable: true });
+        else Reflect.deleteProperty(document, 'hidden');
+        document.dispatchEvent(new Event('visibilitychange'));
+    }, hidden);
+    const [picker] = await Promise.all([page.waitForEvent('filechooser'), join.click()]);
+    await setHidden(true);
+    await picker.setFiles({
+        name: 'invalid.kwx-pair', mimeType: 'application/octet-stream', buffer: Buffer.from('invalid')
+    });
+    await expect(catalog.getByRole('alert')).toHaveCount(0);
+    await setHidden(false);
+    await expect(catalog.getByRole('alert')).toHaveText('Choose a current invitation from Shared history catalog.');
+    await toggle.click();
+    await expect(join).toBeHidden();
+    await toggle.click();
+    await expect(join).toBeEnabled();
+    await expect(catalog.getByRole('alert')).toHaveCount(0);
+    await expect(page.locator('.device-sync__peer')).toHaveCount(0);
+    expect(await savedKeys()).toEqual(before);
+});
 
 test('the owner explicitly shares the current branch and can add a later save after restart', async ({ page, context }) => {
     const app = await offlineEditor(page);

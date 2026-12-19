@@ -74,9 +74,11 @@ data and leave traces, screenshots and video disabled.
    the sender. After concurrent changes and a withdrawal, the original
    editor closes. A third profile recovers the four current copies and the
    withdrawal from the remaining peer. Local removal survives a restart.
-2. Two editors pair using an invitation file in the app. The fixture enrolls
-   both editors in the same catalog and creates local KDBX versions. Pairing
-   alone leaves the catalog unchanged. The owner opens **Local version history**
+2. Two editors pair using an invitation file in the app. Pairing leaves
+   the catalog unchanged. The owner invites the second editor from **Shared
+   history catalog**. After approval, both editors reload and finish setup
+   from settings. A fixture supplies local KDBX versions with a gap on the
+   receiving device. The owner opens **Local version history**
    and chooses **Share branch history**. Both editors then start **Repair
    version history** under **Shared vaults**. The receiver must restore three
    missing versions on the first run and zero on the second. Unlocking the

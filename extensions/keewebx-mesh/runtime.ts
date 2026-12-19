@@ -55,7 +55,8 @@ class Runtime {
     private cancelPairing?: () => void;
     private networkManagement?: ReturnType<typeof networkSession>;
     private managementRequest = 0;
-    private repairing = false;
+    private catalogTask = false;
+    private membershipRevision = 0;
     private pauseNotSaved = false;
     get temporaryPause() { return this.pauseNotSaved; }
     get config() { return this.current; }
@@ -199,32 +200,47 @@ class Runtime {
             }
         });
     }
-    get repairingHistory() { return this.repairing; }
-    async repairHistory(peer: string, signal: AbortSignal) {
+    get catalogBusy() { return this.catalogTask; }
+    get membershipVersion() { return this.membershipRevision; }
+    async withCatalog<T>(signal: AbortSignal, run: (session: ReturnType<typeof networkSession>) => Promise<T>,
+        onSkippedVault?: () => void) {
         // Each device has its own panel, but the runtime owns one session.
         // Reserve it before the first asynchronous read to prevent supersession.
         signal.throwIfAborted();
-        check(!this.repairing, 'history repair in progress');
-        this.repairing = true;
+        check(!this.catalogTask, 'catalog operation in progress');
+        this.catalogTask = true;
         let session: ReturnType<typeof networkSession> | undefined;
         const stop = () => session?.close();
-        let skipped = 0;
         try {
             this.notify();
-            session = await this.manageNetwork(() => { skipped++; });
+            session = await this.manageNetwork(onSkippedVault);
             signal.throwIfAborted();
             signal.addEventListener('abort', stop, { once: true });
-            const network = await session.open();
-            check(network, 'network not open');
-            const result = await session.catalog(peer, 'with-history');
-            return result && { ...result, skipped };
+            return await run(session);
         } finally {
             signal.removeEventListener('abort', stop);
             stop();
             if (this.networkManagement === session) this.networkManagement = undefined;
-            this.repairing = false;
+            this.catalogTask = false;
             this.notify();
         }
+    }
+    finishCatalog(id: string, signal: AbortSignal) {
+        return this.withCatalog(signal, async session => {
+            await session.finish(id);
+            // Refresh catalog controls without interrupting live vault sync.
+            this.membershipRevision++;
+            await session.discard(id);
+        });
+    }
+    repairHistory(peer: string, signal: AbortSignal) {
+        let skipped = 0;
+        return this.withCatalog(signal, async session => {
+            const network = await session.open();
+            check(network, 'network not open');
+            const result = await session.catalog(peer, 'with-history');
+            return result && { ...result, skipped };
+        }, () => { skipped++; });
     }
     // A grant belongs to one vault. Changing that vault's storage must not
     // tear down authenticated sessions or clear receipts for its siblings.
