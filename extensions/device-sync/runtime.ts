@@ -13,7 +13,9 @@ import { createTurnGrant, type Network, type PairTransport, type TurnInput } fro
 import { offerId, ownerTag, type ShareSource } from '@keewebx/sync/catalog';
 import { replicate, retryDelay, type Replication } from '@keewebx/sync/replication';
 import { pair, type PairFailure, route } from '@keewebx/p2p/pairing';
-import { allowed, canManageDevices, canPairDevice, clean, eligible, ownsVault, vaultHost, reviewPlan } from './host';
+import { allowed, canManageDevices, canPairDevice, clean, eligible, ownsVault, recoveryGuard, vaultHost, reviewPlan } from './host';
+import { browserMembership } from './membership/registry';
+import type { StorageTarget } from './revisions/destinations';
 import type { MemberKind } from './member-state';
 import { addDevice, saveDeviceKind, cacheDb, Device, devices, removeDevice, deviceIdentity, Peer, grantSecret, state, stopGrants, update } from './store';
 import type { networkSession } from './network/host';
@@ -324,6 +326,29 @@ class Runtime {
     }
     share(file: FileModel, device: Device, enabled: boolean) {
         return this.changePeer(file, { device, enabled });
+    }
+    changeStorageTarget(file: FileModel, device: Device, target: StorageTarget) {
+        return this.changeGrants(file, async () => {
+            const { key, checkpoint, selected } = target;
+            const generation = this.generation;
+            // This is a local choice. Offline saves can queue while the peer
+            // is unavailable, and a paused vault can still cancel a destination.
+            const current = recoveryGuard(this.model, file, () => {
+                check(!this.stopped && generation === this.generation && ownsVault(this.model, file) &&
+                    canManageDevices(this.model), 'vault changed');
+                if (!selected) check(this.config.enabled && clean(this.model, file), 'inactive');
+            });
+            const [db, vaultId, paired, owner] = await Promise.all([cacheDb(), scope(file), devices(), deviceIdentity()]);
+            current();
+            check(key === device.key && paired.some(d => d.key === key && d.secret === device.secret), 'stale pairing');
+            check(checkpoint.vaultId === vaultId && checkpoint.ownerKey === owner.publicKey, 'stale destination');
+            const registry = browserMembership(db, file.id, vaultId, owner.publicKey, current);
+            if (selected) {
+                check(selected.key === key && await registry.deselect(selected), 'stale destination');
+            } else {
+                await registry.select(owner.publicKey, key, checkpoint);
+            }
+        });
     }
     private changePeer(file: FileModel, target: { peer: Peer } | { device: Device; enabled: boolean }) {
         return this.changeGrants(file, async () => {

@@ -21,6 +21,7 @@ import { Icon } from 'ui-kit/mark';
 import { Members, ThisDevice } from './members';
 import { deviceName, DeviceReceipt, useVaultReport } from './vault-status';
 import { PauseVaultSync } from './vault-sync-method';
+import type { StorageTarget } from './revisions/destinations';
 import './settings.css';
 import './pairing.css';
 
@@ -49,9 +50,24 @@ function LinkedQueue({ model, file }: Props) {
 function SyncVault({ model, file, list }: Props & { list: Device[] }) {
     const sync = runtime(model);
     const [error, setError] = useState(false);
-    const report = useVaultReport(model, file);
+    const [updating, setUpdating] = useState(false);
+    const report = useVaultReport(model, file, true);
     const { selected, synced, confirmed, ready, sharing } = report;
     const label = vaultDisplayName(model, file);
+    const targets = list.flatMap(device => {
+        const target = sharing?.targets?.get(device.key);
+        return target ? [{ device, target }] : [];
+    });
+    async function changeTarget(device: Device, target: StorageTarget) {
+        if (updating) return;
+        if (target.selected && !confirm(t('Stop sending new versions of {} to {}?', label, deviceName(device)) + '\n\n' +
+            t('This cancels pending uploads and clears local receipts for this destination. Saved copies and history are kept.'))) return;
+        setUpdating(true);
+        setError(false);
+        try { await sync.changeStorageTarget(file, device, target); }
+        catch { setError(true); }
+        finally { setUpdating(false); }
+    }
     async function downloadPrevious() {
         try {
             const access = getSessionAccess(model), epoch = access.epoch;
@@ -83,6 +99,7 @@ function SyncVault({ model, file, list }: Props & { list: Device[] }) {
         {sharing && list.map(device => {
             const peer = report.peers.find(p => p.key === device.key);
             const checked = !!peer && selected.includes(peer);
+            if (sharing.targets?.has(device.key) && !checked) return null;
             if (report.received && sharing.source !== device.key && !checked) return null;
             const linked = checked && sharing.linked.has(device.key);
             const status = peer && report.states.get(peer);
@@ -103,6 +120,19 @@ function SyncVault({ model, file, list }: Props & { list: Device[] }) {
                     }} />}
             </Row>;
         })}
+        {targets.length > 0 && <div class="device-sync__destinations" role="group" aria-label={t('Storage destinations')}>
+            <strong>{t('Storage destinations')}</strong>
+            <small class="muted">{t('Send new versions when you save. These devices do not send edits back.')}</small>
+            {targets.map(({ device, target }) => <label class="cardlist__row" key={device.key}>
+                <span>{deviceName(device)}</span>
+                <input type="checkbox" aria-label={t('Send new versions of {} to {}', label, deviceName(device))}
+                    disabled={updating || (!target.selected && (!report.current || !sync.config.enabled || !clean(model, file)))}
+                    checked={!!target.selected} onChange={event => {
+                        event.currentTarget.checked = !!target.selected;
+                        void changeTarget(device, target);
+                    }} />
+            </label>)}
+        </div>}
         {report.previous && <button type="button" class="link" onClick={() => void downloadPrevious()}>
             {t('Download previous encrypted copy')}
         </button>}

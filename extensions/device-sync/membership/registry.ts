@@ -7,6 +7,7 @@ import { membershipRecords } from './records';
 import { revocationStore } from './revocations';
 import { clearUploads, vaultStateKey, type StorageGrant } from '../records';
 import { fileTransaction, type Guard, type Operation } from '../revisions/transaction';
+import { notifyReportCommit } from '../revisions/report-changes';
 import type { VaultState } from '../store';
 
 interface Head {
@@ -121,6 +122,7 @@ export function browserMembership(db: IDBDatabase, fileId: string, vaultId: stri
                         if (!known.has(member.deviceId)) store.delete(records.pending(member.deviceId));
                     }
                     store.put({ checkpoint, list }, headKey);
+                    notifyReportCommit(store, fileId);
                     finish(checkpoint);
                 });
             });
@@ -211,6 +213,7 @@ export function browserMembership(db: IDBDatabase, fileId: string, vaultId: stri
                     if (!existing) {
                         state.storageGrants = [...grants, grant];
                         store.put(state, stateKey);
+                        notifyReportCommit(store, fileId);
                     }
                     finish(Object.freeze({ ...grant, ownerKey }));
                 });
@@ -261,6 +264,7 @@ export function browserMembership(db: IDBDatabase, fileId: string, vaultId: stri
                     state.storageGrants = state.storageGrants?.filter(g => g !== grant);
                     if (!state.storageGrants?.length) delete state.storageGrants;
                     store.put(state, stateKey);
+                    notifyReportCommit(store, fileId);
                     finish(true);
                 });
             });

@@ -47,7 +47,8 @@ mock.module('comp/app/session-access', () => ({
 }));
 mock.module('../host', () => ({
     allowed, canManageDevices: allowed, canPairDevice: allowed, eligible: allowed, clean: allowed,
-    ownsVault: allowed, vaultHost: mock(), reviewPlan: mock()
+    ownsVault: allowed, vaultHost: mock(), reviewPlan: mock(),
+    recoveryGuard: (_model: AppModel, _file: FileModel, current: () => void) => current
 }));
 mock.module('@keewebx/sync/replication', () => ({
     retryDelay: () => undefined,

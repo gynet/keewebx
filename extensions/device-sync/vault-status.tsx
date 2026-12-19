@@ -17,6 +17,7 @@ import { cacheDb, devices, state, type VaultState } from './store';
 import { scope } from './enrollment';
 import { queueReport, savedReport, unsavedReport, type StorageProgress } from './revisions/report';
 import { watchReport } from './revisions/report-changes';
+import { storageTargets, type StorageTarget } from './revisions/destinations';
 import { MissingFileError } from './revisions/transaction';
 import { offerId, ownerTag } from '@keewebx/sync/catalog';
 
@@ -36,7 +37,7 @@ interface Report {
     reportVersion: number;
     head: string;
     previous: boolean;
-    sharing?: { source?: string; names: string[]; linked: Set<string> };
+    sharing?: { source?: string; names: string[]; linked: Set<string>; targets?: Map<string, StorageTarget> };
     error?: 'missing' | 'unavailable';
 }
 
@@ -84,7 +85,7 @@ async function hasStorageSelection(file: FileModel, record: VaultState) {
 
 // Both surfaces subscribe to runtime changes through their parent. Only read
 // IndexedDB when this vault's saved version, grants or receipts change.
-export function useVaultReport(model: AppModel, file: FileModel) {
+export function useVaultReport(model: AppModel, file: FileModel, includeTargets = false) {
     const sync = runtime(model);
     // Opening an untouched editor holds incoming writes but does not create a revision.
     const ready = hasSavedVersion(model, file) && !hasPendingDrafts(file.id);
@@ -119,6 +120,11 @@ export function useVaultReport(model: AppModel, file: FileModel) {
                 ({ name, key, head, confirmed, paused, removed, pendingHead, pending: !!pending }));
             const saved = receipts?.contentHash ?? (bytes && await hash(bytes));
             const sharing: Report['sharing'] = { names: [], linked: new Set() };
+            if (includeTargets && !received && !created) {
+                sharing.targets = await storageTargets(await cacheDb(), fileId, await scope(file), record, () => {
+                    if (!active || file.db !== database || file.id !== fileId) throw Error('vault changed');
+                });
+            }
             if (received || record.copyGrants?.length) {
                 for (const device of await devices()) {
                     if (received) {
@@ -158,7 +164,7 @@ export function useVaultReport(model: AppModel, file: FileModel) {
             if (active) setReport(fallback);
         });
         return () => { active = false; stop?.(); };
-    }, [sync, file, fileId, database, editSeq, syncDate, created, linked, ready, revision, received, root, reportVersion]);
+    }, [sync, file, fileId, database, editSeq, syncDate, created, linked, ready, revision, received, root, reportVersion, includeTargets]);
     const record = report?.file === file && report.fileId === fileId && report.database === database ? report : undefined;
     const latest = record?.ready === ready && record.linked === linked && record.editSeq === editSeq &&
         record.syncDate === syncDate && record.revision === revision && record.reportVersion === reportVersion;
