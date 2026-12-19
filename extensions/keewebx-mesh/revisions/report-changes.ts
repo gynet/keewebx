@@ -1,6 +1,6 @@
 import { notifyFileCommit, watchFileChanges } from 'storage/file-changes';
 
-type Change = 'enqueue' | 'update' | 'history' | 'conflicts';
+type Change = 'enqueue' | 'update' | 'history' | 'conflicts' | 'publication';
 
 export function notifyReportCommit(store: IDBObjectStore, fileId: string, change: Change = 'update') {
     // Enqueueing refreshes the report. New history also refreshes the

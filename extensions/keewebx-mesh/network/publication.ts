@@ -1,14 +1,16 @@
 import { check } from '@keewebx/crypto';
-import type { PrivateNetwork } from '@keewebx/mesh';
+import { shareKey, type PrivateNetwork } from '@keewebx/mesh';
 import type { VaultRevision } from '@keewebx/sync/revision';
 import { planPublication } from '../revisions/publication-plan';
+import { notifyReportCommit } from '../revisions/report-changes';
 import { withVaultLock } from '../revisions/schedule';
-import { browserSnapshots, localVersionGraph, snapshotRecords } from '../revisions/snapshots';
+import { browserSnapshots, hasLocalVersions, localVersionGraph, snapshotRecords } from '../revisions/snapshots';
 import { fileTransaction, sameBytes, type CheckWrite } from '../revisions/transaction';
 import { stagedHistory } from './history';
 import { existingRegistry } from './registry';
 import type { OpenHistory } from './repair';
 import { initialCopy, publishInitialCopy } from './replicas';
+import { networkStorage, stagedKey } from './storage';
 
 export interface Publication {
     readonly head: string;
@@ -16,6 +18,28 @@ export interface Publication {
     readonly generation: number;
     readonly count: number;
     readonly remaining: number;
+}
+
+// A second import can have the same vault ID. Require the published root
+// in this file's own history and its staged copy in the active catalog.
+// This says nothing about the current edit or delivery to another editor.
+export async function hasPublishedHistory(db: IDBDatabase, { fileId, vaultId, current }: OpenHistory) {
+    if (!await hasLocalVersions(db, fileId, vaultId, current)) return false;
+    const network = await existingRegistry(db, current);
+    if (!network) return false;
+    try {
+        const { deviceId, generation, roster: { list: { networkId } } } = network;
+        const shares = network.shares.filter(share => share.vaultId === vaultId);
+        if (shares.length !== 1 || shares[0].originalOwner !== deviceId) return false;
+        const [share] = shares;
+        const root = snapshotRecords(fileId, vaultId).metadata(share.initialRevisionId);
+        const staged = stagedKey(networkId, shareKey(share));
+        return await fileTransaction<boolean>(db, fileId, 'readonly', current, op =>
+            networkStorage(db, networkId).admit(generation, op, () => {
+                const local = op.store.getKey(root);
+                op.read(op.store.getKey(staged), key => op.finish(local.result !== undefined && key !== undefined));
+            }));
+    } finally { network.close(); }
 }
 
 async function plan(db: IDBDatabase, network: PrivateNetwork, history: OpenHistory, head: string,
@@ -90,7 +114,10 @@ export function publishBranchHistory(db: IDBDatabase, history: OpenHistory, expe
             });
             await checkPrimary();
             const share = result.share && !needsInitial ? result.share :
-                await publishInitialCopy(db, network, root === head ? tip : await read(root), current, pin);
+                await publishInitialCopy(db, network, root === head ? tip : await read(root), current, op => {
+                    pin(op);
+                    notifyReportCommit(op.store, fileId, 'publication');
+                });
             const staged = stagedHistory(db, network, share);
             for (const id of versions) {
                 await staged.save(id === head ? tip : await read(id), current, pin);

@@ -10,12 +10,13 @@ import { Icon } from 'ui-kit/mark';
 import { t } from 'app/i18n';
 import { PauseVaultSync } from './vault-sync-method';
 import { hasPendingDrafts } from 'app/pending-drafts';
-import { hasSavedVersion, eligible } from './host';
+import { hasSavedVersion, eligible, ownsVault, recoveryGuard } from './host';
 import { memberName } from './member-state';
 import { confirmationDate, progressFor, type ConnectionState, type Receipt } from './progress';
 import { runtime } from './runtime';
 import { cacheDb, devices, state, type VaultState } from './store';
 import { scope } from './enrollment';
+import { hasPublishedHistory } from './network/publication';
 import { queueReport, savedReport, unsavedReport, type StorageProgress } from './revisions/report';
 import { watchReport } from './revisions/report-changes';
 import { storageTargets, type StorageTarget } from './revisions/destinations';
@@ -99,6 +100,36 @@ export function useStorageTargets() {
         });
     }, []);
     return { register, canShare: (file: FileModel, key: string) => targets.get(file)?.has(key) === false };
+}
+
+// Catalog publication is independent of live sync. Avoid reopening the
+// catalog on every save, queue update, or device status change.
+function usePublishedHistory(model: AppModel, file: FileModel) {
+    const { id: fileId, db: database } = file;
+    const available = eligible(model, file) && ownsVault(model, file) && !file.created;
+    const membership = runtime(model).membershipVersion;
+    const [published, setPublished] = useState<FileModel['db']>();
+    const [version, refresh] = useState(0);
+    useEffect(() => {
+        setPublished(undefined);
+        if (!available) return;
+        const controller = new AbortController();
+        let stop: (() => void) | undefined;
+        async function inspect() {
+            const current = recoveryGuard(model, file, () => controller.signal.throwIfAborted());
+            const [db, vaultId] = await Promise.all([cacheDb(), scope(file)]);
+            current();
+            stop = watchReport(db, fileId, () => refresh(n => n + 1), 'publication');
+            if (await hasPublishedHistory(db, { fileId, vaultId, current })) {
+                current();
+                setPublished(database);
+            }
+        }
+        // An unavailable catalog must not suppress ordinary sharing status.
+        void inspect().catch(() => {});
+        return () => { controller.abort(); stop?.(); };
+    }, [model, file, fileId, database, available, membership, version]);
+    return available && published === database;
 }
 
 // Both surfaces subscribe to runtime changes through their parent. Only read
@@ -200,7 +231,8 @@ export function useVaultReport(model: AppModel, file: FileModel, register?: Retu
     const peers = record?.peers ?? [];
     const progress = progressFor(peers, current ? record.head : '', peer => sync.config.enabled ? sync.status(file, peer) : undefined);
     const names = record?.sharing?.names.join(', ');
-    const direction = received ? t('Received') : names ? t('Shared') : '';
+    const published = usePublishedHistory(model, file);
+    const direction = received ? t('Received') : names ? t('Shared') : published ? t('History shared') : '';
     const description = names ? received ? t('Received from {}', names) : t('Shared with {}', names) : direction;
     return {
         ...progress, peers, ready, current, queued, storage, hasStorage, direction, description, received,

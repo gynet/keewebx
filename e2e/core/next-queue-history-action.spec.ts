@@ -74,6 +74,8 @@ test('the owner explicitly shares the current branch and can add a later save af
         await page.getByText('Local version history', { exact: true }).click();
     };
     const share = page.getByRole('button', { name: 'Share branch history', exact: true });
+    const badge = page.locator('.vault-share');
+    const settings = page.locator('.device-sync__vault').getByText('History shared', { exact: true });
     await page.bringToFront();
     await reopen(page, app.password, 'Travel');
     await editEntry(page, 'Travel', 'First edit');
@@ -88,13 +90,19 @@ test('the owner explicitly shares the current branch and can add a later save af
     await show();
     await expect(share).toBeEnabled();
     expect(await prepared()).toEqual([]);
+    await expect(settings).toHaveCount(0);
     await share.click();
     await expect(page.getByText('Versions available for repair · 1', { exact: true })).toBeVisible();
     expect(await prepared()).toEqual([first.id]);
+    await page.getByText('Local version history', { exact: true }).click();
+    await expect(settings).toBeVisible();
     await reopen(page, app.password, 'First edit');
+    await expect(badge).toHaveText('History shared');
     await editEntry(page, 'First edit', 'Second edit');
     await expect(page.getByText('Queued uploads · 2', { exact: true }).first()).toBeVisible();
     const second = await checkSaved(app, 'Second edit', 2);
+    // The existing history stays shared without claiming delivery of this edit.
+    await expect(badge).toHaveText('History shared');
     expect(second.parents).toEqual([first.id]);
     await show();
     await expect(share).toBeEnabled();
@@ -107,6 +115,56 @@ test('the owner explicitly shares the current branch and can add a later save af
     await expect(page.getByText('Versions available for repair · 2', { exact: true })).toBeVisible();
     expect(await prepared()).toEqual([first.id, second.id]);
     expect(await checkSaved(app, 'Second edit', 2)).toEqual(second);
+    await catalog.evaluate(async () => {
+        const cache = await window.revisionTest.open('FilesCache');
+        const { network } = await window.networkAdmission.offlineRegistry(cache);
+        try { await network.stop(network.shares[0]); }
+        finally { network.close(); cache.db.close(); }
+    });
+    await reopen(page, app.password, 'Second edit');
+    await expect(page.getByText('Queued uploads · 2', { exact: true }).first()).toBeVisible();
+    await expect(badge).toHaveCount(0);
+    await show();
+    await expect(share).toBeEnabled();
+    await expect(settings).toHaveCount(0);
+});
+
+test('an incomplete publication and a different copy of the same vault have no shared badge', async ({ page, context }) => {
+    const app = await offlineEditor(page);
+    const catalog = await context.newPage();
+    await revisionFixture('admission', new URL(page.url()).origin)(catalog);
+    await page.bringToFront();
+    await reopen(page, app.password, 'Travel');
+    await editEntry(page, 'Travel', 'Own edit');
+    await expect(page.getByText('Queued uploads · 1', { exact: true }).first()).toBeVisible();
+    const first = await checkSaved(app, 'Own edit', 1);
+    for (const incomplete of [true, false]) {
+        await catalog.evaluate(async ({ incomplete, vaultId, id }) => {
+            const { open, initialCopy, signRevision, allow } = window.revisionTest;
+            const cache = await open('FilesCache');
+            const { network, author } = await window.networkAdmission.offlineRegistry(cache);
+            try {
+                if (incomplete) {
+                    // Simulate closing the tab after reserving the catalog slot.
+                    await network.publish(vaultId, id);
+                } else {
+                    await network.stop(network.shares[0]);
+                    const bytes = Uint8Array.of(1).buffer;
+                    const revision = await signRevision(author, { vaultId, parents: [], timestamp: 1 }, bytes);
+                    const share = await network.publish(vaultId, revision.revisionId);
+                    await initialCopy(cache.db, network, share).save({ revision, bytes }, allow);
+                }
+            } finally { network.close(); cache.db.close(); }
+        }, { incomplete, vaultId: app.target.vaultId, id: first.id });
+        await reopen(page, app.password, 'Own edit');
+        await expect(page.getByText('Queued uploads · 1', { exact: true }).first()).toBeVisible();
+        await openSyncPanel(page);
+        await page.getByText('Local version history', { exact: true }).click();
+        await expect(page.getByText('Saved versions · 1', { exact: true })).toBeVisible();
+        if (incomplete) await expect(page.getByRole('button', { name: 'Share branch history' })).toBeEnabled();
+        await expect(page.locator('.vault-share')).toHaveCount(0);
+        await expect(page.getByText('History shared', { exact: true })).toHaveCount(0);
+    }
 });
 
 test('offline history repair is visible only for a paired editing member', async ({ page, context }) => {
