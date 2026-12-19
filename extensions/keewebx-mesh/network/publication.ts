@@ -1,7 +1,7 @@
 import { check } from '@keewebx/crypto';
 import type { PrivateNetwork } from '@keewebx/mesh';
 import type { VaultRevision } from '@keewebx/sync/revision';
-import { planRepair } from '@keewebx/sync/revision-history';
+import { planPublication } from '../revisions/publication-plan';
 import { withVaultLock } from '../revisions/schedule';
 import { browserSnapshots, localVersionGraph, snapshotRecords } from '../revisions/snapshots';
 import { fileTransaction, sameBytes, type CheckWrite } from '../revisions/transaction';
@@ -18,32 +18,25 @@ export interface Publication {
     readonly remaining: number;
 }
 
-// Follow just the selected tip. A different branch in the same vault is
-// not part of this choice, even if the same person created both versions.
 async function plan(db: IDBDatabase, network: PrivateNetwork, history: OpenHistory, head: string,
     revisions: readonly VaultRevision[]) {
     const { vaultId, current } = history;
     const { deviceId, roster } = network;
     if (roster.member(deviceId)?.role !== 'member') return;
-    const { required, unavailable } = planRepair({ revisions: [], pending: [], missing: [head] }, revisions);
-    if (unavailable.length || !required.length) return;
-    const selected = new Set(required);
-    for (const row of revisions) {
-        if (!selected.has(row.revisionId)) continue;
-        if (row.deviceId !== deviceId || (!row.parents.length && row.revisionId !== required[0])) return;
-    }
+    const branch = planPublication(head, deviceId, revisions);
+    if (!branch) return;
     const shares = network.shares.filter(share => share.vaultId === vaultId);
     const [share] = shares;
     const stored = new Set<string>();
     if (share) {
-        if (shares.length !== 1 || share.originalOwner !== deviceId || share.initialRevisionId !== required[0]) return;
+        if (shares.length !== 1 || share.originalOwner !== deviceId || share.initialRevisionId !== branch.root) return;
         if (await initialCopy(db, network, share).read()) {
             stored.add(share.initialRevisionId);
             for (const row of await stagedHistory(db, network, share).list()) stored.add(row.revisionId);
         }
     }
     current();
-    return { share, required, stored };
+    return { share, root: branch.root, count: branch.count, ...branch.pending(stored) };
 }
 
 /** Inspect an already selected local branch without enrolling or sending anything. */
@@ -54,9 +47,8 @@ export async function previewPublication(db: IDBDatabase, history: OpenHistory, 
     try {
         const result = await plan(db, network, history, head, revisions);
         if (!result) return;
-        const { required, stored } = result;
-        return { head, roster: network.roster.digest, generation: network.generation,
-            count: required.length, remaining: required.filter(id => !stored.has(id)).length };
+        const { count, remaining } = result;
+        return { head, roster: network.roster.digest, generation: network.generation, count, remaining };
     } finally { network.close(); }
 }
 
@@ -74,8 +66,8 @@ export function publishBranchHistory(db: IDBDatabase, history: OpenHistory, expe
             const graph = await localVersionGraph(db, fileId, vaultId, current);
             check(graph.heads.includes(head), 'branch changed');
             const result = await plan(db, network, { fileId, vaultId, current }, head, graph.revisions);
-            check(result && result.required.length === count, 'branch changed');
-            const { required, stored } = result;
+            check(result && result.count === count, 'branch changed');
+            const { root, needsInitial, versions } = result;
             const local = browserSnapshots(db, fileId, vaultId, current);
             async function read(id: string) {
                 const copy = await local.read(vaultId, id);
@@ -97,12 +89,11 @@ export function publishBranchHistory(db: IDBDatabase, history: OpenHistory, expe
                 });
             });
             await checkPrimary();
-            const [root, ...descendants] = required;
-            const share = result.share && stored.has(root) ? result.share :
+            const share = result.share && !needsInitial ? result.share :
                 await publishInitialCopy(db, network, root === head ? tip : await read(root), current, pin);
             const staged = stagedHistory(db, network, share);
-            for (const id of descendants) {
-                if (!stored.has(id)) await staged.save(id === head ? tip : await read(id), current, pin);
+            for (const id of versions) {
+                await staged.save(id === head ? tip : await read(id), current, pin);
             }
             await checkPrimary();
         } finally { network.close(); }
