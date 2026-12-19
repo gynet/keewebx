@@ -1,39 +1,10 @@
-import { expect, test, type BrowserContext, type Page } from '@playwright/test';
-import type { networkAdmission } from '../../extensions/device-sync/tests/revision-admission-fixture';
+import { expect, test, type BrowserContext } from '@playwright/test';
+import { exerciseCatalog, pair } from './catalog-round';
 import { relay } from './loopback-relay';
 import { startLoopbackStun } from './loopback-stun';
 import { revisionFixture } from './revision-fixture';
 
-declare global {
-    interface Window { networkAdmission: typeof networkAdmission }
-}
-
 const load = revisionFixture('admission');
-
-async function pair(source: Page, guest: Page, url: string) {
-    const pages = [source, guest];
-    const invitation = await source.evaluate(url => window.networkAdmission.start(url), url);
-    expect(invitation.length).toBeLessThanOrEqual(256);
-    await guest.evaluate(([url, text]) => window.networkAdmission.start(url, text), [url, invitation]);
-    const codes = await Promise.all(pages.map(async page => {
-        await page.waitForFunction(() => {
-            const { code, error } = window.networkAdmission.state;
-            return !!(code || error);
-        });
-        return page.evaluate(() => window.networkAdmission.state.code);
-    }));
-    expect(codes[0]).toMatch(/^[0-9A-F]{10}$/);
-    expect(codes[1]).toBe(codes[0]);
-    await source.evaluate(() => window.networkAdmission.accept());
-    await Promise.all(pages.map(async page => {
-        await page.waitForFunction(() => {
-            const { complete, error } = window.networkAdmission.state;
-            return !!(complete || error);
-        });
-        expect(await page.evaluate(() => window.networkAdmission.state.error)).toBe('');
-    }));
-    return invitation;
-}
 
 test('empty profiles join a network with one invitation and resume after losing the installation receipt',
     { tag: '@membership-transfer' }, async ({ browser, playwright }) => {
@@ -285,43 +256,8 @@ test('one channel reconciles two catalogs, including stops and a lost confirmati
                 await load(page);
                 return page;
             }));
-            const [admin, owner, later] = pages;
-            async function invite(guest: Page) {
-                await pair(admin, guest, url);
-                await Promise.all([admin, guest].map(async page => {
-                    await page.reload();
-                    await page.evaluate(url => window.networkAdmission.finish(url, false), url);
-                    await page.evaluate(() => window.networkAdmission.retire());
-                    await page.reload();
-                }));
-            }
-            type Action = Parameters<typeof networkAdmission.catalog>[2];
-            function run(page: Page, joined: number, action: Action = 'exchange') {
-                return page.evaluate(args => window.networkAdmission.catalog(...args), [url, joined, action] as const);
-            }
-            await invite(owner);
-            const first = await run(owner, 1, 'publish');
-            const lost = await Promise.allSettled([run(admin, 2, 'interrupt'), run(owner, 1)]);
-            expect(lost.map(result => result.status)).toEqual(['rejected', 'rejected']);
-            await Promise.all([admin.reload(), owner.reload()]);
-            for (const result of await Promise.all([run(admin, 2), run(owner, 1)])) {
-                expect(result).toMatchObject({ ids: first.ids, writes: 0, rooms: 1, sent: 0 });
-                expect(result.frames.filter(op => op !== 'end')).toEqual(['roster', 'head', 'confirmed']);
-            }
-            const [published, replacement] = await Promise.all([run(admin, 2, 'publish'), run(owner, 1, 'replace')]);
-            const [a, b] = await Promise.all([run(admin, 2), run(owner, 1)]);
-            expect(a).toMatchObject({ sent: 2, rooms: 1, writes: 1 });
-            expect(b).toMatchObject({ sent: 2, rooms: 1, writes: 1, ids: a.ids });
-            expect(a.ids).toHaveLength(4);
-            expect(a.ids).toEqual(expect.arrayContaining(replacement.ids));
-            expect(a.ids).not.toContain(first.ids[0]);
-            await owner.close();
-            await invite(later);
-            const [forwarder, newcomer] = await Promise.all([run(admin, 3), run(later, 1)]);
-            expect(forwarder).toMatchObject({ sent: 5, writes: 0, rooms: 1 });
-            expect(newcomer).toMatchObject({ sent: 0, ids: a.ids, owners: a.owners, writes: 1, rooms: 1 });
-            expect(newcomer.owners.filter(owner => owner === first.owners[0])).toHaveLength(2);
-            for (const id of [...published.ids, ...a.ids, ...a.owners]) {
+            const ids = await exerciseCatalog(pages, url);
+            for (const id of ids) {
                 expect(announcements.join('')).not.toContain(id);
             }
         } finally {

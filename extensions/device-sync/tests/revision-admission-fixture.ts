@@ -1,5 +1,6 @@
 import { check, generateDiscoveryKeys, generateIdentity, type Identity } from '@keewebx/crypto';
 import type { PairTransport } from '@keewebx/p2p';
+import { defaultNetwork } from '../services';
 import { deviceKey } from '../records';
 import { networkContact } from '../network/contacts';
 import { networkSession } from '../network/host';
@@ -14,11 +15,14 @@ const { initialize, device, trystero, dropReceipt } = revisionTransfer;
 const state = { code: '', complete: false, error: '' };
 let approval: (() => Promise<void>) | undefined;
 
-function manage(db: IDBDatabase, identity: Identity, stun: string, interrupt = false, transport = trystero) {
+type Discovery = string | { live: true };
+
+function manage(db: IDBDatabase, identity: Identity, stun: Discovery, interrupt = false, transport = trystero) {
+    check(typeof stun === 'string' || stun?.live === true, 'missing discovery settings');
     const cancel = new AbortController();
     const host = networkSession(db, {
         identity, allowed: () => true, transport: interrupt ? dropReceipt(cancel, 'installed') : transport,
-        network: { relays: ['wss://relay.example.org'], stun: [stun] }
+        network: typeof stun === 'string' ? { relays: ['wss://relay.example.org'], stun: [stun] } : defaultNetwork()
     });
     cancel.signal.addEventListener('abort', host.close);
     const timer = setTimeout(host.close, 25000);
@@ -26,7 +30,7 @@ function manage(db: IDBDatabase, identity: Identity, stun: string, interrupt = f
     return host;
 }
 
-async function start(stun: string, invitation?: string) {
+async function start(stun: Discovery, invitation?: string) {
     const cache = await open();
     if (!(await cache.keys(IDBKeyRange.only(deviceKey()))).length) await initialize({ empty: true });
     const host = manage(cache.db, await device(cache), stun);
@@ -47,7 +51,7 @@ async function start(stun: string, invitation?: string) {
     } catch (error) { close(); throw error; }
 }
 
-async function finish(stun: string, interrupt: boolean) {
+async function finish(stun: Discovery, interrupt: boolean) {
     const cache = await open();
     const identity = await device(cache);
     const host = manage(cache.db, identity, stun, interrupt);
@@ -141,7 +145,7 @@ async function reconcile(stun: string, joined: number, action: 'offer' | 'reques
 }
 
 // Count only control frames and record counts. No access to application files.
-async function catalog(stun: string, joined: number, action: 'publish' | 'replace' | 'exchange' | 'interrupt') {
+async function catalog(stun: Discovery, joined: number, action: 'publish' | 'replace' | 'exchange' | 'interrupt') {
     const cache = await open();
     const frames: string[] = [];
     let rooms = 0, sent = 0;

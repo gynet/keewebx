@@ -58,6 +58,17 @@ and the stored head must match the editor. It requires live discovery and uses
 direct connections. It does not test pairing, a relay or unattended discovery
 without a browser host.
 
+## Live catalog recovery
+
+Run `bunx playwright test -c e2e/exchange/catalog-live.config.ts` to start
+three independent Chromium processes using the default discovery services.
+The trial pairs an editor, drops a catalog confirmation, reloads both
+profiles and checks that reconciliation sends no duplicate events. After
+concurrent changes and a withdrawal, the original editor closes. A newly
+paired third profile must learn all four current shares and the withdrawal
+from the remaining peer. The trial covers catalog entries only. It does
+not fetch vault contents.
+
 ## Concurrent editing
 
 Each group uses a separate runner per editor. One editor saves the common
