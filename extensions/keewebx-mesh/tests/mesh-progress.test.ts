@@ -1,11 +1,44 @@
 import { test, expect } from 'bun:test';
-import { type Receipt, progressFor } from '../progress';
+import { backupState, type Receipt, progressFor } from '../progress';
 
 function receipt(key: string, fields: Partial<Receipt> = {}): Receipt {
     return { name: 'Phone', key, confirmed: 123, head: 'v1', pending: false, ...fields };
 }
 
 const live = (peers: Receipt[], head: string) => progressFor(peers, head, () => 'confirmed');
+
+test('a copy target cannot put an editor into waiting or count as a two-way confirmation', () => {
+    const editor = receipt('editor'), node = receipt('node');
+    const sharing = { backups: new Set([node.key]), linked: new Set([node.key, editor.key]) };
+    for (const state of ['waiting', 'failed', 'confirmed'] as const) {
+        const report = progressFor([node, editor], 'v1', peer => peer === node ? state : 'confirmed', sharing);
+        expect(report.selected).toEqual([editor]);
+        expect(report.confirmed).toEqual([editor]);
+        expect(report.synced).toBe(1);
+        expect(report.awaiting).toBe(0);
+    }
+    expect(progressFor([node], 'v1', () => 'waiting', sharing).selected).toHaveLength(0);
+});
+
+test('a legacy copy-only grant leaves a separately selected editor visible', () => {
+    const node = receipt('node');
+    const sharing = { backups: new Set([node.key]), linked: new Set<string>() };
+    expect(progressFor([node], 'v1', () => 'waiting', sharing).selected).toEqual([node]);
+});
+
+test('relabeling a peer as a copy target does not hide a pending review', () => {
+    const node = receipt('node');
+    const sharing = { backups: new Set([node.key]), linked: new Set([node.key]) };
+    expect(progressFor([node], 'v1', () => 'review', sharing).reviewCount).toBe(1);
+    expect(progressFor([{ ...node, pending: true }], 'v1', () => undefined, sharing).reviewCount).toBe(1);
+});
+
+test('a backup confirmation applies only to a saved version with a current report and receipt', () => {
+    expect(backupState(false, true, true)).toBe('unsaved');
+    expect(backupState(true, false, true)).toBe('unconfirmed');
+    expect(backupState(true, true, false)).toBe('unconfirmed');
+    expect(backupState(true, true, true)).toBe('confirmed');
+});
 
 test('a saved receipt counts only for the exact revision on a live confirmed session', () => {
     const devices = [receipt('a'), receipt('b', { head: 'v2' })];

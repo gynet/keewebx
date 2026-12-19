@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 import { Builder, By, error, until } from 'selenium-webdriver';
-import { runStorage } from './storage.mjs';
+import { localSample, runStorage } from './storage.mjs';
 
 const udid = process.argv[2];
 assert.match(udid, /^[0-9a-f-]{36}$/i);
@@ -55,6 +55,48 @@ function capture(name) {
     console.log(name);
 }
 
+// Exercise a real app switch. Only Safari's own visibility events count.
+// The bundled sample has no peers or grants, so this checks lifecycle and
+// continued local access without making a claim about network delivery.
+async function resumeMesh() {
+    await driver.navigate().refresh();
+    const sample = await localSample({ driver, visible, activate });
+    await sample.selectFile();
+    await sample.unlock('Sample Entry');
+    const savedWithMesh = () => driver.executeScript(function () {
+        return !document.hidden && document.querySelector('#sync-state.sync--saved')?.textContent.trim() === 'Saved in browser' &&
+            !document.querySelector('.device-sync, .vault-headless, .vault-p2p');
+    });
+    await driver.wait(savedWithMesh, 30000, 'Mesh was not enabled for the locally saved sample');
+    await driver.executeScript(function () {
+        const root = document.documentElement;
+        document.addEventListener('visibilitychange', function observe(event) {
+            if (!event.isTrusted) return;
+            if (document.hidden) root.dataset.iosResume = 'hidden';
+            else if (root.dataset.iosResume === 'hidden') {
+                root.dataset.iosResume = 'resumed';
+                document.removeEventListener('visibilitychange', observe);
+            }
+        });
+    });
+    const launch = app => execFileSync('xcrun', ['simctl', 'launch', udid, app], { timeout: 30000 });
+    launch('com.apple.Preferences');
+    // WebDriver can stall while its target is backgrounded. Leave Safari
+    // alone until the simulator has completed the foreground animation.
+    await delay(3000);
+    launch('com.apple.mobilesafari');
+    await driver.wait(() => driver.executeScript(
+        "return document.documentElement.dataset.iosResume === 'resumed' && !document.hidden"
+    ), 30000, 'Safari did not report the hidden and visible transitions in this document');
+    await driver.wait(savedWithMesh, 30000, 'Mesh did not resume on the saved local vault');
+    await activate(await visible('.entry-row[data-entry="Sample Entry"]'));
+    assert.equal(await (await visible('#entry-title')).getText(), 'Sample Entry');
+    capture('06-mesh-resumed');
+    await sample.lock();
+    assert.equal((await driver.findElements(By.css('.entry-row, #entry-title'))).length, 0);
+    capture('07-mesh-locked');
+}
+
 async function runDemo() {
     const demo = await visible('#open-demo');
     capture('01-start');
@@ -93,6 +135,9 @@ async function runDemo() {
     await activate(toggle);
     await driver.wait(until.stalenessOf(actions[0]), 10000);
     assert.equal(await toggle.isSelected(), false);
+    await activate(toggle);
+    await visible('.device-sync__choices button');
+    await resumeMesh();
 }
 
 let driver;

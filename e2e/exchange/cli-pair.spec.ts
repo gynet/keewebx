@@ -1,6 +1,7 @@
-import { expect, test as base } from '@playwright/test';
+import { expect, test as base, type Locator } from '@playwright/test';
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import EventEmitter from 'node:events';
+import { mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -8,6 +9,23 @@ import { openSyncPanel } from '../core/queue-editor';
 
 const password = 'disposable fixture';
 const deviceName = 'CLI fixture';
+const deliveryEvents = new Set([
+    'discovery.started', 'webrtc.direct', 'webrtc.relay', 'peer.offline',
+    'snapshot.saved', 'snapshot.unchanged', 'snapshot.confirmed'
+]);
+
+// Expose only known event names to Playwright, never diagnostic lines or their metadata.
+function deliveryHistory(profile: string): string[] {
+    const lines = readFileSync(join(profile, 'diagnostics.jsonl'), 'utf8').split('\n');
+    const history: string[] = [];
+    for (const line of lines.slice(0, -1)) {
+        let event: unknown;
+        try { event = JSON.parse(line)?.event; }
+        catch { throw Error('Invalid Headless diagnostic record'); }
+        if (typeof event === 'string' && deliveryEvents.has(event)) history.push(event);
+    }
+    return history;
+}
 
 function startNode(executable: string, config: string) {
     const child = spawn(executable, ['start', '--config', config], { stdio: ['pipe', 'pipe', 'ignore'] });
@@ -17,6 +35,8 @@ function startNode(executable: string, config: string) {
     const snapshots = { saved: 0, unchanged: 0 };
     child.once('error', () => { failed = true; });
     child.stdin.once('error', () => { failed = true; });
+    // Narrow to Node's emitter alongside the browser events shim in the shared TS project.
+    if (!(child.stdout instanceof EventEmitter)) throw Error('Missing Headless output stream');
     // Never include the invitation, comparison code or unfiltered CLI output in a report.
     createInterface({ input: child.stdout }).on('line', line => {
         code ??= /^Compare code: ([a-fA-F0-9]{5} [a-fA-F0-9]{5})$/.exec(line)?.[1];
@@ -103,6 +123,21 @@ function nodeFixture(executable: string, root: string) {
                 throw Error('The store should be empty before sharing');
             }
         },
+        async directSession(catalog: 'empty' | 'restored') {
+            const history = deliveryHistory(profile);
+            const start = history.lastIndexOf('discovery.started');
+            expect(start).toBeGreaterThanOrEqual(0);
+            expect(history).not.toContain('webrtc.relay');
+            const expected = ['discovery.started', 'webrtc.direct'];
+            if (catalog === 'restored') expected.push('snapshot.unchanged', 'snapshot.confirmed');
+            await expect.poll(() => deliveryHistory(profile).slice(start), { timeout: 10_000 }).toEqual(expected);
+            return start + expected.length;
+        },
+        async expectDeliverySince(offset: number) {
+            // A fresh discovery, disconnect or replacement connection would also appear here.
+            await expect.poll(() => deliveryHistory(profile).slice(offset), { timeout: 10_000 })
+                .toEqual(['snapshot.saved', 'snapshot.confirmed']);
+        },
         checkBackup(revisions = 1) {
             const count = revisions === 1 ? '1 revision' : revisions + ' revisions';
             const status = /^Stored: 1 vault, (\d+ revisions?), ([1-9]\d*) ciphertext bytes\.$/.exec(run('status', store));
@@ -152,6 +187,16 @@ test('start pairs once and stays online, restart reuses the pairing and unpair k
     const devices = page.getByRole('region', { name: 'Paired devices' });
     const member = devices.getByText(deviceName, { exact: true });
     const status = devices.locator('.device-sync__member [data-presence]');
+    const meshBackup = page.locator('.device-sync__vault .vault-headless');
+    const homeBackup = page.locator(':is(.side__content, .open-vaults__item) > .vault-headless');
+    async function confirmed(backup: Locator) {
+        await expect(backup).toBeVisible({ timeout: 30_000 });
+        await expect(backup).toContainText(deviceName);
+        await expect(backup).toHaveAttribute('data-presence', 'online', { timeout: 30_000 });
+        await expect(backup).toHaveAttribute('data-backup', 'confirmed', { timeout: 30_000 });
+        await expect(backup).toContainText('Backup confirmed for this version');
+        await expect(page.getByText('Waiting for the other device')).toHaveCount(0);
+    }
     async function online(node: ReturnType<typeof startNode>) {
         await Promise.all([node.online(), expect(status).toHaveText('Online', { timeout: 90_000 })]);
         await expect(devices.getByText('1 of 1 online', { exact: true })).toBeVisible();
@@ -163,7 +208,7 @@ test('start pairs once and stays online, restart reuses the pairing and unpair k
     cli.checkDevices(1);
     cli.checkEmpty();
     const kind = page.getByLabel('Device type for ' + deviceName, { exact: true });
-    await kind.selectOption('headless');
+    await expect(kind).toHaveValue('headless');
     const hint = page.getByText('Pairing alone does not send files.', { exact: false });
     await expect(hint).toBeVisible();
 
@@ -181,11 +226,15 @@ test('start pairs once and stays online, restart reuses the pairing and unpair k
     await online(first);
     const share = catalog.getByRole('checkbox', { name: 'Share Empty fixture with ' + deviceName, exact: true });
     await expect(share).not.toBeChecked();
+    await expect(meshBackup).toHaveCount(0);
     cli.checkEmpty();
+    const beforeShare = await cli.directSession('empty');
     await share.click();
     await expect(share).toBeChecked();
     await first.snapshot('saved');
     await online(first);
+    await confirmed(meshBackup);
+    await cli.expectDeliverySince(beforeShare);
     await cli.stop();
     cli.checkBackup();
     await expect(status).toHaveText(/^(Not connected|Connecting…)$/, { timeout: 45_000 });
@@ -204,9 +253,11 @@ test('start pairs once and stays online, restart reuses the pairing and unpair k
     const second = cli.start();
     await second.online();
     await second.snapshot('unchanged');
+    await confirmed(homeBackup);
     cli.checkBackup();
 
     // Editing and saving with the settings panel closed must deliver exactly one new revision.
+    const beforeEdit = await cli.directSession('restored');
     await page.getByRole('button', { name: 'New entry', exact: true }).click();
     const editor = page.locator('.entry-editor');
     await editor.getByLabel('Title', { exact: true }).fill('Saved with Mesh closed');
@@ -215,10 +266,13 @@ test('start pairs once and stays online, restart reuses the pairing and unpair k
     await expect(localSave).toHaveText('Saved in browser', { timeout: 30_000 });
     await second.snapshot('saved');
     await expect(devices).toHaveCount(0);
+    await confirmed(homeBackup);
+    await cli.expectDeliverySince(beforeEdit);
     cli.checkBackup(2);
 
     await openSyncPanel(page);
     await online(second);
+    await confirmed(meshBackup);
     await expect(kind).toHaveValue('headless');
     await expect(member).toBeVisible();
     await expect(share).toBeChecked();

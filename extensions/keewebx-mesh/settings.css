@@ -156,6 +156,22 @@
     background: color-mix(in srgb, currentColor 9%, transparent);
 }
 .vault-share[data-direction="in"] svg { transform: rotate(180deg); }
+.vault-headless {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: 14px minmax(0, 1fr) minmax(0, auto);
+    gap: 3px 6px;
+    align-items: center;
+    color: var(--kx-muted);
+    font-size: 12px;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+    padding: 6px;
+}
+.vault-headless strong { color: var(--kx-text); }
+.vault-headless small { grid-column: 2 / -1; font-size: inherit; }
+.vault-headless[data-backup="confirmed"] svg { color: var(--kx-success, #198754); }
+.side__content > .vault-headless { margin: 0 6px 6px; }
 .open-vaults__item > .vault-p2p { grid-column: 1 / -1; }
 .vault-p2p {
     min-width: 0;

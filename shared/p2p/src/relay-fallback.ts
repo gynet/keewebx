@@ -68,6 +68,7 @@ export function openChannel(transport: PairTransport, route: Route, events: Chan
     function open(address: Route, relayed: boolean) {
         const current = () => active === channel && !signal.aborted;
         const channel: Channel = transport.open(address, {
+            liveCatalog: events.liveCatalog,
             negotiating() {
                 if (!current() || relayed || matched || connected) return;
                 matched = true;
@@ -98,8 +99,17 @@ export function openChannel(transport: PairTransport, route: Route, events: Chan
         active = channel;
     }
 
+    async function ping() {
+        const channel = active;
+        if (!connected || !channel?.ping) throw new ChannelInterrupted('channel unavailable');
+        const elapsed = await channel.ping();
+        if (active !== channel) throw new ChannelInterrupted('channel unavailable');
+        return elapsed;
+    }
     open(direct, false);
     return {
+        get liveCatalog() { return connected && active?.liveCatalog === true; },
+        get ping() { return active?.ping && ping; },
         async send(frame, bytes, beforeDispatch) {
             if (!active || !connected) throw new ChannelInterrupted('channel unavailable');
             await active.send(frame, bytes, beforeDispatch);

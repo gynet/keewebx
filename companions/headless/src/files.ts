@@ -6,7 +6,7 @@ import { basename, dirname, join, resolve, sep } from 'node:path';
 import { isDigest } from '@keewebx/crypto';
 import { StorageError } from './errors';
 
-function requirePrivate(stat: Stats, directory = false) {
+export function requirePrivate(stat: Stats, directory = false) {
     const valid = directory ? stat.isDirectory() : stat.isFile() && stat.nlink === 1;
     const mode = directory ? 0o700 : 0o600;
     if (!valid || stat.uid !== process.geteuid?.() || (stat.mode & 0o7777) !== mode) {

@@ -70,11 +70,13 @@ export async function route(secret: string, network: Network, purpose: Purpose):
 }
 
 export interface PairEvents {
+    /** Negotiate the initial device label without changing saved invitations. */
+    role?: 'headless' | 'browser';
     invite(text: string): void;
     current(): boolean;
     compare(code: string): void;
     /** Persist the local pairing. The peer may still fail to save or acknowledge it. */
-    paired(pair: Pair): Promise<void>;
+    paired(pair: Pair, kind?: 'headless'): Promise<void>;
     /** Called only after local persistence and a verified receipt from the peer. */
     complete(): void;
     negotiating?(): void;
@@ -85,6 +87,9 @@ export interface PairEvents {
 export async function pair(transport: PairTransport, me: Identity, scope: string, network: Network,
     invitation: string | undefined, events: PairEvents) {
     const issuing = invitation === undefined;
+    const offerHeadless = issuing && events.role === 'headless';
+    const detectHeadless = !issuing && events.role === 'browser';
+    let kind: 'headless' | undefined;
     const text = invitation ?? await newInvitation(me);
     const { version, expiry, secret, issuer } = parseInvitation(text);
     function current() {
@@ -186,7 +191,7 @@ export async function pair(transport: PairTransport, me: Identity, scope: string
         const value = await hash(encode('paired', ...[remote, local].sort()).buffer);
         current();
         check(!finished, 'closed');
-        await events.paired({ key, secret: value });
+        await events.paired({ key, secret: value }, kind);
         current();
         check(!finished, 'closed');
         localSaved = true;
@@ -198,6 +203,7 @@ export async function pair(transport: PairTransport, me: Identity, scope: string
         let negotiating = false, relaying = false;
         const attempt = connect(transport, mode ? fallback : address, me, context, undefined, {
             check: current,
+            liveCatalog: offerHeadless || detectHeadless,
             negotiating() {
                 if (finished || connected || negotiating) return;
                 negotiating = found = true;
@@ -248,8 +254,10 @@ export async function pair(transport: PairTransport, me: Identity, scope: string
                     await receipt();
                     return;
                 }
-                check(!bytes && key && !remote && fields.length === 2 && isDigest(fields[1]), 'pair');
+                const identified = detectHeadless && attempt.liveCatalog && fields.length === 3 && fields[2] === 'headless';
+                check(!bytes && key && !remote && (fields.length === 2 || identified) && isDigest(fields[1]), 'pair');
                 check(issuing ? local && fields[0] === 'join' : !local && fields[0] === 'approve', 'approval');
+                if (identified) kind = 'headless';
                 remote = fields[1];
                 if (!issuing) {
                     local = nonce();
@@ -276,7 +284,9 @@ export async function pair(transport: PairTransport, me: Identity, scope: string
             current();
             check(issuing && !finished && !local && key, 'approval');
             local = nonce();
-            await session.send(['approve', local]);
+            // Only a browser that advertised support gets the additional
+            // signed field. The device label never grants access to a vault.
+            await session.send(offerHeadless && session.liveCatalog ? ['approve', local, 'headless'] : ['approve', local]);
         } catch { fail(); }
     }
     return { stop, accept: issuing ? accept : undefined };

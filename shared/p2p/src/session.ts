@@ -3,6 +3,9 @@ import { Channel, ChannelEvents, DiscoveryMode, PairTransport, Route, maxBytes }
 import { openChannel } from './relay-fallback';
 
 export interface Session {
+    readonly liveCatalog?: boolean;
+    /** Round-trip time in milliseconds, independent of application acknowledgements. */
+    ping?(): Promise<number>;
     send(fields: string[], bytes?: ArrayBuffer, beforeDispatch?: () => Promise<void>): Promise<void>;
     close(): Promise<void>;
 }
@@ -13,6 +16,7 @@ export interface Session {
 export function connect(transport: PairTransport, route: Route, me: Identity, scope: string, peer: string | undefined,
     events: {
         check(): void;
+        liveCatalog?: boolean;
         negotiating?: ChannelEvents['negotiating'];
         relaying?(): void;
         unreachable?: ChannelEvents['unreachable'];
@@ -40,7 +44,9 @@ export function connect(transport: PairTransport, route: Route, me: Identity, sc
         guard();
         await channel.send(frame, undefined, authorizeHandshake);
     }
+    const liveCatalog = events.liveCatalog === true;
     channel = openChannel(transport, route, {
+        liveCatalog,
         negotiating: events.negotiating && (() => {
             if (!closed && !local) events.negotiating?.();
         }),
@@ -97,8 +103,18 @@ export function connect(transport: PairTransport, route: Route, me: Identity, sc
         relaying: events.relaying,
         select(next) { route = next; }
     });
+    // Heartbeats must not stall signed messages or consume sequence numbers.
+    async function ping() {
+        guard();
+        check(established && channel.ping, 'not ready');
+        const elapsed = await channel.ping();
+        guard();
+        return elapsed;
+    }
     let queue = Promise.resolve();
     return {
+        get liveCatalog() { return liveCatalog && established && !closed && channel.liveCatalog === true; },
+        get ping() { return channel.ping && ping; },
         send(fields, bytes, beforeDispatch) {
             queue = queue.then(async () => {
                 guard();

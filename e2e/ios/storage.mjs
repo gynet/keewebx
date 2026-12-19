@@ -3,10 +3,9 @@ import { readFile } from 'node:fs/promises';
 
 // Use the same public file as the desktop editor tests. Safari Simulator
 // cannot pick a host file, so supply a File to the normal import handler.
-export async function runStorage({ driver, visible, activate, capture }) {
+export async function localSample({ driver, visible, activate }) {
     const fixture = await readFile(new URL('../../core/db/resources/KDBX4.1.kdbx', import.meta.url), 'base64');
     const row = '.vault-row[data-vault="KDBX4.1"]';
-    const edited = 'Stored on this device';
 
     async function selectFile() {
         await visible('#open-file');
@@ -44,6 +43,12 @@ export async function runStorage({ driver, visible, activate, capture }) {
         await visible(row);
     }
 
+    return { row, selectFile, fill, unlock, lock };
+}
+
+export async function runStorage({ driver, visible, activate, capture }) {
+    const { row, selectFile, fill, unlock, lock } = await localSample({ driver, visible, activate });
+    const edited = 'Stored on this device';
     async function reopen() {
         await driver.navigate().refresh();
         await visible(row);

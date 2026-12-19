@@ -20,7 +20,7 @@ import { defaultNetwork, parseServices, serviceFields } from './services';
 import { devices, Device, state } from './store';
 import { Icon } from 'ui-kit/mark';
 import { Members, ThisDevice } from './members';
-import { deviceName, DeviceReceipt, useStorageTargets, useVaultReport } from './vault-status';
+import { deviceName, DeviceReceipt, NodeBackups, useStorageTargets, useVaultReport } from './vault-status';
 import { PauseVaultSync } from './vault-sync-method';
 import type { StorageTarget } from './revisions/destinations';
 import './settings.css';
@@ -85,11 +85,12 @@ function SyncVault({ model, file, list, offline, register }: Props & {
         data-share={report.direction ? report.received ? 'in' : 'out' : undefined}>
         <h3><Icon name={report.direction ? 'exchange-alt' : 'browser'} size={18} />{label}</h3>
         {report.description && <small class="muted">{report.description}</small>}
-        {report.current && sharing && !selected.length && report.queued === undefined &&
+        {report.current && sharing && !selected.length && !report.nodes.length && report.queued === undefined &&
             <small class="muted">{t('Browser storage · Mesh off')}</small>}
         {sharing && selected.length > 0 &&
             <small role="status">{t('{} selected · {} synced before · {} confirmed this version', String(selected.length), String(synced), String(confirmed.length))}</small>}
         <StorageStatus model={model} file={file} report={report} />
+        <NodeBackups nodes={report.nodes} />
         {report.current && selected.length > 0 && <small class="muted">
             {t('Saved locally · Awaiting confirmation on {} · Review needed on {}',
                 String(report.awaiting), String(report.reviewCount))}
@@ -102,6 +103,7 @@ function SyncVault({ model, file, list, offline, register }: Props & {
         {sharing && list.map(device => {
             const peer = report.peers.find(p => p.key === device.key);
             const checked = !!peer && selected.includes(peer);
+            if (device.kind === 'headless' && !checked) return null;
             if (sharing.targets?.has(device.key) && !checked) return null;
             if (report.received && sharing.source !== device.key && !checked) return null;
             const linked = checked && sharing.linked.has(device.key);

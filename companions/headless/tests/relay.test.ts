@@ -3,10 +3,10 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { nodeConfig } from '../src/node-config';
-import { NodeRelay } from '../src/relay';
+import { NodeRelay, type RelayEvent } from '../src/relay';
 
 const issued = {
-    ttl: 600, url: 'turns:turn.example.org:443?transport=tcp',
+    ttl: 86_400, url: 'turns:turn.example.org:443?transport=tcp',
     username: 'synthetic-username', credential: 'synthetic-credential'
 };
 const active = new AbortController().signal;
@@ -45,7 +45,7 @@ test('pairing and subsequent sessions share one lazily issued grant until shutdo
     const [url, init] = issue.mock.calls[0];
     expect(url).toBe('https://beta.keewebx.app/api/headless/turn');
     expect(init).toMatchObject({ method: 'POST', cache: 'no-store', redirect: 'error' });
-    expect(new Headers(init.headers).get('X-KeeWebX-Relay')).toBe('headless-v1');
+    expect(new Headers(init.headers).get('X-KeeWebX-Relay')).toBe('headless-v2');
     expect(init.body).toBeUndefined();
     expect(first).toMatchObject({ kind: 'keewebx', url: issued.url });
     expect(log).toContain('Direct connection failed. Trying KeeWebX Relay.');
@@ -75,7 +75,7 @@ test('only the last cancellation stops issuance and a late response cannot repla
     await expect(second).rejects.toThrow();
     expect(signal.aborted).toBe(true);
     const fresh = await relay.request(active);
-    late.resolve(Response.json({ ...issued, ttl: 30 }));
+    late.resolve(Response.json({ ...issued, ttl: 600 }));
     await Bun.sleep(0);
     expect(await relay.request(active)).toBe(fresh);
     expect(issue).toHaveBeenCalledTimes(2);
@@ -105,17 +105,59 @@ test('expiry includes the time spent requesting a grant and never triggers backg
     });
     using relay = new NodeRelay(() => {}, issue);
     const first = await relay.request(active);
-    expect(first.expiresAt).toBe(start + 600_000);
-    jest.advanceTimersByTime(599_000);
+    expect(first.expiresAt).toBe(start + 86_400_000);
+    jest.advanceTimersByTime(86_399_000);
     expect(first.signal.aborted).toBe(true);
     expect(issue).toHaveBeenCalledTimes(1);
     expect(await relay.request(active)).not.toBe(first);
     expect(issue).toHaveBeenCalledTimes(2);
 });
 
+test('concurrent renewals keep the old route usable until its own expiry', async () => {
+    jest.useFakeTimers();
+    const events: RelayEvent[] = [];
+    const issue = mock(async () => Response.json(issued));
+    using relay = new NodeRelay(() => {}, issue, event => events.push(event));
+    const original = await relay.request(active);
+    jest.advanceTimersByTime(86_400_000 - 165_001);
+    expect(await relay.request(active)).toBe(original);
+    jest.advanceTimersByTime(1);
+    expect(issue).toHaveBeenCalledTimes(1);
+    const [renewed, concurrent] = await Promise.all([relay.request(active), relay.request(active)]);
+    expect(renewed).not.toBe(original);
+    expect(concurrent).toBe(renewed);
+    expect(issue).toHaveBeenCalledTimes(2);
+    expect(events.map(event => event.action)).toEqual(['issued', 'reused', 'renewed']);
+    expect(events[0]).toMatchObject({ ttlSeconds: 86_400, expiresAt: original.expiresAt });
+    expect(events[2]).toMatchObject({ ttlSeconds: 86_400, expiresAt: renewed.expiresAt });
+    expect(JSON.stringify(events)).not.toMatch(/synthetic-|example\.org/);
+    jest.advanceTimersByTime(164_999);
+    expect(original.signal.aborted).toBe(false);
+    jest.advanceTimersByTime(1);
+    expect(original.signal.aborted).toBe(true);
+    expect(await relay.request(active)).toBe(renewed);
+});
+
+test('a failed renewal leaves existing transfers alone and shutdown revokes all live grants', async () => {
+    jest.useFakeTimers();
+    const issue = mock(async () => Response.json(issued));
+    using relay = new NodeRelay(() => {}, issue);
+    const original = await relay.request(active);
+    jest.advanceTimersByTime(86_400_000 - 165_000);
+    issue.mockImplementationOnce(async () => new Response(null, { status: 503 }));
+    await expect(relay.request(active)).rejects.toThrow();
+    jest.advanceTimersByTime(60_000);
+    expect(issue).toHaveBeenCalledTimes(2);
+    const fresh = await relay.request(active);
+    expect(original.signal.aborted || fresh.signal.aborted).toBe(false);
+    relay[Symbol.dispose]();
+    expect(original.signal.aborted && fresh.signal.aborted).toBe(true);
+    expect(jest.getTimerCount()).toBe(0);
+});
+
 test('malformed and failed responses never expose credential material', async () => {
     for (const response of [
-        ...[0, -1, 0.5, '600', 601].map(ttl => Response.json({ ...issued, ttl })),
+        ...[0, -1, 0.5, '600', 165, 86_401].map(ttl => Response.json({ ...issued, ttl })),
         Response.json({ ...issued, url: 'turn:turn.example.org:443?transport=tcp' }),
         Response.json({ ...issued, credential: '' }),
         Response.json(issued, { status: 502 }), new Response(issued.credential)

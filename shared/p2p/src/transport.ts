@@ -1,6 +1,9 @@
 import { networkHost } from './hostname';
 import { checkTurn, type TurnGrant } from './turn';
-export { createTurnGrant, checkTurn, turnExpiry, turnServer, type TurnGrant, type TurnInput, type TurnKind } from './turn';
+export {
+    createTurnGrant, createHeadlessTurnGrant, checkTurn, turnExpiry, turnServer,
+    type TurnGrant, type TurnInput, type TurnKind
+} from './turn';
 
 /** One confidential, ordered, reliable channel. Callbacks run serially, after open returns.
  * Bindings identify the actual two endpoints of this channel, independently of signalling.
@@ -28,6 +31,8 @@ export interface Route extends Network {
 export class ChannelInterrupted extends Error {}
 
 export interface ChannelEvents {
+    /** Advertise live catalog support on this channel only. */
+    liveCatalog?: boolean;
     negotiating?(): void;
     unreachable?(reason: 'relay' | 'peer'): void;
     connected(localBinding: string, remoteBinding: string): Promise<void>;
@@ -35,6 +40,10 @@ export interface ChannelEvents {
     closed(error?: unknown): void;
 }
 export interface Channel {
+    /** True only after the current peer advertises live catalog support. */
+    readonly liveCatalog?: boolean;
+    /** Transport round-trip time in milliseconds. Does not acknowledge application messages. */
+    ping?(): Promise<number>;
     /** Sessions check after signing. A buffering transport must recheck after
      * its last asynchronous route lookup, before dispatching to the wire.
      * The check must be repeatable if the route changes before dispatch. */

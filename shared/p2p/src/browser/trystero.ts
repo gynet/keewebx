@@ -5,13 +5,17 @@ import { createRtcDiagnostics } from './rtc-diagnostics';
 import { createRoomIce } from './rtc-config';
 import { observeRoute } from './rtc-route';
 
-export function rtcTransport(implementation?: typeof RTCPeerConnection, onRelay?: () => void) {
+export function rtcTransport(implementation?: typeof RTCPeerConnection, onRelay?: () => void, onDirect?: () => void) {
     const monitor = createRtcDiagnostics(() => typeof (implementation ?? globalThis.RTCPeerConnection) === 'function');
-    const transport: PairTransport = { open: roomOpener(monitor, implementation, onRelay) };
+    const transport: PairTransport = { open: roomOpener(monitor, implementation, onRelay, onDirect) };
     return { transport, diagnostics: monitor.diagnostics };
 }
 
 export const { transport: trystero, diagnostics: rtcDiagnostics } = rtcTransport();
+
+// Keep this a one-byte inline action. Trystero drops unregistered inline
+// actions, so older catalog peers still receive the original hello unchanged.
+const liveVersion = '1';
 
 // Direct-only pairing can proceed without stats. Catalog names and sync
 // metadata need the same protection as bytes.
@@ -31,7 +35,7 @@ function binding(description: RTCSessionDescription | null) {
 
 // Keep all vendor types, peer IDs, ICE configuration and SDP inside this adapter.
 function roomOpener(monitor: ReturnType<typeof createRtcDiagnostics>,
-    implementation?: typeof RTCPeerConnection, onRelay?: () => void): PairTransport['open'] {
+    implementation?: typeof RTCPeerConnection, onRelay?: () => void, onDirect?: () => void): PairTransport['open'] {
     return function open(route, events, mode) {
         validateNetwork(route);
         check(isDigest(route.secret) && isDigest(route.room), 'route');
@@ -50,7 +54,8 @@ function roomOpener(monitor: ReturnType<typeof createRtcDiagnostics>,
         })), implementation);
         const { turn, rtcPolyfill, rtcConfig } = ice;
         const requireLocalRelay = turn?.kind === 'keewebx';
-        let relayReported = false;
+        // Only these two policies select one unambiguous path for all guarded sends.
+        let reportPath = requireLocalRelay ? onRelay : !turn ? onDirect : undefined;
         const join = () => joinRoom({
             appId: 'keewebx-pair-v1',
             password: route.secret,
@@ -59,7 +64,9 @@ function roomOpener(monitor: ReturnType<typeof createRtcDiagnostics>,
             trickleIce: !mode && !turn,
             passive: mode === 'passive',
             rtcPolyfill,
-            relayConfig: { urls: route.relays },
+            // The native CLI reports discovery failures through its diagnostics.
+            // Do not print vendor warnings containing raw relay messages there.
+            relayConfig: { urls: route.relays, warnOnRelayFailure: !implementation },
             rtcConfig
         }, route.room);
         let room: ReturnType<typeof join>;
@@ -71,6 +78,8 @@ function roomOpener(monitor: ReturnType<typeof createRtcDiagnostics>,
             throw error;
         }
         const action = room.makeAction('sync');
+        const live = events.liveCatalog === true ? room.makeAction<string>('kwxLive') : undefined;
+        let peerLive = false;
         const relays = new Set(route.relays.map(url => new URL(url).href));
         const online = () => Object.values(getRelaySockets()).some(socket =>
             socket.readyState === 1 && relays.has(socket.url));
@@ -148,6 +157,12 @@ function roomOpener(monitor: ReturnType<typeof createRtcDiagnostics>,
             if (!target || ctx.peerId !== target) return false;
             return path.requireRoute(currentPeer).catch(() => false);
         });
+        live?.onReceive(ctx => !abort.signal.aborted && !peerLive && ctx.byteLength === liveVersion.length &&
+            ctx.metadata === undefined && (!target || ctx.peerId === target));
+        live?.onMessage((version, { peerId, metadata }) => enqueue(async () => {
+            if (version !== liveVersion || metadata !== undefined || peerLive || !target || peerId !== target) return;
+            await path.requireRoute(() => { peerLive = currentPeer(); });
+        }));
         room.onPeerJoin(({ peerId }) => enqueue(async () => {
             check(!target, 'already connected');
             const peer = room.getPeers()[peerId];
@@ -170,6 +185,13 @@ function roomOpener(monitor: ReturnType<typeof createRtcDiagnostics>,
             if (abort.signal.aborted) return;
             local = binding(connection.localDescription);
             remote = binding(connection.remoteDescription);
+            if (live) {
+                await path.send(() => {
+                    check(currentPeer(), 'closed');
+                    return live.send(liveVersion, { target, signal: abort.signal });
+                });
+                check(currentPeer(), 'closed');
+            }
             await events.connected(local, remote);
         }));
         action.onMessage((data, { peerId, metadata }) => enqueue(async () => {
@@ -190,6 +212,21 @@ function roomOpener(monitor: ReturnType<typeof createRtcDiagnostics>,
             }
         });
         return {
+            get liveCatalog() { return peerLive && currentPeer(); },
+            // Keep the request off the ordered receive queue. A delayed pong
+            // must not hold up catalog messages, acknowledgements or teardown.
+            async ping() {
+                check(currentPeer(), 'closed');
+                const elapsed = await path.requireRoute(() => {
+                    check(currentPeer(), 'closed');
+                    return room.ping(target);
+                });
+                // A reply may arrive after a switch of the selected pair.
+                return path.requireRoute(() => {
+                    check(currentPeer(), 'closed');
+                    return elapsed;
+                });
+            },
             async send(frame, bytes, beforeDispatch) {
                 check(currentPeer(), 'closed');
                 const opts = { target, signal: abort.signal };
@@ -200,9 +237,10 @@ function roomOpener(monitor: ReturnType<typeof createRtcDiagnostics>,
                 }, beforeDispatch);
                 // A grant, an offer or a remote relay candidate alone does not
                 // establish use of the hosted relay by this channel.
-                if (requireLocalRelay && onRelay && !relayReported && !abort.signal.aborted) {
-                    relayReported = true;
-                    try { onRelay(); } catch { /* Reporting must never turn a completed send into a retry. */ }
+                if (reportPath && !abort.signal.aborted) {
+                    const report = reportPath;
+                    reportPath = undefined;
+                    try { report(); } catch { /* Reporting must never turn a completed send into a retry. */ }
                 }
             },
             close

@@ -4,6 +4,7 @@ import type { Network, PairTransport } from '@keewebx/p2p/transport';
 import type { CatalogState, Offer } from '@keewebx/sync/catalog';
 import { backoffDelay } from '@keewebx/sync/retry';
 import { openCatalog } from './discovery';
+import type { Presence } from './member-state';
 import { devices, type Device, type VaultState } from './store';
 
 type Channel = Awaited<ReturnType<typeof openCatalog>>;
@@ -18,17 +19,50 @@ interface Node {
     retryAt: number;
     stop?: () => void;
     listed?: boolean;
+    negotiating?: boolean;
+    seen?: number;
+    refresh?: (id: string) => void;
     view?: CatalogSession;
 }
+
+interface Confirmation {
+    database: FileModel['db'];
+    stamp: number;
+    head: string;
+}
+
+const staleAfter = 35_000;
 
 // A catalog belongs to the unlocked app session. Mounting, collapsing or
 // leaving the settings panel only changes who observes that session.
 export class HeadlessCatalogs {
     private nodes = new Map<string, Node>();
     private observers = new Map<string, Observer>();
-    private saved = new WeakMap<FileModel, { stamp: number; keys: Set<string> }>();
+    private saved = new WeakMap<FileModel, { stamp: number; keys: Map<string, string> }>();
+    private receipts = new WeakMap<FileModel, Map<string, Confirmation>>();
     private scan?: symbol;
     private nextScan = 0;
+    private lastTick?: number;
+
+    constructor(private notify: () => void = () => {}) {}
+
+    status(key: string): Presence {
+        const node = this.nodes.get(key);
+        if (node?.view?.ready && node.seen !== undefined && Date.now() - node.seen < staleAfter) return 'online';
+        return node?.negotiating ? 'connecting' : 'disconnected';
+    }
+
+    confirmed(key: string, file: FileModel, head: string): boolean {
+        const receipt = this.receipts.get(file)?.get(key);
+        return !!head && receipt?.head === head && receipt.database === file.db && receipt.stamp === file.editSeq;
+    }
+
+    wake(networkChanged = false) {
+        for (const node of this.nodes.values()) {
+            if (node.view?.ready) node.view.channel.probe();
+            else if (networkChanged) this.restart(node.device.key);
+        }
+    }
 
     observe(device: Device, observer: Observer) {
         const { key } = device;
@@ -45,6 +79,7 @@ export class HeadlessCatalogs {
     reset() {
         this.scan = undefined;
         this.nextScan = 0;
+        this.lastTick = undefined;
         for (const node of this.nodes.values()) node.stop?.();
         this.nodes.clear();
     }
@@ -66,25 +101,28 @@ export class HeadlessCatalogs {
     // Save notifications only wake a previously authorized listing. The
     // catalog still checks the actual pairing, root and grant at each read.
     track(file: FileModel, grants: VaultState['copyGrants']) {
-        const keys = new Set(grants?.map(grant => grant.key));
+        const keys = new Map(grants?.map(grant => [grant.key, grant.id]));
         this.saved.set(file, { stamp: file.editSeq, keys });
-        for (const key of keys) if (this.nodes.get(key)?.listed) this.restart(key);
+        for (const [key, id] of keys) this.nodes.get(key)?.refresh?.(id);
     }
 
-    added(file: FileModel, key: string) {
-        this.saved.get(file)?.keys.add(key);
-        if (this.nodes.get(key)?.listed) this.restart(key);
+    added(file: FileModel, key: string, id: string) {
+        this.receipts.get(file)?.delete(key);
+        this.saved.get(file)?.keys.set(key, id);
+        this.nodes.get(key)?.refresh?.(id);
     }
 
     savedVersion(file: FileModel) {
         const saved = this.saved.get(file);
         if (!saved || saved.stamp === file.editSeq) return;
         saved.stamp = file.editSeq;
-        for (const key of saved.keys) if (this.nodes.get(key)?.listed) this.restart(key);
+        for (const [key, id] of saved.keys) this.nodes.get(key)?.refresh?.(id);
     }
 
     tick(model: AppModel, transport: PairTransport, network: Network, allowed: () => boolean) {
         if (!allowed()) return this.reset();
+        if (this.lastTick !== undefined && Date.now() - this.lastTick > staleAfter) this.wake(true);
+        this.lastTick = Date.now();
         const connect = () => {
             for (const node of this.nodes.values()) {
                 if (!node.stop && node.retryAt <= Date.now()) void this.open(node, model, transport, network, allowed);
@@ -112,16 +150,21 @@ export class HeadlessCatalogs {
         const { device } = node;
         const { key } = device;
         let channel: Channel | undefined;
+        const queued = new Set<string>();
         let deadline: number | undefined;
         const current = () => node.stop === stop && allowed();
         const stop = () => {
             if (node.stop !== stop) return;
             node.stop = undefined;
             node.listed = false;
+            node.negotiating = false;
+            node.refresh = undefined;
+            node.seen = undefined;
             node.view = undefined;
             clearTimeout(deadline);
             channel?.stop();
             this.observers.get(key)?.changed();
+            this.notify();
         };
         const retry = () => {
             if (node.stop !== stop) return;
@@ -129,21 +172,54 @@ export class HeadlessCatalogs {
             stop();
         };
         node.stop = stop;
+        const refresh = node.refresh = (id: string) => {
+            if (!current() || !node.listed) return;
+            if (!node.view?.ready && channel?.refresh) queued.add(id);
+            else if (channel?.streaming) void channel.refresh(id).catch(retry);
+            else this.restart(key);
+        };
         try {
             channel = await openCatalog(model, transport, network, device, {
                 current,
                 // An absent peer is normal. Only bound the wait once it is found.
-                negotiating() {
-                    if (current()) deadline ??= window.setTimeout(retry, network.requestRelay ? 75000 : 45000);
+                negotiating: () => {
+                    if (!current() || deadline !== undefined) return;
+                    deadline = window.setTimeout(retry, network.requestRelay ? 75000 : 45000);
+                    node.negotiating = true;
+                    this.notify();
                 },
                 unreachable: retry,
                 listing() { if (current()) node.listed = true; },
+                heartbeat: event => {
+                    if (!current()) return;
+                    if (event === 'ack') {
+                        const wasOnline = this.status(key) === 'online';
+                        node.seen = Date.now();
+                        if (!wasOnline) this.notify();
+                    } else if (event === 'sleep_gap') this.notify();
+                },
+                stored: (file, head) => {
+                    if (!current()) return;
+                    const receipts = this.receipts.get(file) ?? new Map<string, Confirmation>();
+                    receipts.set(key, { database: file.db, stamp: file.editSeq, head });
+                    this.receipts.set(file, receipts);
+                    this.notify();
+                },
                 changed: (state, matches) => {
                     if (!current() || !channel) return;
-                    clearTimeout(deadline);
-                    node.failures = 0;
+                    if (state.ready && !node.view?.ready) {
+                        clearTimeout(deadline);
+                        node.negotiating = false;
+                        node.seen = Date.now();
+                        node.failures = 0;
+                    }
                     node.view = { ...state, matches, channel };
                     this.observers.get(key)?.changed(node.view);
+                    this.notify();
+                    if (state.ready) {
+                        for (const id of queued) refresh(id);
+                        queued.clear();
+                    }
                 },
                 received: (offer, bytes) => {
                     if (current()) this.observers.get(key)?.received(offer, bytes);

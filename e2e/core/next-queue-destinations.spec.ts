@@ -103,7 +103,7 @@ test('storage receipts stay visible after delivery but never apply to a draft or
     await expect(destination).toHaveAttribute('title', 'Storage receipts for this version · 0 of 1');
 });
 
-test('a storage node has no two-way invitation and an ordinary device waits for connectivity', async ({ page }) => {
+test('headless nodes only offer configured storage or explicit copy sharing', async ({ page }) => {
     await simulateOffline(page);
     const { db, password, vault } = await openSettings(page);
     await configuredDevices(page, db.getDefaultGroup().uuid.id);
@@ -116,10 +116,11 @@ test('a storage node has no two-way invitation and an ordinary device waits for 
     }
     await expect(page.getByLabel('Share Tasks with Studio', { exact: true })).toHaveCount(0);
     await expect(page.getByLabel('Share Tasks with Tablet', { exact: true })).toBeDisabled();
-    await expect(vault.getByLabel('Sync Tasks with Tablet', { exact: true })).toBeDisabled();
+    await expect(vault.getByLabel('Sync Tasks with Tablet', { exact: true })).toHaveCount(0);
+    await expect(page.locator('.vault-headless')).toHaveCount(0);
 });
 
-test('a headless label opens the catalog once without granting access or overriding a manual collapse', async ({ page }) => {
+test('a headless label opens the catalog once and a share alone never confirms a backup', async ({ page }) => {
     await simulateOffline(page);
     await relay().install(page.context());
     const { db, password } = await openSettings(page);
@@ -151,4 +152,22 @@ test('a headless label opens the catalog once without granting access or overrid
     await label('desktop');
     await label('headless');
     await expect(tablet).toHaveJSProperty('open', false);
+
+    // The discovery fixture has no corresponding node. An explicit grant
+    // alone must not count as delivery or create an editor waiting for sync.
+    await tablet.locator('summary').first().click();
+    await share.click();
+    await expect(share).toBeChecked();
+    const panel = page.locator('.device-sync__vault');
+    const node = panel.locator('.vault-headless');
+    await expect(node).toHaveAttribute('data-backup', 'unconfirmed');
+    await expect(node).not.toHaveAttribute('data-presence', 'online');
+    await expect(node).toContainText('Backup not confirmed');
+    await expect(panel).not.toContainText('Browser storage · Mesh off');
+    await expect(panel).not.toContainText('Waiting for the other device');
+    await page.getByRole('button', { name: 'Back to vault', exact: true }).click();
+    const summary = page.locator('.side__content > .vault-headless');
+    await expect(summary).toHaveAttribute('data-backup', 'unconfirmed');
+    await expect(summary).toContainText('Tablet');
+    await expect(page.locator('.vault-p2p')).toHaveCount(0);
 });

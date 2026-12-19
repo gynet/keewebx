@@ -1,8 +1,11 @@
-export type StorageErrorCode =
-    | 'already-exists' | 'missing' | 'unsafe-path' | 'invalid-config'
-    | 'invalid-id' | 'invalid-snapshot' | 'access-denied' | 'integrity'
-    | 'busy' | 'closed' | 'recovery-required' | 'store-changed' | 'storage-full' | 'io'
-    | 'ambiguous' | 'incomplete' | 'receipt-unavailable';
+export const storageErrorCodes = [
+    'already-exists', 'missing', 'unsafe-path', 'invalid-config',
+    'invalid-id', 'invalid-snapshot', 'access-denied', 'integrity',
+    'busy', 'closed', 'recovery-required', 'store-changed', 'storage-full', 'io',
+    'ambiguous', 'incomplete', 'receipt-unavailable'
+] as const;
+
+export type StorageErrorCode = typeof storageErrorCodes[number];
 
 export class StorageError extends Error {
     constructor(readonly code: StorageErrorCode) {

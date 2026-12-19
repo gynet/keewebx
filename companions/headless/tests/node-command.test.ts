@@ -51,6 +51,10 @@ function run(...args: string[]) {
     return { status: child.exitCode, help, error: child.stderr.toString(), opened, closed };
 }
 
+function diagnostics(directory = profile) {
+    return readFileSync(join(directory, 'diagnostics.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line));
+}
+
 async function paired(directory: string, count = 1) {
     const device = await openProfile(directory, true);
     for (let i = 0; i < count; i++) {
@@ -76,6 +80,23 @@ test('unattended first start explains how to obtain an invitation before discove
     expect(status).toBe(1);
     expect(error).toContain('invitationFile');
     expect(opened).toBe(0);
+    expect(diagnostics()).toContainEqual(expect.objectContaining({ event: 'pairing.failed', reason: 'terminal' }));
+});
+
+test('diagnostics track restarts and unpair, without writing when disabled', async () => {
+    await paired(profile);
+    const path = join(home, '.keewebx-headless.json');
+    writeFileSync(path, JSON.stringify({ diagnostics: false }));
+    expect(run('start').status).toBe(0);
+    expect(existsSync(join(profile, 'diagnostics.jsonl'))).toBe(false);
+    writeFileSync(path, JSON.stringify({ diagnostics: 'false' }));
+    expect(run('start').status).toBe(2);
+    writeFileSync(path, '{}');
+    for (let attempt = 0; attempt < 2; attempt++) expect(run('start').status).toBe(0);
+    expect(run('unpair').status).toBe(0);
+    const events = diagnostics().map(entry => entry.event).filter(event => /^(node|profile|storage)\./.test(event));
+    const session = ['node.started', 'storage.opened', 'node.listening', 'node.stopped'];
+    expect(events).toEqual([...session, ...session, 'profile.unpaired']);
 });
 
 test('start reuses the existing profile across restarts and exits cleanly on SIGTERM', async () => {
@@ -105,6 +126,9 @@ test('first start resolves the profile, store and invitation relative to the sel
     expect(result.opened).toBeGreaterThan(0);
     expect(result.closed).toBe(result.opened);
     expect(statSync(join(folder, 'invitation.kwx-pair')).size).toBeGreaterThan(0);
+    const entries = diagnostics(join(folder, 'device'));
+    expect(entries).toContainEqual(expect.objectContaining({ event: 'pairing.started' }));
+    expect(JSON.stringify(entries)).not.toContain(readFileSync(join(folder, 'invitation.kwx-pair'), 'utf8'));
     expect(storeStatus(join(folder, 'history')).revisions).toBe(0);
     expect((await (await openProfile(join(folder, 'device'))).devices()).length).toBe(0);
     expect(existsSync(profile) || existsSync(store)).toBe(false);
@@ -140,6 +164,7 @@ test('a directory works without settings and never falls back to a different pai
     const dir = join(root, 'node data');
     writeFileSync(join(home, '.keewebx-headless.json'), JSON.stringify({ profile }));
     expect(run('start', '--dir', 'node data').error).toContain('invitationFile');
+    expect(diagnostics(join(dir, 'profile'))[0].event).toBe('node.started');
     expect(storeStatus(join(dir, 'store')).revisions).toBe(0);
     const saved = await paired(join(dir, 'profile'));
     expect(run('start', '--dir', dir)).toMatchObject({ status: 0, opened: 1 });
@@ -159,6 +184,7 @@ test('a second start cannot take over a running profile', async () => {
         const duplicate = run('start');
         expect(duplicate).toMatchObject({ status: 1, opened: 0 });
         expect(duplicate.error).toContain('already in use');
+        expect(diagnostics()).toContainEqual(expect.objectContaining({ event: 'storage.failed', reason: 'busy' }));
     } finally { db.close(); }
     expect(run('start')).toMatchObject({ status: 0, opened: 1 });
 });

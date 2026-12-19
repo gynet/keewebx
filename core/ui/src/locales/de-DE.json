@@ -1564,6 +1564,8 @@
   "Review changes in the vault": "Änderungen im Tresor prüfen",
   "Paused": "Pausiert",
   "Mesh · Waiting for device": "Mesh · Warten auf Gerät",
+  "Backup confirmed for this version": "Sicherung dieser Version bestätigt",
+  "Backup not confirmed": "Sicherung nicht bestätigt",
   "Sync stopped on the other device": "Synchronisierung auf dem anderen Gerät beendet",
   "{} ended the pairing. Your vaults are unchanged.": "{} hat die Kopplung aufgehoben. Ihre Tresore bleiben unverändert.",
   "{} stopped syncing {}. Your copy is unchanged.": "{} synchronisiert {} nicht mehr. Ihre Kopie bleibt unverändert.",

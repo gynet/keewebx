@@ -1564,6 +1564,8 @@
   "Review changes in the vault": "Vérifier les modifications dans le coffre",
   "Paused": "En pause",
   "Mesh · Waiting for device": "Mesh · En attente de l’appareil",
+  "Backup confirmed for this version": "Sauvegarde de cette version confirmée",
+  "Backup not confirmed": "Sauvegarde non confirmée",
   "Sync stopped on the other device": "Synchronisation arrêtée sur l’autre appareil",
   "{} ended the pairing. Your vaults are unchanged.": "{} a mis fin à l’association. Vos coffres restent inchangés.",
   "{} stopped syncing {}. Your copy is unchanged.": "{} ne synchronise plus {}. Votre copie reste inchangée.",

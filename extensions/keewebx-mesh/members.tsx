@@ -5,10 +5,10 @@ import type { ReceivedVault } from 'app/extension-host/sync-contribution';
 import { storageKey } from 'comp/settings/storage-namespace';
 import { t } from 'app/i18n';
 import { Icon } from 'ui-kit/mark';
-import { memberKind, memberNameLimit, normalizeMemberName, presence, type MemberKind, type Presence } from './member-state';
+import { memberKind, memberNameLimit, normalizeMemberName, presence, type MemberKind } from './member-state';
 import { runtime } from './runtime';
 import type { Device } from './store';
-import { deviceName } from './vault-status';
+import { deviceName, nodePresence, statusLabel } from './vault-status';
 import { SharedVaults } from './shared-vaults';
 
 const localName = storageKey('deviceSync.localName.v1');
@@ -20,16 +20,6 @@ function kindLabel(kind?: MemberKind) {
         case 'mobile': return t('Mobile browser');
         case 'headless': return t('Headless node');
         default: return t('Choose device type');
-    }
-}
-
-function statusLabel(status: Presence) {
-    switch (status) {
-        case 'online': return t('Online');
-        case 'connecting': return t('Connecting…');
-        case 'offline': return t('This browser is offline');
-        case 'paused': return t('Sync paused');
-        case 'disconnected': return t('Not connected');
     }
 }
 
@@ -128,7 +118,8 @@ export function Members({ model, list, files, paired, manage, offline, canShare,
         });
     }, []);
     const members = list.map(device => ({
-        device, status: presence(enabled, offline, catalogs.has(device.key), files.map(file => sync.status(file, device)))
+        device, status: device.kind === 'headless' ? nodePresence(model, device.key) :
+            presence(enabled, offline, catalogs.has(device.key), files.map(file => sync.status(file, device)))
     }));
     const count = members.filter(({ status }) => status === 'online').length;
     return <section class="device-sync__devices" aria-label={t('Paired devices')}>

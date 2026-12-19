@@ -44,12 +44,17 @@ const reviewHost = mock((_model: AppModel, _file: FileModel, peer: Peer, current
 }));
 const rooms = new Set<symbol>();
 type Hooks = Parameters<typeof openCatalog>[4];
-const catalogs: { key: string; hooks: Hooks; stop: ReturnType<typeof mock> }[] = [];
+let streaming = false;
+const catalogs: {
+    key: string; hooks: Hooks; stop: ReturnType<typeof mock>; refresh: ReturnType<typeof mock>; probe: ReturnType<typeof mock>
+}[] = [];
 mock.module('../discovery', () => ({
     async openCatalog(_model: AppModel, _transport: unknown, _network: unknown, peer: Device, hooks: Hooks) {
         const stop = mock(() => {});
-        catalogs.push({ key: peer.key, hooks, stop });
-        return { stop };
+        const refresh = mock(async (_id: string) => {});
+        const probe = mock(() => {});
+        catalogs.push({ key: peer.key, hooks, stop, refresh, probe });
+        return streaming ? { stop, streaming, refresh, probe } : { stop, probe };
     }
 }));
 const pending: Removal[] = [];
@@ -160,6 +165,7 @@ async function waitForGuard(vault: string) {
 beforeEach(async () => {
     installed = [device];
     catalogs.length = 0;
+    streaming = false;
     connections.clear();
     sessions.removeAllListeners();
     retryDelay.mockClear();
@@ -187,14 +193,20 @@ afterEach(() => {
     expect(settings.listenerCount('change')).toBe(0);
 });
 
+async function waitForCatalog() {
+    const deadline = performance.now() + 2000;
+    while (!catalogs.length && performance.now() < deadline) await Bun.sleep(1);
+    expect(catalogs.length).toBeGreaterThan(0);
+    await Promise.resolve();
+}
+
 test('headless presence belongs to the app and a silent node keeps a single discovery room', async () => {
     installed = [{ ...device, kind: 'headless' }, additional];
-    const opening = nextSession(records.get(files[0].id)!.peers[0]);
     const sync = profile();
     using clock = deadlineClock();
     const detach = sync.attach();
     try {
-        await opening;
+        await waitForCatalog();
         expect(catalogs.map(room => room.key)).toEqual([device.key]);
         const { hooks, stop } = catalogs[0];
         clock.advance(120_000);
@@ -226,7 +238,7 @@ test('a new share and each saved version refresh only the authorized node withou
     using clock = deadlineClock();
     const detach = sync.attach();
     try {
-        await opening;
+        await waitForCatalog();
         for (const room of catalogs) room.hooks.listing();
         file.editSeq = 1;
         clock.advance(2000);
@@ -251,12 +263,11 @@ test('a new share and each saved version refresh only the authorized node withou
 
 test('only a matched headless peer starts the listing deadline and relabeling stops its retry', async () => {
     installed = [{ ...device, kind: 'headless' }];
-    const opening = nextSession(records.get(files[0].id)!.peers[0]);
     const sync = profile();
     using clock = deadlineClock();
     const detach = sync.attach();
     try {
-        await opening;
+        await waitForCatalog();
         const { hooks, stop } = catalogs[0];
         hooks.negotiating!();
         clock.advance(45_000);
@@ -274,13 +285,12 @@ test('only a matched headless peer starts the listing deadline and relabeling st
 
 test('a slow withdrawal cannot reopen the old headless listing on a later app tick', async () => {
     installed = [{ ...device, kind: 'headless' }];
-    const opening = nextSession(records.get(files[0].id)!.peers[0]);
     const sync = profile();
     const held = Promise.withResolvers<void>();
     using clock = deadlineClock();
     const detach = sync.attach();
     try {
-        await opening;
+        await waitForCatalog();
         holdWrite = held.promise;
         const pending = sync.allowCopy(files[0], device, false);
         expect(catalogs[0].hooks.current()).toBe(false);
@@ -292,6 +302,52 @@ test('a slow withdrawal cannot reopen the old headless listing on a later app ti
         expect(records.get(files[0].id)!.copyGrants).toEqual([]);
         expect(catalogs).toHaveLength(2);
     } finally { held.resolve(); detach(); }
+});
+
+test('one Headless channel carries saves, wake probes and exact version receipts without an editor room', async () => {
+    streaming = true;
+    installed = [{ ...device, kind: 'headless' }];
+    const sync = profile();
+    const file = files[0], stamp = file.editSeq;
+    const id = records.get(file.id)!.copyGrants![0].id;
+    const head = nonce(), key = device.key;
+    using clock = deadlineClock();
+    const detach = sync.attach();
+    try {
+        await waitForCatalog();
+        const { hooks, stop, refresh, probe } = catalogs[0];
+        expect(sync.headless.status(key)).toBe('disconnected');
+        hooks.negotiating!();
+        expect(sync.headless.status(key)).toBe('connecting');
+        hooks.listing();
+        hooks.changed({ available: [], ready: true }, new Map());
+        expect(sync.headless.status(key)).toBe('online');
+        expect(sync.headless.confirmed(key, file, head)).toBe(false);
+        hooks.stored!(file, head);
+        expect(sync.headless.confirmed(key, file, head)).toBe(true);
+        expect(sync.headless.confirmed(key, file, nonce())).toBe(false);
+        browser.dispatchEvent(new Event('focus'));
+        expect(probe).toHaveBeenCalledTimes(1);
+        file.editSeq = 5;
+        clock.advance(2000);
+        expect(refresh).toHaveBeenCalledWith(id);
+        expect(sync.headless.confirmed(key, file, head)).toBe(false);
+        expect(sync.headless.status(key)).toBe('online');
+        expect(stop).not.toHaveBeenCalled();
+        clock.advance(35_000);
+        expect(sync.headless.status(key)).toBe('disconnected');
+        hooks.heartbeat!('ack');
+        expect(sync.headless.status(key)).toBe('online');
+        expect(sync.headless.confirmed(key, file, head)).toBe(false);
+        expect(catalogs).toHaveLength(1);
+        expect(connections.size).toBe(0);
+        hooks.closed();
+        expect(sync.headless.status(key)).toBe('disconnected');
+        hooks.heartbeat!('ack');
+        hooks.stored!(file, head);
+        expect(sync.headless.status(key)).toBe('disconnected');
+        expect(sync.headless.confirmed(key, file, head)).toBe(false);
+    } finally { file.editSeq = stamp; detach(); }
 });
 
 test('management is local until requested and expires on lock, replacement or storage policy change', async () => {

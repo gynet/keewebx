@@ -26,6 +26,6 @@ class NativePeer extends Peer {
 export const headlessPeer = NativePeer as unknown as typeof RTCPeerConnection;
 export const { transport: headlessTransport } = rtcTransport(headlessPeer);
 
-export function createHeadlessTransport(onRelay: () => void) {
-    return rtcTransport(headlessPeer, onRelay).transport;
+export function createHeadlessTransport(onRelay: () => void, onDirect?: () => void) {
+    return rtcTransport(headlessPeer, onRelay, onDirect).transport;
 }

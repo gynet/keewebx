@@ -58,6 +58,8 @@ test('absent peers, discovery failures and successful direct sessions never requ
         }
         jest.advanceTimersByTime(9_999);
         await wire.handshake();
+        expect(sessions[0].ping).toBeUndefined();
+        expect(sessions[0].liveCatalog).toBe(false);
         left.events.unreachable!('peer');
         jest.advanceTimersByTime(60_000);
         await sessions[0].send(['direct']);
@@ -65,6 +67,55 @@ test('absent peers, discovery failures and successful direct sessions never requ
         expect(messages).toEqual([['direct']]);
         expect(request).not.toHaveBeenCalled();
     } finally { await Promise.all(sessions.map(session => session.close())); }
+});
+
+test('the authenticated catalog sees only the active transport’s capability and pings outside the data stream', async () => {
+    const grant = temporaryRelay();
+    const wire = observedLink();
+    const room = await route(nonce(), { ...network, requestRelay: async () => grant }, 'catalog');
+    const reply = Promise.withResolvers<number>();
+    const ping = mock(() => reply.promise);
+    const transport: PairTransport = {
+        open(address, events, mode) {
+            const channel = wire.transport.open(address, events, mode);
+            return address.turn ? { ...channel, liveCatalog: true, ping } : channel;
+        }
+    };
+    const keys = await Promise.all([me(), me()]);
+    const received: string[][] = [];
+    const ready: boolean[] = [];
+    const sessions = keys.map((key, i) =>
+        connect(transport, room, key, 'catalog', keys[1 - i].publicKey, {
+            liveCatalog: true, check() {}, closed() {},
+            async ready() { ready.push(sessions[i].liveCatalog === true); },
+            async message(fields) { received.push(fields); }
+        }));
+    try {
+        const [session] = sessions;
+        expect(session.ping).toBeUndefined();
+        for (const side of wire.endpoints) side.events.negotiating!();
+        jest.advanceTimersByTime(10_000);
+        await wire.bothRelayed;
+        expect(wire.endpoints.every(side => side.events.liveCatalog)).toBe(true);
+        expect(session.liveCatalog).toBe(false);
+        await expect(session.ping!()).rejects.toThrow('not ready');
+        expect(ping).not.toHaveBeenCalled();
+        await wire.handshake();
+        expect(ready).toEqual([true, true]);
+        const pending = session.ping!();
+        await session.send(['listing']);
+        await wire.drain();
+        reply.resolve(42);
+        expect(await pending).toBe(42);
+        expect(received).toEqual([['listing']]);
+        expect(wire.queue).toHaveLength(0);
+        await session.close();
+        expect(session.liveCatalog).toBe(false);
+    } finally {
+        reply.resolve(42);
+        await Promise.all(sessions.map(session => session.close()));
+        grant.revoke();
+    }
 });
 
 test('a failed negotiation and a slower remote timeout converge in one new room, leaving a direct session alone', async () => {

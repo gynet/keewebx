@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, jest, setSystemTime, test } from 'bun:test';
 import { route } from '../src/pairing';
-import { checkTurn, createTurnGrant, turnServer, type TurnInput } from '../src/turn';
+import { checkTurn, createHeadlessTurnGrant, createTurnGrant, turnServer, type TurnInput } from '../src/turn';
 
 const now = 1_800_000_000_000;
 const expiry = now / 1000 + 90;
@@ -11,6 +11,27 @@ const input: TurnInput = {
 
 beforeEach(() => { jest.useFakeTimers(); setSystemTime(now); });
 afterEach(() => { jest.useRealTimers(); setSystemTime(); });
+
+test('hosted browser and node grants share a route with independent two-hour and one-day limits', async () => {
+    const hosted = {
+        kind: 'keewebx' as const, url: 'turns:turn.example.org:443?transport=tcp',
+        username: 'synthetic-username', credential: 'synthetic-credential'
+    };
+    const browserEnd = now + 7_200_000, nodeEnd = now + 86_400_000;
+    expect(() => createTurnGrant({ ...hosted, expiresAt: browserEnd + 1 })).toThrow('TURN');
+    expect(() => createHeadlessTurnGrant({ ...hosted, expiresAt: nodeEnd + 1 })).toThrow('TURN');
+    const browser = createTurnGrant({ ...hosted, expiresAt: browserEnd });
+    const node = createHeadlessTurnGrant({ ...hosted, username: 'synthetic-headless', expiresAt: nodeEnd });
+    const [left, right] = await Promise.all([browser, node].map(turn =>
+        route('a'.repeat(64), { relays: ['wss://example.test'], stun: [], turn }, 'catalog')));
+    expect(left.room).toBe(right.room);
+    expect(left.secret).toBe(right.secret);
+    setSystemTime(browserEnd);
+    expect(() => checkTurn(browser)).toThrow('inactive TURN grant');
+    checkTurn(node);
+    setSystemTime(nodeEnd);
+    expect(() => checkTurn(node)).toThrow('inactive TURN grant');
+});
 
 test('explicit UDP, TCP and TLS URLs normalize to a single endpoint with a port', () => {
     for (const [url, normalized] of [

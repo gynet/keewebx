@@ -3,6 +3,12 @@ import type { Peer } from './store';
 export type Receipt = Pick<Peer, 'name' | 'key' | 'head' | 'pendingHead' | 'paused' | 'removed' | 'confirmed'> & { pending: boolean };
 export type ConnectionState = 'waiting' | 'syncing' | 'confirmed' | 'review' | 'failed';
 
+// Presence and two-way sync receipts cannot attest to a copy stored on a node.
+export function backupState(ready: boolean, current: boolean, confirmed: boolean) {
+    if (!ready) return 'unsaved';
+    return current && confirmed ? 'confirmed' : 'unconfirmed';
+}
+
 export function confirmationDate(timestamp: number | undefined): Date | undefined {
     if (timestamp === undefined || timestamp <= 0 || !Number.isSafeInteger(timestamp)) return;
     const date = new Date(timestamp);
@@ -11,8 +17,9 @@ export function confirmationDate(timestamp: number | undefined): Date | undefine
 
 // A receipt is history. Only a live session that has confirmed this exact
 // revision can count towards the current status.
-export function progressFor(peers: readonly Receipt[], head: string, status: (peer: Receipt) => ConnectionState | undefined) {
-    const selected = peers.filter(peer => !peer.paused && !peer.removed);
+export function progressFor(peers: readonly Receipt[], head: string, status: (peer: Receipt) => ConnectionState | undefined,
+    sharing?: { backups: Pick<ReadonlySet<string>, 'has'>; linked: ReadonlySet<string> }) {
+    const selected: Receipt[] = [];
     const confirmed: Receipt[] = [];
     const states = new Map<Receipt, ConnectionState | undefined>();
     const lastVersion = new Map<Receipt, 'same' | 'different'>();
@@ -21,8 +28,13 @@ export function progressFor(peers: readonly Receipt[], head: string, status: (pe
     let reviewCount = 0;
     const branches = new Set<string>();
     let branchesKnown = true;
-    for (const peer of selected) {
+    for (const peer of peers) {
+        if (peer.paused || peer.removed) continue;
         const state = peer.pending ? 'review' : status(peer);
+        // Exclude only the editor link created by sharing with a node. A
+        // legacy copy grant can coexist with an independent manual sync.
+        if (sharing?.backups.has(peer.key) && sharing.linked.has(peer.key) && state !== 'review') continue;
+        selected.push(peer);
         states.set(peer, state);
         if (state && state !== 'failed' && state !== 'waiting') waiting = false;
         if (state === 'review') {

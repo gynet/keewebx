@@ -11,8 +11,8 @@ import { t } from 'app/i18n';
 import { PauseVaultSync } from './vault-sync-method';
 import { hasPendingDrafts } from 'app/pending-drafts';
 import { hasSavedVersion, eligible, ownsVault, recoveryGuard } from './host';
-import { memberName } from './member-state';
-import { confirmationDate, progressFor, type ConnectionState, type Receipt } from './progress';
+import { memberName, type Presence } from './member-state';
+import { backupState, confirmationDate, progressFor, type ConnectionState, type Receipt } from './progress';
 import { runtime } from './runtime';
 import { cacheDb, devices, state, type VaultState } from './store';
 import { scope } from './enrollment';
@@ -39,7 +39,13 @@ interface Report {
     reportVersion: number;
     head: string;
     previous: boolean;
-    sharing?: { source?: string; names: string[]; linked: Set<string>; targets?: Map<string, StorageTarget> };
+    sharing?: {
+        source?: string;
+        names: string[];
+        linked: Set<string>;
+        backups: Map<string, string>;
+        targets?: Map<string, StorageTarget>;
+    };
     error?: 'missing' | 'unavailable';
 }
 
@@ -177,7 +183,7 @@ export function useVaultReport(model: AppModel, file: FileModel, register?: Retu
                 return { name: memberName(peer, paired), key, head, confirmed, paused, removed, pendingHead, pending: !!pending };
             });
             const saved = receipts?.contentHash ?? (bytes && await hash(bytes));
-            const sharing: Report['sharing'] = { names: [], linked: new Set() };
+            const sharing: Report['sharing'] = { names: [], linked: new Set(), backups: new Map() };
             if (register && !received && !created) {
                 sharing.targets = await storageTargets(await cacheDb(), fileId, await scope(file), record, () => {
                     if (!active || file.db !== database || file.id !== fileId) throw Error('vault changed');
@@ -192,6 +198,7 @@ export function useVaultReport(model: AppModel, file: FileModel, register?: Retu
                         const id = await offerId(device, root);
                         const mode = shareMode(record, device.key, id);
                         if (!mode) continue;
+                        if (device.kind === 'headless') sharing.backups.set(device.key, deviceName(device));
                         if (mode === 'sync') sharing.linked.add(device.key);
                     }
                     sharing.names.push(deviceName(device));
@@ -234,17 +241,50 @@ export function useVaultReport(model: AppModel, file: FileModel, register?: Retu
     const queued = (ready || linked) && valid ? record.queued : undefined;
     const storage = current ? record.storage : undefined;
     const peers = record?.peers ?? [];
-    const progress = progressFor(peers, current ? record.head : '', peer => sync.config.enabled ? sync.status(file, peer) : undefined);
+    const progress = progressFor(peers, current ? record.head : '',
+        peer => sync.config.enabled ? sync.status(file, peer) : undefined, record?.sharing);
+    const nodes = Array.from(record?.sharing?.backups ?? [], ([key, name]) => ({
+        key, name, status: nodePresence(model, key),
+        backup: backupState(ready, current, current && sync.headless.confirmed(key, file, record.head))
+    }));
     const names = record?.sharing?.names.join(', ');
     const published = usePublishedHistory(model, file);
     const direction = received ? t('Received') : names ? t('Shared') : published ? t('History shared') : '';
     const description = names ? received ? t('Received from {}', names) : t('Shared with {}', names) : direction;
     return {
-        ...progress, peers, ready, current, queued, storage, hasStorage, direction, description, received,
+        ...progress, peers, nodes, ready, current, queued, storage, hasStorage, direction, description, received,
         sharing: record?.sharing, previous: record?.previous, missing: record?.error === 'missing',
         error: record?.error === 'missing' ? t('The browser copy is missing. Save a separate copy before closing this vault.') :
             record?.error ? t('Could not update sync data. Check browser storage and try again.') : undefined
     };
+}
+
+export function nodePresence(model: AppModel, key: string): Presence {
+    const sync = runtime(model);
+    if (!sync.config.enabled) return 'paused';
+    if (navigator.onLine === false) return 'offline';
+    return sync.headless.status(key);
+}
+
+export function statusLabel(status: Presence) {
+    switch (status) {
+        case 'online': return t('Online');
+        case 'connecting': return t('Connecting…');
+        case 'offline': return t('This browser is offline');
+        case 'paused': return t('Sync paused');
+        case 'disconnected': return t('Not connected');
+    }
+}
+
+export function NodeBackups({ nodes }: { nodes: ReturnType<typeof useVaultReport>['nodes'] }) {
+    return <>{nodes.map(({ key, name, status, backup }) =>
+        <div key={key} class="vault-headless" role="status" data-presence={status} data-backup={backup}>
+            <Icon name="server" size={14} />
+            <strong>{name}</strong>
+            <span>{statusLabel(status)}</span>
+            <small>{backup === 'unsaved' ? t('Unsaved changes') :
+                backup === 'confirmed' ? t('Backup confirmed for this version') : t('Backup not confirmed')}</small>
+        </div>)}</>;
 }
 
 export function DeviceReceipt({ model, file, peer, status, confirmed, ready, lastVersion }: {
@@ -280,7 +320,7 @@ function VaultStatus({ model, file }: { model: AppModel; file: FileModel }) {
     // while the new report loads. Keep the user's choice with this vault.
     const [expanded, setExpanded] = useState(false);
     const { selected, confirmed, states, lastVersion, review, queued, hasStorage, storage, ready, error, waiting,
-        direction, description, received } = useVaultReport(model, file);
+        direction, description, received, nodes } = useVaultReport(model, file);
     if (error) return <small role="status">{error}</small>;
     const badge = direction ? <span class="vault-share" data-direction={received ? 'in' : 'out'} title={description}>
         <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
@@ -294,9 +334,10 @@ function VaultStatus({ model, file }: { model: AppModel; file: FileModel }) {
     const destination = hasStorage && <small class="vault-storage" role="status" title={queued ? receipts : undefined}>
         {queued ? t('Queued uploads · {}', String(queued)) : receipts ?? t('Storage destination selected')}
     </small>;
-    if (!selected.length) return <>{badge}{destination}</>;
+    const overview = <>{badge}{destination}<NodeBackups nodes={nodes} /></>;
+    if (!selected.length) return overview;
     const status = review ? 'review' : confirmed.length === selected.length ? 'confirmed' : 'waiting';
-    return <>{badge}{destination}<details class="vault-p2p" data-status={status}
+    return <>{overview}<details class="vault-p2p" data-status={status}
         open={expanded} onToggle={event => setExpanded(event.currentTarget.open)}>
         <summary>
             <Icon name={review ? 'exclamation-triangle' : 'sync-alt'} size={15} />

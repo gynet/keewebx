@@ -92,6 +92,22 @@ test('storage counts follow exact versions and destinations, independent of othe
     expect(result.reselected).toEqual({ storage, queued: 0 });
 });
 
+test('a first copy has a saved version to check even without an editor receipt', async ({ page }) => {
+    const result = await page.evaluate(async () => {
+        const { savedReport, open, file, vault, vaultStateKey, nonce } = window.revisionTest;
+        const cache = await open();
+        try {
+            await cache.edit(store => {
+                store.put(Uint8Array.of(41).buffer, file);
+                store.put({ peers: [], copyGrants: [{ key: nonce(), id: nonce() }] }, vaultStateKey(file));
+            });
+            const { bytes, storage, queued } = await savedReport(cache.db, file, vault);
+            return { version: bytes && new Uint8Array(bytes)[0], storage, queued };
+        } finally { cache.db.close(); }
+    });
+    expect(result).toEqual({ version: 41, storage: undefined, queued: undefined });
+});
+
 test('saved bytes and confirmation metadata never come from different commits', async ({ page }) => {
     const result = await page.evaluate(async () => {
         const { savedReport, open, file, vault, vaultStateKey } = window.revisionTest;

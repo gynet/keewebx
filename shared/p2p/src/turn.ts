@@ -7,7 +7,7 @@ export type TurnInput = ({ kind: TurnKind } | { kind: 'keewebx'; expiresAt: numb
     url: string;
     username: string;
     credential: string;
-}
+};
 
 export interface TurnGrant {
     readonly kind: TurnInput['kind'];
@@ -19,7 +19,8 @@ export interface TurnGrant {
 }
 
 const maxLifetime = 24 * 60 * 60 * 1000;
-const secrets = new WeakMap<TurnGrant, Pick<TurnInput, 'username' | 'credential'>>();
+const browserLifetime = 2 * 60 * 60 * 1000;
+const secrets = new WeakMap<TurnGrant, Pick<TurnInput, 'username' | 'credential'> & { limit: number }>();
 
 export function normalizeTurnUrl(value: string) {
     check(typeof value === 'string' && value.length <= 300 && /^[!-~]+$/.test(value), 'URL');
@@ -35,7 +36,7 @@ export function normalizeTurnUrl(value: string) {
 }
 
 // The public expiry can be previewed without retaining the username or
-// accepting a credential. Only createTurnGrant authorizes a connection.
+// accepting a credential. Only a live grant authorizes a connection.
 export function turnExpiry(username: string): number | undefined {
     if (typeof username !== 'string' || username.length > 128 ||
         !/^[1-9][0-9]{9}(?::[a-zA-Z0-9._@+-]+)?$/.test(username)) return;
@@ -45,12 +46,13 @@ export function turnExpiry(username: string): number | undefined {
 function parse(input: TurnInput) {
     try {
         const { kind, url, username, credential } = input;
-        if (input.kind === 'keewebx') {
+        if (kind === 'keewebx') {
             // The hosted issuer returns opaque credentials with an explicit lifetime.
+            const { expiresAt } = input;
             check(url === normalizeTurnUrl(url) && url.startsWith('turns:') && url.endsWith(':443?transport=tcp'), 'provider');
             check([username, credential].every(s => typeof s === 'string' && /^[!-~]{16,512}$/.test(s)), 'response');
-            check(Number.isSafeInteger(input.expiresAt) && input.expiresAt <= Date.now() + 600_000, 'duration');
-            return { kind: input.kind, url, username, credential, expiresAt: input.expiresAt };
+            check(Number.isSafeInteger(expiresAt), 'duration');
+            return { kind, url, username, credential, expiresAt };
         }
         check(kind === 'self-hosted' || kind === 'third-party', 'kind');
         const expiresAt = turnExpiry(username);
@@ -70,9 +72,21 @@ function parse(input: TurnInput) {
 }
 
 export function createTurnGrant(input: TurnInput): TurnGrant {
+    return issue(input, 'browser');
+}
+
+// Only the resident node uses the longer lease. Both peers still derive
+// the same room from the hosted provider kind and endpoint.
+export function createHeadlessTurnGrant(input: Extract<TurnInput, { kind: 'keewebx' }>): TurnGrant {
+    return issue(input, 'headless');
+}
+
+function issue(input: TurnInput, client: 'browser' | 'headless'): TurnGrant {
     const { kind, url, expiresAt, username, credential } = parse(input);
+    check(client !== 'headless' || kind === 'keewebx', 'invalid TURN settings');
+    const limit = client === 'browser' && kind === 'keewebx' ? browserLifetime : maxLifetime;
     const lifetime = expiresAt - Date.now();
-    check(lifetime > 0 && lifetime <= maxLifetime, 'invalid TURN expiry');
+    check(lifetime > 0 && lifetime <= limit, 'invalid TURN expiry');
     const controller = new AbortController();
     const grant: TurnGrant = Object.freeze({
         kind, url, expiresAt, signal: controller.signal,
@@ -84,7 +98,7 @@ export function createTurnGrant(input: TurnInput): TurnGrant {
             controller.abort();
         }
     });
-    secrets.set(grant, { username, credential });
+    secrets.set(grant, { username, credential, limit });
     const timer = setTimeout(grant.revoke, lifetime) as ReturnType<typeof setTimeout> & { unref?(): void };
     timer.unref?.();
     return grant;
@@ -95,7 +109,7 @@ function active(grant: TurnGrant) {
     check(secret, 'inactive TURN grant');
     // A suspended page may resume before its expiry timer fires.
     const remaining = grant.expiresAt - Date.now();
-    if (!(remaining > 0 && remaining <= maxLifetime)) {
+    if (!(remaining > 0 && remaining <= secret.limit)) {
         grant.revoke();
         throw Error('inactive TURN grant');
     }

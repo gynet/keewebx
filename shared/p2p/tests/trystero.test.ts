@@ -36,6 +36,8 @@ function room(config: { trickleIce: boolean; passive: boolean; rtcConfig: RTCCon
     let joined!: (event: { peerId: string }) => void;
     let message!: (data: unknown, ctx: { peerId: string; metadata?: unknown }) => void;
     let receive!: (ctx: Partial<ActionReceiveContext>) => boolean | Promise<boolean>;
+    let feature!: typeof message;
+    let admitFeature!: typeof receive;
     const connection = new config.rtcPolyfill(config.rtcConfig);
     const ice = connection.sctp.transport.iceTransport;
     const peer = { direct: true, connection };
@@ -45,8 +47,16 @@ function room(config: { trickleIce: boolean; passive: boolean; rtcConfig: RTCCon
         onMessage(handler: typeof message) { message = handler; },
         async send(_data: unknown, options: SendOptions) { sent.push(options); }
     };
+    const live = {
+        onReceive(handler: typeof receive) { admitFeature = handler; },
+        onMessage(handler: typeof message) { feature = handler; },
+        send: mock(async (_version: string, _options: SendOptions) => {})
+    };
     return {
-        peer, ice, sent, action, connection,
+        peer, ice, sent, action, connection, live,
+        ping: mock(async (_target: string) => 23),
+        feature: (data: unknown, peerId = 'a', metadata?: unknown) => feature(data, { peerId, metadata }),
+        admitFeature: (ctx: Partial<ActionReceiveContext>) => admitFeature({ peerId: 'a', ...ctx }),
         receive: (ctx: Partial<ActionReceiveContext>) => receive({ peerId: 'a', ...ctx }),
         message: (data: unknown, metadata?: unknown) => message(data, { peerId: 'a', metadata }),
         config, fail(code: string) { error({ code }); }, join() { joined({ peerId: 'a' }); },
@@ -54,7 +64,7 @@ function room(config: { trickleIce: boolean; passive: boolean; rtcConfig: RTCCon
         onPeerJoin(handler: typeof joined) { joined = handler; },
         onPeerLeave() {}, leave: mock(async () => {}),
         getPeers: () => ({ a: peer }),
-        makeAction: () => action
+        makeAction: (name: string) => name === 'kwxLive' ? live : action
     };
 }
 let latest: ReturnType<typeof room>;
@@ -206,6 +216,99 @@ async function joined(report = stats(), overrides: Partial<ChannelEvents> = {}, 
     await Bun.sleep(0);
     return channel;
 }
+
+test('live catalogs advertise once before hello and accept only the current peer’s matching version', async () => {
+    const received: boolean[] = [];
+    const order: string[] = [];
+    const channel = trystero.open(address, {
+        ...events, liveCatalog: true,
+        async connected() { order.push('connected'); await channel.send(['hello', 'key', 'challenge']); },
+        async message() { received.push(channel.liveCatalog === true); }
+    });
+    latest.connection.getStats = async () => stats();
+    latest.live.send.mockImplementation(async version => { order.push(version); });
+    try {
+        latest.join();
+        await Bun.sleep(0);
+        expect(order).toEqual(['1', 'connected']);
+        expect(latest.live.send.mock.calls[0][1].target).toBe('a');
+        expect(latest.sent).toHaveLength(1);
+        expect(channel.liveCatalog).toBe(false);
+        expect(latest.admitFeature({ byteLength: 2 })).toBe(false);
+        expect(latest.admitFeature({ byteLength: 1, metadata: copy })).toBe(false);
+        expect(latest.admitFeature({ byteLength: 1, peerId: 'b' })).toBe(false);
+        latest.feature('1', 'b');
+        latest.feature('1', 'a', copy);
+        latest.feature('2');
+        latest.feature(1);
+        latest.message(['hello', 'key', 'challenge']);
+        expect(latest.admitFeature({ byteLength: 1 })).toBe(true);
+        latest.feature('1');
+        latest.message(['proof', 'signature']);
+        await Bun.sleep(0);
+        expect(received).toEqual([false, true]);
+        expect(channel.liveCatalog).toBe(true);
+        expect(latest.admitFeature({ byteLength: 1 })).toBe(false);
+    } finally { await channel.close(); }
+    expect(channel.liveCatalog).toBe(false);
+});
+
+test('an unverified catalog path cannot announce support or begin its handshake', async () => {
+    const connected = mock(async () => {});
+    const channel = await joined(stats('host', 'relay'), { liveCatalog: true, connected });
+    try {
+        expect(connected).not.toHaveBeenCalled();
+        expect(latest.live.send).not.toHaveBeenCalled();
+        expect(latest.sent).toHaveLength(0);
+        expect(channel.liveCatalog).toBe(false);
+    } finally { await channel.close(); }
+});
+
+test('a pending ping never delays delivery or writes and does not imply live catalog support', async () => {
+    const message = mock(async () => {});
+    const channel = await joined(stats(), { message });
+    const reply = Promise.withResolvers<number>();
+    latest.ping.mockImplementation(() => reply.promise);
+    try {
+        const pending = channel.ping!();
+        await Bun.sleep(0);
+        expect(latest.ping).toHaveBeenCalledWith('a');
+        expect(latest.live.send).not.toHaveBeenCalled();
+        latest.message(copy);
+        await channel.send(copy);
+        await Bun.sleep(0);
+        expect(message).toHaveBeenCalledTimes(1);
+        expect(latest.sent).toHaveLength(1);
+        reply.resolve(23);
+        expect(await pending).toBe(23);
+        expect(channel.liveCatalog).toBe(false);
+        latest.connection.getStats = async () => stats('host', 'relay');
+        await expect(channel.ping!()).rejects.toThrow('direct route');
+        expect(latest.ping).toHaveBeenCalledTimes(1);
+    } finally { reply.resolve(23); await channel.close(); }
+});
+
+test('a pong from a replaced connection cannot confirm the current peer is online', async () => {
+    const channel = await joined();
+    latest.ping.mockImplementation(async () => {
+        latest.peer.connection = new TestPeer();
+        return 5;
+    });
+    try {
+        await expect(channel.ping!()).rejects.toThrow('closed');
+    } finally { await channel.close(); }
+});
+
+test('a pong is discarded if the route becomes unverified during the round trip', async () => {
+    const channel = await joined();
+    latest.ping.mockImplementation(async () => {
+        latest.connection.getStats = async () => stats('relay', 'relay');
+        return 5;
+    });
+    try {
+        await expect(channel.ping!()).rejects.toThrow('direct route');
+    } finally { await channel.close(); }
+});
 
 test('the handshake and pairing confirmations still work when stats fail, but catalog metadata is guarded', async () => {
     const received: unknown[] = [];
@@ -695,6 +798,24 @@ test('a hosted relay requires a verified local relay candidate, including during
             } finally { await channel.close(); }
         }
     } finally { turn.revoke(); }
+});
+
+test('direct path reporting waits for the first successful guarded send and cannot disrupt delivery', async () => {
+    const onDirect = mock(() => { throw Error('Diagnostic listener unavailable'); });
+    const { transport } = rtcTransport(globalThis.RTCPeerConnection, undefined, onDirect);
+    const channel = await joined(stats(), {}, undefined, transport);
+    try {
+        await channel.send(['hello', 'key', 'challenge']);
+        const send = latest.action.send;
+        latest.action.send = async () => { throw Error('write failed'); };
+        await expect(channel.send(copy, payload)).rejects.toThrow('write failed');
+        expect(onDirect).not.toHaveBeenCalled();
+        latest.action.send = send;
+        await channel.send(copy, payload);
+        await channel.send(copy, payload);
+        expect(onDirect).toHaveBeenCalledTimes(1);
+        expect(onDirect).toHaveBeenCalledWith();
+    } finally { await channel.close(); }
 });
 
 test('direct and custom relay traffic never reports use of the hosted relay', async () => {

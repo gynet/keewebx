@@ -3,9 +3,12 @@ import { dirname } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 import { invitationTerminal } from '@keewebx/p2p/qr';
 
-export class PairTerminalError extends Error {}
 const chooseFile = 'Choose a new writable path for invitationFile.';
 const needTerminal = 'Use a wide interactive terminal or set invitationFile in the configuration.';
+
+export class PairTerminalError extends Error {
+    constructor(readonly hint: typeof chooseFile | typeof needTerminal) { super(hint); }
+}
 
 // Read just the first complete answer. A pipe can split a line across writes,
 // or close with an incomplete answer. Neither case implies approval.

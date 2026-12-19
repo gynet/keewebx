@@ -63,7 +63,7 @@ class Runtime {
     get config() { return this.current; }
     get turn() { return this.current.network.turn; }
     private removals = new RemovalDelivery();
-    readonly headless = new HeadlessCatalogs();
+    readonly headless = new HeadlessCatalogs(() => this.notify());
     private permissions = new Permissions();
     private links = new Map<string, Link>();
     private generation = 0;
@@ -346,8 +346,24 @@ class Runtime {
         const change = 'name' in label ? { name: normalizeMemberName(label.name) } : label;
         await saveDeviceLabel(device, change, current);
         if (!current()) return;
-        if ('name' in change) this.nameRevision++;
-        else this.headless.relabel(device.key);
+        if ('name' in change || device.kind === 'headless' || change.kind === 'headless') this.nameRevision++;
+        if ('kind' in change) {
+            this.headless.relabel(device.key);
+            if ((change.kind === 'headless') !== (device.kind === 'headless')) {
+                for (const file of this.loaded) {
+                    const record = await state(file.id);
+                    if (!current()) return;
+                    const peer = record.peers.find(p => p.key === device.key);
+                    if (!peer || peer.pending || !record.copyGrants?.some(g => g.sync && g.key === device.key)) continue;
+                    const id = await offerId(device, vaultRoot(file));
+                    if (!record.copyGrants.some(g => g.sync && g.key === device.key && g.id === id) ||
+                        !current() || !this.loaded.has(file) || !this.active(file)) continue;
+                    const link = this.links.get(this.index(file, peer.key));
+                    if (change.kind !== 'headless') this.connectPeer(file, peer);
+                    else if (link && !link.savingReview && link.status !== 'review') this.stopLink(link);
+                }
+            }
+        }
         this.notify();
     }
     async revoke(device: Device) {
@@ -395,7 +411,7 @@ class Runtime {
             record.copyGrants = grants;
         });
         if (!enabled) return;
-        this.headless.added(file, device.key);
+        this.headless.added(file, device.key, id);
         // Do not restart a catalog ICE negotiation to open the separate sync channel.
         if (selected && version === this.catalogVersion() && this.active(file)) this.connectPeer(file, selected);
         this.receiptVersions.set(file, (this.receiptVersions.get(file) ?? 0) + 1);
@@ -549,9 +565,9 @@ class Runtime {
         check(valid(), 'inactive');
         let installed: Device | undefined;
         const job = await pair(this.transport, await deviceIdentity(), 'device', this.config.network, invitation, {
-            ...events, current: valid,
-            paired: async peer => {
-                const device = { ...peer, name: normalizeMemberName(name) };
+            ...events, current: valid, role: 'browser',
+            paired: async (peer, kind) => {
+                const device = { ...peer, name: normalizeMemberName(name), ...(kind ? { kind } : {}) };
                 await addDevice(device, valid);
                 installed = device;
             },
@@ -600,6 +616,15 @@ class Runtime {
             await publisher.wake();
         });
     }
+    private stopLink(link: Link) {
+        const { file, peer } = link;
+        const key = this.index(file, peer.key);
+        if (this.links.get(key) !== link) return;
+        this.links.delete(key);
+        this.permissions.revoke(file.id, peer.key);
+        clearTimeout(link.timer);
+        void link.session?.close();
+    }
     private connectPeer(file: FileModel, peer: Peer) {
         const key = this.index(file, peer.key);
         if (this.mutations.has(file) || peer.paused || peer.removed || this.links.has(key)) return;
@@ -644,6 +669,17 @@ class Runtime {
             activeGrant(record);
             const device = (await devices()).find(d => d.key === peer.key);
             check(device && await grantSecret(vault, device.secret) === peer.secret, 'grant');
+            // Headless accepts encrypted backups on the device catalog. It
+            // never joins the per-vault editor room for the same share.
+            if (device.kind === 'headless' && !peer.pending && record.copyGrants?.length) {
+                const id = await offerId(device, vaultRoot(file));
+                verify();
+                if (record.copyGrants.some(g => g.key === peer.key && g.sync && g.id === id)) {
+                    this.stopLink(link);
+                    this.notify();
+                    return;
+                }
+            }
             // Older records have no generation. Migrate only the exact active
             // grant after checking the unlocked root and the current pairing.
             if (!peer.scope || !peer.grantId) {
@@ -812,11 +848,16 @@ class Runtime {
     attach() {
         this.stopped = false;
         const suspend = () => { this.reset(); this.notify(); };
-        const resume = () => { if (document.hidden) suspend(); else this.tick(); };
+        const resume = () => {
+            if (document.hidden) return suspend();
+            this.headless.wake();
+            this.tick();
+        };
         const network = (navigator as Navigator & { connection?: EventTarget }).connection;
         const changed = () => {
             if (document.hidden || navigator.onLine === false) return;
             // A network switch can leave failed channels dormant without firing online.
+            this.headless.wake(true);
             for (const link of this.links.values()) {
                 if (link.status !== 'failed') continue;
                 link.failures = 0;
@@ -838,6 +879,9 @@ class Runtime {
         this.model.settings.on('change', policyChanged);
         window.addEventListener('pagehide', invalidate);
         window.addEventListener('pageshow', resume);
+        window.addEventListener('focus', resume);
+        document.addEventListener('freeze', suspend);
+        document.addEventListener('resume', resume);
         window.addEventListener('offline', suspend);
         window.addEventListener('online', resume);
         document.addEventListener('visibilitychange', resume);
@@ -853,6 +897,9 @@ class Runtime {
             this.model.settings.off('change', policyChanged);
             window.removeEventListener('pagehide', invalidate);
             window.removeEventListener('pageshow', resume);
+            window.removeEventListener('focus', resume);
+            document.removeEventListener('freeze', suspend);
+            document.removeEventListener('resume', resume);
             window.removeEventListener('offline', suspend);
             window.removeEventListener('online', resume);
             document.removeEventListener('visibilitychange', resume);

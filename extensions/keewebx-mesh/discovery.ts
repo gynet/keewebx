@@ -1,6 +1,6 @@
 import { vaultRoot } from 'app/vault-sync-host';
 import { seedBase, syncGrant } from './enrollment';
-import { catalog, offerId, validName, type CatalogState, type Offer } from '@keewebx/sync/catalog';
+import { catalog, offerId, validName, type CatalogState, type HeartbeatEvent, type Offer } from '@keewebx/sync/catalog';
 import { check } from '@keewebx/crypto';
 import type { Network, PairTransport } from '@keewebx/p2p/transport';
 import type { FileModel } from 'models/file-model';
@@ -29,6 +29,8 @@ export async function openCatalog(model: AppModel, transport: PairTransport, net
     current(): boolean;
     negotiating?(): void;
     unreachable?(): void;
+    heartbeat?(event: HeartbeatEvent): void;
+    stored?(file: FileModel, head: string): void;
     listing(): void;
     changed(state: CatalogState, matches: Map<string, FileModel | null>): void;
     received(offer: Offer, bytes: ArrayBuffer): void;
@@ -43,15 +45,31 @@ export async function openCatalog(model: AppModel, transport: PairTransport, net
     const me = await deviceIdentity();
     const local = await listShared(model, device);
     const matches = new Map<string, FileModel | null>(local.files);
+    const sent = new Map<string, { file: FileModel; head: string; validate(): void }>();
     for (const id of local.duplicates) matches.set(id, null);
     check(current(), 'inactive');
     return catalog(transport, me, network, device, {
         current, closed: hooks.closed,
         negotiating: hooks.negotiating, unreachable: hooks.unreachable,
+        heartbeat: hooks.heartbeat,
+        stored: hooks.stored && ((offer, head) => {
+            const copy = sent.get(offer.id);
+            sent.delete(offer.id);
+            if (!copy || copy.head !== head || !current()) return;
+            // An edit, relock or grant change can overtake the remote write.
+            try { copy.validate(); } catch { return; }
+            hooks.stored?.(copy.file, head);
+        }),
         async list() {
             await verifyPeer();
             hooks.listing();
             const visible = await listShared(model, device);
+            if (hooks.stored) {
+                // An unlocked vault can join a running Headless session.
+                for (const { id } of visible.offers) {
+                    if (!local.files.has(id)) local.files.set(id, visible.files.get(id)!);
+                }
+            }
             return visible.offers.filter(offer => visible.files.get(offer.id) === local.files.get(offer.id));
         },
         async read(offer) {
@@ -75,6 +93,7 @@ export async function openCatalog(model: AppModel, transport: PairTransport, net
                 seedBase(peer, snapshot, head);
             }, snapshot, undefined, validate);
             validate();
+            if (hooks.stored) sent.set(id, { file, head, validate });
             return snapshot;
         },
         changed: value => hooks.changed(value, matches),

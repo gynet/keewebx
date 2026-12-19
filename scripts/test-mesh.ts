@@ -29,12 +29,12 @@ const modules = new Map([
     ]],
     ['sync', [
         ...suites(mesh, 'mesh-runtime', 'mesh-progress', 'mesh-services'),
-        ...suites(sync, 'catalog', 'compatibility', 'exchange', 'replication')
+        ...suites(sync, 'catalog', 'live-catalog', 'heartbeat', 'compatibility', 'exchange', 'replication')
     ]],
     ['headless', [
         ...suites(mesh, 'headless-sync'),
         ...suites('companions/headless', 'inbox-client', 'inbox-cli', 'inbox-kdbx', 'follow', 'receiver', 'receiver-link',
-            'history', 'concurrent-writers', 'recovery')
+            'history', 'concurrent-writers', 'recovery', 'diagnostics', 'node-command', 'relay', 'serve')
     ]]
 ]);
 

@@ -49,26 +49,54 @@ test('pairing, vault sync, catalog and notices have independent rooms and secret
     expect(await route(secret, network, 'catalog')).toEqual(c);
 });
 
-async function pendingPairing(config: Network = network) {
+async function pendingPairing(config: Network = network, roles: ('browser' | 'headless' | undefined)[] = []) {
     const wire = link();
+    const labels: (string | undefined)[] = [];
+    const transport: PairTransport = {
+        open(address, events, mode) {
+            const channel = wire.transport.open(address, events, mode);
+            return {
+                ...channel,
+                get liveCatalog() {
+                    return wire.endpoints.some(other => !other.closed && other.address.room === address.room &&
+                        other.events !== events && other.events.liveCatalog);
+                }
+            };
+        }
+    };
     const keys = await Promise.all([me(), me()]);
     let invite = '';
     const codes: string[] = [], saved: Pair[] = [], complete: number[] = [], failures: number[] = [];
     const active = [true, true], retries: number[] = [], reasons: (PairFailure | undefined)[] = [];
     const jobs = [];
     for (const [i, key] of keys.entries()) {
-        jobs.push(await pair(wire.transport, key, 'device', config, i ? invite : undefined, {
+        jobs.push(await pair(transport, key, 'device', config, i ? invite : undefined, {
+            role: roles[i],
             invite(text) { expect(i).toBe(0); invite = text; },
             current: () => active[i],
             compare(code) { codes[i] = code; },
-            async paired(peer) { saved[i] = peer; },
+            async paired(peer, kind) { saved[i] = peer; labels[i] = kind; },
             complete() { complete.push(i); },
             retrying() { retries.push(i); },
             failed(reason) { failures.push(i); reasons.push(reason); }
         }));
     }
-    return { wire, keys, invite, jobs, codes, saved, complete, active, failures, retries, reasons };
+    return { wire, keys, invite, jobs, codes, saved, complete, active, failures, retries, reasons, labels };
 }
+
+test('only a mutually supported Headless invitation identifies a node at approval', async () => {
+    for (const roles of [['headless', 'browser'], ['headless', undefined], [undefined, 'browser'], ['browser', 'browser']] as const) {
+        const { wire, jobs, saved, labels } = await pendingPairing(network, [...roles]);
+        try {
+            await wire.handshake();
+            expect(labels).toHaveLength(0);
+            await jobs[0].accept!();
+            await wire.drain();
+            expect(saved).toHaveLength(2);
+            expect(labels).toEqual([undefined, roles[0] === 'headless' && roles[1] === 'browser' ? 'headless' : undefined]);
+        } finally { for (const job of jobs) job.stop(); }
+    }
+});
 
 async function pairing() {
     const pending = await pendingPairing();

@@ -15,6 +15,7 @@ interface Settings {
     store?: string;
     invitationFile?: string;
     relay?: boolean;
+    diagnostics?: boolean;
     stun?: string[];
 }
 
@@ -27,9 +28,9 @@ function readSettings(file?: string): Settings {
     if (!config || typeof config !== 'object' || Array.isArray(config)) throw Error('Expected a JSON object');
     const settings: Settings = {};
     for (const [key, value] of Object.entries(config)) {
-        if (key === 'relay') {
-            if (typeof value !== 'boolean') throw Error('Invalid relay setting');
-            settings.relay = value;
+        if (key === 'relay' || key === 'diagnostics') {
+            if (typeof value !== 'boolean') throw Error('Expected a boolean setting');
+            settings[key] = value;
         } else if (key === 'stun') {
             if (!Array.isArray(value)) throw Error('Invalid STUN servers');
             settings.stun = validateNetwork({ ...pairingNetwork(), stun: value }).stun;
@@ -53,5 +54,8 @@ export function nodeConfig(args: string[] = []) {
     if (profile === store || store.startsWith(profile + sep) || profile.startsWith(store + sep)) {
         throw Error('Use separate directories');
     }
-    return { dir, profile, store, invitationFile, relay: paths.relay ?? true, stun: paths.stun ?? pairingNetwork().stun };
+    return {
+        dir, profile, store, invitationFile, diagnostics: paths.diagnostics ?? true,
+        relay: paths.relay ?? true, stun: paths.stun ?? pairingNetwork().stun
+    };
 }

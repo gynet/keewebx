@@ -134,7 +134,9 @@ function captureReport(db: IDBDatabase, fileId: string, vaultId: string) {
     return readQueue<CapturedReport>(db, fileId, vaultId, 'report', (operation, record, destinations) => {
         const { store, read, finish } = operation;
         const report = summarizeQueue(record, destinations);
-        const needsBytes = record.peers.some(p => !p.paused && !p.removed && p.head);
+        // A node can acknowledge the first copy before any editor has
+        // established a common version, or without an editor link at all.
+        const needsBytes = !!record.copyGrants?.length || record.peers.some(p => !p.paused && !p.removed && p.head);
         function capture(head?: string) {
             if (!needsBytes && head === undefined) return finish({ report });
             read(store.get(fileId), bytes => {

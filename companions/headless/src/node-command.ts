@@ -4,7 +4,9 @@ import { join } from 'node:path';
 import { createHeadlessTransport } from '@keewebx/p2p/headless';
 import type { Network, PairTransport } from '@keewebx/p2p/transport';
 import { untilStopped } from './cli';
-import { StorageError, storageError } from './errors';
+import { connectivityCheck } from './connectivity';
+import { nodeDiagnostics, type Diagnostic } from './diagnostics';
+import { StorageError, storageError, storageErrorCodes } from './errors';
 import { requireSeparateDirectories } from './files';
 import { nodeConfig } from './node-config';
 import { issueInvitation, pairingNetwork } from './pair-device';
@@ -16,6 +18,7 @@ import { initStore, openStore, type HeadlessStore } from './store';
 
 type Profile = Awaited<ReturnType<typeof openProfile>>;
 type Devices = Awaited<ReturnType<Profile['pairedDevices']>>;
+type Settings = ReturnType<typeof nodeConfig>;
 
 export const help = `KeeWebX Headless
 
@@ -42,21 +45,26 @@ function claimProfile(directory: string) {
 }
 
 async function listen(profile: Profile, devices: Devices, store: HeadlessStore, signal: AbortSignal,
-    transport: PairTransport, network: Network) {
+    transport: PairTransport, network: Network, diagnostic: Diagnostic) {
     if (signal.aborted) return;
     const group = new AbortController();
     const stop = () => group.abort();
     signal.addEventListener('abort', stop, { once: true });
+    diagnostic('node.listening');
     console.log('Waiting for paired devices. Keep the browser tab visible and the vault unlocked.');
-    console.log('In Mesh, set the device type to Headless for automatic reconnect.');
+    console.log('For older pairings, check that the device type in Mesh is Headless.');
+    const connectivity = new EventTarget();
+    const checkConnectivity = connectivityCheck(connectivity, diagnostic);
     const peers = devices.map(({ peer, current }) => servePeer({
-        transport, network, local: profile.local, peer, current,
+        transport, network, local: profile.local, peer, current, diagnostic, connectivity,
         signal: group.signal, store, log: message => console.log(message)
     }));
     // Detect a local unpair even while the browser is idle.
     const watcher = setInterval(() => {
-        try { for (const device of devices) device.current(); }
-        catch (error) { group.abort(error); }
+        try {
+            for (const device of devices) device.current();
+            if (!group.signal.aborted) checkConnectivity();
+        } catch (error) { group.abort(error); }
     }, 2000);
     try {
         await Promise.all(peers);
@@ -73,45 +81,53 @@ async function listen(profile: Profile, devices: Devices, store: HeadlessStore, 
     }
 }
 
-async function start(paths: ReturnType<typeof nodeConfig>) {
-    let status = 0;
-    await untilStopped(async signal => {
-        if (paths.dir && !lstatSync(paths.dir, { throwIfNoEntry: false })) {
-            mkdirSync(paths.dir, { mode: 0o700 });
+async function start(paths: Settings, profile: Profile, diagnostic: Diagnostic, signal: AbortSignal) {
+    using lock = claimProfile(paths.profile);
+    using relay = paths.relay ? new NodeRelay(message => console.log(message), undefined, event => {
+        const { durationMs } = event;
+        if ('expiresAt' in event) {
+            diagnostic(`relay.${event.action}`, {
+                durationMs, expiresInMs: event.expiresAt - Date.now(), ttlSeconds: event.ttlSeconds
+            });
+        } else {
+            diagnostic(`relay.${event.action}`, { durationMs, retryMs: event.retryAt - Date.now() });
         }
-        const profile = await openProfile(paths.profile, true);
-        using lock = claimProfile(paths.profile);
-        using relay = paths.relay ? new NodeRelay(message => console.log(message)) : undefined;
-        const network: Network = { ...pairingNetwork(), stun: paths.stun, requestRelay: relay?.request };
-        const transport = createHeadlessTransport(() => console.log('Mesh connected via KeeWebX Relay.'));
-        let devices = await profile.pairedDevices();
-        if (!lstatSync(paths.store, { throwIfNoEntry: false })) initStore(paths.store);
-        requireSeparateDirectories(paths.profile, paths.store);
-        const store = openStore(paths.store);
-        try {
-            if (!devices.length) {
-                if (signal.aborted) return;
-                const terminal = pairTerminal(paths.invitationFile);
-                console.log('Pair in Mesh within 10 minutes. Confirm only if both codes match.');
-                const result = await issueInvitation(transport, profile, terminal, signal, network);
-                if (result !== 'paired') {
-                    console.error('Pairing stopped (%s).', result);
-                    status = result === 'cancelled' ? 130 : 1;
-                    return;
-                }
-                devices = await profile.pairedDevices();
-                if (!devices.length) throw new StorageError('store-changed');
-                console.log('Device paired.');
+    }) : undefined;
+    const network: Network = { ...pairingNetwork(), stun: paths.stun, requestRelay: relay?.request };
+    const transport = createHeadlessTransport(() => {
+        diagnostic('webrtc.relay');
+        console.log('Mesh connected via KeeWebX Relay.');
+    }, () => diagnostic('webrtc.direct'));
+    let devices = await profile.pairedDevices();
+    if (!lstatSync(paths.store, { throwIfNoEntry: false })) initStore(paths.store);
+    requireSeparateDirectories(paths.profile, paths.store);
+    const store = openStore(paths.store);
+    try {
+        diagnostic('storage.opened');
+        if (!devices.length) {
+            if (signal.aborted) return 0;
+            const started = performance.now();
+            diagnostic('pairing.started');
+            const terminal = pairTerminal(paths.invitationFile);
+            console.log('Pair in Mesh within 10 minutes. Confirm only if both codes match.');
+            const result = await issueInvitation(transport, profile, terminal, signal, network);
+            const durationMs = performance.now() - started;
+            if (result !== 'paired') {
+                diagnostic('pairing.failed', { reason: result, durationMs });
+                console.error('Pairing stopped (%s).', result);
+                return result === 'cancelled' ? 130 : 1;
             }
-            await listen(profile, devices, store, signal, transport, network);
-        } finally { store.close(); }
-    });
-    return status;
+            devices = await profile.pairedDevices();
+            if (!devices.length) throw new StorageError('store-changed');
+            diagnostic('pairing.paired', { durationMs });
+            console.log('Device paired.');
+        }
+        await listen(profile, devices, store, signal, transport, network, diagnostic);
+        return 0;
+    } finally { store.close(); }
 }
 
-async function unpair(directory: string) {
-    const devices = lstatSync(directory, { throwIfNoEntry: false })
-        ? await (await openProfile(directory)).pairedDevices() : [];
+function unpair(devices: Devices) {
     for (const device of devices) device.remove();
     console.log('Removed %d local pairing(s). Stored copies were kept.', devices.length);
     if (devices.length) console.log('Remove this device in the browser before pairing it again.');
@@ -123,18 +139,45 @@ export async function nodeCommand(command: 'start' | 'unpair', args: string[]) {
         console.log(help);
         return 0;
     }
-    let config: ReturnType<typeof nodeConfig>;
+    let config: Settings;
     try { config = nodeConfig(args); }
     catch {
         console.error('Use --dir <path> or --config <file>. Check the JSON and directory settings.');
         return 2;
     }
+    let diagnostic: Diagnostic = () => {};
     try {
-        return command === 'start' ? await start(config) : await unpair(config.profile);
+        if (command === 'unpair') {
+            if (!lstatSync(config.profile, { throwIfNoEntry: false })) return unpair([]);
+            const profile = await openProfile(config.profile);
+            diagnostic = nodeDiagnostics(config.profile, config.diagnostics, profile.ensureCurrent);
+            unpair(await profile.pairedDevices());
+            diagnostic('profile.unpaired');
+            return 0;
+        }
+        let status = 0;
+        await untilStopped(async signal => {
+            if (config.dir && !lstatSync(config.dir, { throwIfNoEntry: false })) {
+                mkdirSync(config.dir, { mode: 0o700 });
+            }
+            const profile = await openProfile(config.profile, true);
+            diagnostic = nodeDiagnostics(config.profile, config.diagnostics, profile.ensureCurrent);
+            diagnostic('node.started');
+            status = await start(config, profile, diagnostic, signal);
+        });
+        return status;
     } catch (error) {
-        const reason = error instanceof StorageError ? (error.code === 'busy' ? 'profile or store already in use' : error.code) :
-            error instanceof PairTerminalError ? error.message : 'check the profile and store';
+        let reason = 'check the profile and store';
+        if (error instanceof StorageError && storageErrorCodes.includes(error.code)) {
+            diagnostic('storage.failed', { reason: error.code });
+            reason = error.code === 'busy' ? 'profile or store already in use' : error.code;
+        } else if (error instanceof PairTerminalError) {
+            diagnostic('pairing.failed', { reason: 'terminal' });
+            reason = error.hint;
+        } else diagnostic('node.failed');
         console.error('Mesh stopped (%s).', reason);
         return 1;
+    } finally {
+        if (command === 'start') diagnostic('node.stopped');
     }
 }
