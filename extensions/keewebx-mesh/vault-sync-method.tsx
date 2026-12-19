@@ -37,14 +37,14 @@ export async function checkLocalFileChange(model: AppModel, file: FileModel, lin
     const record = await state(file.id);
     const selected = record.peers.some(peer => !peer.paused);
     if (!current() || (!selected && !record.copyGrants?.length)) return;
-    if (linking && selected) throw Error('Stop P2P for this vault before linking a local file.');
+    if (linking && selected) throw Error('Stop syncing this vault before linking a local file.');
     // An older build may have linked a vault with grants still attached.
     // Unlinking must never silently reactivate them.
     await runtime(model).pauseVault(file);
 }
 
-export function PauseVaultSync({ model, file, includesStorage }: {
-    model: AppModel; file: FileModel; includesStorage?: boolean;
+export function PauseVaultSync({ model, file }: {
+    model: AppModel; file: FileModel;
 }) {
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState(false);
@@ -63,7 +63,7 @@ export function PauseVaultSync({ model, file, includesStorage }: {
     }
     return <>
         <button type="button" class="link" disabled={busy} onClick={() => void pause()}>
-            {includesStorage ? t('Stop syncing this vault') : t('Stop P2P for this vault')}
+            {t('Stop syncing this vault')}
         </button>
         {error && <small role="alert">{t('Could not update sync data. Check browser storage and try again.')}</small>}
     </>;

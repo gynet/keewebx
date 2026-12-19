@@ -21,6 +21,6 @@ export const useDeviceSelection = vaultSync?.useSelection ?? useReservedStorage;
 export const checkLocalFileChange: SyncContribution['beforeLink'] = vaultSync?.beforeLink ??
     (async (_model, file) => {
         if (await hasSyncRecord(file.id)) {
-            throw Error('Open this vault in a build with KeeWebX Mesh to change its storage.');
+            throw Error('Open this vault in a build with Mesh to change its storage.');
         }
     });

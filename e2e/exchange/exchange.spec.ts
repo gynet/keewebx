@@ -185,7 +185,7 @@ test('independent editors recover a lost reply and converge across restarts', as
             await stopSync(false);
             await verifyCopy(app, merged, versions, []);
             await stopSync(true);
-            await expect(panel).toContainText('Browser storage · P2P off');
+            await expect(panel).toContainText('Browser storage · Mesh off');
             await verifyCopy(app, merged, versions, []);
             await removeFromSyncPanel(page);
             await expectRemoved(app);

@@ -98,7 +98,7 @@ test('offline edits survive separate SQLite processes and a stopped editor can a
             const { first, second, base, left, right } = await editSeparateBranches(page, peer);
             const stopped = stopControls(peer);
             await stopped.stopSync(true);
-            await expect(stopped.panel).toContainText('Browser storage · P2P off');
+            await expect(stopped.panel).toContainText('Browser storage · Mesh off');
             const copies = archive(root, first.target.vaultId);
             copies.stage(copies.second, right);
             copies.rejectMissingParent();
@@ -146,7 +146,7 @@ test('offline edits survive separate SQLite processes and a stopped editor can a
             await Promise.all([reopen(page, first.password, 'First branch'), reopen(peer, second.password, 'First branch')]);
             await Promise.all([showBranches(page, 1), showBranches(peer, 1)]);
             expect(await completeFrom(second, restored)).toEqual({ ...result, copied: [], reads: [] });
-            await expect(stopped.panel).toContainText('Browser storage · P2P off');
+            await expect(stopped.panel).toContainText('Browser storage · Mesh off');
             // Moving snapshots in this fixture cannot acknowledge an upload.
             await expect(stopControls(page).panel).toContainText('Queued uploads · 3');
             await verifyCopy(first, merged, all, [base, left, merged]);

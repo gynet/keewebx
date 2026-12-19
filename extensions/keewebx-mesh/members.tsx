@@ -106,12 +106,14 @@ interface MembersProps {
     manage: boolean;
     offline: boolean;
     canShare(file: FileModel, key: string): boolean;
+    selectedVaults(key: string): number;
     receive?: (copy: ReceivedVault) => void;
     removed(device: Device): void;
     failed(): void;
 }
 
-export function Members({ model, list, files, paired, manage, offline, canShare, receive, removed, failed }: MembersProps) {
+export function Members({ model, list, files, paired, manage, offline, canShare, selectedVaults,
+    receive, removed, failed }: MembersProps) {
     const sync = runtime(model);
     const { enabled } = sync.config;
     const [editing, edit] = useState<string>();
@@ -137,6 +139,7 @@ export function Members({ model, list, files, paired, manage, offline, canShare,
         {members.map(({ device, status }) => {
             const kind = memberKind(device.kind);
             const name = deviceName(device);
+            const destinations = manage ? selectedVaults(device.key) : 0;
             return <div key={device.key} class="device-sync__peer">
                 <div class="device-sync__member">
                     <Icon name={kind ? icons[kind] : 'user-lock'} size={20} />
@@ -166,9 +169,13 @@ export function Members({ model, list, files, paired, manage, offline, canShare,
                     placeholder={deviceName({ key: device.key, name: '' })}
                     save={name => sync.labelDevice(device, { name })}
                     close={() => edit(active => active === device.key ? undefined : active)} />}
+                {manage && (destinations > 0 || kind === 'headless') && <small class="muted">
+                    {destinations > 0 ? t('Open vaults using this device for storage · {}', String(destinations)) :
+                        t('Pairing alone does not send files. Choose a configured node under Storage destinations for each vault.')}
+                </small>}
                 {receive && enabled && <SharedVaults model={model} device={device} connected={connected}
                     offline={offline} canShare={canShare}
-                    initialOpen={device.key === paired?.key || list.length === 1} receive={receive} />}
+                    initialOpen={kind !== 'headless' && (device.key === paired?.key || list.length === 1)} receive={receive} />}
             </div>;
         })}
         {manage && <small class="muted">{t('Device types are labels you choose in this browser.')}</small>}

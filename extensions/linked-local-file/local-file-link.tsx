@@ -151,9 +151,9 @@ export function LocalFileLink({ model, file, showDeviceStatus }: {
     const selected = useDeviceSelection(model, available && !linked ? file.id : undefined);
     if (!available || selected === undefined) return null;
     if (selected === 'error') return <small role="alert">{t('Could not update sync data. Check browser storage and try again.')}</small>;
-    if (selected && !vaultSync) return <small class="muted">{t('Open this vault in a build with KeeWebX Mesh to change its storage.')}</small>;
+    if (selected && !vaultSync) return <small class="muted">{t('Open this vault in a build with Mesh to change its storage.')}</small>;
     if (selected) return showDeviceStatus ? null : <span class="vault-file-link">
-        <span>{t('Stop P2P for this vault before linking a local file.')}</span>
+        <span>{t('Stop syncing this vault before linking a local file.')}</span>
         <PauseVaultSync model={model} file={file} />
     </span>;
 

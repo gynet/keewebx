@@ -37,7 +37,7 @@ test('stopping a vault survives restart without stopping its peer or another vau
             await verifyCopy(second, local, [base, local], [local]);
 
             await stopSync(true);
-            await expect(panel).toContainText('Browser storage · P2P off');
+            await expect(panel).toContainText('Browser storage · Mesh off');
             await expect(stop).toHaveCount(0);
             await expect(otherPanel).toContainText(queued);
             await verifyCopy(second, local, [base, local], []);
@@ -59,7 +59,7 @@ test('stopping a vault survives restart without stopping its peer or another vau
             await resumePrimary(peer, second, 'Keep on this device');
             await openSyncPanel(peer);
             const { panel, stop } = stopControls(peer);
-            await expect(panel).toContainText('Browser storage · P2P off');
+            await expect(panel).toContainText('Browser storage · Mesh off');
             await expect(stop).toHaveCount(0);
             await peer.getByRole('button', { name: 'Back to vault', exact: true }).click();
             await editEntry(peer, 'Keep on this device', 'Local edit only');
@@ -85,7 +85,7 @@ test('stopping a vault survives restart without stopping its peer or another vau
             const requests = await observeIdleReceiver(peer);
             await goOnline(peer);
             await openSyncPanel(peer);
-            await expect(stopControls(peer).panel).toContainText('Browser storage · P2P off');
+            await expect(stopControls(peer).panel).toContainText('Browser storage · Mesh off');
             expect(await historyRows(second)).toEqual({ queued: 0, receipts: 0, snapshots: 2 });
             await verifyCopy(control, retained, [retained], [retained]);
             expect(await pendingTasks(control)).toEqual(saved.untouched);

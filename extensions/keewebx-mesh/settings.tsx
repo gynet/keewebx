@@ -36,7 +36,7 @@ function StorageStatus({ model, file, report }: Props & { report: ReturnType<typ
         {report.storage && <small role="status">
             {t('Storage receipts for this version · {} of {}', String(report.storage.confirmed), String(report.storage.total))}
         </small>}
-        {report.hasStorage && <PauseVaultSync model={model} file={file} includesStorage />}
+        {report.hasStorage && <PauseVaultSync model={model} file={file} />}
     </>;
 }
 
@@ -86,7 +86,7 @@ function SyncVault({ model, file, list, offline, register }: Props & {
         <h3><Icon name={report.direction ? 'exchange-alt' : 'browser'} size={18} />{label}</h3>
         {report.description && <small class="muted">{report.description}</small>}
         {report.current && sharing && !selected.length && report.queued === undefined &&
-            <small class="muted">{t('Browser storage · P2P off')}</small>}
+            <small class="muted">{t('Browser storage · Mesh off')}</small>}
         {sharing && selected.length > 0 &&
             <small role="status">{t('{} selected · {} synced before · {} confirmed this version', String(selected.length), String(synced), String(confirmed.length))}</small>}
         <StorageStatus model={model} file={file} report={report} />
@@ -153,7 +153,7 @@ function ExistingStorage({ model, file, onManageLocalFile }: Props & { onManageL
         {file.storage === 'webdav' ? <p>{t('Sync method · WebDAV')}</p> : <>
             <p>{t('Linked local file')} · {name || t('Selected local KDBX file')}</p>
             {file.syncError === linkedFilePermission && <p role="status">{t('Allow file access')}</p>}
-            <small class="muted">{t('Unlink to use P2P. Your browser copy and the file on disk are kept.')}</small>
+            <small class="muted">{t('Unlink this file to use Mesh. Your browser copy and the file on disk are kept.')}</small>
             <button type="button" class="link" onClick={onManageLocalFile}>{t('Manage linked file')}</button>
             <LinkedQueue model={model} file={file} />
         </>}
@@ -168,7 +168,7 @@ export function MeshSettings({ model, onManageLocalFile }: { model: AppModel; on
     const [paired, setPaired] = useState<Device>();
     const [version, repaint] = useState(0);
     const [known, setList] = useState<Device[]>([]);
-    const { register, canShare } = useStorageTargets();
+    const { register, canShare, selectedVaults } = useStorageTargets();
     const [offline, setOffline] = useState(navigator.onLine === false);
     useEffect(() => {
         const update = () => setOffline(navigator.onLine === false);
@@ -214,19 +214,19 @@ export function MeshSettings({ model, onManageLocalFile }: { model: AppModel; on
     return <div class="device-sync">
         <div class="device-sync__network-header">
             <label class="device-sync__toggle">
-                <span><Icon name="user-lock" size={20} />{t('Private network')}</span>
-                <span class="muted">{t(enabled ? 'On' : 'Off')}</span>
-                <input type="checkbox" aria-label={t('Enable P2P sync')} checked={enabled} disabled={!enabled && !allowed(model)}
+                <span><Icon name="user-lock" size={20} />{t('Enable device sync')}</span>
+                <span class="muted" aria-hidden="true">{t(enabled ? 'On' : 'Off')}</span>
+                <input type="checkbox" checked={enabled} disabled={!enabled && !allowed(model)}
                     onChange={e => {
                         configure(e.currentTarget.checked);
                         e.currentTarget.checked = sync.config.enabled;
                     }} />
             </label>
-            {!enabled && !list.length && <p class="muted">{t('Devices connect directly by default. Turn on P2P sync to invite a device or scan a code. You choose which vaults to share.')}</p>}
+            {!enabled && !list.length && <p class="muted">{t('Devices connect directly by default. Scan a QR code or import an invitation, then choose which vaults to sync.')}</p>}
         </div>
         {enabled && canManage && <ThisDevice />}
         {sync.temporaryPause && <p role="alert">{t('Sync is paused only in this tab. Browser storage is blocked, so sync may resume on reload.')}</p>}
-        {!enabled && list.length > 0 && <small class="muted">{t('P2P sync is paused. Your pairings are saved.')}</small>}
+        {!enabled && list.length > 0 && <small class="muted">{t('Sync is paused. Your pairings are saved.')}</small>}
         {enabled && <ConnectionStatus grant={grant} stop={stopTurn} />}
         {pairing}
         {latestPair && enabled &&
@@ -234,7 +234,7 @@ export function MeshSettings({ model, onManageLocalFile }: { model: AppModel; on
         {draft && enabled && <small role="status">{t('Save your changes to use these settings for sync.')}</small>}
         {error && <p role="alert">{t('Check the server addresses and browser storage.')}</p>}
         {canPair && list.length > 0 && <Members model={model} list={list} files={files} paired={paired}
-            offline={offline} canShare={canShare}
+            offline={offline} canShare={canShare} selectedVaults={selectedVaults}
             manage={canManage} receive={receive} failed={() => setError(true)}
             removed={device => setPaired(previous => previous?.key === device.key ? undefined : previous)} />}
         {enabled && canManage && !draft && <HistoryCatalog model={model} devices={list} offline={offline} />}

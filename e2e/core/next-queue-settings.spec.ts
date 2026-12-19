@@ -42,7 +42,7 @@ test('a local vault reports persisted task changes without enabling sync', async
     await expect(vault).toContainText('Queued uploads · 0');
     await expect(vault).not.toContainText('Storage receipts for this version');
     await expect(vault).not.toContainText('confirmed this version');
-    await expect(page.getByLabel('Enable P2P sync')).not.toBeChecked();
+    await expect(page.getByLabel('Enable device sync')).not.toBeChecked();
 });
 
 test('a metadata-only commit refreshes recovery availability in another open tab', async ({ page, context }) => {
@@ -71,7 +71,7 @@ test('a metadata-only commit refreshes recovery availability in another open tab
     await expect(download).toBeVisible();
     await other.evaluate(id => window.revisionState.update(id, record => { delete record.previous; }), fileId);
     await expect(download).toHaveCount(0);
-    await expect(page.getByLabel('Enable P2P sync')).not.toBeChecked();
+    await expect(page.getByLabel('Enable device sync')).not.toBeChecked();
 });
 
 test('an offline tab cannot attribute a replacement file confirmation to its open version', async ({ page, context }) => {
@@ -335,7 +335,7 @@ test('stopping a vault with an unsaved edit leaves it pending for a final local 
     await reopen(page, app.password, 'Still here');
     expect(await historyRows(app)).toEqual({ queued: 0, receipts: 0, snapshots: 0 });
     await openSyncPanel(page);
-    await expect(panel).toContainText('Browser storage · P2P off');
+    await expect(panel).toContainText('Browser storage · Mesh off');
 });
 
 test('stopping one vault cancels its queue while keeping its local file and versions across restart', { tag: '@queue-smoke' }, async ({ page }) => {
@@ -364,11 +364,11 @@ test('stopping one vault cancels its queue while keeping its local file and vers
     expect(await historyRows(app)).toEqual(before);
     await expect(panel).toContainText('Queued uploads · 1');
     await stopSync(true);
-    await expect(panel).toContainText('Browser storage · P2P off');
+    await expect(panel).toContainText('Browser storage · Mesh off');
     await expect(stop).toHaveCount(0);
     await expect(panel).not.toContainText('Queued uploads');
     await expect(panel).not.toContainText('Storage receipts');
-    await expect(page.getByLabel('Enable P2P sync')).toBeChecked();
+    await expect(page.getByLabel('Enable device sync')).toBeChecked();
     const retained = { queued: 0, receipts: 0, snapshots: 2 };
     expect(await historyRows(app)).toEqual(retained);
     await reopen(page, app.password, 'Keep locally');
@@ -378,7 +378,7 @@ test('stopping one vault cancels its queue while keeping its local file and vers
     await reopen(page, app.password, 'Local only');
     expect(await historyRows(app)).toEqual(retained);
     await openSyncPanel(page);
-    await expect(panel).toContainText('Browser storage · P2P off');
+    await expect(panel).toContainText('Browser storage · Mesh off');
     await expect(stop).toHaveCount(0);
 });
 
@@ -395,11 +395,11 @@ test('a queue error after restart preserves the stop action and never reports an
     await expect(panel.getByRole('alert')).toContainText('Could not update sync data');
     await expect(panel).not.toContainText('Queued uploads');
     await expect(panel).not.toContainText('Storage receipts');
-    await expect(panel).not.toContainText('P2P off');
+    await expect(panel).not.toContainText('Mesh off');
     await stopSync(false);
     expect(await historyRows(app)).toEqual({ queued: 2, receipts: 0, snapshots: 1 });
     await stopSync(true);
-    await expect(panel).toContainText('Browser storage · P2P off');
+    await expect(panel).toContainText('Browser storage · Mesh off');
     await expect(panel.getByRole('alert')).toHaveCount(0);
     await reopen(page, app.password, 'Recoverable');
     expect(await historyRows(app)).toEqual({ queued: 0, receipts: 0, snapshots: 1 });
@@ -513,7 +513,7 @@ test('local history follows out-of-order snapshots in another tab and survives s
         expect(await primary()).toEqual(original);
 
         await stopSync(true);
-        await expect(panel).toContainText('Browser storage · P2P off');
+        await expect(panel).toContainText('Browser storage · Mesh off');
         await expect(summary).toBeVisible();
         await reopen(page, app.password, 'Travel');
         await openSyncPanel(page);
@@ -549,7 +549,7 @@ test('a missing history payload leaves the upload count and stop action availabl
     await expect(panel).not.toContainText('Versions waiting for ancestors');
     await expect(panel).toContainText('Queued uploads · 1');
     await stopSync(true);
-    await expect(panel).toContainText('Browser storage · P2P off');
+    await expect(panel).toContainText('Browser storage · Mesh off');
     expect(await historyRows(app)).toEqual({ queued: 0, receipts: 0, snapshots: 1 });
     await reopen(page, app.password, 'Keep this edit');
 });
@@ -871,7 +871,7 @@ test('another tab stopping the queue clears confirmations and tasks but preserve
         await expect(panel).toContainText('Queued uploads · 1');
         await expect(panel).toContainText('Storage receipts for this version · 1 of 1');
         await writer.evaluate(({ id, vaultId }) => window.revisionState.stopQueue(id, vaultId), app.target);
-        await expect(panel).toContainText('Browser storage · P2P off');
+        await expect(panel).toContainText('Browser storage · Mesh off');
         await expect(panel).not.toContainText('Storage receipts');
         await expect(panel).not.toContainText('Queued uploads');
         await expect(stop).toHaveCount(0);

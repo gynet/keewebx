@@ -296,7 +296,7 @@ test('a linked vault can stop its existing queue without unlinking or changing e
         await expect(stop).toHaveCount(0);
         await expect(panel).not.toContainText('Queued uploads');
         await expect(panel).toContainText('Manage linked file');
-        await expect(page.getByLabel('Enable P2P sync')).toBeChecked();
+        await expect(page.getByLabel('Enable device sync')).toBeChecked();
         await reopen(page, app.password, 'Keep my link');
         await expect(link).toBeChecked();
         expect(await checkSaved(app, 'Keep my link', 1)).toEqual({ ...saved, tasks: [] });

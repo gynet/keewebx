@@ -79,7 +79,7 @@ async function runDemo() {
     await activate(await driver.wait(until.elementLocated(pairing), 10000));
     const toggle = await visible('.device-sync__toggle input');
     assert.equal(await toggle.isSelected(), false);
-    assert.match(await (await visible('.device-sync__toggle')).getText(), /Private network/);
+    assert.match(await (await visible('.device-sync__toggle')).getText(), /Enable device sync/);
     await activate(toggle);
     await visible('.device-sync__choices button');
     const actions = await driver.findElements(By.css('.device-sync__choices button strong'));

@@ -33,7 +33,10 @@ for (const width of [320, 390, 1280]) test(`vault actions and direct utilities a
     await expect(dialog).toBeHidden();
     await side.getByRole('button', { name: 'Pair a device' }).click();
     await expect(page.getByText(/Devices connect directly by default/)).toBeVisible();
-    await expect(page.getByLabel('Enable P2P sync')).not.toBeChecked();
+    const toggle = page.getByRole('checkbox', { name: 'Enable device sync', exact: true });
+    await expect(toggle).toBeVisible();
+    await expect(toggle).not.toBeChecked();
+    await expect(page.locator('.device-sync')).not.toContainText('P2P');
     const network = page.locator('details.device-sync__network');
     const diagnostics = page.locator('details.device-sync__network-report summary');
     await expect(diagnostics).toBeVisible();

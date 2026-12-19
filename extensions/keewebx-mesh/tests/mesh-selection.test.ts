@@ -42,7 +42,7 @@ beforeEach(() => {
 });
 
 test('one selected device prevents linking, including during a global pause', async () => {
-    await expect(checkLocalFileChange(app, work, true, () => true)).rejects.toThrow('Stop P2P');
+    await expect(checkLocalFileChange(app, work, true, () => true)).rejects.toThrow('Stop syncing');
     await checkLocalFileChange(app, travel, true, () => true);
     expect(pauseVault).not.toHaveBeenCalled();
 });

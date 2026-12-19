@@ -40,7 +40,7 @@ for (const { step, result: operation, replies: expected, lookups, writes } of ca
                 } else if (stage === step) {
                     await stopSync(true);
                     await expect(stop).toHaveCount(0);
-                    await expect(panel).toContainText('Browser storage · P2P off');
+                    await expect(panel).toContainText('Browser storage · Mesh off');
                 }
                 replies.push(stage);
             });
@@ -76,7 +76,7 @@ for (const { step, result: operation, replies: expected, lookups, writes } of ca
                 expect(await checkSaved(app, 'In progress', 1)).toEqual({ ...saved, tasks: [] });
                 expect(await historyRows(app)).toEqual(retained);
                 await openSyncPanel(page);
-                await expect(panel).toContainText('Browser storage · P2P off');
+                await expect(panel).toContainText('Browser storage · Mesh off');
                 await expect(panel).not.toContainText('Storage receipts');
             }
             expect(await readCopy(saved.id)).toEqual(destination);

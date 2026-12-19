@@ -30,7 +30,7 @@ function inviteError(error: unknown) {
     if (reason === 'qr') return t('No QR code found. Center the code, move closer and keep all four corners in the photo.');
     if (reason === 'size') return t('Choose a photo smaller than 18 MB or use the invitation file.');
     if (reason === 'expired') return pairingError(reason);
-    if (reason === 'invitation' || error instanceof SyntaxError) return t('Use the pairing code or invitation file from KeeWebX Mesh.');
+    if (reason === 'invitation' || error instanceof SyntaxError) return t('Use the pairing code or invitation file from Mesh.');
     return t('Could not open the photo. Try a JPEG, PNG or the invitation file.');
 }
 
@@ -202,7 +202,7 @@ function PairingSession({ model, onPaired }: Props) {
                     }}>{t('Codes match. Pair devices')}</button>)}
             </> : invite ? <>
                 {progress && <p role="status">{progress}</p>}
-                <p>{t('Open KeeWebX Mesh on your other device and scan this code or use the invitation file. It expires in 10 minutes.')}</p>
+                <p>{t('Open Mesh on your other device and scan this code or use the invitation file. It expires in 10 minutes.')}</p>
                 <img src={image} width="427" height="427" alt={t('Private pairing code')} />
                 <button type="button" class="pill" onClick={() => download('invite.kwx-pair', invite)}>{t('Download invitation')}</button>
             </> : <p role="status">{progress || t('Connecting to the other device…')}</p>}

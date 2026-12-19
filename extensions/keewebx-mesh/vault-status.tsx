@@ -99,7 +99,12 @@ export function useStorageTargets() {
             return next;
         });
     }, []);
-    return { register, canShare: (file: FileModel, key: string) => targets.get(file)?.has(key) === false };
+    function selectedVaults(key: string) {
+        let count = 0;
+        for (const choices of targets.values()) if (choices.get(key)?.selected) count++;
+        return count;
+    }
+    return { register, selectedVaults, canShare: (file: FileModel, key: string) => targets.get(file)?.has(key) === false };
 }
 
 // Catalog publication is independent of live sync. Avoid reopening the
@@ -274,7 +279,7 @@ function VaultStatus({ model, file }: { model: AppModel; file: FileModel }) {
     // A remote update replaces file.db and briefly removes the disclosure
     // while the new report loads. Keep the user's choice with this vault.
     const [expanded, setExpanded] = useState(false);
-    const { selected, confirmed, states, lastVersion, review, queued, hasStorage, ready, error, waiting,
+    const { selected, confirmed, states, lastVersion, review, queued, hasStorage, storage, ready, error, waiting,
         direction, description, received } = useVaultReport(model, file);
     if (error) return <small role="status">{error}</small>;
     const badge = direction ? <span class="vault-share" data-direction={received ? 'in' : 'out'} title={description}>
@@ -283,15 +288,20 @@ function VaultStatus({ model, file }: { model: AppModel; file: FileModel }) {
         </svg>
         {direction}
     </span> : null;
-    const tasks = queued ? <small role="status">{t('Queued uploads · {}', String(queued))}</small> : null;
-    if (!selected.length) return <>{badge}{tasks}</>;
+    // An empty outbox alone says nothing about delivery of the open version.
+    const receipts = storage && t('Storage receipts for this version · {} of {}',
+        String(storage.confirmed), String(storage.total));
+    const destination = hasStorage && <small class="vault-storage" role="status" title={queued ? receipts : undefined}>
+        {queued ? t('Queued uploads · {}', String(queued)) : receipts ?? t('Storage destination selected')}
+    </small>;
+    if (!selected.length) return <>{badge}{destination}</>;
     const status = review ? 'review' : confirmed.length === selected.length ? 'confirmed' : 'waiting';
-    return <>{badge}{tasks}<details class="vault-p2p" data-status={status}
+    return <>{badge}{destination}<details class="vault-p2p" data-status={status}
         open={expanded} onToggle={event => setExpanded(event.currentTarget.open)}>
         <summary>
             <Icon name={review ? 'exclamation-triangle' : 'sync-alt'} size={15} />
-            <span role="status">{review ? t('P2P · Review changes') :
-                waiting ? t('P2P · Waiting for device') : t('P2P · {} of {} confirmed', String(confirmed.length), String(selected.length))}</span>
+            <span role="status">{review ? t('Mesh · Review changes') :
+                waiting ? t('Mesh · Waiting for device') : t('Mesh · {} of {} confirmed', String(confirmed.length), String(selected.length))}</span>
         </summary>
         <div>
             {selected.map(peer => <div key={peer.key}>
@@ -300,7 +310,7 @@ function VaultStatus({ model, file }: { model: AppModel; file: FileModel }) {
                 <DeviceReceipt model={model} file={file} peer={peer} status={states.get(peer)}
                     lastVersion={lastVersion.get(peer)} confirmed={confirmed.includes(peer)} ready={ready} />
             </div>)}
-            <PauseVaultSync model={model} file={file} includesStorage={hasStorage} />
+            <PauseVaultSync model={model} file={file} />
         </div>
     </details></>;
 }

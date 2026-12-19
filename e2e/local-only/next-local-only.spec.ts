@@ -6,7 +6,7 @@ import * as kdbx from '../../core/db/lib';
 import { argon2 } from '../../core/db/test/test-support/argon2';
 import { activateVaultUtility } from '../core/vault-utilities';
 
-test('without KeeWebX Mesh a standalone offline build edits and exports a readable vault', async ({ page, context }) => {
+test('without Mesh a standalone offline build edits and exports a readable vault', async ({ page, context }) => {
     const dir = process.env.KEEWEBX_LOCAL_DIST || resolve(__dirname, '../../dist');
     const script = await readFile(resolve(dir, 'js/next.js'), 'utf8');
     expect(script).not.toMatch(/keewebx-pair-v1|deviceSync\.v1|relay\.damus\.io/);
@@ -48,6 +48,6 @@ test('without KeeWebX Mesh a standalone offline build edits and exports a readab
     await page.click('#settings-back');
     await activateVaultUtility(page, 'Extensions');
     await expect(page.getByRole('button', { name: 'WebDAV', exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'KeeWebX Mesh', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Mesh', exact: true })).toHaveCount(0);
     expect(sockets).toEqual([]);
 });

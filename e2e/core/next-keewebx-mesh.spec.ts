@@ -43,7 +43,7 @@ async function open(page: Page, file: Awaited<ReturnType<typeof vault>>) {
 }
 async function settings(p: Page) {
     await activateVaultUtility(p, 'Extensions');
-    await button(p, 'KeeWebX Mesh').click();
+    await button(p, 'Mesh').click();
     await expect(p.locator('.device-sync')).toBeVisible();
 }
 async function edit(p: Page, before: string, after: string, mobile = false, passwordEdit?: string) {
@@ -71,7 +71,7 @@ async function configure(p: Page, name: string, fresh = false, stun = '') {
     await inputs.first().fill('wss://relay.example.test');
     await inputs.last().fill(stun);
     await button(p, 'Save connection settings').click();
-    await p.getByLabel('Enable P2P sync').check();
+    await p.getByLabel('Enable device sync').check();
     if (!name) {
         await p.getByText('Advanced settings', { exact: true }).click();
         return;
@@ -104,7 +104,7 @@ test('this device keeps a local name across reload and can reset it on a narrow 
     await page.setViewportSize({ width: 320, height: 740 });
     await visitApp(page);
     await button(page, 'Pair a device').click();
-    await page.getByLabel('Enable P2P sync').check();
+    await page.getByLabel('Enable device sync').check();
     const self = page.locator('.device-sync__self');
     const name = self.locator('strong');
     const rename = async (value: string) => {
@@ -136,7 +136,7 @@ test('enabling uses the displayed services and changing them releases the old re
         await p.getByText('Advanced settings', { exact: true }).click();
         const relays = p.locator('.device-sync textarea').first();
         const stun = p.locator('.device-sync textarea').last();
-        const toggle = p.getByLabel('Enable P2P sync');
+        const toggle = p.getByLabel('Enable device sync');
         const save = button(p, 'Save connection settings');
         const initial = [await relays.inputValue(), await stun.inputValue()];
         await expect(toggle).not.toBeChecked();
@@ -360,7 +360,7 @@ test('locking a vault revokes the tab’s TURN permission before unlocking again
         await p.locator('#unlock').click();
         await expect(row(p, 'Travel Maps')).toBeVisible();
         await settings(p);
-        await expect(p.getByLabel('Enable P2P sync')).toBeChecked();
+        await expect(p.getByLabel('Enable device sync')).toBeChecked();
         await expect(status).toHaveCount(0);
         await p.getByText('Advanced settings', { exact: true }).click();
         await expect(mode.getByRole('radio', { name: 'Direct only' })).toBeChecked();
@@ -522,7 +522,7 @@ test('one pairing, explicit vault consent, interruption, conflict review and loc
         const [a, b] = pages;
         const both = (fn: (page: Page) => Promise<unknown>) => Promise.all(pages.map(fn));
         const back = () => both(p => button(p, 'Back to vault').click());
-        const enabled = (value: boolean) => both(p => p.getByLabel('Enable P2P sync').setChecked(value));
+        const enabled = (value: boolean) => both(p => p.getByLabel('Enable device sync').setChecked(value));
         const confirmed = () => both(p => expect(p.getByText('1 selected · 1 synced before · 1 confirmed this version')).toBeVisible({ timeout: 25000 }));
         expect(server.addresses.size).toBe(0);
         await pair(a, b);
@@ -637,7 +637,7 @@ test('one pairing, explicit vault consent, interruption, conflict review and loc
         await a.locator('#unlock').click();
         await expect(row(a, 'Map A')).toBeVisible();
         await settings(a);
-        await a.getByLabel('Enable P2P sync').uncheck();
+        await a.getByLabel('Enable device sync').uncheck();
         a.once('dialog', dialog => dialog.accept());
         await button(a, 'Remove device').click();
         await expect(button(a, 'Remove device')).toHaveCount(0);
@@ -690,7 +690,7 @@ test('reimporting an older file cannot replace a confirmed vault or inherit its 
         await expect(a.locator('.vault-p2p')).toHaveCount(0);
         await settings(a);
         await expect(a.getByRole('region', { name: 'Travel (2)', exact: true })).toBeVisible();
-        await expect(a.getByText('Browser storage · P2P off')).toBeVisible();
+        await expect(a.getByText('Browser storage · Mesh off')).toBeVisible();
         await a.reload();
         await expect(a.locator('.vault-row')).toHaveCount(2);
         await a.locator('.vault-row[data-vault="Travel"]').click();
@@ -744,22 +744,22 @@ test('three profiles reconnect, protect an active draft and stop one sync on bot
         await expect(button(tablet, 'Remove device')).toHaveCount(1);
         await Promise.all(pages.map(p => button(p, 'Back to vault').click()));
         const overview = laptop.locator('.vault-p2p');
-        await expect(overview.locator('summary')).toHaveText('P2P · 2 of 2 confirmed');
+        await expect(overview.locator('summary')).toHaveText('Mesh · 2 of 2 confirmed');
         await overview.locator('summary').click();
         await expect(overview.getByText('Current version confirmed')).toHaveCount(2);
         await contexts[2].setOffline(true);
-        await expect(tablet.locator('.vault-p2p summary')).toHaveText('P2P · Waiting for device');
+        await expect(tablet.locator('.vault-p2p summary')).toHaveText('Mesh · Waiting for device');
         await row(tablet, 'Travel Transit').click();
         await button(tablet, 'Edit').click();
         const editor = tablet.locator('.entry-editor');
         const title = editor.getByLabel('Title', { exact: true });
-        await expect(tablet.locator('.vault-p2p summary')).toHaveText('P2P · Waiting for device');
+        await expect(tablet.locator('.vault-p2p summary')).toHaveText('Mesh · Waiting for device');
         await title.fill('New tickets');
         await expect(tablet.locator('#sync-state')).toHaveText('Unsaved draft');
-        await expect(tablet.locator('.vault-p2p summary')).toHaveText('P2P · Waiting for device');
+        await expect(tablet.locator('.vault-p2p summary')).toHaveText('Mesh · Waiting for device');
         await edit(phone, 'Travel Maps', 'Hiking maps');
         await expect(row(laptop, 'Hiking maps')).toBeVisible({ timeout: 25000 });
-        await expect(overview.locator('summary')).toHaveText('P2P · 1 of 2 confirmed', { timeout: 10000 });
+        await expect(overview.locator('summary')).toHaveText('Mesh · 1 of 2 confirmed', { timeout: 10000 });
         await expect(overview.getByText('Current version confirmed')).toHaveCount(1);
         await expect(overview.getByTitle(/Last confirmed/)).toHaveCount(2);
         await laptop.setViewportSize({ width: 390, height: 844 });
@@ -784,7 +784,7 @@ test('three profiles reconnect, protect an active draft and stop one sync on bot
         await expect(tablet.getByText('Sync stopped on the other device')).toBeVisible();
         await button(tablet, 'Back to vault').click();
         await button(laptop, 'Back to vault').click();
-        await expect(overview.locator('summary')).toHaveText('P2P · 1 of 1 confirmed');
+        await expect(overview.locator('summary')).toHaveText('Mesh · 1 of 1 confirmed');
         await edit(laptop, 'Hiking maps', 'Maps for phone only');
         await expect(row(phone, 'Maps for phone only')).toBeVisible({ timeout: 25000 });
         await expect(row(tablet, 'Hiking maps')).toBeVisible();
@@ -792,7 +792,7 @@ test('three profiles reconnect, protect an active draft and stop one sync on bot
     } finally { await Promise.all(contexts.map(context => context.close())); }
 });
 
-test('P2P and a linked file are exclusive per vault without losing the pairing', async ({ browser, baseURL, browserName }) => {
+test('Mesh and a linked file are exclusive per vault without losing the pairing', async ({ browser, baseURL, browserName }) => {
     test.skip(browserName !== 'chromium', 'Uses a writable Chromium file handle in place of a native picker.');
     test.setTimeout(120000);
     const travel = await vault('Travel');
@@ -815,11 +815,11 @@ test('P2P and a linked file are exclusive per vault without losing the pairing',
         await button(a, 'Back to vault').click();
         const local = a.getByRole('checkbox', { name: 'Link to local file' });
         const summary = a.locator('.vault-p2p summary');
-        await expect(summary).toHaveText('P2P · 1 of 1 confirmed');
+        await expect(summary).toHaveText('Mesh · 1 of 1 confirmed');
         await expect(local).toHaveCount(0);
         await activateVaultUtility(a, 'Extensions');
         await button(a, 'Linked local file').click();
-        await expect(a.getByText('Stop P2P for this vault before linking a local file.')).toBeVisible();
+        await expect(a.getByText('Stop syncing this vault before linking a local file.')).toBeVisible();
         await expect(local).toHaveCount(0);
         await button(a, 'Back to vault').click();
         await activateVaultUtility(a, 'Lock');
@@ -830,7 +830,7 @@ test('P2P and a linked file are exclusive per vault without losing the pairing',
         await a.locator('#password').fill(password);
         await a.locator('#unlock').click();
         // A reload must wait for a new authenticated round, even with a saved receipt.
-        await expect(summary).toHaveText('P2P · 1 of 1 confirmed', { timeout: 25000 });
+        await expect(summary).toHaveText('Mesh · 1 of 1 confirmed', { timeout: 25000 });
 
         // A second vault on the same pairing must keep receiving changes.
         const work = await vault('Work');
@@ -845,10 +845,10 @@ test('P2P and a linked file are exclusive per vault without losing the pairing',
         }));
         const card = (name: string) => a.locator('.open-vaults__item').filter({ hasText: name });
         const workStatus = card('Work').locator('.vault-p2p summary');
-        await expect(workStatus).toHaveText('P2P · 1 of 1 confirmed');
+        await expect(workStatus).toHaveText('Mesh · 1 of 1 confirmed');
         const interrupted = await workStatus.evaluateHandle(summary => {
             const history = { interrupted: false, observer: new MutationObserver(() => {
-                if (!summary.isConnected || summary.textContent !== 'P2P · 1 of 1 confirmed') history.interrupted = true;
+                if (!summary.isConnected || summary.textContent !== 'Mesh · 1 of 1 confirmed') history.interrupted = true;
             }) };
             history.observer.observe(document.body, { subtree: true, characterData: true, childList: true });
             return history;
@@ -856,7 +856,7 @@ test('P2P and a linked file are exclusive per vault without losing the pairing',
         const travelStatus = card('Travel').locator('.vault-p2p summary');
         await card('Travel').locator('.open-vaults__select').click();
         await travelStatus.click();
-        const stop = button(a, 'Stop P2P for this vault');
+        const stop = button(a, 'Stop syncing this vault');
         a.once('dialog', dialog => dialog.dismiss());
         await stop.click();
         await expect(travelStatus).toBeVisible();
@@ -874,7 +874,7 @@ test('P2P and a linked file are exclusive per vault without losing the pairing',
         await local.click();
         await expect(local).toBeChecked();
         await expect(card('Travel').locator('.side__vault-location')).toHaveText('Linked local file');
-        await expect(workStatus).toHaveText('P2P · 1 of 1 confirmed');
+        await expect(workStatus).toHaveText('Mesh · 1 of 1 confirmed');
         expect(await interrupted.evaluate(state => {
             state.observer.disconnect();
             return state.interrupted;
@@ -884,7 +884,7 @@ test('P2P and a linked file are exclusive per vault without losing the pairing',
         await expect(row(a, 'New work map')).toBeVisible({ timeout: 30000 });
         await card('Travel').locator('.open-vaults__select').click();
         await settings(a);
-        await expect(a.getByText('Unlink to use P2P. Your browser copy and the file on disk are kept.')).toBeVisible();
+        await expect(a.getByText('Unlink this file to use Mesh. Your browser copy and the file on disk are kept.')).toBeVisible();
         await expect(checkbox(a, 'Travel')).toHaveCount(0);
         await expect(a.getByRole('checkbox', { name: 'Share Travel with Phone' })).toHaveCount(0);
         await expect(a.getByRole('checkbox', { name: 'Share Work with Phone' })).toBeVisible();
@@ -939,7 +939,7 @@ async function shareWithEmptyDevice(contexts: BrowserContext[], server: ReturnTy
     expect(await b.locator('.device-sync').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
     await expect(b.locator('#password')).not.toBeVisible();
     const confirmed = () => Promise.all([a, b].map(async p => {
-        await expect(p.locator('.vault-p2p summary')).toHaveText('P2P · 1 of 1 confirmed', { timeout: 30000 });
+        await expect(p.locator('.vault-p2p summary')).toHaveText('Mesh · 1 of 1 confirmed', { timeout: 30000 });
         await expect(button(p, 'Review changes')).toHaveCount(0);
     }));
     return { a, b, share, openShared, confirmed };
@@ -1007,7 +1007,7 @@ test('first sync includes owner changes made while the shared copy waits for unl
         if (turn) {
             await Promise.all([a, b].map(p => expectTestPath(p, expectedPath)));
             await contexts[1].setOffline(true);
-            await expect(b.locator('.vault-p2p summary')).toHaveText('P2P · Waiting for device');
+            await expect(b.locator('.vault-p2p summary')).toHaveText('Mesh · Waiting for device');
             await edit(a, 'Laptop tickets', 'Weekend tickets');
             await expect(row(b, 'Laptop tickets')).toBeVisible();
             await contexts[1].setOffline(false);
@@ -1092,7 +1092,7 @@ test('empty device can open a shared vault and sync with its owner but cannot fo
         await expect(b.locator('#sync-state')).toHaveText(/Saved in browser|Up to date/);
 
         // Sharing and a successful unlock are the only consent needed for a new copy.
-        await expect(b.locator('.vault-p2p summary')).toHaveText('P2P · 1 of 1 confirmed', { timeout: 30000 });
+        await expect(b.locator('.vault-p2p summary')).toHaveText('Mesh · 1 of 1 confirmed', { timeout: 30000 });
         await settings(b);
         await alreadyHere();
         await expect(syncWithLaptop).toBeChecked();
@@ -1223,7 +1223,7 @@ test('either peer can share, and unrelated vaults with the same name stay separa
         await received.locator('.open-vaults__select').click();
         await expect(row(a, 'Phone maps')).toBeVisible();
         await expect(received.locator('.vault-share')).toHaveText('Received');
-        await expect(received.locator('.vault-p2p summary')).toHaveText('P2P · 1 of 1 confirmed', { timeout: 30000 });
+        await expect(received.locator('.vault-p2p summary')).toHaveText('Mesh · 1 of 1 confirmed', { timeout: 30000 });
         await original.locator('.open-vaults__select').click();
         await expect(row(a, 'Travel Maps')).toBeVisible();
         await expect(row(a, 'Phone maps')).toHaveCount(0);
@@ -1238,7 +1238,7 @@ test('either peer can share, and unrelated vaults with the same name stay separa
         await expect(a.locator('#password')).toBeVisible();
         await expect(button(a, 'Pair a device')).toBeVisible();
         await button(a, 'Extensions').click();
-        await button(a, 'KeeWebX Mesh').click();
+        await button(a, 'Mesh').click();
         await expect(a.getByText('Unlock a vault to share it or manage previously paired devices.')).toBeVisible();
         await expect(a.locator('.device-sync__peer')).toHaveCount(0);
         await expect(a.locator('.device-sync__vault')).toHaveCount(0);
@@ -1309,7 +1309,7 @@ test('offline vault removal and unpair notify the peer without deleting other co
         }));
         const status = (name: string) => a.locator('.open-vaults__item').filter({ hasText: name }).locator('.vault-p2p summary');
         await activateVaultUtility(b, 'Lock');
-        await expect(status('Travel')).toHaveText('P2P · Waiting for device', { timeout: 15000 });
+        await expect(status('Travel')).toHaveText('Mesh · Waiting for device', { timeout: 15000 });
         await contexts[1].setOffline(true);
         const remove = b.getByRole('button', { name: 'Remove Travel.kdbx from this browser' });
         await b.locator('.vault-row-wrap').filter({ has: remove }).hover();
@@ -1320,14 +1320,14 @@ test('offline vault removal and unpair notify the peer without deleting other co
         await remove.click();
         await expect(remove).toHaveCount(0);
         expect(await pending()).toBe(1);
-        await expect(status('Travel')).toHaveText('P2P · Waiting for device');
+        await expect(status('Travel')).toHaveText('Mesh · Waiting for device');
         await contexts[1].setOffline(false);
         await expect(status('Travel')).toHaveCount(0, { timeout: 35000 });
         await expect.poll(pending, { timeout: 10000 }).toBe(0);
         await b.locator('.vault-row[data-vault="Work"]').click();
         await b.locator('#password').fill(password);
         await b.locator('#unlock').click();
-        await expect(status('Work')).toHaveText('P2P · 1 of 1 confirmed', { timeout: 30000 });
+        await expect(status('Work')).toHaveText('Mesh · 1 of 1 confirmed', { timeout: 30000 });
         await edit(b, 'Work Maps', 'Work still syncs');
         await expect(row(a, 'Work still syncs')).toBeVisible({ timeout: 25000 });
         await a.locator('.open-vaults__item').filter({ hasText: 'Travel' }).locator('.open-vaults__select').click();
@@ -1495,7 +1495,7 @@ for (const mode of ['live camera', 'iOS Files']) {
                 const p = await ctx.newPage();
                 await p.goto('/next.html');
                 await configure(p, '', true);
-                await expect(p.getByText('Private network', { exact: true })).toBeVisible();
+                await expect(p.getByText('Enable device sync', { exact: true })).toBeVisible();
                 await expect(p.locator('.device-sync__self strong')).toHaveText(
                     ctx === mobile ? 'Mobile browser' : 'Desktop browser');
                 const name = p.getByLabel('Other device name');

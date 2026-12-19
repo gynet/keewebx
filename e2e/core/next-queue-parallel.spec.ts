@@ -129,7 +129,7 @@ test('stopping a vault before or after confirming matching merges keeps both par
             for (const [tab, editor, current] of editors) {
                 const { panel, stopSync } = stopControls(tab);
                 await stopSync(true);
-                await expect(panel).toContainText('Browser storage · P2P off');
+                await expect(panel).toContainText('Browser storage · Mesh off');
                 await verifyCopy(editor, current, versions, []);
             }
             await compareResults(peer, second, 'confirm');
@@ -150,7 +150,7 @@ test('stopping a vault before or after confirming matching merges keeps both par
                 expect(next.tasks).toEqual([]);
                 await reopen(tab, editor.password, title);
                 await showBranches(tab, 1);
-                await expect(panel).toContainText('Browser storage · P2P off');
+                await expect(panel).toContainText('Browser storage · Mesh off');
                 await expect(panel).not.toContainText(nextEditNotice);
                 await expect(panel).not.toContainText('Queued uploads');
                 await expect(stop).toHaveCount(0);

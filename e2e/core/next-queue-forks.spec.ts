@@ -44,7 +44,7 @@ test('two offline editors retain their own version and queue after a fork, repla
             const peer = await profile.newPage();
             const { first, second, left, right, all } = await forkEditors(page, peer, browserName === 'chromium');
             await stopControls(page).stopSync(true);
-            await expect(stopControls(page).panel).toContainText('Browser storage · P2P off');
+            await expect(stopControls(page).panel).toContainText('Browser storage · Mesh off');
             await Promise.all([reopen(page, first.password, 'First branch'), reopen(peer, second.password, 'Second branch')]);
             await Promise.all([showBranches(page, 2), showBranches(peer, 2)]);
             await verifyCopy(first, left, all, []);
@@ -58,7 +58,7 @@ test('two offline editors retain their own version and queue after a fork, repla
             const extended = [...all, next];
             const stopped = stopControls(page);
             await expect(stopped.panel).toContainText('Saved versions · 3');
-            await expect(stopped.panel).toContainText('Browser storage · P2P off');
+            await expect(stopped.panel).toContainText('Browser storage · Mesh off');
             await verifyCopy(first, left, all, []);
             await verifyCopy(second, next, extended, [right, next]);
 
@@ -77,7 +77,7 @@ test('two offline editors retain their own version and queue after a fork, repla
             for (const app of [first, second]) {
                 expect(await completeFrom(app, extended)).toEqual({ ...continued, copied: [], reads: [] });
             }
-            await expect(stopped.panel).toContainText('Browser storage · P2P off');
+            await expect(stopped.panel).toContainText('Browser storage · Mesh off');
             await expect(stopped.panel).not.toContainText('Queued uploads');
             await expect(stopped.stop).toHaveCount(0);
             await expect(stopControls(peer).panel).toContainText('Queued uploads · 2');
@@ -117,7 +117,7 @@ test('reviewing a local fork creates one merge and a stopped copy adopts its exa
             const stopped = stopControls(page);
             await expect(stopped.panel).toContainText('Complete branches · 1');
             await stopped.stopSync(true);
-            await expect(stopped.panel).toContainText('Browser storage · P2P off');
+            await expect(stopped.panel).toContainText('Browser storage · Mesh off');
             await verifyCopy(first, left, versions, []);
 
             await stopped.panel.getByRole('button', { name: 'Use newer version', exact: true }).click();
@@ -130,7 +130,7 @@ test('reviewing a local fork creates one merge and a stopped copy adopts its exa
                 reopen(peer, second.password, 'Second branch')
             ]);
             await Promise.all([showBranches(page, 1), showBranches(peer, 1)]);
-            await expect(stopped.panel).toContainText('Browser storage · P2P off');
+            await expect(stopped.panel).toContainText('Browser storage · Mesh off');
             await expect(stopControls(peer).panel).toContainText('Queued uploads · 2');
             for (const app of [first, second]) {
                 expect(await completeFrom(app, versions)).toEqual({ ...complete, copied: [], reads: [] });
@@ -148,7 +148,7 @@ test('stopping with history open allows cancelling a waiting merge and retrying 
             const { first, second, left, right, all } = await forkEditors(page, await profile.newPage());
             const stopped = stopControls(page);
             await stopped.stopSync(true);
-            await expect(stopped.panel).toContainText('Browser storage · P2P off');
+            await expect(stopped.panel).toContainText('Browser storage · Mesh off');
             const waiting = await reviewBranches(page);
             await expect(waiting.dialog).toContainText('Both branches will be kept in local history.');
 
@@ -188,7 +188,7 @@ test('stopping with history open allows cancelling a waiting merge and retrying 
             const merged = await checkSaved(first, 'Second branch', 4);
             expect(merged.parents).toEqual([left.id, right.id].sort());
             await expect(stopped.panel).toContainText('Complete branches · 1');
-            await expect(stopped.panel).toContainText('Browser storage · P2P off');
+            await expect(stopped.panel).toContainText('Browser storage · Mesh off');
             await expect(stopped.panel).not.toContainText('Queued uploads');
             await expect(stopped.stop).toHaveCount(0);
             await verifyCopy(first, merged, [...all, merged], []);

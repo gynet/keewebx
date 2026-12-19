@@ -53,7 +53,7 @@ test('a fork survives browser process restarts, stopping one editor and removing
             const { first, second, base, left, right, all } = await forkEditors(page, peer);
             const stopped = stopControls(page);
             await stopped.stopSync(true);
-            await expect(stopped.panel).toContainText('Browser storage · P2P off');
+            await expect(stopped.panel).toContainText('Browser storage · Mesh off');
             await verifyCopy(first, left, all, []);
             await verifyCopy(second, right, all, [right]);
             const pending = await pendingTasks(second);
@@ -76,7 +76,7 @@ test('a fork survives browser process restarts, stopping one editor and removing
             await Promise.all([showBranches(page, 2), showBranches(peer, 2)]);
             const stopped = stopControls(page);
             await expect(stopped.panel).toContainText('Saved versions · 3');
-            await expect(stopped.panel).toContainText('Browser storage · P2P off');
+            await expect(stopped.panel).toContainText('Browser storage · Mesh off');
             await expect(stopped.panel).not.toContainText('Queued uploads');
             await expect(stopped.stop).toHaveCount(0);
             await expectPendingBranch(peer);

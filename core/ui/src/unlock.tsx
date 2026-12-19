@@ -628,12 +628,12 @@ function UnlockCard({ model, pane, onUnlock, onCancel, capturePasskeySetup, canO
             if (!file || !current()) return;
             if (pane.kind === 'file' && pane.received) {
                 try {
-                    if (!vaultSync) throw Error('KeeWebX Mesh unavailable');
+                    if (!vaultSync) throw Error('Mesh unavailable');
                     await vaultSync.acceptCopy(model, file, pane.received, ByteUtils.arrayToBuffer(ByteUtils.base64ToBytes(pane.data)));
                 } catch {
                     // The vault is already open. Do not discard it or automatically
                     // re-enroll on later unlocks after the user stopped sharing.
-                    if (current()) window.alert(t('The vault opened, but sync could not start. Check KeeWebX Mesh before editing.'));
+                    if (current()) window.alert(t('The vault opened, but sync could not start. Check Mesh before editing.'));
                 }
             } else if (destination.current) {
                 const target = destination.current;
@@ -780,7 +780,7 @@ function UnlockCard({ model, pane, onUnlock, onCancel, capturePasskeySetup, canO
                 {t('Unlock to save this vault and sync changes with its owner.')}
             </p>}
             {syncHistory && <p class="unlock-card__help">{vaultSync ? t('Manage this vault’s sync method after unlocking.') :
-                t('Open this vault in a build with KeeWebX Mesh to change its storage.')}</p>}
+                t('Open this vault in a build with Mesh to change its storage.')}</p>}
             {localLinkAvailable && <LocalFileCheckbox checked={!!destinationName} disabled={busy || readingKey}
                 progress={choosingLocalFile ? t('Selecting file…') : undefined}
                 onChange={checked => void chooseDestination(checked)} error={destinationError}

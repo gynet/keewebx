@@ -100,10 +100,18 @@ test('the editor remembers a CLI device paired through default discovery', async
     const member = page.getByRole('region', { name: 'Paired devices' }).getByText(deviceName, { exact: true });
     await Promise.all([inviter.confirm(code), member.waitFor({ timeout: 45_000 })]);
     inviter.checkSavedDevice();
+    const kind = page.getByLabel('Device type for ' + deviceName, { exact: true });
+    await kind.selectOption('headless');
+    const hint = page.getByText('Pairing alone does not send files.', { exact: false });
+    await expect(hint).toBeVisible();
 
     await page.reload();
     await page.locator('#password').fill(password);
     await page.locator('#unlock').click();
     await openSyncPanel(page);
     await member.waitFor({ timeout: 15_000 });
+    await expect(kind).toHaveValue('headless');
+    await expect(hint).toBeVisible();
+    await expect(page.getByRole('group', { name: 'Storage destinations' })).toHaveCount(0);
+    await expect(page.locator('.shared-vaults details').first()).toHaveJSProperty('open', false);
 });

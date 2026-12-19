@@ -9,7 +9,7 @@ import { MeshConflicts } from './conflicts';
 // Resolve the panel synchronously on first use. Standalone HTML cannot fetch chunks.
 declare function require(module: './settings'): typeof import('./settings');
 export const contribution: SyncContribution = {
-    extension: { id: 'core.device-sync', name: 'KeeWebX Mesh', kind: 'sync' },
+    extension: { id: 'core.device-sync', name: 'Mesh', kind: 'sync' },
     get settings() { return require('./settings').MeshSettings; },
     Notice: MeshNotice,
     Conflicts: MeshConflicts,
