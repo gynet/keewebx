@@ -1,4 +1,5 @@
-import { expect, test } from 'bun:test';
+import { expect, jest, test } from 'bun:test';
+import type { Snapshot } from '../src/exchange';
 import { generateIdentity, hash, identity, nonce } from '@keewebx/crypto';
 import type { ChannelEvents, PairTransport } from '@keewebx/p2p/transport';
 import { replicate, retryDelay, type SyncProgress } from '../src/replication';
@@ -10,7 +11,7 @@ test('retries back off, add jitter, then wait for a user or network event', () =
     expect(retryDelay(0)).toBeUndefined();
 });
 
-async function peers(autoConnect = true) {
+async function peers({ autoConnect = true, conflict = false } = {}) {
     const keys = await Promise.all([generateIdentity().then(identity), generateIdentity().then(identity)]);
     keys.sort((a, b) => a.publicKey < b.publicKey ? -1 : 1);
     const wire: ChannelEvents[] = [];
@@ -38,28 +39,46 @@ async function peers(autoConnect = true) {
     const progress: SyncProgress[][] = [[], []];
     const lost = [0, 0];
     const confirmations = [0, 0];
-    const bytes = new Uint8Array([1, 2, 3]).buffer;
-    const head = await hash(bytes);
+    const base = nonce();
+    async function snapshot(value: number): Promise<Snapshot> {
+        const bytes = new Uint8Array([value]).buffer;
+        return { bytes, head: await hash(bytes), base };
+    }
+    const copies = await Promise.all([snapshot(1), snapshot(conflict ? 2 : 1)]);
+    async function resolve(side: number) {
+        copies[side] = { ...await snapshot(3), replaces: copies[1 - side].head };
+        links[side].resolved();
+    }
     const links = keys.map((device, i) => replicate({
         identity: device, peer: keys[1 - i].publicKey, vault: 'vault', route, transport,
         guard() { if (!allowed[i]) throw Error('revoked'); },
         progress(state) { progress[i].push(state); },
         disconnected() { lost[i]++; },
         host: () => ({
-            async read() { return { bytes, head, base: head }; },
+            async read() { return { ...copies[i] }; },
             async confirm() { confirmations[i]++; },
-            async install() { throw Error('unexpected install'); },
-            async reconcile() { throw Error('unexpected merge'); },
-            async stage() { throw Error('unexpected conflict'); },
+            async install(local, bytes) {
+                if (!conflict || !local.pending) throw Error('unexpected install');
+                return copies[i] = { bytes, head: await hash(bytes), base };
+            },
+            async reconcile(_local, bytes) {
+                if (!conflict) throw Error('unexpected merge');
+                copies[i].pending = await hash(bytes);
+                return undefined;
+            },
+            async stage(_local, bytes) {
+                if (!conflict) throw Error('unexpected conflict');
+                copies[i].pending = await hash(bytes);
+            },
             onVaultSaved(callback) {
                 watches[i].add(callback);
                 return () => { watches[i].delete(callback); };
             }
         })
     }));
-    async function drain() {
+    async function drain(until?: () => boolean) {
         let count = 0;
-        while (queue.length) {
+        while (queue.length && !until?.()) {
             if (++count > 32) throw Error('message loop');
             await queue.shift()!();
         }
@@ -69,11 +88,11 @@ async function peers(autoConnect = true) {
         await drain();
     }
     if (autoConnect) await connect();
-    return { links, wire, next, drain, queue, watches, allowed, progress, confirmations, lost, closes, connect };
+    return { links, wire, next, drain, queue, watches, allowed, progress, confirmations, lost, closes, connect, resolve, copies };
 }
 
 test('only a failed peer attempt releases the waiting session for bounded retry', async () => {
-    const { links, wire, lost, closes, confirmations } = await peers(false);
+    const { links, wire, lost, closes, confirmations } = await peers({ autoConnect: false });
     wire[0].unreachable?.('relay');
     await Promise.resolve();
     expect(lost).toEqual([0, 0]);
@@ -88,7 +107,7 @@ test('only a failed peer attempt releases the waiting session for bounded retry'
 });
 
 test('a connection winning the same turn supersedes a failed candidate', async () => {
-    const { links, wire, lost, closes, confirmations, connect } = await peers(false);
+    const { links, wire, lost, closes, confirmations, connect } = await peers({ autoConnect: false });
     wire[0].unreachable?.('peer');
     await connect();
     wire[1].unreachable?.('peer');
@@ -100,11 +119,79 @@ test('a connection winning the same turn supersedes a failed candidate', async (
 });
 
 test('closing a waiting session cancels a queued failure without waking the runtime', async () => {
-    const { links, wire, lost, closes } = await peers(false);
+    const { links, wire, lost, closes } = await peers({ autoConnect: false });
     wire[1].unreachable?.('peer');
     await Promise.all(links.map(link => link.close()));
     expect(lost).toEqual([0, 0]);
     expect(closes).toEqual([1, 1]);
+});
+
+for (const side of [0, 1]) {
+    test(`editor ${side} resumes the reviewed channel once and waits for both receipts`, async () => {
+        const h = await peers({ conflict: true });
+        try {
+            expect(h.progress).toEqual([['syncing', 'review'], ['syncing', 'review']]);
+            h.links[side].changed();
+            expect(h.watches.map(w => w.size)).toEqual([0, 0]);
+            expect(h.queue).toHaveLength(0);
+            const sent = h.next();
+            await h.resolve(side);
+            h.links[side].resolved();
+            await sent;
+            expect(h.confirmations).toEqual([0, 0]);
+            expect(h.queue).toHaveLength(1);
+            // The receiver has saved the result, but its receipt is in flight.
+            await h.drain(() => h.confirmations[1] === 1);
+            expect(h.confirmations).toEqual([0, 1]);
+            expect(h.progress[0].at(-1)).toBe('syncing');
+            expect(h.queue).toHaveLength(1);
+            await h.drain();
+            expect(h.copies[0].head).toBe(h.copies[1].head);
+            expect(new Uint8Array(h.copies[0].bytes)).toEqual(new Uint8Array([3]));
+            expect(h.confirmations).toEqual([1, 1]);
+            expect(h.watches.map(w => w.size)).toEqual([1, 1]);
+            expect(h.closes).toEqual([0, 0]);
+            expect(h.lost).toEqual([0, 0]);
+        } finally { await Promise.all(h.links.map(link => link.close())); }
+    });
+}
+
+test('simultaneous opposing decisions retain both versions for review without confirming either', async () => {
+    const h = await peers({ conflict: true });
+    try {
+        const heads = h.copies.map(copy => copy.head);
+        const sent = h.next();
+        for (const [i, copy] of h.copies.entries()) {
+            delete copy.pending;
+            copy.replaces = heads[1 - i];
+            h.links[i].resolved();
+        }
+        await sent;
+        if (h.queue.length < 2) await h.next();
+        await h.drain();
+        expect(h.copies.map(copy => copy.head)).toEqual(heads);
+        expect(h.copies.map(copy => copy.pending)).toEqual([heads[1], heads[0]]);
+        expect(h.progress.map(states => states.at(-1))).toEqual(['review', 'review']);
+        expect(h.confirmations).toEqual([0, 0]);
+        expect(h.lost).toEqual([0, 0]);
+    } finally { await Promise.all(h.links.map(link => link.close())); }
+});
+
+test('a legacy peer ignoring the resolution wake-up falls back to a fresh channel without confirmation', async () => {
+    const h = await peers({ conflict: true });
+    jest.useFakeTimers();
+    try {
+        const sent = h.next();
+        await h.resolve(1);
+        await sent;
+        jest.advanceTimersByTime(5000);
+        expect(h.confirmations).toEqual([0, 0]);
+        expect(h.lost).toEqual([0, 1]);
+        expect(h.closes).toEqual([0, 1]);
+    } finally {
+        jest.useRealTimers();
+        await Promise.all(h.links.map(link => link.close()));
+    }
 });
 
 test('either end can wake the authenticated session and concurrent notifications do not start duplicate rounds', async () => {

@@ -41,6 +41,7 @@ interface Link {
     peer: Peer;
     status: ConnectionState;
     session?: Replication;
+    savingReview?: boolean;
     failures?: number;
     retry?: number;
     timer?: number;
@@ -227,7 +228,7 @@ class Runtime {
     }
     // A grant belongs to one vault. Changing that vault's storage must not
     // tear down authenticated sessions or clear receipts for its siblings.
-    private detachVault(file: FileModel) {
+    private detachVault(file: FileModel, retained?: Link) {
         this.catalogEpoch++;
         this.loading.delete(file);
         this.loaded.delete(file);
@@ -235,17 +236,26 @@ class Runtime {
         this.outboxes.delete(file);
         this.receiptVersions.set(file, (this.receiptVersions.get(file) ?? 0) + 1);
         for (const [key, link] of this.links) {
-            if (link.file !== file) continue;
+            if (link.file !== file || link === retained) continue;
             this.links.delete(key);
             this.permissions.revoke(file.id, link.peer.key);
             clearTimeout(link.timer);
             void link.session?.close();
         }
     }
-    private async changeVault(file: FileModel, action: 'add' | 'withdraw' | 'review', change: () => Promise<void | Peer>) {
+    private holdReview(file: FileModel, peer: Peer) {
+        const link = this.links.get(this.index(file, peer.key));
+        if (link?.file !== file || link.status !== 'review' || !link.session ||
+            !peer.grantId || peer.grantId !== link.peer.grantId || peer.secret !== link.peer.secret) return;
+        link.savingReview = true;
+        return link;
+    }
+    private async changeVault(file: FileModel, action: 'add' | 'withdraw' | { review: Peer }, change: () => Promise<void | Peer>) {
         check(!this.mutations.has(file), 'vault change in progress');
         this.mutations.add(file);
         let added: Peer | void = undefined;
+        let held: Link | undefined;
+        let committed = false;
         try {
             if (action === 'add') {
                 // Invalidate an unfinished selection read. Fully loaded vaults
@@ -253,13 +263,22 @@ class Runtime {
                 this.catalogEpoch++;
                 this.loading.delete(file);
             } else {
-                // Stop writes before the first read of a withdrawal or review.
-                this.detachVault(file);
+                // Only the idle review channel can survive. Block exchanges
+                // until the decision and its recovery copy have committed.
+                if (typeof action === 'object') held = this.holdReview(file, action.review);
+                this.detachVault(file, held);
             }
             added = await change();
-            if (action !== 'review') this.removals.wake();
+            committed = true;
+            if (typeof action === 'string') this.removals.wake();
         } finally {
             this.mutations.delete(file);
+            if (held && this.links.get(this.index(file, held.peer.key)) === held) {
+                delete held.savingReview;
+                if (committed && held.status === 'review' && this.active(file) && clean(this.model, file)) {
+                    held.session?.resolved();
+                } else this.detachVault(file);
+            }
             if (added) {
                 this.receiptVersions.set(file, (this.receiptVersions.get(file) ?? 0) + 1);
                 if (this.loaded.has(file) && this.active(file)) this.connectPeer(file, added);
@@ -461,14 +480,14 @@ class Runtime {
         });
     }
     keepLocal(file: FileModel, peer: Peer, expected: string) {
-        return this.changeVault(file, 'review', async () => {
+        return this.changeVault(file, { review: peer }, async () => {
             const generation = this.generation;
             const current = () => check(this.active(file) && generation === this.generation, 'changed');
             await vaultHost(this.model, file, peer, current, true).keepLocal(expected);
         });
     }
     resolve(file: FileModel, peer: Peer, expected: string, picks: ('local' | 'remote')[]) {
-        return this.changeVault(file, 'review', async () => {
+        return this.changeVault(file, { review: peer }, async () => {
             const generation = this.generation;
             const current = () => check(this.active(file) && generation === this.generation && clean(this.model, file), 'changed');
             const host = vaultHost(this.model, file, peer, current, true);
@@ -560,7 +579,7 @@ class Runtime {
         const generation = this.generation;
         const current = () => this.links.get(key) === link && generation === this.generation && this.active(file);
         const guard = this.permissions.grant(file.id, peer.key, ['announce', 'send', 'receive', 'apply']);
-        const verify = () => { check(current(), 'inactive'); guard('announce'); };
+        const verify = () => { check(!link.savingReview && current(), 'inactive'); guard('announce'); };
         const fail = () => {
             if (!current() || link.status === 'failed') return;
             this.permissions.revoke(file.id, peer.key);

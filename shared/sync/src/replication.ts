@@ -12,6 +12,8 @@ export interface ReplicationHost extends VaultHost {
 
 export interface Replication {
     changed(): void;
+    /** A local decision has committed and can now start a fresh exchange. */
+    resolved(): void;
     close(): Promise<void>;
 }
 
@@ -38,6 +40,7 @@ export function replicate(options: ReplicationOptions): Replication {
     let stopped = false;
     let connected = false;
     let closing: Promise<void> | undefined;
+    let awaitingProbe: ReturnType<typeof setTimeout> | undefined;
     let unsubscribe: (() => void) | undefined;
     const current = () => {
         check(!stopped, 'closed');
@@ -46,6 +49,7 @@ export function replicate(options: ReplicationOptions): Replication {
     function stop() {
         if (stopped) return;
         stopped = true;
+        clearTimeout(awaitingProbe);
         unsubscribe?.();
         unsubscribe = undefined;
         round = undefined;
@@ -57,7 +61,8 @@ export function replicate(options: ReplicationOptions): Replication {
     }
     async function begin() {
         current();
-        if (round || state === 'review') return;
+        if (round) return;
+        clearTimeout(awaitingProbe);
         unsubscribe?.();
         unsubscribe = undefined;
         if (state !== 'syncing') {
@@ -74,12 +79,17 @@ export function replicate(options: ReplicationOptions): Replication {
         });
         await round.start();
     }
-    async function wake() {
-        if (stopped || round || state !== 'confirmed') return;
+    async function wake(from: 'confirmed' | 'review') {
+        if (stopped || round || state !== from) return;
         current();
         if (first) return begin();
         state = 'syncing';
         progress(state);
+        if (from === 'review') {
+            // Older initiators ignore a save notification during review.
+            // Wait only for their probe, never time out a running merge here.
+            awaitingProbe = setTimeout(interrupt, 5000);
+        }
         await session.send(['changed']);
     }
     function close() {
@@ -93,7 +103,10 @@ export function replicate(options: ReplicationOptions): Replication {
         void close().catch(() => {});
     }
     function changed() {
-        void wake().catch(interrupt);
+        void wake('confirmed').catch(interrupt);
+    }
+    function resolved() {
+        void wake('review').catch(interrupt);
     }
     const session = connect(transport, route, identity, vault, peer, {
         check: current,
@@ -111,12 +124,12 @@ export function replicate(options: ReplicationOptions): Replication {
         ready: begin,
         async message(fields, bytes) {
             if (first && fields.length === 1 && fields[0] === 'changed' && !bytes) return begin();
-            if (!round && !first) await begin();
+            if (!round && !first && fields[0] === 'probe' && !bytes) await begin();
             check(round, 'unexpected frame');
             await round.receive(fields, bytes);
         }
     });
-    return { changed, close };
+    return { changed, resolved, close };
 }
 
 export { retryDelay } from './retry';

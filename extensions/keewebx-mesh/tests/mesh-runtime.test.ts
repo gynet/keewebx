@@ -21,6 +21,12 @@ const records = new Map<string, VaultState>();
 const allowed = () => !settings.disableOfflineStorage;
 const guards = new Map<string, ReplicationOptions['guard']>();
 const connections = new Map<string, ReplicationOptions['guard'][]>();
+const sessions = new Map<string, {
+    progress: ReplicationOptions['progress'];
+    disconnected(): void;
+    resumed: number;
+    closed: boolean;
+}>();
 const reviewHost = mock((_model: AppModel, _file: FileModel, peer: Peer, current: () => void) => ({
     async keepLocal() { await holdWrite; current(); },
     async read() { await holdWrite; current(); return { head: 'saved', pending: peer.pendingHead }; },
@@ -60,10 +66,16 @@ mock.module('../host', () => ({
 }));
 mock.module('@keewebx/sync/replication', () => ({
     retryDelay: () => undefined,
-    replicate({ vault, guard }: ReplicationOptions) {
+    replicate({ vault, guard, progress, disconnected }: ReplicationOptions) {
         connections.set(vault, [...(connections.get(vault) ?? []), guard]);
         guards.set(vault, guard);
-        return { close() {}, changed() {} };
+        const session = { progress, disconnected, resumed: 0, closed: false };
+        sessions.set(vault, session);
+        return {
+            async close() { session.closed = true; },
+            changed() {},
+            resolved() { session.resumed++; progress('syncing'); }
+        };
     }
 }));
 mock.module('@keewebx/p2p/browser', () => ({
@@ -128,6 +140,7 @@ async function waitForGuard(vault: string) {
 beforeEach(async () => {
     installed = [device];
     connections.clear();
+    sessions.clear();
     guards.clear();
     observers.length = 0;
     publisher.mockClear();
@@ -279,6 +292,56 @@ for (const decision of ['keep', 'merge']) {
             expect(connections.get(sibling)).toHaveLength(1);
             expect(queue.signal.aborted).toBe(false);
             expect(observers).toHaveLength(1);
+        } finally { write.resolve(); detach(); }
+    });
+}
+
+for (const decision of ['keep', 'merge']) {
+    test(`${decision} reuses only the waiting review session and resumes after commit`, async () => {
+        const file = files[0], peer = records.get(file.id)!.peers[0];
+        const sync = profile(), detach = sync.attach();
+        const write = Promise.withResolvers<void>();
+        try {
+            const guard = await waitForGuard(peer.scope!);
+            const session = sessions.get(peer.scope!)!;
+            session.progress('review');
+            holdWrite = write.promise;
+            const saving = decision === 'keep' ? sync.keepLocal(file, peer, 'saved') :
+                sync.resolve(file, peer, 'saved', ['local']);
+            expect(() => guard('apply')).toThrow();
+            expect(session.resumed).toBe(0);
+            write.resolve();
+            await saving;
+            expect(session.closed).toBe(false);
+            expect(session.resumed).toBe(1);
+            expect(sync.status(file, peer)).toBe('syncing');
+            guard('send');
+            session.progress('confirmed');
+            expect(sync.status(file, peer)).toBe('confirmed');
+            expect(connections.get(peer.scope!)).toHaveLength(1);
+        } finally { write.resolve(); detach(); }
+    });
+}
+
+for (const reason of ['lost', 'stale', 'lock']) {
+    test(`a ${reason} review session never receives a resume signal`, async () => {
+        const file = files[0], peer = records.get(file.id)!.peers[0];
+        const sync = profile(), detach = sync.attach();
+        const write = Promise.withResolvers<void>();
+        try {
+            const guard = await waitForGuard(peer.scope!);
+            const session = sessions.get(peer.scope!)!;
+            session.progress('review');
+            holdWrite = write.promise;
+            const saving = sync.resolve(file, peer, reason === 'stale' ? 'old' : 'saved', ['remote']);
+            if (reason === 'lost') session.disconnected();
+            if (reason === 'lock') invalidate!();
+            write.resolve();
+            if (reason === 'lost') await saving;
+            else await expect(saving).rejects.toThrow('changed');
+            expect(session.resumed).toBe(0);
+            expect(session.closed).toBe(true);
+            expect(() => guard('send')).toThrow();
         } finally { write.resolve(); detach(); }
     });
 }
