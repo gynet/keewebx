@@ -36,6 +36,9 @@ for (const width of [320, 390, 1280]) test(`vault actions and direct utilities a
     const toggle = page.getByRole('checkbox', { name: 'Enable device sync', exact: true });
     await expect(toggle).toBeVisible();
     await expect(toggle).not.toBeChecked();
+    const state = page.locator('.device-sync__toggle > .muted');
+    if (width === 320) await expect(state).toBeHidden();
+    else await expect(state).toBeVisible();
     await expect(page.locator('.device-sync')).not.toContainText('P2P');
     const network = page.locator('details.device-sync__network');
     const diagnostics = page.locator('details.device-sync__network-report summary');

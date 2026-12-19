@@ -1,3 +1,4 @@
+.device-sync__network-header { container-type: inline-size; }
 .device-sync__toggle {
     display: flex;
     align-items: center;
@@ -15,8 +16,13 @@
     font-weight: 650;
 }
 .device-sync__toggle > .muted {
+    flex: none;
     text-align: end;
     font-size: 13px;
+}
+@container (max-width: 320px) {
+    .device-sync__toggle > .muted { display: none; }
+    .device-sync__toggle > span:first-child { font-size: 15px; }
 }
 .device-sync__network-header input[type=checkbox] {
     appearance: none;
