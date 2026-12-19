@@ -31,7 +31,10 @@ test('two editors repair missing KDBX history from settings without changing the
         for (let i = 0; i < 2; i++) {
             browsers.push(await chromium.launch({ executablePath: process.env.KEEWEBX_CHROMIUM_EXECUTABLE }));
         }
-        const pages = await Promise.all(browsers.map(browser => browser.newPage({ baseURL, serviceWorkers: 'block' })));
+        const pages = await Promise.all(browsers.map(async browser => {
+            const context = await browser.newContext({ baseURL, serviceWorkers: 'block' });
+            return context.newPage();
+        }));
         const [owner, guest] = pages;
         const { db, password, enabled } = await openSettings(owner);
         const bytes = async () => Array.from(new Uint8Array(await db.save()));
