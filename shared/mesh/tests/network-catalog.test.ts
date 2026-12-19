@@ -18,7 +18,7 @@ async function members(store = memory()) {
 }
 
 type Frame = [fields: string[], bytes?: ArrayBuffer];
-function channel(local: PrivateNetwork, remote: PrivateNetwork) {
+function channel(local: PrivateNetwork, remote: PrivateNetwork, followUp?: Parameters<typeof exchangeCatalog>[3]) {
     const queue: Frame[] = [];
     let done = false;
     const handler = exchangeCatalog({
@@ -26,7 +26,7 @@ function channel(local: PrivateNetwork, remote: PrivateNetwork) {
         async send(fields, bytes) { queue.push([fields, bytes]); },
         async end() { queue.push([['end']]); done = true; },
         finish() { done = true; }
-    }, local, remote.deviceId);
+    }, local, remote.deviceId, followUp);
     function take() {
         const frame = queue.shift();
         if (!frame) throw Error('missing frame');
@@ -142,6 +142,29 @@ test('only an exact matching receipt can finish an unchanged exchange', async ()
     await expect(right.handler.message(['confirmed', nonce()])).rejects.toThrow('receipt');
     expect(right.done).toBe(false);
     expect(target.generation).toBe(1);
+});
+
+test('an optional next exchange requires both catalog receipts and stops on a local change', async () => {
+    const { source, target } = await members();
+    const calls: string[] = [];
+    const left = channel(source, target);
+    const right = channel(target, source, {
+        async ready() { calls.push('ready'); },
+        async message(fields) { calls.push(...fields); }
+    });
+    await Promise.all([left.handler.ready(), right.handler.ready()]);
+    await right.handler.message(...left.take());
+    await left.handler.message(...right.take());
+    await right.handler.message(...left.take());
+    await left.handler.message(...right.take());
+    await expect(right.handler.message(['inventory'])).rejects.toThrow('phase');
+    await expect(right.handler.message(['confirmed', nonce()])).rejects.toThrow('receipt');
+    expect(calls).toEqual([]);
+    await right.handler.message(...left.take());
+    await right.handler.message(['inventory']);
+    await target.publish(nonce(), nonce());
+    await expect(right.handler.message(['late'])).rejects.toThrow('network changed');
+    expect(calls).toEqual(['ready', 'inventory']);
 });
 
 test('corrupt readback closes the registry before any receipt or new access', async () => {

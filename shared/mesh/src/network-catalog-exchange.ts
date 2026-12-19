@@ -29,15 +29,22 @@ function unpack(data: ArrayBuffer | undefined, limit: number) {
 
 type Phase = 'start' | 'roster' | 'head' | 'index' | 'events' | 'confirmed' | 'end' | 'done';
 
+interface FollowUp {
+    ready(): Promise<void>;
+    message(fields: string[], bytes?: ArrayBuffer): Promise<void>;
+}
+
 /** Symmetric reconciliation over a single authenticated, ordered channel.
- * Neither party can select a network, grant access or request vault bytes.
  * A lost receipt is safe: a new exchange compares the committed heads again.
+ * A host using a separate protocol scope can continue on the same channel
+ * only after both catalogs have committed and confirmed the same digest.
  */
-export function exchangeCatalog(endpoint: Endpoint, network: PrivateNetwork, peer: string) {
+export function exchangeCatalog(endpoint: Endpoint, network: PrivateNetwork, peer: string, followUp?: FollowUp) {
     const { digest } = network.roster;
     const ends = network.deviceId < peer;
     let generation = network.generation;
     let phase: Phase = 'start';
+    let next: FollowUp | undefined;
     let local: Awaited<ReturnType<PrivateNetwork['catalogFor']>>;
     let remote: string;
     let plan: Awaited<ReturnType<typeof compareCatalogs>> | undefined;
@@ -63,6 +70,7 @@ export function exchangeCatalog(endpoint: Endpoint, network: PrivateNetwork, pee
         },
         async message(fields: string[], bytes?: ArrayBuffer) {
             current();
+            if (next) return next.message(fields, bytes);
             check(phase !== 'start' && phase !== 'done' && fields[0] === phase, 'catalog phase');
             const binary = phase === 'index' || phase === 'events';
             check(fields.length === (binary || phase === 'end' ? 1 : 2) && binary === !!bytes, 'catalog frame');
@@ -100,6 +108,11 @@ export function exchangeCatalog(endpoint: Endpoint, network: PrivateNetwork, pee
             }
             if (phase === 'confirmed') {
                 check(fields[1] === (plan?.digest ?? local.digest), 'catalog receipt');
+                if (followUp) {
+                    phase = 'done';
+                    next = followUp;
+                    return next.ready();
+                }
                 phase = ends ? 'done' : 'end';
                 if (ends) await endpoint.end();
                 return;

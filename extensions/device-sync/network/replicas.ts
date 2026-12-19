@@ -7,9 +7,29 @@ import { networkStorage, stagedKey } from './storage';
 
 type Lease = ReturnType<PrivateNetwork['transfer']>;
 
+/** Only look up the current visible keys. A retained copy of a withdrawn
+ * share must never satisfy a new publication of the same vault. */
+export function stagedShares(db: IDBDatabase, network: PrivateNetwork, current: Guard) {
+    const { generation, shares, roster: { list: { networkId } } } = network;
+    const control = networkStorage(db, networkId);
+    const stored = new Set<string>();
+    return fileTransaction<Set<string>>(db, control.anchor(), 'readonly', current, op =>
+        control.admit(generation, op, () => {
+            let pending = shares.length;
+            if (!pending) return op.finish(stored);
+            for (const share of shares) {
+                const id = shareKey(share);
+                op.read(op.store.getKey(stagedKey(networkId, id)), key => {
+                    if (key !== undefined) stored.add(id);
+                    if (!--pending) op.finish(stored);
+                });
+            }
+        }));
+}
+
 // Only the owner's signed starting point is eligible here. Later commits need
 // separate author and ancestry admission before they can enter the revision DAG.
-function initial(share: SharedVault, revision: VaultRevision) {
+export function checkInitial(share: SharedVault, revision: VaultRevision) {
     check(revision.vaultId === share.vaultId && revision.revisionId === share.initialRevisionId &&
         revision.deviceId === share.originalOwner && revision.parents.length === 0, 'wrong initial revision');
 }
@@ -33,7 +53,7 @@ function staging(db: IDBDatabase, network: PrivateNetwork, lease: Lease) {
             read(store.get(key), finish));
         if (entry === undefined) return;
         const verified = await verifyRevisionSnapshot(vaultId, entry);
-        initial(share, verified.revision);
+        checkInitial(share, verified.revision);
         guard();
         return verified;
     }
@@ -44,7 +64,7 @@ function staging(db: IDBDatabase, network: PrivateNetwork, lease: Lease) {
             const current = () => { guard(); authorized(); };
             current();
             const snapshot = await verifyRevisionSnapshot(vaultId, input);
-            initial(share, snapshot.revision);
+            checkInitial(share, snapshot.revision);
             await transaction<void>('readwrite', current, ({ store, read, finish }) =>
                 read(store.getKey(key), existing => {
                     if (existing === undefined) store.add(snapshot, key);
@@ -56,6 +76,22 @@ function staging(db: IDBDatabase, network: PrivateNetwork, lease: Lease) {
             return stored ? [stored.revision] : [];
         }
     } satisfies RevisionStore;
+}
+
+export function initialCopy(db: IDBDatabase, network: PrivateNetwork, key: ShareKey) {
+    const lease = network.transfer(key);
+    const { share } = lease;
+    const store = staging(db, network, lease);
+    const read = () => store.read(share.vaultId, share.initialRevisionId);
+    return {
+        read,
+        async save(snapshot: RevisionSnapshot, current: Guard) {
+            await store.putIfAbsent(snapshot, current);
+            current();
+            check(await read(), 'missing initial revision');
+            current();
+        }
+    };
 }
 
 type Request = (peer: string, share: SharedVault, rosterDigest: string,
@@ -82,7 +118,7 @@ export function networkReplicas(db: IDBDatabase, network: PrivateNetwork, reques
         return {
             announce(peer: string, peerDigest: string, revision: VaultRevision) {
                 lease.peer(peer, peerDigest);
-                initial(share, revision);
+                checkInitial(share, revision);
                 return fetcher.announce(revision, peer);
             },
             read() { return store.read(share.vaultId, share.initialRevisionId); }

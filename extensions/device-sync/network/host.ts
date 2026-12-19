@@ -1,10 +1,12 @@
 import { check, nonce, type Identity } from '@keewebx/crypto';
-import { openNetwork, type PrivateNetwork } from '@keewebx/mesh';
+import { openNetwork, type PrivateNetwork, type ShareKey } from '@keewebx/mesh';
 import type { Network, PairTransport } from '@keewebx/p2p';
+import type { RevisionSnapshot } from '@keewebx/sync/revision';
 import { finishAdmission } from './admission-channel';
 import { reconcileCatalog } from './catalog-channel';
 import { pairForNetwork, type NetworkPairEvents, type NetworkPairIntent } from './pair';
 import { browserAdmissions } from './pending';
+import { initialCopy } from './replicas';
 import { reconcileMembers } from './roster-channel';
 import { networkStorage } from './storage';
 import { bindProfile, readProfile } from './trust';
@@ -142,9 +144,17 @@ export function networkSession(db: IDBDatabase, options: SessionOptions) {
             check(registry, 'network not open');
             return reconcileMembers(db, registry, link, device, action);
         }),
-        catalog: (device: string) => exclusive(async () => {
+        stageInitial: (share: ShareKey, snapshot: RevisionSnapshot) => exclusive(async () => {
+            check(registry && share.originalOwner === registry.deviceId, 'initial copy owner');
+            await initialCopy(db, registry, share).save(snapshot, current);
+        }),
+        readInitial: (share: ShareKey) => exclusive(async () => {
             check(registry, 'network not open');
-            return reconcileCatalog(db, registry, link, device);
+            return initialCopy(db, registry, share).read();
+        }),
+        catalog: (device: string, mode?: 'with-initial') => exclusive(async () => {
+            check(registry, 'network not open');
+            return reconcileCatalog(db, registry, link, device, mode);
         })
     });
 }

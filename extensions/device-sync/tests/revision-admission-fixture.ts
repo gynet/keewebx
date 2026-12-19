@@ -1,4 +1,5 @@
 import { check, generateDiscoveryKeys, generateIdentity, type Identity } from '@keewebx/crypto';
+import { shareKey } from '@keewebx/mesh';
 import type { PairTransport } from '@keewebx/p2p';
 import { defaultNetwork } from '../services';
 import { deviceKey } from '../records';
@@ -6,6 +7,7 @@ import { networkContact } from '../network/contacts';
 import { networkSession } from '../network/host';
 import { browserAdmissions } from '../network/pending';
 import { reconcileMembers } from '../network/roster-channel';
+import { stagedKey } from '../network/storage';
 import { bindProfile, profileKey, readProfile } from '../network/trust';
 import { revisionTest } from './revision-storage-fixture';
 import { revisionTransfer } from './revision-transfer-fixture';
@@ -144,9 +146,10 @@ async function reconcile(stun: string, joined: number, action: 'offer' | 'reques
     } finally { host.close(); cache.db.close(); }
 }
 
-// Count only control frames and record counts. No access to application files.
-async function catalog(stun: Discovery, joined: number, action: 'publish' | 'replace' | 'exchange' | 'interrupt') {
+// Only the live trial stages synthetic bytes. Keep payloads inside the profile.
+async function catalog(stun: Discovery, joined: number, action: 'publish' | 'replace' | 'exchange' | 'interrupt' | 'remove') {
     const cache = await open();
+    const live = typeof stun !== 'string';
     const frames: string[] = [];
     const connections: string[] = [];
     let sent = 0;
@@ -169,26 +172,63 @@ async function catalog(stun: Discovery, joined: number, action: 'publish' | 'rep
             };
         }
     };
-    const host = manage(cache.db, await device(cache), stun, false, transport);
+    const author = await device(cache);
+    const host = manage(cache.db, author, stun, false, transport);
     cancel.signal.addEventListener('abort', host.close);
     try {
         const network = await host.open();
         check(network, 'missing network');
         const before = network.generation;
         if (action === 'publish') {
-            await network.publish(revisionTest.nonce(), revisionTest.nonce());
-            await network.publish(revisionTest.nonce(), revisionTest.nonce());
+            for (let i = 0; i < 2; i++) {
+                const vaultId = revisionTest.nonce();
+                if (!live) {
+                    await network.publish(vaultId, revisionTest.nonce());
+                    continue;
+                }
+                const bytes = new TextEncoder().encode(vaultId).buffer;
+                const revision = await revisionTest.signRevision(author, { vaultId, timestamp: i + 1, parents: [] }, bytes);
+                const share = await network.publish(vaultId, revision.revisionId);
+                await host.stageInitial(share, { revision, bytes });
+            }
         } else if (action === 'replace') {
             const share = network.shares.find(item => item.originalOwner === network.deviceId);
             check(share, 'missing share');
+            const initial = live ? await host.readInitial(share) : undefined;
+            check(!live || initial, 'missing original snapshot');
             await network.stop(share);
-            await network.publish(share.vaultId, share.initialRevisionId);
+            const replacement = await network.publish(share.vaultId, share.initialRevisionId);
+            if (initial) await host.stageInitial(replacement, initial);
+        } else if (action === 'remove') {
+            const [share] = network.shares;
+            check(live && share && share.originalOwner !== network.deviceId, 'expected a received share');
+            const key = stagedKey(share.networkId, shareKey(share));
+            check((await cache.keys(IDBKeyRange.only(key))).length === 1, 'missing local copy');
+            await network.setRemoved(share, true);
+            check(!(await cache.keys(IDBKeyRange.only(key))).length, 'local copy retained');
         } else {
             const peer = network.roster.list.members.find(member => member.joined === joined);
             check(peer, 'missing peer');
-            await host.catalog(peer.deviceId);
+            if (live) {
+                const result = await host.catalog(peer.deviceId, 'with-initial');
+                check(result && result.missing === 0, 'incomplete initial exchange');
+                check(result.sent === frames.filter(frame => frame === 'snapshot').length, 'wrong initial send count');
+                check(result.received === frames.filter(frame => frame === 'stored').length, 'wrong initial receive count');
+            } else {
+                await host.catalog(peer.deviceId);
+            }
         }
-        return { frames, sent, connections, writes: network.generation - before,
+        let copies = 0;
+        if (live) {
+            for (const share of network.shares) {
+                const saved = await host.readInitial(share);
+                check(saved && saved.revision.revisionId === share.initialRevisionId &&
+                    saved.revision.deviceId === share.originalOwner && saved.revision.vaultId === share.vaultId &&
+                    new TextDecoder().decode(saved.bytes) === share.vaultId, 'incorrect initial copy');
+                copies++;
+            }
+        }
+        return { frames, sent, connections, copies, writes: network.generation - before,
             ids: network.shares.map(item => item.shareId), owners: network.shares.map(item => item.originalOwner) };
     } finally { host.close(); cache.db.close(); }
 }

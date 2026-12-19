@@ -3,15 +3,21 @@ import { exchangeCatalog, type PrivateNetwork } from '@keewebx/mesh';
 import { route, runExchange } from '@keewebx/p2p';
 import { pin, type MemberLink } from '../membership/link';
 import { networkContact } from './contacts';
+import { exchangeInitial } from './initial-exchange';
 
 /** Resolve the pairwise discovery secret from the pinned membership. Only
  * exchange the roster digest inside the authenticated channel so mismatched
  * versions can fail immediately without publishing a directory or vault ID.
  */
 export async function reconcileCatalog(db: IDBDatabase, network: PrivateNetwork,
-    options: Omit<MemberLink, 'peer'>, device: string) {
+    options: Omit<MemberLink, 'peer'>, device: string, mode?: 'with-initial') {
     options.current();
     const roster = network.roster;
+    const copies = mode === 'with-initial';
+    if (copies) {
+        check(roster.member(network.deviceId)?.role === 'member' && roster.member(device)?.role === 'member',
+            'initial copies require editors');
+    }
     const { networkId, adminKey } = roster.list;
     const contact = await networkContact(db, network, device);
     const link = pin({ ...options, peer: contact }, 'catalog');
@@ -22,13 +28,21 @@ export async function reconcileCatalog(db: IDBDatabase, network: PrivateNetwork,
     };
     current();
     const endpoints = [identity.publicKey, peer].sort();
-    const scope = await hash(encode('kwx/network-catalog-channel/1', networkId, adminKey, endpoints).buffer);
+    // Both editors must explicitly opt in. Keep the original catalog-only
+    // exchange in its own room, with exactly the same frames as before.
+    const protocol = copies ? 'kwx/network-initial-channel/1' : 'kwx/network-catalog-channel/1';
+    const scope = await hash(encode(protocol, networkId, adminKey, endpoints).buffer);
     const secret = await hash(encode('network-catalog-room', scope, link.secret).buffer);
     const room = await route(secret, link.network, 'catalog');
     const beforeDispatch = () => network.checkPeer(peer, roster.digest);
+    let initial: ReturnType<typeof exchangeInitial> | undefined;
     await runExchange({ name, transport, identity, peer, scope, room, signal, check: current, beforeDispatch,
         peerFailure: 'retry-once' },
-        endpoint => exchangeCatalog(endpoint, network, peer));
+        endpoint => {
+            if (copies) initial = exchangeInitial(db, network, peer, endpoint);
+            return exchangeCatalog(endpoint, network, peer, initial);
+        });
     current();
     await beforeDispatch();
+    return initial?.result();
 }

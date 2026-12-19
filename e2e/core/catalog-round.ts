@@ -34,6 +34,7 @@ export async function pair(source: Page, guest: Page, url: Discovery) {
 
 export async function exerciseCatalog(pages: Page[], url: Discovery, report: (step: string) => void = () => {}) {
     const [admin, owner, later] = pages;
+    const live = typeof url !== 'string';
     async function invite(guest: Page) {
         await pair(admin, guest, url);
         await Promise.all([admin, guest].map(async page => {
@@ -46,8 +47,9 @@ export async function exerciseCatalog(pages: Page[], url: Discovery, report: (st
     type Action = Parameters<typeof networkAdmission.catalog>[2];
     async function run(page: Page, joined: number, action: Action = 'exchange') {
         const result = await page.evaluate(args => window.networkAdmission.catalog(...args), [url, joined, action] as const);
+        if (live) expect(result.copies).toBe(result.ids.length);
         if (action === 'exchange') {
-            if (typeof url !== 'string' && result.connections.length === 2) {
+            if (live && result.connections.length === 2) {
                 expect(result.connections).toEqual(['initial', 'bundled']);
                 report('catalog connected on its one retry before sending data');
             } else {
@@ -56,31 +58,83 @@ export async function exerciseCatalog(pages: Page[], url: Discovery, report: (st
         }
         return result;
     }
+    type Result = Awaited<ReturnType<typeof run>>;
+    function sameShares(actual: Result, expected: Result) {
+        // Report counts and equality only, keeping identifiers out of failures.
+        expect(actual.ids.length).toBe(expected.ids.length);
+        expect(actual.ids.every((id, i) => id === expected.ids[i] && actual.owners[i] === expected.owners[i])).toBe(true);
+    }
+    function transfers(result: Result, sent: number, received: number) {
+        if (!live) return;
+        const count = (name: string) => result.frames.filter(frame => frame === name).length;
+        expect(count('inventory')).toBe(1);
+        expect(count('offers')).toBe(1);
+        expect(count('revision')).toBe(sent);
+        expect(count('snapshot')).toBe(sent);
+        expect(count('stored')).toBe(received);
+    }
     await invite(owner);
     report('first editor paired and reloaded');
     const first = await run(owner, 1, 'publish');
     const lost = await Promise.allSettled([run(admin, 2, 'interrupt'), run(owner, 1)]);
     expect(lost.map(result => result.status)).toEqual(['rejected', 'rejected']);
     await Promise.all([admin.reload(), owner.reload()]);
-    for (const result of await Promise.all([run(admin, 2), run(owner, 1)])) {
-        expect(result).toMatchObject({ ids: first.ids, writes: 0, sent: 0 });
-        expect(result.frames.filter(op => op !== 'end')).toEqual(['roster', 'head', 'confirmed']);
+    const [recovered, source] = await Promise.all([run(admin, 2), run(owner, 1)]);
+    for (const result of [recovered, source]) {
+        sameShares(result, first);
+        expect(result.writes).toBe(0);
+        expect(result.sent).toBe(0);
+        const control = live ? result.frames.slice(0, 3) : result.frames.filter(op => op !== 'end');
+        expect(control).toEqual(['roster', 'head', 'confirmed']);
     }
-    report('lost confirmation recovered without a repeated write or transmission');
+    transfers(recovered, 0, 2);
+    transfers(source, 2, 0);
+    report('lost confirmation recovered without replaying catalog events');
+    if (live) report('recovered two missing initial versions on the same connection');
     const [published, replacement] = await Promise.all([run(admin, 2, 'publish'), run(owner, 1, 'replace')]);
     const [a, b] = await Promise.all([run(admin, 2), run(owner, 1)]);
-    expect(a).toMatchObject({ sent: 2, writes: 1 });
-    expect(b).toMatchObject({ sent: 2, writes: 1, ids: a.ids });
-    expect(a.ids).toHaveLength(4);
-    expect(a.ids).toEqual(expect.arrayContaining(replacement.ids));
-    expect(a.ids).not.toContain(first.ids[0]);
+    for (const result of [a, b]) {
+        expect(result.sent).toBe(2);
+        expect(result.writes).toBe(1);
+    }
+    transfers(a, 2, 1);
+    transfers(b, 1, 2);
+    sameShares(b, a);
+    expect(a.ids.length).toBe(4);
+    expect(replacement.ids.every(id => a.ids.includes(id))).toBe(true);
+    expect(a.ids.includes(first.ids[0])).toBe(false);
     report('concurrent catalog edits converged and removed the superseded share');
     await owner.close();
     await invite(later);
     const [forwarder, newcomer] = await Promise.all([run(admin, 3), run(later, 1)]);
-    expect(forwarder).toMatchObject({ sent: 5, writes: 0 });
-    expect(newcomer).toMatchObject({ sent: 0, ids: a.ids, owners: a.owners, writes: 1 });
-    expect(newcomer.owners.filter(owner => owner === first.owners[0])).toHaveLength(2);
+    expect(forwarder.sent).toBe(5);
+    expect(forwarder.writes).toBe(0);
+    expect(newcomer.sent).toBe(0);
+    expect(newcomer.writes).toBe(1);
+    sameShares(newcomer, a);
+    expect(newcomer.owners.filter(owner => owner === first.owners[0]).length).toBe(2);
+    transfers(forwarder, 4, 0);
+    transfers(newcomer, 0, 4);
     report('new editor received four current shares and one withdrawal while the original editor was offline');
+    if (live) {
+        async function replay(expected: Result) {
+            await Promise.all([admin.reload(), later.reload()]);
+            const [hub, replica] = await Promise.all([run(admin, 3), run(later, 1)]);
+            sameShares(hub, a);
+            sameShares(replica, expected);
+            for (const result of [hub, replica]) {
+                expect(result.writes).toBe(0);
+                expect(result.sent).toBe(0);
+                transfers(result, 0, 0);
+            }
+        }
+        await replay(newcomer);
+        report('reopened all four forwarded copies without retransmitting snapshots');
+        const removed = await run(later, 1, 'remove');
+        expect(removed.copies).toBe(3);
+        expect(removed.ids.every((id, i) => id === newcomer.ids[i + 1])).toBe(true);
+        await replay(removed);
+        report('local removal survived reload and reconciliation while the forwarder retained all four copies');
+    }
     return [...published.ids, ...a.ids, ...a.owners];
 }
