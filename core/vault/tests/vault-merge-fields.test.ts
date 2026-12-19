@@ -918,6 +918,70 @@ for (const minor of [0, 1]) {
         expectReview(fresh, await open(right));
     });
 
+    test.each([
+        ['first line', 'open\ngreen\nupdated'],
+        ['whole note', 'open\nblue\nnone']
+    ])(`replaying a merged branch preserves an explicit Notes revert of the %s in KDBX 4.${minor}`, async (_, reverted) => {
+        const { original, open, branch } = await multilineNotes(minor, 'open\nblue\nnone');
+        const base = await open(original);
+        const old = await branch('closed\nblue\nnone');
+        const here = await open(old);
+        const merge = mergePlan(base, here, await open(await branch('open\ngreen\nnone')));
+        if (typeof merge === 'string') throw Error('expected a disjoint Notes merge');
+        merge.apply();
+
+        const merged = await open(await here.save());
+        const entry = merged.getDefaultGroup().entries[0];
+        expect(entry.fields.get('Notes')).toBe('closed\ngreen\nnone');
+        entry.pushHistory();
+        entry.fields.set('Notes', reverted);
+        entry.times.lastModTime = new Date(300000);
+        const saved = await merged.save();
+
+        async function replay(local: ArrayBuffer, remote: ArrayBuffer, side: 'local' | 'remote') {
+            const target = await open(local);
+            const plan = mergePlan(base, target, await open(remote));
+            if (typeof plan === 'string') throw Error('expected a replay');
+            expect(plan.conflicts).toEqual([]);
+            expect(plan.apply()).toBe(side);
+            const result = await open(await target.save());
+            expect(plan.verify(result)).toBe(true);
+            const retained = result.getDefaultGroup().entries[0];
+            expect(retained.fields.get('Notes')).toBe(reverted);
+            expect(retained.history).toHaveLength(entry.history.length);
+        }
+        await replay(saved, old, 'local');
+        await replay(old, saved, 'remote');
+    });
+
+    test(`an ambiguous previous save cannot suppress Notes review in KDBX 4.${minor}`, async () => {
+        const { original, open, branch } = await multilineNotes(minor, 'a\nb\nc');
+        const base = await open(original);
+        const old = await branch('A\nB\nc');
+        const latest = await open(old);
+        const plan = mergePlan(base, latest, await open(await branch('a\nb\nC')));
+        if (typeof plan === 'string') throw Error('expected independent lines');
+        plan.apply();
+        const entry = latest.getDefaultGroup().entries[0];
+        entry.pushHistory();
+        const previous = entry.history.at(-1)!;
+        entry.fields.set('Notes', 'a\nrevised\nC');
+        entry.times.lastModTime = new Date(300000);
+        async function checkReview() {
+            const next = mergePlan(base, await open(await latest.save()), await open(old));
+            if (typeof next === 'string') throw Error('expected line review');
+            expect(next.conflicts.map(conflict => conflict.line)).toEqual([2]);
+            expect(() => next.apply()).toThrow('unresolved fields');
+        }
+        previous.fields.set('Notes', 'a\nB\nC'); // No evidence that A was ever incorporated.
+        await checkReview();
+        previous.fields.set('Notes', 'A\nB\nC');
+        previous.times.lastModTime = new Date(200000); // Tied with the incoming edit.
+        await checkReview();
+        previous.times.lastModTime = new Date(300000); // Tied with the current edit.
+        await checkReview();
+    });
+
     test(`mixed Notes lines reject incomplete or outdated choices in KDBX 4.${minor}`, async () => {
         const { original, open, branch } = await multilineNotes(minor, 'a\nb\nc\nd');
         const ancestor = await open(original);

@@ -274,6 +274,27 @@ function alignHistory(base: KdbxEntry, left: KdbxEntry, right: KdbxEntry, limit?
     };
 }
 
+// The caller has already verified both links of the retained branch.
+// Replaying a reviewed note should reproduce the saved text. When a user
+// subsequently reverts a line, the common base alone cannot distinguish
+// that edit from a line that never changed.
+function retainsNoteEdits(before: unknown, older: KdbxEntry, newer: KdbxEntry) {
+    const incoming = older.fields.get('Notes');
+    const current = newer.fields.get('Notes');
+    const replay = mergeNotes(before, current, incoming, () => 'local');
+    if (replay === undefined) return false;
+    if (replay === current) return true;
+
+    // Accept a reversal only if the unambiguous previous save already
+    // contained every incoming edit without a line choice. The old entry
+    // itself, a tied timestamp or a different fork is insufficient.
+    const previous = newer.history.at(-1);
+    if (!previous || previous.lastModTime <= older.lastModTime || previous.lastModTime >= newer.lastModTime ||
+        newer.history.some((row, i) => i < newer.history.length - 1 && row.lastModTime >= previous.lastModTime)) return false;
+    const saved = previous.fields.get('Notes');
+    return typeof saved === 'string' && mergeNotes(before, saved, incoming) === saved;
+}
+
 function combineEntry(base: KdbxEntry, left: KdbxEntry, right: KdbxEntry,
     conflicts: FieldConflict[], picks: readonly FieldChoice[], limit?: number) {
     if (!same(shape(base), shape(left)) || !same(shape(base), shape(right))) return;
@@ -307,20 +328,13 @@ function combineEntry(base: KdbxEntry, left: KdbxEntry, right: KdbxEntry,
     for (const field of [...names].sort()) {
         const before = base.fields.get(field), local = left.fields.get(field), remote = right.fields.get(field);
         let selected = local;
-        if (same(local, before)) selected = remote;
+        // Check before the one-sided shortcut. The entire note may have
+        // been deliberately restored to its original text.
+        if (field === 'Notes' && retainedBranch && !same(local, remote) && older.lastModTime >= base.lastModTime &&
+            (history.retention || retainsRevision(older, base)) && retainsNoteEdits(before, older, newer)) {
+            selected = newer.fields.get(field);
+        } else if (same(local, before)) selected = remote;
         else if (!same(remote, before) && !same(local, remote)) {
-            // A reviewed note can intentionally differ from both inputs. Skip
-            // its old choices only if the chain is proven and replaying every
-            // independent line would reproduce the newer note exactly. Aligned
-            // histories already include the common entry after the surviving suffix.
-            if (field === 'Notes' && retainedBranch && older.lastModTime >= base.lastModTime &&
-                (history.retention || retainsRevision(older, base))) {
-                const replay = mergeNotes(before, local, remote, () => newer === left ? 'local' : 'remote');
-                if (replay !== undefined && replay === newer.fields.get(field)) {
-                    combined.fields.set(field, replay);
-                    continue;
-                }
-            }
             const notes = field === 'Notes' ? mergeNotes(before, local, remote, line => choose(field, line)) : undefined;
             if (notes !== undefined) selected = notes;
             else if (choose(field, { original: before, local, remote }) === 'remote') selected = remote;
