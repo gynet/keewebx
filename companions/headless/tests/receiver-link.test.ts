@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { uploadRevisions } from '@keewebx/sync/revision-transfer';
 import { setup, wire } from '../../../shared/sync/tests/revision-transfer-fixture';
-import { initStore, receiveHeadlessRevisions, storeReceipt, storeVaultHistory } from '../src';
+import { initStore, receiveHeadlessRevisions, runHeadlessReceiver, storeReceipt, storeVaultHistory } from '../src';
 import { expectStored } from './cli-fixture';
 
 test('headless delivery returns application receipts for both versions and drains the sender queue', async () => {
@@ -52,6 +52,62 @@ test('headless delivery returns application receipts for both versions and drain
                 vaultId, revisionId, bytes: bytes.byteLength, recordedAt: expect.any(Number)
             });
         }
+    } finally {
+        rmSync(root, { recursive: true, force: true });
+    }
+});
+
+test('a running receiver confirms a restored queue and accepts only the new snapshot on reconnect', async () => {
+    const root = mkdtempSync(join(realpathSync(tmpdir()), 'headless-reconnect-'));
+    const directory = join(root, 'store');
+    try {
+        initStore(directory);
+        const sender = await setup();
+        const parent = await sender.enqueue();
+        const pending = new Map(sender.pending);
+        const uploads: string[] = [], receipts: string[] = [];
+        function batch() {
+            return wire(frame => {
+                if (frame[0] !== 'data') return;
+                if (frame[3] === 'snapshot') uploads.push(frame[5]);
+                if (frame[3] === 'stored') receipts.push(frame[5]);
+            }).transport;
+        }
+        const first = batch(), second = batch();
+        const connections = [first, second, wire().transport];
+        let listening!: () => void;
+        const idle = new Promise<void>(resolve => { listening = resolve; });
+        const controller = new AbortController();
+        const receiver = runHeadlessReceiver(directory, {
+            ...sender.to, signal: controller.signal,
+            transport: {
+                open(room, events) {
+                    const next = connections.shift();
+                    if (!next) throw Error('unexpected connection');
+                    const channel = next.open(room, events);
+                    if (!connections.length) listening();
+                    return channel;
+                }
+            }
+        });
+        const publish = (transport: typeof first) =>
+            Promise.race([receiver, uploadRevisions({ ...sender.from, transport }, sender.queue())]);
+        try {
+            expect(await publish(first)).toBe(1);
+            expect(sender.pending.size).toBe(0);
+            for (const [id, row] of pending) sender.pending.set(id, row);
+            const child = await sender.enqueue();
+            expect(await publish(second)).toBe(2);
+            expect(sender.pending.size).toBe(0);
+            expect(uploads).toEqual([parent, child]);
+            expect(receipts).toEqual([parent, parent, child]);
+            // Stop only once the next link is waiting with no publisher.
+            await Promise.race([receiver, idle]);
+        } finally {
+            controller.abort();
+            await expect(receiver).rejects.toThrow('revision link aborted');
+        }
+        await expectStored(directory, ...sender.source.values());
     } finally {
         rmSync(root, { recursive: true, force: true });
     }

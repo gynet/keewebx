@@ -7,8 +7,18 @@ This Bun package implements the shared `RevisionStore` for encrypted snapshots. 
 An application with an existing `RevisionLink` can call
 `await receiveHeadlessRevisions(location, link)` from `@keewebx/headless`.
 Initialize the store before the first batch. The call opens a fresh handle
-and closes it on completion or interruption. The application owns the link,
-device identity and reconnect policy. The CLI's `start` command remains a
+and closes it on completion or interruption.
+
+For a persistent receiver, run one `runHeadlessReceiver(location, link)`
+task per configured sender and vault. The application still supplies the
+link. After each batch, the task closes the store and listens for the next
+batch. An interrupted connection triggers a retry after a delay that grows
+from 3 to 60 seconds plus up to 2 seconds of jitter. The store stays closed
+between attempts. A successful batch resets the delay. Storage errors end
+the task and propagate to the caller.
+
+To stop, abort the link's signal and await the task. Aborting an active link
+or retry delay rejects the promise. The CLI's `start` command remains a
 local monitor.
 
 On a retry, the receiver checks the saved revision and its local receipt

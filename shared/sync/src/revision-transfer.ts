@@ -1,4 +1,6 @@
 import { check, isDigest } from '@keewebx/crypto';
+import { ChannelInterrupted } from '@keewebx/p2p/transport';
+import { backoffDelay, waitForRetry } from './retry';
 import { revisionNode, type RevisionReceipt, type RevisionStore, type VaultRevision } from './revision';
 import { decodeRevision, encodeRevision } from './revision-codec';
 import { pinLink, runRevisionLink, type RevisionEndpoint, type RevisionLink } from './revision-link';
@@ -88,7 +90,34 @@ export async function uploadRevisions(link: RevisionLink, queue: ReturnType<type
  * read, list, apply or delete operation on this write-only link.
  */
 export async function receiveRevisions(link: RevisionLink, store: RevisionStore) {
+    return receiveBatch(pinLink(link), store);
+}
+
+/** Keep one receiver available across publisher restarts. Each attempt owns
+ * a fresh store and releases it before waiting. Only an interrupted channel
+ * is retryable. An idle receiver has no user event to restart a finite cycle.
+ */
+export async function serveRevisionBatches(link: RevisionLink, open: () => RevisionStore & { close(): void },
+    wait = waitForRetry) {
     const options = pinLink(link);
+    const { signal } = options;
+    let failures = 0;
+    while (!signal.aborted) {
+        const store = open();
+        try {
+            await receiveBatch(options, store);
+            failures = 0;
+        } catch (error) {
+            if (!(error instanceof ChannelInterrupted)) throw error;
+            failures++;
+        } finally {
+            store.close();
+        }
+        if (failures) await wait(backoffDelay(failures), signal);
+    }
+}
+
+async function receiveBatch(options: ReturnType<typeof pinLink>, store: RevisionStore) {
     const { vaultId, identity, peer: { key }, grantId } = options;
     await runRevisionLink(options, 'store', endpoint => {
         const node = revisionNode(store, identity, vaultId, (id, peer, action) => {

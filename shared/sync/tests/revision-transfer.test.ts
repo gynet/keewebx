@@ -4,7 +4,7 @@ import { route } from '@keewebx/p2p/pairing';
 import type { PairTransport } from '@keewebx/p2p/transport';
 import { pinLink, runRevisionLink } from '../src/revision-link';
 import { revisionPublisher } from '../src/revision-publisher';
-import { receiveRevisions, uploadRevisions } from '../src/revision-transfer';
+import { receiveRevisions, serveRevisionBatches, uploadRevisions } from '../src/revision-transfer';
 import { setup, wire } from './revision-transfer-fixture';
 
 test('one isolated, authenticated session flushes several revisions, preserving order', async () => {
@@ -219,6 +219,53 @@ function unavailable(disconnected: () => void, error?: Error): PairTransport {
         }
     };
 }
+
+test('receiver closes each store before backoff and keeps listening until aborted', async () => {
+    const { to, store } = await setup();
+    const stop = new AbortController();
+    const order: string[] = [];
+    const transport = unavailable(() => order.push('offline'));
+    const delays: number[] = [];
+    await serveRevisionBatches({ ...to, transport, signal: stop.signal }, () => {
+        order.push('open');
+        return { ...store, close() { order.push('close'); } };
+    }, async (delay, signal) => {
+        order.push('wait');
+        expect(signal).toBe(stop.signal);
+        delays.push(delay);
+        if (delays.length === 7) stop.abort();
+    });
+    expect(order).toEqual(Array(7).fill(['open', 'offline', 'close', 'wait']).flat());
+    expect(Math.max(...delays)).toBeLessThan(62000);
+    expect(delays[6]).toBeGreaterThanOrEqual(60000);
+});
+
+test('receiver propagates a store open failure without retrying', async () => {
+    const { to } = await setup();
+    const failure = Error('storage unavailable');
+    let attempts = 0;
+    const transport = unavailable(() => {});
+    await expect(serveRevisionBatches({ ...to, transport }, () => {
+        attempts++;
+        throw failure;
+    }, async () => { throw Error('unexpected retry'); })).rejects.toBe(failure);
+    expect(attempts).toBe(1);
+});
+
+test('stopping an idle receiver cancels its retry timer without reopening storage', async () => {
+    const { to, store } = await setup();
+    const stop = new AbortController();
+    let closed = 0;
+    const link = { ...to, signal: stop.signal, transport: unavailable(() => {}) };
+    await expect(serveRevisionBatches(link, () => ({
+        ...store,
+        close() {
+            closed++;
+            queueMicrotask(() => stop.abort());
+        }
+    }))).rejects.toThrow('revision link aborted');
+    expect(closed).toBe(1);
+});
 
 test('publisher retries a dropped link and picks up saves made during the same batch', async () => {
     const f = await setup();

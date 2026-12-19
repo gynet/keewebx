@@ -3,22 +3,7 @@ import { ChannelInterrupted } from '@keewebx/p2p/transport';
 import { pinLink, type RevisionLink } from './revision-link';
 import { RevisionSuperseded, type revisionQueue } from './revision-queue';
 import { uploadRevisions } from './revision-transfer';
-import { retryDelay } from './retry';
-
-function waitForRetry(delay: number, signal: AbortSignal) {
-    return new Promise<void>((resolve, reject) => {
-        function abort() {
-            clearTimeout(timer);
-            reject(Error('revision link aborted'));
-        }
-        const timer = setTimeout(() => {
-            signal.removeEventListener('abort', abort);
-            resolve();
-        }, delay);
-        signal.addEventListener('abort', abort, { once: true });
-        if (signal.aborted) abort();
-    });
-}
+import { retryDelay, waitForRetry } from './retry';
 
 /** One publisher per vault, destination and grant. Wake after staging or
  * reconnecting. Hosts abort on lock, offline or revocation and create a new
